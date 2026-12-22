@@ -417,7 +417,9 @@ impl Drop for Registered {
 async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Receiver<RoomCmd>) {
     let dev = mgr.dev_actions;
     let _registered = Registered(mgr, handle.code.clone());
-    let mut room = Room::new(handle.code.clone(), rand::random(), dev);
+    // ROOM_SEED pins the world for QA checks that measure distances; unset, every room is different.
+    let seed = std::env::var("ROOM_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or_else(rand::random);
+    let mut room = Room::new(handle.code.clone(), seed, dev);
     tracing::info!(room = %handle.code, seed = room.sim.data.seed, "room open");
     let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / TICK_HZ as f64));
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);

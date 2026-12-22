@@ -220,12 +220,14 @@ async function boot() {
     camera.position.copy(_c).addScaledVector(_b, d); camera.lookAt(orbit); camera.updateMatrixWorld(true);
   }
 
-  /** Trades resolution for frame rate: drops in steps while frames miss 60 Hz, recovers slowly. */
-  let frames = 0, spent = 0, calm = 0;
+  /** Trades resolution for frame rate: drops in steps while frames miss 60 Hz, recovers slowly.
+   *  One slow second is a hitch (a shader compiling, a page resizing), not load, so it takes two in a row. */
+  let frames = 0, spent = 0, calm = 0, slow = 0;
   function adapt(dt: number) {
     if (document.hidden || dt >= 0.1) return; frames++; spent += dt; if (spent < 1) return;
     const ms = spent / frames * 1000; frames = spent = 0; let r = ratio;
-    if (ms > 18.5) { r = Math.max(0.6, ratio * 0.88); calm = 0; } else if (++calm >= 8 && ms < 17.2) { r = Math.min(maxRatio, ratio * 1.08); calm = 0; }
+    slow = ms > 18.5 ? slow + 1 : 0;
+    if (slow) { calm = 0; if (slow > 1) r = Math.max(0.6, ratio * 0.88); } else if (++calm >= 8 && ms < 17.2) { r = Math.min(maxRatio, ratio * 1.08); calm = 0; }
     if (r !== ratio) { ratio = r; renderer.setPixelRatio(r); }
   }
   let last = performance.now();

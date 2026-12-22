@@ -280,6 +280,7 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 | Worker B | `lobby/{LobbyView,Modifiers,Debrief}.ts`, `ui/Profile.ts` |
 
 **Freeze**
+- Add `rusqlite` (`bundled`) here. It was removed in CS02 because newer cargo warns about unused crates.
 - One writer thread, WAL mode, writes only at match end. The tick loop never touches the database.
 - Keyed by a hash of `auth_id`; the raw secret is never written.
 - `Profile` goes only to its owner. The server masks modifiers by the host's unlocks.

@@ -40,13 +40,14 @@ export async function launch() {
   throw new Error(`REQUIRE_GPU=1, but no launch mode reached a hardware GPU:\n  ${tried.join('\n  ')}\nCheck nvidia-smi and vulkaninfo --summary.`);
 }
 
-export async function boot() {
+/** seed pins the world, for checks that measure distances. Without it every room is random. */
+export async function boot({ seed } = {}) {
   const exe = process.platform === 'win32' ? '.exe' : '';
   const bin = [process.env.SERVER_BIN, `${root}/server/target/release/horror-server${exe}`, `${root}/server/target/debug/horror-server${exe}`].find(p => p && existsSync(p));
   if (!bin) throw new Error('Build the server first: cargo build --release');
   const { browser, gpu } = await launch(); // first, so a refused GPU leaves no server behind
   const port = await freePort();
-  const srv = spawn(bin, { env: { ...process.env, PORT: String(port), STATIC_DIR: `${root}/client/dist`, RUST_LOG: 'warn' }, stdio: 'inherit' });
+  const srv = spawn(bin, { env: { ...process.env, PORT: String(port), STATIC_DIR: `${root}/client/dist`, RUST_LOG: 'warn', ...(seed === undefined ? {} : { ROOM_SEED: String(seed) }) }, stdio: 'inherit' });
   process.once('exit', () => srv.kill()); // a check that throws must not leave the server running
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) { try { if ((await fetch(`${url}/health`)).ok) break; } catch { if (i > 50) throw new Error('server did not start'); } await new Promise(r => setTimeout(r, 100)); }
