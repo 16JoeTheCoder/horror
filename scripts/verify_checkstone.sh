@@ -13,7 +13,7 @@ card="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1)
 if [ -z "${REQUIRE_GPU:-}" ]; then if [ -n "$card" ] && [ -z "${CI:-}" ]; then REQUIRE_GPU=1; else REQUIRE_GPU=0; fi; fi
 export REQUIRE_GPU
 logs="qa/logs/$tag"; rm -rf "$logs"; mkdir -p "$logs"
-declare -A status; order=(rust typescript assets runtime monsters storm world survival budget)
+declare -A status; order=(rust typescript assets runtime monsters storm world survival dread budget)
 
 rust() (
   set -e; cd server
@@ -34,6 +34,7 @@ monsters() ( node scripts/verify/monsters.mjs "$tag" )
 storm() ( node scripts/verify/storm.mjs "$tag" )
 world() ( node scripts/verify/world.mjs "$tag" )
 survival() ( node scripts/verify/survival.mjs "$tag" )
+dread() ( node scripts/verify/dread.mjs "$tag" )
 budget() ( node scripts/verify/budget.mjs "$tag" )
 
 gate() { # name: runs it, keeps the log, records the result
@@ -43,8 +44,8 @@ gate() { # name: runs it, keeps the log, records the result
 
 if [ ! -d client/node_modules ]; then (cd client && npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
 for g in rust typescript assets; do gate $g & done; wait
-if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival budget; do gate $g; done
-else for g in runtime monsters storm world survival budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
+if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread budget; do gate $g; done
+else for g in runtime monsters storm world survival dread budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
 
 fail=0; echo "== $cs, GPU ${card:-none found}, REQUIRE_GPU=$REQUIRE_GPU =="
 for g in "${order[@]}"; do
@@ -52,5 +53,5 @@ for g in "${order[@]}"; do
   if [ "$rc" = 0 ]; then echo "PASS  $g (${sec}s)"; else echo "FAIL  $g (${sec}s)"; fail=1; tail -25 "$logs/$g.log" | sed 's/^/      /'; fi
 done
 grep -hE '^test result' "$logs/rust.log" | awk '{p+=$4; f+=$6} END {print "tests: " p " passed, " f " failed"}'
-grep -hE '^(ASSETS|RUNTIME|MONSTERS|STORM|WORLD|SURVIVAL|BUDGET)' "$logs"/*.log
+grep -hE '^(ASSETS|RUNTIME|MONSTERS|STORM|WORLD|SURVIVAL|DREAD|BUDGET)' "$logs"/*.log
 exit $fail

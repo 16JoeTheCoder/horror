@@ -1,11 +1,22 @@
-import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, RockInit, SolidInit, TreeInit } from '../../../shared/protocol';
+import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, RockInit, SolidInit, TreeInit, Vec3 } from '../../../shared/protocol';
 import { CAMP_RADIUS, CLIFF_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
 
 /** The part of WorldInit that both meshes and colliders are built from. */
 export interface WorldShape {
   heights: number[]; grid_res: number; map_size: number; trees: TreeInit[]; rocks: RockInit[];
   solids: SolidInit[]; landmarks: LandmarkInit[]; breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
+  /** Branches a monster can wait on (Perches.ts). */
+  perches: Vec3[];
 }
+
+/** The trees that stand now. Forest.build fills it; monsters look up the trunk they hide behind. */
+export const woods: { trees: readonly TreeInit[] } = { trees: [] };
+/** The tree whose trunk is nearest to a point, if one is within `reach` metres of its bark. Walks the whole list: once per event, not per frame. */
+export function trunkNear(trees: readonly TreeInit[], x: number, z: number, reach = Infinity): TreeInit | null {
+  let best: TreeInit | null = null, d = reach; for (const t of trees) { const k = Math.hypot(t.p[0] - x, t.p[2] - z) - t.r; if (k < d) { d = k; best = t; } } return best;
+}
+/** Radius of a trunk at world height y, as Forest.ts draws it. */
+export const trunkRadius = (t: TreeInit, y: number) => t.r * (1 - 0.55 * Math.min(1, Math.max(0, (y - t.p[1] + 0.3) / t.h)));
 
 /** Exact surface height: same triangle split as Rapier's heightfield and server/src/world.rs. */
 export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'>, x: number, z: number): number {
@@ -55,5 +66,5 @@ export function menuWorld(): WorldShape {
     const a = Math.PI * (0.75 + 0.25 * i) + Math.PI / 2;
     return { kind: 'log', p: [Math.cos(a) * 4.6, 0.2, Math.sin(a) * 4.6], half: [0.9, 0.2, 0.2], yaw: -a + Math.PI / 2 };
   });
-  return { ...ground, trees, rocks: [...logs, ...tents], solids: [], landmarks: [{ key: 'campfire', p: [0, 0, 0], yaw: 0 }], breakables: [], interacts: [], indoors: [] };
+  return { ...ground, trees, rocks: [...logs, ...tents], solids: [], landmarks: [{ key: 'campfire', p: [0, 0, 0], yaw: 0 }], breakables: [], interacts: [], indoors: [], perches: [] };
 }
