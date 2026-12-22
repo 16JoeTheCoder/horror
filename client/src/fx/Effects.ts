@@ -5,11 +5,21 @@ import type { Vec3 } from '../../../shared/protocol';
 
 const Z = new THREE.Vector3(0, 0, 1), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const PUFFS = 180, TRACERS = 24, FLASHES = 8;
+/** At most three flashes in any one second: beyond that, flicker is dangerous to photosensitive players (WCAG 2.3.1). */
+export class FlashGate {
+  private at = [-9, -9, -9]; private i = 0;
+  /** now = seconds on any clock that is not faster than the real one. False = this would be the fourth. */
+  pass(now: number) { if (now - this.at[this.i] < 1) return false; this.at[this.i] = now; this.i = (this.i + 1) % 3; return true; }
+}
+/** Seconds a light stays on after a shot once shots follow each other, and its share of a single flash. */
+const HOLD = 0.5, STEADY = 0.45;
 const j22 = () => (Math.random() - 0.5) * 2.2;
 
 export class Effects {
   private ts = Array.from({ length: TRACERS }, () => ({ from: new THREE.Vector3(), dir: new THREE.Vector3(), q: new THREE.Quaternion(), d: 0, max: 0, speed: 0, on: false }));
-  private fs = Array.from({ length: FLASHES }, () => ({ m: new THREE.Matrix4(), t: 0 }));
+  private fs = Array.from({ length: FLASHES }, () => ({ m: new THREE.Matrix4(), t: 0, at: new THREE.Vector3(), last: -9, gate: new FlashGate() }));
+  /** For photosensitive players: shots light the woods less. */
+  gentle = false; private now = 0; private gate = new FlashGate(); private shot = -9; private hold = 0; private steady = 0; private eased = false;
   private ps = Array.from({ length: PUFFS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, life: 1, s: 1, col: 0 }));
   readonly flashLight = new THREE.PointLight(0xffb060, 0, 12, 1.8);
   private tracers: THREE.InstancedMesh; private flashes: THREE.InstancedMesh; private puffs: THREE.InstancedMesh; private n = 0;
@@ -27,8 +37,18 @@ export class Effects {
     t.d = 0; t.speed = speed; t.on = true; t.q.setFromUnitVectors(Z, t.dir);
   }
   flash(at: THREE.Vector3, dir: THREE.Vector3, size: number, sprite = true) {
-    if (sprite) { let f = this.fs[0]; for (const o of this.fs) if (o.t < f.t) f = o; f.m.compose(at, _q.setFromUnitVectors(Z, _p.copy(dir).normalize()).multiply(_q2.setFromAxisAngle(Z, Math.random() * 6)), _s.setScalar(size)); f.t = 0.045; }
-    this.flashLight.position.copy(at); this.flashLight.intensity = Math.max(this.flashLight.intensity, 26 * size);
+    if (sprite) this.flare(at, dir, size);
+    // Automatic fire is one glow that stays until the gun is quiet, not ten flashes a second.
+    const level = 26 * size * (this.gentle ? 0.35 : 1), chain = this.now - this.shot < HOLD; this.shot = this.now;
+    if (this.hold > 0) { this.hold = HOLD; if (at.distanceToSquared(this.flashLight.position) < 9) this.flashLight.position.copy(at); return; }
+    if (!this.gate.pass(this.now)) return;
+    this.flashLight.position.copy(at); this.eased = chain; if (chain) { this.hold = HOLD; this.steady = level * STEADY; } this.flashLight.intensity = Math.max(this.flashLight.intensity, chain ? this.steady : level);
+  }
+  /** The flame at the muzzle. A gun that keeps firing keeps its flame lit instead of blinking. */
+  private flare(at: THREE.Vector3, dir: THREE.Vector3, size: number) {
+    let f = this.fs[0]; for (const o of this.fs) { if (this.now - o.last < 1.2 && o.at.distanceToSquared(at) < 2) { f = o; break; } if (o.last < f.last) f = o; }
+    const chain = this.now - f.last < 0.3; f.last = this.now; f.at.copy(at); if (f.t <= 0 && !f.gate.pass(this.now)) return;
+    f.m.compose(at, _q.setFromUnitVectors(Z, _p.copy(dir).normalize()).multiply(_q2.setFromAxisAngle(Z, Math.random() * 6)), _s.setScalar(size)); f.t = chain ? 0.13 : 0.045;
   }
   impact(p: Vec3, n: Vec3, surface: 'world' | 'prop' | 'player') {
     const col = surface === 'player' ? 0x9a0a12 : surface === 'prop' ? 0xa8814f : 0x5a5348;
@@ -38,7 +58,7 @@ export class Effects {
     }
   }
   update(dt: number) {
-    let n = 0;
+    let n = 0; this.now += dt;
     for (const t of this.ts) if (t.on) {
       t.d += t.speed * dt; const len = Math.min(3.2, t.max); if (t.d - len > t.max) { t.on = false; continue; }
       const a = Math.max(0, t.d - len), b = Math.min(t.max, t.d); this.tracers.setMatrixAt(n++, _m.compose(_p.copy(t.from).addScaledVector(t.dir, (a + b) / 2), t.q, _s.set(1, 1, Math.max(0.01, b - a))));
@@ -46,7 +66,7 @@ export class Effects {
     this.tracers.count = n; if (n) this.tracers.instanceMatrix.needsUpdate = true;
     n = 0; for (const f of this.fs) if (f.t > 0) { this.flashes.setMatrixAt(n++, f.m); f.t -= dt; }
     this.flashes.count = n; if (n) this.flashes.instanceMatrix.needsUpdate = true;
-    this.flashLight.intensity *= Math.exp(-28 * dt);
+    this.hold -= dt; this.flashLight.intensity = Math.max(this.flashLight.intensity * Math.exp((this.eased && this.hold <= 0 ? -9 : -28) * dt), this.hold > 0 ? this.steady : 0);
     n = 0;
     for (const s of this.ps) {
       if (s.t <= 0) continue; s.t -= dt; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt);

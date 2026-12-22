@@ -68,6 +68,15 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .marker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; opacity: 0; background: linear-gradient(45deg, transparent 47%, #fff 47% 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, #fff 47% 53%, transparent 53%); mask: radial-gradient(circle, transparent 5px, #000 6px); }
 .marker.weak { width: 40px; height: 40px; margin: -20px; background: linear-gradient(45deg, transparent 45%, var(--ember) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--ember) 45% 55%, transparent 55%); mask: radial-gradient(circle, transparent 8px, #000 9px); }
 .hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgb(150 8 14 / .75)); }
+/* Lightning Rod: cold light from the rim, opposite of the red of being hurt. --k runs 0..1 until the strike. */
+.rod { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent calc(58% - 18% * var(--k)), rgb(86 132 255 / calc(.55 + .35 * var(--k)))); }
+.rod svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: scale(calc(1.05 - .05 * var(--k))); opacity: calc(.55 + .45 * var(--k)); will-change: transform, opacity; }
+.rod path { fill: none; stroke-linejoin: bevel; vector-effect: non-scaling-stroke; } .rod .halo { stroke: rgb(96 146 255 / .5); stroke-width: 9px; } .rod .wire { stroke: #f2f6ff; stroke-width: 2.2px; }
+.rod g:last-child, .rod.turn g:first-child { visibility: hidden; } .rod.turn g:last-child { visibility: visible; }
+.rod .call { position: absolute; left: 50%; top: 27%; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; white-space: nowrap; text-align: center; }
+.rod .call b { font-size: 62px; line-height: .95; text-shadow: 0 2px 10px rgb(6 9 26 / .95), 0 0 26px rgb(6 9 26 / .8); }
+.rod .call span { font-size: 26px; text-shadow: 0 1px 6px #000, 0 0 14px rgb(6 9 26 / .9); }
+.rod kbd { display: inline-grid; place-items: center; width: 38px; height: 38px; margin: 0 3px; border-radius: 6px; background: var(--ember); color: var(--ember-ink); font: inherit; font-weight: 700; text-shadow: none; }
 .vitals { position: absolute; left: 28px; bottom: 24px; width: 220px; display: grid; gap: 8px; }
 .hp b { font-size: 52px; line-height: .9; } .hp .track { height: 8px; margin-top: 6px; }
 .low .hp { color: var(--bad); }
@@ -101,12 +110,12 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .settings::backdrop { background: rgb(6 9 26 / .6); }
 .settings h2 { margin: 0 0 14px; font-size: 34px; line-height: 1; font-weight: 700; }
 .settings label { display: grid; grid-template-columns: 1fr auto; gap: 2px 18px; align-items: center; min-height: 44px; cursor: pointer; }
-.settings label b { font-size: 21px; } .settings label span { color: var(--dim); line-height: 1.25; }
+.settings label + label { margin-top: 14px; } .settings label b { font-size: 21px; } .settings label span { color: var(--dim); line-height: 1.25; }
 .settings input { grid-column: 2; grid-row: 1 / span 2; appearance: none; width: 52px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 13px 50%, var(--dim) 9px, transparent 10px) rgb(4 7 22 / .6); cursor: pointer; }
 .settings input:checked { background: radial-gradient(circle at 37px 50%, #04210f 9px, transparent 10px) var(--go); border-color: var(--go); }
 .settings button { margin-top: 20px; width: 100%; }
 .banner { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: var(--bad); color: #240300; font-weight: 700; padding: 8px 16px; border-radius: 6px; }
 .load { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); font-size: 22px; background: var(--night); }
 @media (max-height: 640px) { .help { display: none; } }
-@media (max-width: 760px) { .help { display: none; } .card h1 { font-size: 54px; } .bar { gap: 10px; } .pick button span { display: none; } .roomcode b { font-size: 34px; } }
+@media (max-width: 760px) { .rod .call b { font-size: 44px; } .rod .call span { font-size: 20px; } .help { display: none; } .card h1 { font-size: 54px; } .bar { gap: 10px; } .pick button span { display: none; } .roomcode b { font-size: 34px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

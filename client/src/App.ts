@@ -1,12 +1,14 @@
 // Client composition root: owns the renderer, the frame loop and the wiring between net, world, FPS,
 // physics, audio and UI. MAIN owns this file; features live in their own folders.
 import * as THREE from 'three';
-import type { GameEvent, PlayerSnap, Snapshot, Vec3, WorldInit } from '../../shared/protocol';
+import type { GameEvent, PickupSnap, PlayerSnap, Snapshot, Vec3, WorldInit } from '../../shared/protocol';
 import { REVIVE_RANGE } from '../../shared/protocol';
 import { perk } from '../../shared/characters';
 import { MimicVoice } from './audio/MimicVoice';
 import { MonsterSfx } from './audio/MonsterSfx';
+import { Score } from './audio/Score';
 import { Sfx } from './audio/Sfx';
+import { StormSfx } from './audio/Storm';
 import { VoiceChat } from './audio/VoiceChat';
 import { Avatar } from './entities/Avatar';
 import { CharacterAssets } from './entities/Characters';
@@ -19,6 +21,7 @@ import { Spectate, type SpectateMate } from './fps/Spectate';
 import { Input } from './fps/Input';
 import { Effects } from './fx/Effects';
 import { FeedCut } from './fx/FeedCut';
+import { Lightning } from './fx/Lightning';
 import { LobbyView } from './lobby/LobbyView';
 import { Interp, type Pose } from './net/Interp';
 import type { MonsterPose } from './net/MonsterPose';
@@ -29,8 +32,11 @@ import { h, show } from './ui/dom';
 import { Hud } from './ui/Hud';
 import { Labels } from './ui/Labels';
 import { settings } from './ui/Settings';
+import { Drops } from './world/Drops';
 import { Forest } from './world/Forest';
-import { menuWorld } from './world/terrain';
+import { Sky } from './world/Sky';
+import { CALM, Storm } from './world/Storm';
+import { heightAt, menuWorld } from './world/terrain';
 
 const qa = new URLSearchParams(location.search).has('qa');
 const canvas = document.getElementById('view') as HTMLCanvasElement, ui = document.getElementById('ui')!;
@@ -44,8 +50,9 @@ const pass = new BodycamPass(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
 const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGraded(pass.enabled);
 
+const NOTHING: readonly PickupSnap[] = [];
 const HOSTS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute'] as const;
-const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ['N / B', 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / G', 'dev: die / stage clear']];
+const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ['N / B', 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / G', 'dev: die / stage clear'], [', / .', 'dev: lightning / blackout']];
 
 type Mode = 'menu' | 'lobby' | 'playing';
 let mode: Mode = 'menu', world: WorldInit | null = null, phys: Physics | null = null, dolls: RagdollSystem | null = null, me = 0;
@@ -57,10 +64,13 @@ async function boot() {
   const [assets, hosts, , auth] = await Promise.all([CharacterAssets.load(), MonsterView.load(), initPhysics(), authId()]);
   const sfx = new Sfx(); camera.add(sfx.listener); scene.add(camera);
   const fx = new Effects(scene), labels = new Labels(document.getElementById('labels')!), input = new Input(canvas, qa), spectate = new Spectate(), mates: SpectateMate[] = [], aimAt = new THREE.Vector2(); labels.warp = v => pass.warp(v);
-  const parts = new PartBatch(scene), monsters = new MonsterView(scene, hosts), disguise = new Disguise(scene, assets, parts), growl = new MonsterSfx(sfx), mimic = new MimicVoice(sfx), cut = new FeedCut();
+  const parts = new PartBatch(scene), monsters = new MonsterView(scene, hosts), disguise = new Disguise(scene, assets, parts), growl = new MonsterSfx(sfx), mimic = new MimicVoice(sfx), cut = new FeedCut(), sky = new Sky(scene), storm = new Storm(scene, forest), drops = new Drops(scene), bolt = new Lightning(scene), stormSfx = new StormSfx(sfx), score = new Score(sfx);
+  let found: readonly PickupSnap[] = [];
   /** Corpses and limbs that MonsterView draws; everything else a ragdoll system shows belongs to `parts`. */
   const husks = new Set<THREE.Object3D>(), extras: { pose: MonsterPose; worn: PlayerSnap }[] = [], eye = { pos: new THREE.Vector3(), dir: new THREE.Vector3() }, own = new THREE.Vector3();
-  cut.enabled = settings.feedCut; settings.onChange = v => { cut.enabled = v.feedCut; };
+  // Camera faults are bursts of static, so reduced flashes rule them out as well.
+  const comfort = (v: typeof settings) => { cut.enabled = v.feedCut && !v.softFlash; storm.gentle = bolt.gentle = fx.gentle = v.softFlash; };
+  comfort(settings); settings.onChange = comfort;
   let hud = new Hud(false), nextHost = 0;
 
   const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, link: up => show(banner, !up) });
@@ -83,6 +93,7 @@ async function boot() {
     if (c === 'KeyU') net.send({ type: 'DevAction', kind: 'hit' }); if (c === 'KeyL') net.send({ type: 'DevAction', kind: 'end' });
     if (c === 'KeyN') net.send({ type: 'DevAction', kind: `spawn_${HOSTS[nextHost++ % HOSTS.length]}` }); if (c === 'KeyB') net.send({ type: 'DevAction', kind: 'horde' });
     if (c === 'KeyO') net.send({ type: 'DevAction', kind: 'extra' }); if (c === 'KeyI') net.send({ type: 'DevAction', kind: 'feed_cut' });
+    if (c === 'Comma') net.send({ type: 'DevAction', kind: 'strike' }); if (c === 'Period') net.send({ type: 'DevAction', kind: 'blackout' });
     if (c === 'KeyY') net.send({ type: 'DevAction', kind: 'die' }); if (c === 'KeyG') net.send({ type: 'DevAction', kind: 'stage_clear' });
   };
   input.onButton = b => { if (b === 0 && fps.me?.dead) spectate.next(mates); };
@@ -95,7 +106,7 @@ async function boot() {
   function bindHud(n: Hud) { hud.root.remove(); hud = n; ui.append(n.root); n.resume.onclick = () => { sfx.unlock(); input.lock(); }; }
   function addAvatar(id: number, char: number) { const a = new Avatar(assets, id, char); scene.add(a.holder); parts.adopt(a.holder); avatars.set(id, a); return a; }
   function dropAvatar(id: number) { endDoll(id); const a = avatars.get(id); if (a) { parts.release(a.holder); a.dispose(); avatars.delete(id); } }
-  function clearMonsters() { cut.stop(); monsters.clear(); disguise.clear(); growl.clear(); mimic.clear(); for (const id of voice.haunting) voice.haunt(id, null); }
+  function clearMonsters() { cut.stop(); bolt.clear(); stormSfx.clear(); score.clear(); monsters.clear(); disguise.clear(); growl.clear(); mimic.clear(); for (const id of voice.haunting) voice.haunt(id, null); }
   /** Where a monster's voice comes from, whoever it looks like. */
   const mouth = (id: number) => monsters.anchor(id) ?? disguise.anchor(id);
   function endDoll(id: number) { const r = active.get(id); if (r) { dolls?.remove(r.d); active.delete(id); } const a = avatars.get(id); if (a) a.hidden = false; }
@@ -109,6 +120,7 @@ async function boot() {
     dolls?.dispose(); dolls = new RagdollSystem(phys, scene); // no blood or limbs carried over from the last match
     dolls.onAdd = o => { if (!husks.has(o)) parts.adopt(o); };
     dolls.onGone = o => { if (husks.delete(o)) monsters.release(o); else parts.release(o); };
+    bolt.ground = (x, z) => heightAt(w, x, z);
     world = w; bindHud(new Hud(w.dev_actions, DEV_KEYS)); setMode('lobby'); sendMic();
   }
   function setMode(m: Mode) {
@@ -123,7 +135,7 @@ async function boot() {
 
   function onSnapshot(s: Snapshot) {
     if (!world || !phys) return;
-    interp.push(s, clock()); forest.setProps(s.props, false); phys.setProps(s.props);
+    interp.push(s, clock()); forest.setProps(s.props, false); phys.setProps(s.props); if (s.pickups) found = s.pickups;
     const mine = s.players.find(p => p.id === me); if (!mine) return; if (qaFear !== null) mine.fear = qaFear;
     if (s.phase === 'playing') {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); }
@@ -191,6 +203,10 @@ async function boot() {
       case 'mimic_broadcast': { // every client picks the same phrase, from its own memory of that voice
         const at = mouth(e.monster_id); if (at) mimic.play(voice.bank.pick(e.victim_id, e.clip_seed), at, { pitch: 0.84 + (e.clip_seed % 17) / 100, static: 0.3 + (e.clip_seed % 5) / 10 }); break;
       }
+      case 'lightning': storm.flash(e.p, e.power); bolt.strike(e.p, e.power, e.delay === 0); stormSfx.thunder(e.power, e.delay); break;
+      case 'rod_hum': if (e.target === me) { hud.hum(e.seconds); stormSfx.hum(e.seconds); } break;
+      case 'blackout': hud.blackout(e.on); sfx.play(e.on ? 'blackout' : 'power'); break;
+      case 'pickup': hud.pickup(e.item, e.by === me ? null : nameOf(e.by)); sfx.play('ammo', e.by === me ? null : avatars.get(e.by)?.holder.position.clone() ?? null); break;
       case 'feed_cut': if (e.target === me && fps.alive) { cut.start(e.source, e.seconds); if (cut.active) sfx.play('signal'); } break;
     }
   }
@@ -243,12 +259,15 @@ async function boot() {
       sfx.fear(fps.me!.dead ? 0 : fps.me!.fear, dt);
       const weapon = world.weapons[fps.me!.weapon - 1];
       hud.update(dt, fps.me!, s.players.filter(p => p.id !== me), { ads: fps.ads, spread: weapon.spread * (1 - fps.ads * 0.7), mic: voice.mic, level: voice.level, canRevive: fps.alive ? revive : null, mag: fps.me!.ammo[0], rollCd: fps.rollCd, rollMult: world.characters[fps.me!.char_id].roll_cooldown, aim: pass.warp(aimAt.copy(fps.aim)), cams: mates.length, watching: fps.me!.dead && spectate.watching ? nameOf(spectate.watching) : '', survival: s.mode === 'survival' });
+      if (!hud.humming) stormSfx.hum(0);
+      stormSfx.update(s.env, dt); score.update(s.env.tension, dt); bolt.update(dt);
       show(hud.resume, !input.locked);
     }
     forest.lobbyKey.intensity = mode === 'playing' ? 0 : 1.1;
     if (qaCam) aimQaCamera(qaCam);
-    labels.keep(seen); voice.update(dt, mode !== 'menu'); forest.update(dt, camera.position); fx.update(dt);
-    const my = mode === 'playing' ? fps.me : null; cine.fear = my && !my.dead ? my.fear : 0; cine.lens = my?.lens ?? 0; cine.flash = Math.min(1, fx.flashLight.intensity / 26); cine.seconds = s?.match.elapsed ?? 0; cine.cam = my ? (spectate.watching || me) : 0; cine.hurt = my ? hud.blood : 0;
+    labels.keep(seen); voice.update(dt, mode !== 'menu');
+    const env = mode === 'playing' && s ? s.env : CALM; forest.setBlackout(env.blackout); forest.update(dt, camera.position); sky.update(env, camera.position, dt); storm.update(env, camera.position, dt); drops.sync(mode === 'playing' ? found : NOTHING, dt); fx.update(dt);
+    const my = mode === 'playing' ? fps.me : null; cine.fear = my && !my.dead ? my.fear : 0; cine.lens = my?.lens ?? 0; cine.flash = Math.min(1, Math.max(fx.flashLight.intensity / 26, storm.light)); cine.seconds = s?.match.elapsed ?? 0; cine.cam = my ? (spectate.watching || me) : 0; cine.hurt = my ? hud.blood : 0;
     // The recorder says whose picture this is, for anyone quick enough to read it.
     cine.cut = cut.amount; if (cut.active) cine.cam = 10 + cut.source % 90;
     parts.update();
@@ -318,7 +337,7 @@ async function boot() {
   fps.vm.setCharacter(0); pass.warm(fps.vm.scene, fps.vm.camera); pass.warm(scene, camera);
 
   if (qa) Object.assign(window, { __game: {
-    get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, disguise, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, net, THREE,
+    get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, disguise, storm, sky, drops, bolt, stormSfx, score, fx, hud: () => hud, settings, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, net, THREE,
   } });
 }
 export const start = () => boot().catch(e => { console.error(e); loading.textContent = 'Could not start. This game needs WebGL 2. Reload to try again.'; if (!loading.isConnected) ui.append(loading); });

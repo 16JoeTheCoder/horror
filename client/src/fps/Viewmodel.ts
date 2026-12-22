@@ -6,7 +6,7 @@ import type { CharacterAnimController } from '../entities/CharacterAnimControlle
 import { CHOP_JOINTS } from '../entities/CharacterAnimController';
 import { STANCES, type CharacterAssets } from '../entities/Characters';
 import { PartBatch } from '../entities/PartBatch';
-import { flashGeo } from '../fx/Effects';
+import { FlashGate, flashGeo } from '../fx/Effects';
 
 const ARM = /^(upperArm|forearm|hand)_[lr]$/;
 // Weapon grip position in camera space, hip and aimed. ADS y is derived from the sight height.
@@ -27,7 +27,7 @@ export class Viewmodel {
   /** Damped springs: sideways, up, and roll about the barrel. They move the gun, never where it points. */
   /** Magazine check: x, y, z in metres, then pitch, yaw, roll. */
   private readonly magPose = [-0.04, 0.10, -0.05, 0.35, 0.8, 0];
-  private pos = [0, 0, 0]; private vel = [0, 0, 0]; private check = 0; private kick = 0; private flash: THREE.Mesh; private flashT = 0;
+  private pos = [0, 0, 0]; private vel = [0, 0, 0]; private check = 0; private kick = 0; private flash: THREE.Mesh; private flashT = 0; private gate = new FlashGate(); private clock = 0; private shot = -9;
   private key = new THREE.DirectionalLight(0xffb27a, 1.2); private hemi = new THREE.HemisphereLight(0x8b98f0, 0x2a2233, 1.25); private torch = new THREE.PointLight(0xfff0d0, 0, 3, 1.5);
   private reloading = false; private jammed = false; private t = 0; private sleeve: THREE.Object3D[] = [];
   private batch = new PartBatch(this.scene);
@@ -74,7 +74,8 @@ export class Viewmodel {
 
   fire(slot: number) {
     if (slot === 3) { this.ctrl.melee(); return; }
-    this.ctrl.fire(); this.kick = 1; this.flashT = 0.045;
+    this.ctrl.fire(); this.kick = 1; const chain = this.clock - this.shot < 0.3; this.shot = this.clock;
+    if (this.flashT <= 0 && !this.gate.pass(this.clock)) return; this.flashT = chain ? 0.13 : 0.045; // full auto is one flame that dances, not ten that blink
     const m = this.weapons[slot - 1].getObjectByName('muzzleSocket'); if (m) { m.add(this.flash); this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar(slot === 1 ? 0.8 : 0.28); }
   }
   /** Pushes the springs: aim movement in radians, sideways and landing speed in m/s. */
@@ -118,7 +119,7 @@ export class Viewmodel {
       z + this.kick * (s.slot === 1 ? 0.035 : 0.022) + m * this.magPose[2]);
     this.holder.rotation.set(-this.raise * 0.7 + this.kick * -0.035 * calm + m * this.magPose[3] + tap * 0.03, Math.PI + m * this.magPose[4], s.roll * s.rollDir * 0.35 + cl(this.pos[2], -0.22, 0.22) * calm + m * this.magPose[5]);
     this.camera.fov = 52 - ads * 12;
-    if (this.flashT > 0 && (this.flashT -= dt) <= 0) this.flash.visible = false;
+    this.clock += dt; if (this.flashT > 0 && (this.flashT -= dt) <= 0) this.flash.visible = false;
     this.batch.update();
     // Borrow the world's light: warm near the fire, brighter with the torch or a muzzle flash.
     this.key.intensity = 0.25 + s.fire * 2.4; this.key.position.set(0.4, 0.8, 0.6); this.torch.intensity = (s.light ? 0.7 : 0) + s.flash * 0.12;
