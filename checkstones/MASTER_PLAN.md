@@ -47,7 +47,7 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 **Physics quirks to respect.** Players use gravity 18, server props 9.81, client ragdolls 14: deliberate, do not unify. The terrain diagonal must match Parry's. `SNAG_LIFT` exists because the character controller catches on triangle edges. Knockback is velocity plus `stagger`, never a synced ragdoll.
 
 ### Two corrections to the original roadmap
-1. **The Camp Mule moves before the chapters** (was CS09, now CS07). Both chapters end by escaping in it.
+1. **The Camp Mule moves before the chapters** (was CS09, now CS07 part 1). Both chapters end by escaping in it.
 2. **Found footage replays snapshots, it does not record video.** Every client already receives the same 30 Hz snapshots, so twelve seconds of them re-render from any angle on the lobby CRT, in sync for everyone, with no upload. `MediaRecorder` is only used when a player saves a clip.
 
 ## 2. Rules for every checkstone
@@ -56,17 +56,17 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 
 **Order.** (1) MAIN writes the server side and the frozen interfaces and commits. (2) Both workers run in parallel. (3) MAIN wires `App.ts`, extends the gate, looks at every screenshot. (4) Checkstone file, `LATEST.md`, commit.
 
-**Gate.** `scripts/verify_checkstone.sh CSXX` on the RTX machine, where `REQUIRE_GPU=1` is automatic. Always asserted: zero warnings, zero console errors, no NaN, RSS under 256 MB, p99 under 16 ms, 60 fps at 1280 x 720. The criteria below are added on top.
+**Gate.** `scripts/verify_checkstone.sh CSXX` on the RTX machine, where `REQUIRE_GPU=1` is automatic. Always asserted: zero warnings, zero console errors, no NaN, RSS under 256 MB, p99 under 8 ms, 60 fps at 1280 x 720. The criteria below are added on top.
 - **Red first.** For each new check, switch the feature off once and record that the check fails. A check that cannot fail is deleted.
 - **Drive real input, assert server state.** Then open the PNG and describe it in the checkstone.
-- **Client budget with 5 players and 35 monsters:** 350 draw calls, 600 k triangles, 800 calls on fire-shadow frames. An RTX 3060 proves nothing about a friend's laptop, so from CS03 also hold 30 fps under a 4x CPU throttle.
+- **Client budget with 5 players and 35 monsters:** 120 draw calls, 600 k triangles. An RTX 3060 proves nothing about a friend's laptop, so from CS03 also hold 30 fps under a 4x CPU throttle.
 
 **Changing the wire.** Both files in one commit, drift test green, noted in the checkstone, never while workers run.
 
 ---
 
 ## 2b. Scarify amendment (owner, 2026-12-22)
-Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; CS05 stays as it was. Amendment 2 (CS07 to CS11) is folded in once CS06 is committed.
+Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; CS05 stays as it was. Amendment 2 (CS07 to CS11) is folded into section 2c.
 
 **Guardrails for every Scarify item.** 90% of it runs on the client and starts from a tiny server cue. p99 under 8.0 ms, under 256 MB, under 120 draw calls, 60 FPS at 720p with `REQUIRE_GPU=1`, no console errors. These limits replace looser ones below. No 2D jumpscare pictures. Lights and shaders exist from load.
 **Photosensitivity.** The torch strobe (3 to 6 Hz), the grab strobe and lens static obey the Reduced flashes setting: one slow dim instead.
@@ -77,9 +77,115 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 | Darkness, torch, chest-cam grade, diegetic HUD, arcs on the pipe, left arm pose | CS06 part 2 |
 | Scare tokens, silence pockets, whispers, phantom steps, Dead Air behind the neck | CS06 part 2 |
 | Stalkers peek and freeze, The Extra's locked head, canopy perches in camp and Camp Endless | CS06 part 2 |
-| Tree-line Yoink, base death-grab, Shrieker and Lurker signatures | CS07 |
-| Mimic, Extra and boss signatures, Pinefall perches, window and door peeks | CS08 |
-| Ceiling perches in Site-09 | CS09 |
+| Tree-line Yoink, live grab, Shrieker and Lurker signatures | CS07 part 1 |
+| Perches in the woods and caves of Oakhaven | CS07 part 2 |
+| Perches in vents, pipes and on the lift | CS08 |
+| Mimic, Extra and boss signatures, eyes at doors and windows | CS09 |
+
+## 2c. World overhaul and grounded horror (owner, 2026-12-22)
+Full texts: `WORLD_OVERHAUL.md` and amendment 2 in `SCARIFY_AMENDMENT.md`. The owner invited improvements; every place where this plan goes further or does it differently is marked **Changed** with the reason. Strictly additive: rigs, bodycam, textures and the `WorldInit` flow stay.
+
+**The new order.** The maps moved forward, so the systems they need come first, as their own part and pull request.
+
+| Checkstone | What |
+|---|---|
+| CS07 part 1 | Big-map engine (zones, two-level paths, waking), Camp Mule, live grab, Yoink, traps, PA, hand crank |
+| CS07 part 2 | Map 1, Oakhaven: The Sunken Parish |
+| CS08 part 1 | Minecarts, collapses, lift, CCTV, lockers, flares, drums, toss |
+| CS08 part 2 | Map 2, Blackwater Dam and the Hollow Mine |
+| CS08.5 | Map 3, Gallows Hill: Camp Endless in three rings |
+| CS09 | The two bosses, their grabs, both chapters from menu to credits |
+| CS10, CS11 | As before, with toss, attachments in crypts, and blame stamps |
+
+`MapId` values stay `pinefall`, `site09` and `endless`, so nothing on the wire or in a save changes meaning. Only names, size and contents do. The cabin and shed of CS05 become the first two houses of Oakhaven.
+
+### Rules for every scare and every joke
+- **Physical or not at all.** Something in the world did it, everyone nearby could have seen it, and it can be shot, shut out or outrun. No client-only figures. The quiet cues of CS06 part 2 are sounds and stay.
+- **Clumsiness has a cause the player can name.** Reloading while sprinting drops the magazine. Running backwards trips on corpses, limbs and crates, never on nothing. No dice.
+- **A breach has three beats:** the handle is tried, the door is rattled, then it is broken. Lights die one after another, 0.4 s apart, towards you, before something big arrives.
+- **Every loud toy is a decision.** Bell, PA, crank, cart and lift each buy something and tell everything where you are.
+
+### Budgets, and how a map five times larger keeps them
+| | Worst frame | Rule |
+|---|---|---|
+| Static world | 25 calls | Merged by material and by zone, so whole zones are culled |
+| Its shadows | 12 | Only the zone you stand in casts |
+| Clutter, 350 to 500 props | 14 | One instanced draw per kind |
+| Shafts, water, motion, bats | 6 | One material each |
+| Players, monsters, weapon, effects | 45 | Measured in CS05: 42 |
+| CCTV | 14 | One screen per frame, static world and monsters only, no shadows |
+| **Total** | **116** | The gate is 120 |
+
+- **Triangles** under 600 k in view. **Download:** the four kits together under 2.5 MB.
+- **Server:** p99 under 8.0 ms with five players spread over five zones and 35 monsters, under 256 MB for all rooms.
+- **`WorldInit`** under 250 KB. Heights go out on a 2 m grid.
+- **Lights:** the pool of 2 stays. A lamp beyond it is an emissive bulb with a shaft. Candles glow through vertex colour.
+
+### Changed: paths on two levels, not one grid of 2 m
+Doors are 1.1 m wide, crypt corridors 3.5 m and the squeeze 0.8 m. A grid of 2 m cannot hold any of them: monsters would walk through frames or never find the door. So:
+- **Coarse, 2 m, 140 x 140,** for anything farther than 28 m from its prey.
+- **Fine, 1 m, a 64 x 64 window around each player,** for the last stretch, doors, traps and forts. One flood of it costs a third of a camp flood.
+- A coarse cell is open only if its fine cells connect. Both together stay under 2.5 MB per room.
+- **Waking:** a monster farther than 75 m from everybody thinks once a second and does not move, unless a noise reaches it.
+- **Accept:** from 500 random places per seed a monster reaches its prey, through every door, trench, crypt and cave.
+
+### Changed: nothing is stacked for monsters
+The ground is one height field and a cell has one floor. Crypt, caves, turbine hall and mine are therefore **carved into the ground beside the building above them**, reached by ramps, and roofed with solid slabs. Lofts and catwalks are for players only. They are not a safe camping spot: wind and knock-back on the catwalk, a perch above every loft, and a Brute that shakes the posts.
+
+### Zones
+`WorldInit.zones: { key, kind, p, half, yaw, mask, wet }[]`, up to 24. `kind` is one of forest, village, chapel, crypt, trench, cave, waterfall, dam, turbine, mine.
+- **Client:** fog, grade, echo and ambience blend over 1.5 s between zones.
+- **Server:** `mask` swallows a share of every noise made there, as thunder already does. The waterfall hides gunfire; the turbine hides footsteps, theirs as well.
+
+### Shared toys
+| Toy | Checkstone | Rule |
+|---|---|---|
+| Bear trap | CS07 | 2.5 s root and 20 damage for anybody, monsters too. F re-arms and picks up. Shooting it springs it |
+| PA desk | CS07 | Hold F: your live voice leaves the outdoor speakers, and each speaker is a noise. A decoy that also feeds the Mimic |
+| Hand crank | CS07 | The torch drains in 4 minutes. Cranking for 3 s fills a quarter and is heard 12 m away. Never empty in the beam of a friend |
+| Two-handed cores | CS07 | Fuse and fuel cores need both hands: no gun, 70% speed. A hit makes you drop it. Fuel burns where it breaks |
+| Lockers | CS08 | You look through slats. A loud microphone or a torch inside gets the door torn off |
+| Red flares, toss | CS08 | Tap throws flare, magazine or medkit to a friend. A flare burns 40 s, blinds Lurkers, draws Shriekers |
+| Oil drums | CS08 | Shot twice or burnt once: a blast that throws people, monsters and carts |
+
+### Gate, for each of the three maps
+`REQUIRE_GPU=1 scripts/verify_checkstone.sh` passes, with two additions:
+- **`scripts/verify/tour.mjs`:** visits every landmark in the map's `tour` list in the live game. Per stop: a picture, draw calls under 120, brightness inside and outside the beam within limits, at least 15% of the picture different from every other stop. MAIN looks at every picture.
+- **Reachability on 20 seeds:** every goal, item and exit can be reached from spawn, before and after every change to the map, in any order players can cause.
+
+## 2d. Owner playtest feedback: weapons, viewmodel, vitals, tone (2026-12-22)
+
+Reworded from the owner's notes after playing the demo. A, C and D land in CS06 part 2; B lands in CS07 part 1 so the weapons are right before the maps grow; new attachments stay in CS10.
+
+### A. Viewmodel and hand placement
+- **Problem:** Hand and arm placement reads wrong in motion and melee. Strafing left tucks the left shoulder forward; the melee swing sends the right hand forward.
+- **Fix:** Correct the player arm and shoulder holds for every stance and transition. The support hand stays on the handguard or pipe, the lead shoulder must not roll forward while strafing, and melee leads with the correct arm and a natural arc. Match the chest-cam viewmodel to the body.
+- **Accept:** Screenshot sweep over idle, walk, strafe left/right, aim, fire, reload and melee: no shoulder collapse or crossed-hand pose; both hands stay attached to the weapon; melee swing reads correctly.
+
+### B. Weapon detail, iron sights and attachment-ready mounts
+- **Problem:** Weapons are very low-poly and featureless. Aiming down sights is a flat rectangle instead of a usable sight picture.
+- **Fix:** Rebuild the rifle, pistol and pipe with real detail: receiver, barrel, stock, grip, magazine, trigger guard, charging handle, fasteners, seams, wear and material breakup.
+- **Iron sights:** Model real front and rear sights. ADS aligns the eye through the rear aperture or notch and front post, with the correct narrowed FOV and sight picture, not an overlay rectangle.
+- **Attachments later:** Export mount sockets on the base weapons for optic, muzzle, magazine and flashlight so CS10 attachments attach without another remodel.
+- **Ownership seam:** Weapons move to Worker A's `tools/sculta/weapons/**` and `client/public/assets/weapons/**`; the read-only character rig keeps its arm and grip sockets.
+- **Accept:** Close-up screenshots show detailed weapons; an ADS frame shows the front sight aligned through the rear sight with no flat rectangle; socket manifest exists; draw-call and triangle budgets still hold.
+
+### C. Gunshot audio
+- **Problem:** Gunshots sound thin and unrealistic.
+- **Fix:** Rebuild the gunshot mix: louder, sharper transient crack, low-end body, mechanical action, and an environment tail that differs indoors and outdoors. Keep voice and nearby monster tells audible.
+- **Accept:** An offline render measures at least 6 dB more peak than the old gunshot with a stronger low-end tail; voice and nearby tells still pass through in the gameplay mix.
+
+### D. Heartbeat and merged vitals monitor
+- **Problem:** The heartbeat is too loud, there is no real heartbeat monitor, and vitals are split.
+- **Fix:** Reduce and rework the heartbeat audio so it sits under the mix and follows real fear, exertion and damage. Add a live BPM/pulse readout and merge it with health into one compact bodycam-style vitals display.
+- **Rule:** No stamina bar anywhere.
+- **Accept:** One merged heartbeat and health readout; BPM reacts to fear, exertion and damage; heartbeat audio no longer dominates; no stamina UI exists.
+
+### E. Horror direction: where is it?
+- **Intent:** The game is genuinely scary. Lean into the eerie uncertainty of not knowing where the monster is: sound, darkness, stalking, occlusion and environmental tells should keep the player asking where it is. Every scare must be something physically present in the world, never a cheap scripted trick.
+- **Rule:** Uncertainty is the horror. The player should be scanning the treeline, not waiting for a pop-up.
+
+---
 
 ## 3. Checkstones
 
@@ -200,8 +306,8 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 | Owner | Scope and files |
 |---|---|
 | MAIN | `dread.rs` (new, owned by the director): scare tokens, silence pockets, cues. `extra.rs`, `enemies.rs`: peeking stalkers, perches. `maps/*`: `perches`. App wiring |
-| Worker A | `world/{Forest,Sky,Storm}.ts`: darkness, fog, torch hotspot. `world/Perches.ts` (new): bark dust. `entities/{Monsters,MonsterAnim,Disguise}.ts`: peek and perch poses, locked head |
-| Worker B | `fps/{BodycamPass,Viewmodel}.ts`: grade, grain, bloom, left elbow. `fx/PipeArcs.ts`, `audio/Dread.ts` (new). `ui/{Hud,styles}`: keys behind H, quiet metadata |
+| Worker A | `world/{Forest,Sky,Storm}.ts`: darkness, fog, torch hotspot. `world/Perches.ts` (new): bark dust. `entities/{Monsters,MonsterAnim,Disguise}.ts`: peek and perch poses, locked head. `entities/{Avatar,CharacterAnimController}.ts`: strafe shoulder hold and melee lead-hand fixes |
+| Worker B | `fps/{BodycamPass,Viewmodel}.ts`: grade, grain, bloom, left elbow, chest-cam arm match, ADS hand alignment. `fx/PipeArcs.ts` (new), `audio/Dread.ts` (new): heartbeat mix, `audio/Sfx.ts`: gunshot rebuild. `ui/{Hud,styles}`: keys behind H, quiet metadata, merged heartbeat-health vitals |
 
 **Freeze**
 - Cues are events: `scare { target, what: 'twig' | 'breath' | 'knock' | 'whisper' | 'steps', side }`, `silence { target, seconds }`, `perch_drop { id, p }`. The server decides when and for whom; the client decides how it sounds.
@@ -210,6 +316,8 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 - A whisper sits 0.4 m behind one ear and stops at once when the player turns more than 90 degrees towards it. Borrowed voice stays in memory and respects the clip audio switch.
 - The Extra looks at the nearest player whatever way it walks.
 - Darkness never hides what the torch points at: faces, weapons and monsters read inside the beam.
+- **Viewmodel:** strafing left or right never tucks the lead shoulder forward; the support hand stays on the handguard or pipe; melee leads with the correct arm.
+- **Vitals:** heartbeat and health are one compact monitor with live BPM. There is no stamina bar. The heartbeat sits under the mix.
 
 **Accept**
 - 200 simulated hours: no scare inside its cooldown, none below fear 0.45, every pocket ends in one cue, and a dropper always gives its tell first.
@@ -218,67 +326,135 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 - Lightning gives a 120 ms backlit silhouette. Reduced flashes removes strobe, silhouette and static.
 - An offline render of a whisper measures at least 6 dB between the ears and ends within 30 ms of the turn.
 - 60 FPS, under 120 draw calls and p99 under 8.0 ms with storm, horde and 80 structures.
+- Screenshot sweep over idle, walk, strafe left/right, aim, fire, reload and melee shows no shoulder collapse or crossed-hand pose; both hands stay on the weapon; melee leads correctly.
+- The merged heartbeat-health readout reacts to fear, exertion and damage; no stamina UI exists. Heartbeat audio is at least 6 dB below the gunshot and does not mask voice or nearby tells.
+- The gunshot measures at least 6 dB louder at peak than the old clip and has a stronger low-end tail; indoors and outdoors tails differ.
 
-### CS07 Camp Mule, Yoink and the death-grab
-**Scarify, added to the cart below.** MAIN: `grab.rs` (new) on `carry.rs`. Worker A: `entities/Grab.ts` (new), grab sockets and poses. Worker B: `fps/GrabView.ts` (new), grab audio, doppler on the voice.
-- **Yoink:** a Stalker or Brute takes an isolated player and runs backward into the woods at 12 to 14 m/s while their voice fades. Teammates have 6 s to shoot it and force the drop. It never ends inside a solid or beyond the cliff.
-- **Death-grab:** a lethal hit locks the bodycam to the monster's socket, then ragdoll, corpse camera, Dead Air. Shrieker: the head is spun into the jaw. Lurker: a pale hand over the lens, opening on the jaw.
-- **Accept:** the victim always ends in exactly one of saved, downed or dead; a disconnect during a grab leaves nobody stuck; both grabs hold 60 FPS.
-
+### CS07 part 1: Big-map engine, Camp Mule, grabs, traps
 | Owner | Scope and files |
 |---|---|
-| MAIN | `vehicle.rs` (new) on Rapier's `DynamicRayCastVehicleController`: seats, crash, eject, horn, repair |
-| Worker A | `tools/sculta/vehicles/mule`, `entities/Mule.ts` (new): wheels, wobble, seated poses |
-| Worker B | `fps/VehicleView.ts` (new), engine, horn and rattle in `audio/`, seat prompts |
+| MAIN | `nav.rs` (two levels), `zones.rs`, `grab.rs`, `vehicle.rs`, `toys.rs`, `trip.rs` (all new); `enemies.rs`: waking, trying doors, cascade |
+| Worker A | `tools/sculta/kits/{village_timber,stone_chapel_crypt,trench_cave_rock}`, `world/{Kit,Zones,Motion}.ts` (new): merging by zone, instanced clutter, swaying things in the vertex shader. `tools/sculta/vehicles/mule`, `entities/{Mule,Grab}.ts`. `tools/sculta/weapons/{ar_rust,pistol_silenced,melee_pipe}` + `client/public/assets/weapons/**` (new): detailed weapon models, iron sights and attachment sockets |
+| Worker B | `fps/{GrabView,VehicleView,Hands}.ts` (new), `audio/{Zones,Speakers,Engine}.ts` (new), torch battery and crank, mag drop, stumble. `fps/Viewmodel.ts`: iron-sight ADS alignment and sight picture |
 
 **Freeze**
-- The cart is server-only physics and interpolated for everyone, the driver included. **Not predicted.** The driver sees steering at once on the wheel model; the body follows about 100 ms later.
-- Seated players are `held` at `seats[i]`. They may look and fire; seat 0 drives.
-- `eject` is one velocity plus a short client ragdoll.
+- **Camp Mule:** `DynamicRayCastVehicleController`, server only, interpolated for everyone, the driver included. The driver sees the wheel turn at once; the body follows about 100 ms later. Seat 0 drives, the others may fire.
+- **Live grab, 0.9 s.** A hit that would down you lifts you instead. You hang from the monster's socket with an open microphone and can fire from the hip, aimed only roughly. If friends or you deal 60 damage in that time it drops you as a ragdoll with 15 health. If not, you go down as before. **Changed:** it replaces the 1.4 s grab of amendment 1, because a grab nobody can stop is a cutscene. At most one per player per 60 s; other hits down you the old way.
+- **Signatures:** Shrieker spins your head into the jaw. Lurker lays a pale hand over the lens and opens it.
+- **Yoink:** a Lurker or Brute takes a player who is 22 m from everybody and runs for the trees at 12 m/s, voice fading. Six seconds to shoot it. It always ends in the open, inside the cliff.
+- `trip`: running backwards at sprint speed onto a corpse, limb or crate: 1.1 s on the ground. The server knows every crate; corpses and limbs count where the server last saw them fall.
+- Mag drop: starting a reload while sprinting throws the half-full magazine to the ground. It lies there for 30 s and can be picked up.
+- **Weapons v2:** the rifle, pistol and pipe are rebuilt with detail; ADS aligns real front and rear iron sights with a narrowed FOV, never a flat rectangle. Sockets exist for optic, muzzle, magazine and flashlight; attachment gameplay stays in CS10.
 
 **Accept**
-- Five bots drive the camp loop for 60 s: never NaN, never under the terrain, upright or recovered within 5 s.
-- A head-on crash above `CART_EJECT_DV` ejects every passenger at 14 m/s or less; a slow bump ejects nobody.
-- Honking pulls every monster within 60 m.
-- With 100 ms added latency the driver finishes a slalom. Playtested; if it feels bad, cut speed before adding prediction.
+- Whoever is grabbed ends as exactly one of saved, downed or dead, also when either side disconnects, dies or the stage ends in the middle.
+- 1,000 random grabs: never through a wall, never outside the map.
+- Five bots drive for 60 s: never NaN, never under the ground, upright or recovered within 5 s. A head-on crash ejects at 14 m/s or less.
+- With 100 ms of added latency a person finishes a slalom.
+- A flat 280 m test map with 35 monsters and five players in five corners: p99 under 8.0 ms.
+- Close-up pictures show the weapon detail; the ADS frame shows the front post through the rear sight with no flat rectangle; socket manifest lists optic, muzzle, magazine and flashlight; draw-call and triangle budgets hold.
 
-### CS08 Chapter 1: Pinefall Quarantine
-**Scarify, added:** Mimic and Extra grab (a teammate's warped face and a glitched clip), boss slam-lift into the mud, perches in the pines, eyes at a door crack or window once in twelve chances (MAIN decides, Worker A draws, Worker B sounds).
+### CS07 part 2: Oakhaven, The Sunken Parish
+280 x 280 m. The clearing with the campfire is where it begins; roads of mud lead out of it, and from every ridge you can see the next place.
 
 | Owner | Scope and files |
 |---|---|
-| MAIN | `story.rs`, `maps/pinefall.rs` (new): stage machine, fuses, holds, Matriarch phases, checkpoints |
-| Worker A | `world/Pinefall.ts` (new), `tools/sculta/world/{ranger_tower,generator_shed,radio_bunker,pier}`, `monsters/matriarch` |
-| Worker B | `ui/{Objective,Radio}.ts` (new), generator, tannoy and boss audio, indoor reverb |
+| MAIN | `story.rs` (new), `maps/pinefall.rs`: stages, sluice, bell, tunnels, `tour`. Notes and the bible |
+| Worker A | `world/{Oakhaven,Water,Shafts,Bats}.ts` (new): the five zones from the kits, stained glass, the falls |
+| Worker B | `ui/{Objective,Radio}.ts`, `audio/Oakhaven.ts` (new): bell, falls, trench rattle, echo per zone; rain and breath on the lens |
+
+**Places**
+- **Drowned Village,** six houses, each with one thing only it has: Butcher's Shed (hooks that swing when something passed), Clinic (medkits), PA Shack (desk and speakers), Boathouse (knee-deep water, every step heard), Taxidermist's Barn (loft; one of the animals is not stuffed: it is a perch), Parson's House (cellar tunnel to the chapel).
+- **Quarantine Trenches:** zigzag with timber walls, duckboards that splash, tin dugouts, wire that slows, sheets of metal that rattle when anything touches them. **They warn you as well as them.**
+- **Chapel and Ossuary:** pews, broken glass, the bell, the ramp down to bone-lined corridors. A fuse core at the end, better loot behind it.
+- **Karst Caves:** perches between stalactites, a squeeze only crouched players pass, the waterfall chamber where nobody hears anything.
+- **Causeway:** the way out, under water until the sluice is turned.
+
+**The bell.** Everything on the map hears it. Shriekers come. **Changed:** it also drives Lurkers off for 20 s and deafens Mimics, because in this story the Echo fears what is louder than itself. So ringing is sometimes right. The glass falls once.
+
+**Stages:** arrive, find the parish radio, carry two fuse cores (crypt and boathouse) to the pump house, hold while the pumps start, turn the sluice, cross. The water falls over 20 s, the causeway rises out of it, the footbridge breaks behind you. The Matriarch waits on the causeway from CS09 on; until then three Brutes do.
+
+**Accept**
+- Bots finish all stages for squads of 2 and 5. Wiping in every stage restarts it. A carrier who leaves drops the core where it can be reached.
+- Water height is one number from the server; wading speed and splash follow it. Nobody is ever left on a side without an exit.
+- The bell wakes every Shrieker, and turns every Lurker within 60 m.
+- Tour: 12 stops. A human squad needs 20 to 30 minutes. That needs people.
+
+### CS08 part 1: Carts, collapses, lift, screens
+| Owner | Scope and files |
+|---|---|
+| MAIN | `rails.rs`, `collapse.rs`, `lift.rs`, `throw.rs` (all new), `toys.rs`: lockers, drums, flares |
+| Worker A | `tools/sculta/kits/concrete_dam_mine`, `world/{Rails,Lift,Rockfall}.ts`, `entities/Locker.ts` (new) |
+| Worker B | `fx/{Cctv,Flare,Blast}.ts` (new), `audio/Dam.ts` (new), `fps/Throw.ts` (new), slat view |
 
 **Freeze**
-- `Story::tick` reads stages only from `game_design.json`. A stage has a goal, a timer, an intensity for the director and a checkpoint.
+- **Minecart:** one number on a rail and its speed. Pushing adds to it, slopes too. Above 4 m/s it knocks down whoever stands in the way, friends included.
+- **Collapse:** three timber supports hold a tunnel. The last one brings it down for good: 1.2 s of dust and cracking, then rock. **Changed:** every tunnel that can be sealed has a second way out, so a sealed friend has a long walk and not a dead game.
+- **Lift: the cage stands still and the shaft moves past it.** Moving floors and prediction do not mix, and nobody inside can tell. 35 s, loud, with perches on the roof grate.
+- **CCTV:** two targets of 256 x 144, one redrawn per turn, 6 times a second each, only with somebody within 12 m. They show the turbine floor and the mine mouth as they are now.
+- **Flares** use the fixed pool of 3 lights planned in CS10.
+
+**Accept**
+- Every order of sealing tunnels, on 20 seeds: all goals reachable, nobody enclosed.
+- A cart never leaves its rail and never pushes a player into rock.
+- The lift with 100 ms of latency: no snap, no correction.
+- Screens on: at most 14 more draw calls and 1 ms more GPU time. Out of range: none.
+- A silent player in a locker is passed by; a loud one or a lit one is not.
+
+### CS08 part 2: Blackwater Dam and the Hollow Mine
+280 x 280 m. Teal belongs to this chapter only.
+
+| Owner | Scope and files |
+|---|---|
+| MAIN | `maps/site09.rs` (new), `story.rs`: breaker, lockers, mine, lift, spillway |
+| Worker A | `world/Blackwater.ts` (new) from the concrete kit, canyon, grates, emergency lights |
+| Worker B | `ui/Keypad.ts` (new), turbine, dead silence, alarms, wind on the crest |
+
+**Places:** Ridge Worker Town (four houses, yard), Morgue Chapel (lockers that knock, plastic curtains), Dam Crest (grates over the canyon, lamps you can shoot out, knock-back that kills), Security Room (screens and PA desk), Turbine Hall, Hollow Mine, Spillway.
+
+**The breaker.** The turbines are so loud that nobody hears a step, theirs or yours. Throwing the breaker opens the mine and stops them: 3 s of nothing at all, then turning red lights. Whatever was walking behind you is now audible. Reduced flashes makes the red lights glow instead of turn.
+
+**Stages:** find a keycard, read the code in the morgue, cross the crest, throw the breaker while somebody watches the screens, go through the mine with a fuel core, ride the lift, open the blast door, drive.
+
+**Accept:** as Oakhaven, and: falling from the crest is one death and never a stuck body; no monster walks on a grate; after the breaker the hall is at least 20 dB quieter in an offline render. Tour: 12 stops, one of them the live screen.
+
+### CS08.5 Gallows Hill, the three rings
+180 x 180 m. Camp Endless moves up a hill. Building, waves, scrap and fire from CS06 stay.
+
+| Owner | Scope and files |
+|---|---|
+| MAIN | `maps/endless.rs`, `survival.rs`: rings, gates, decay by night |
+| Worker A | `world/{Endless,Gallows}.ts`: trenches, graveyard, two farmhouses, chapel yard, bell tower that grows with the fire |
+| Worker B | `ui/Survival.ts`, `audio/Gallows.ts` (new) |
+
+**Freeze**
+- **Outer ring:** trenches and two bridges. **Middle:** graveyard, two farmhouses with an upper floor and windows to board. **Inner:** chapel yard, fire, bell tower.
+- **Crypts:** two gates at the foot of the hill, open from dawn to dusk, with the best scrap and, from CS10, attachments. A bell rings 10 s before they shut. **Changed:** whoever is locked in can be let out from outside by holding F for 6 s, loudly. Greed should cost the squad a decision, not one player the night.
+- **Decay:** from night 3 the outer trenches are flooded and slow everyone. From night 5 fog stands in the graveyard and the crypts open inside the ring. From night 7 the far tree line glows in storms.
+- The upper floors are for players. Below them the stairs can be boarded, and a Brute brings the porch down.
+
+**Accept**
+- Bot squads of 2 and 5 reach night 3; no ring can be made safe for a whole night with 80 structures.
+- Nobody is ever locked in without a way out by hand from outside. If all others are dead, the gate gives way from inside.
+- 60 FPS with 80 structures, 35 monsters, storm and night 7 embers. Tour: 8 stops.
+
+### CS09 The two bosses, both chapters complete
+| Owner | Scope and files |
+|---|---|
+| MAIN | `boss.rs` (new), `story.rs`: Matriarch on the causeway, Abomination in the spillway hall, checkpoints, endings |
+| Worker A | `tools/sculta/monsters/{matriarch,abomination}`, boss poses in `entities/` |
+| Worker B | Boss audio and music, tannoy, indoor voice filter, grab views |
+
+**Freeze**
+- Boss phases change behaviour at 0.66 and 0.33. Each limb has its own health; the Matriarch's throat opens only with both arms gone, the Abomination's core only while it vents.
+- **Grabs:** Mimic and Extra show a friend's face, wrong, with a glitched clip of their voice. Both bosses slam you into the mud. All obey the 0.9 s rule and can be broken.
+- Eyes at a door crack or window: only when a monster really stands behind it.
+- Boss nights of Gallows Hill get the real bosses.
+
+**Accept**
+- Bots win both chapters from the menu to `MatchEnd { won: true }` for squads of 2 and 5.
+- Each boss dies in 2 to 6 minutes for squads of 2 and 5, and no place in either arena is safe.
 - "Everyone" always means connected and alive.
-- Boss phases change behaviour at 0.66 and 0.33. Each limb has its own health; the throat opens only with both arms gone.
-
-**Accept**
-- Bots complete all six stages from menu to `MatchEnd { won: true }`, for squads of 2 and 5.
-- Killing the whole squad in every stage restarts that stage and keeps the notes already found.
-- The last holder of a fuse disconnects: the fuse drops and the run can still be finished.
-- A flood fill from spawn reaches every interactable on every seed.
-- A human squad finishes in 20 to 30 minutes. This needs people.
-- Look: one screenshot per zone, each recognisable without its label.
-
-### CS09 Chapter 2: Site-09 Blackwater Compound
-**Scarify, added:** ceiling perches in pipes and vents, plaster dust and wet breathing overhead before every drop.
-
-| Owner | Scope and files |
-|---|---|
-| MAIN | `maps/site09.rs` (new), `story.rs`: keycard, code, lockdown cycle, flood, Abomination |
-| Worker A | `world/Site09.ts` (new), modular walls, server racks, terminals, speaker towers, `monsters/abomination` |
-| Worker B | `ui/Keypad.ts` (new), alarms, hums, flood audio, indoor voice filter |
-
-**Freeze**
-- Modular 3 m wall pieces feed one instanced mesh and merged colliders: at most 250 solids.
-- Catwalks stay monster-free, because the grid has a single layer. Site-09 uses that as its breathing space.
-- Flood height is one value derived from the stage timer, not simulated water.
-
-**Accept:** everything in CS08, plus: the lockdown never traps a living player with no exit; indoor rain volume is zero; indoor frames meet the client budget; no monster crosses a closed door.
 
 ### CS10 Arsenal, throwables, radio, playtest gate 2
 | Owner | Scope and files |
@@ -290,8 +466,9 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 
 **Freeze**
 - Weapon arrays become length 4 everywhere. `STANCES[3]` is the rifle stance, since the rig is read-only.
+- Attachments mount on the sockets shipped with the CS07 part 1 weapons; removing an optic returns the usable iron sights.
 - Voice is spatial under 18 m, blends to radio by 45 m. Radio is band-passed with clicks and static.
-- Flares use a fixed pool of 3 lights.
+- Flares and toss exist since CS08. Attachments also lie in the crypts of Gallows Hill.
 - **Open Channel:** a voice reaching a living listener beyond 18 m also makes a noise at that listener, at 40% of its radius and at most once per half second. N switches your own walkie off (`ClientMsg::Radio { on }`, `PlayerSnap.radio`): then you hear nobody by radio and give nothing away. The dead are never on the radio.
 
 **Accept**
@@ -305,12 +482,14 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 ### CS11 Found footage
 | Owner | Scope and files |
 |---|---|
-| MAIN | `highlights.rs` (new): scores moments, sends the best three at match end |
+| MAIN | `highlights.rs`, `blame.rs` (new): scores moments, sends the best three at match end, names the cause of every wipe |
 | Worker A | `world/LobbyCrt.ts`, `tools/sculta/world/crt` |
 | Worker B | `replay/{Tape,Director,Export}.ts` (new) |
 
 **Freeze**
 - `highlight` event: `{ tick_from, tick_to, subject, reason }`. All clients play the same tape at the same time.
+- **Blame stamps.** The server keeps the last 20 s of causes per player and stamps the one that began the chain onto the tape: RANG CHAPEL BELL, STEPPED IN OWN BEAR TRAP, SEALED TEAMMATE IN MINE, SCREAMED (with the measured loudness), SHOT A FRIEND, HELD THE PIPE IN A STORM, RELOADED AT A RUN. Only what it saw itself; with no clear cause it stamps ACT OF GOD.
+- **Changed:** loudness is stamped as a share of full scale, not in dB. A microphone level says nothing about real decibels, and an exact false number is still false.
 - `Tape` keeps the last 12 s of snapshots and events, and on a highlight copies them aside. At most 3 tapes, 20 MB.
 - Replay runs a second `Interp` and its own avatars into a 512 x 288 target, only in the lobby. Voice comes from `VoiceBank`, in memory, and only if every speaker left clip audio on.
 - Export uses `MediaRecorder` when the player clicks save. If it is missing, the button is hidden.
@@ -318,6 +497,7 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 **Accept**
 - A replayed subject stays within 0.1 m of its live position at 20 sampled ticks.
 - Two browsers show the same tape within one second of each other.
+- Each stamp is provoked once by bots and names the right player; a wipe without a cause is never pinned on anybody.
 - Ten matches in a row: JS heap grows under 10 MB.
 - An exported file plays back with length above 3 s and non-black frames.
 - No request leaves the browser carrying media.
@@ -370,4 +550,40 @@ Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; 
 - **Deployment itself is done by the owner's deployment agent.** MAIN hands over the image, the variables and the checklist.
 
 ## 4. Pause points
-Safe to stop after any checkstone. If time runs short, the smallest complete game is CS02 to CS06 plus CS14: one map, five monsters, storm, building, voice mimic. Then the Mule and Chapter 1. Cut first: Chapter 2, attachments, export to file.
+Safe to stop after any checkstone. If time runs short, the smallest complete game is CS02 to CS06 plus CS14: one map, five monsters, storm, building, voice mimic. Then CS07 (Mule and Oakhaven), then CS08.5. Cut first: attachments, export to file, lockers, CCTV.
+
+## 5. Continuous loop and backlog
+
+**Loop rule.** After any completed checkstone has passed its gate, been written up, committed and had `decision.md`, `log.md` and `LATEST.md` updated, run one short brainstorm pass:
+1. Add new game and engineering ideas to the backlog below, and repricing existing ones.
+2. Pick the highest-value item that fits the next checkstone, or promote it into a new checkstone after the current planned ones.
+3. Never skip a gate or break the budgets to start speculative scope.
+
+The owner may reorder or cut at any time. Keep the backlog alive rather than treating the plan as closed.
+
+### Backlog (unscheduled; promote when it beats planned work)
+| Area | Idea |
+|---|---|
+| Onboarding | Short playable first night that teaches noise, doors, carry, voice and mag-check through play, not a wall of text |
+| Accessibility | Remappable keys and controller support, FOV/sensitivity options, captions for monster tells, colorblind palette, reduced flashes/motion, photosensitivity warning |
+| Social / QoL | Join-by-link invites, push-to-talk option, per-player mute/volume, reconnect grace, spectator controls, latency/ping readout |
+| Weapons / combat | Weapon inspection, attachment bench, per-weapon tuning and mastery, ADS/recoil polish, alternate melee, throw arc preview |
+| Monsters / AI | New variants, pack stalking, boss phase variations, improvised distractions, richer perch/ambush tells |
+| Maps / objectives | Optional side rooms and loot, branching routes, weather variants, more zones/biomes |
+| Traps / tools | More buildables and trap variants, craftable or scavenged distractions, deployable cover |
+| Replay / sharing | Highlight selection and editing, save/export clips, photo mode, lobby CRT playlists, share codes |
+| Progression | Daily seeded runs, weekly challenges, cosmetic unlocks, badges, friend leaderboards, profile showcase |
+| Live ops | Dedicated/community rooms, matchmaking, moderation and report tools, admin room controls, opt-in telemetry and crash reports |
+| Tools / pipeline | Map data tooling, custom lobby/modifier editor, faster asset pipeline, automated visual regression sheets |
+
+### Post-release checkstones (after CS14)
+Every one of these still passes its gate and keeps all invariants and budgets. Details are frozen when the checkstone is opened.
+
+| CS | Theme | Scope |
+|---|---|---|
+| CS15 | Combat feel and attachment bench | Weapon inspect, attachment UI and balance, recoil/ADS/hit-feedback tuning, melee polish |
+| CS16 | Onboarding, accessibility and settings | Playable tutorial, full remapping and controller support, captions, FOV/sensitivity, colorblind and reduced-motion presets |
+| CS17 | Replay theatre, photo mode and sharing | Highlight editor, clip export and share codes, lobby CRT tapes, photo mode |
+| CS18 | Progression, daily runs and challenges | Daily seeds, challenges, badges, cosmetic unlocks, friend leaderboards |
+| CS19 | Live ops, dedicated rooms and community | Join links, dedicated/community rooms, matchmaking, moderation, opt-in telemetry/crash reporting, admin tools |
+| CS20 | Expansion pack 1 | New chapter/map, new monster family or boss variant, new weapon family; build from the modular kits within the same budgets |

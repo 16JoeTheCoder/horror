@@ -114,3 +114,10 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **A drop is aimed when the bark falls, not when it lands.** The tell is only worth something if moving helps.
 - **Looking at a peeking stalker still protects you.** It runs when you look away, not while you stare, so the Lurker's old rule holds.
 - **Something on a branch does not raise fear.** The heartbeat would give it away.
+
+## Owner playtest feedback (2026-12-22)
+- **Feedback lands where the files already live.** Hand placement, gunshot mix and heartbeat/vitals go into CS06 part 2 because it already touches `Viewmodel`, `Hud`, `Sfx` and `Dread`. Weapon detail, iron sights and attachment sockets go into CS07 part 1 so they are fixed before the maps expand.
+- **No stamina bar.** The owner does not want one. Heartbeat and health merge into one bodycam vitals readout with live BPM.
+- **Weapons leave the read-only character pack.** New detailed weapons and sockets are Worker A's `tools/sculta/weapons/**` to `client/public/assets/weapons/**`; the rig keeps arm and grip sockets. This avoids editing the read-only rig generator.
+- **The horror is uncertainty.** The owner wants the eerie "where is it?" feeling. Tones and plan point at physical threats and environmental uncertainty, not scripted pops.
+- **The plan continues after release.** Backlog and post-release CS15 to CS20 added so every completed checkstone feeds the next brainstorm rather than ending at CS14.
