@@ -56,7 +56,7 @@ pub struct PropInit {
 pub struct WorldData {
     pub map: MapId,
     pub seed: u32,
-    /// Side length in metres, grid points per side, and the radius where the cliff begins.
+    /// Side length in metres, grid points per side, and the `edge` distance where the cliff begins.
     pub size: f32,
     pub grid: usize,
     pub limit: f32,
@@ -76,6 +76,12 @@ pub struct WorldData {
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// Distance from the middle as the cliff sees it: a circle round the small camp, a rounded square on the big maps,
+/// whose zones reach into the corners.
+pub fn edge(map: MapId, x: f32, z: f32) -> f32 {
+    if map == MapId::Camp { x.hypot(z) } else { (x.powi(4) + z.powi(4)).sqrt().sqrt() }
 }
 
 /// Rounded to the wire's 3 decimals, so clients rebuild exactly these shapes.
@@ -102,6 +108,10 @@ impl WorldData {
             indoors: vec![],
             spawns: vec![],
         }
+    }
+
+    pub fn edge(&self, x: f32, z: f32) -> f32 {
+        edge(self.map, x, z)
     }
 
     pub fn def(&self) -> &'static MapDef {
@@ -283,13 +293,10 @@ impl WorldData {
         }
     }
 
-    /// Windows count as props: they stop bodies and bullets, but not eyes.
     pub fn build_breakables(&self, w: &mut PhysicsWorld) -> Vec<Breakable> {
         let build = |b: &BreakableInit| {
-            let g = groups(if b.kind == BreakableKind::Window { G_PROP } else { G_STATIC }, Group::ALL);
-            let c = ColliderBuilder::cuboid(b.half[0], b.half[1], b.half[2]).translation(Vector::new(b.p[0], b.p[1] + b.half[1], b.p[2])).rotation(Vector::new(0.0, b.yaw, 0.0));
-            let collider = Some(w.insert_collider(c.collision_groups(g).friction(0.9), None));
-            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: true, collider }
+            let collider = Some(w.insert_collider(breakables::collider(b), None));
+            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: b.kind != BreakableKind::Door, collider }
         };
         self.breakables.iter().map(build).collect()
     }

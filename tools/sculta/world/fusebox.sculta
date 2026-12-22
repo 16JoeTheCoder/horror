@@ -1,0 +1,52 @@
+# Wall cabinet of the shed, 0.6 x 0.8 m, 0.24 deep, origin bottom centre, front -Y. lamp* is the pilot light, a part of its own.
+# stage1: the lid is dented and off its latch. stage2: it hangs open on one hinge with the works in plain view.
+# The states stand side by side here; each group's pivot is its own foot, so in the game they all share one place.
+def stage(m,k)=m | move(1.0*k,0,0) | group("stage"+k, pivot=(1.0*k,0,0))
+def lamp(m,k)=m | move(1.0*k,0,0) | group("lamp"+k, pivot=(1.0*k,0,0))
+def grey(m)=m | flat() | mat("case_grey", (0.30,0.35,0.33), metallic=0.4, roughness=0.55)
+def lidm(m)=m | flat() | mat("lid_green", (0.38,0.44,0.40), metallic=0.4, roughness=0.5)
+def dark(m)=m | flat() | mat("rubber", (0.045,0.045,0.05), roughness=0.8)
+def tape(m)=m | flat() | mat("sign_yellow", (0.92,0.66,0.08), roughness=0.6)
+def brass(m)=m | flat() | mat("gold_bar", (0.70,0.48,0.16), metallic=0.5, roughness=0.4)
+def wire(pts,n,c)=tube(pts, r=0.008) | mat("wire_"+n, c, roughness=0.6)
+case = box(0.58,0.19,0.76,at=(0,0.020,0.40)) | cut(box(0.52,0.20,0.70,at=(0,-0.03,0.40)))
+def works()=[box(0.46,0.012,0.64,at=(0,0.080,0.40))]
+def bars()=[box(0.025,0.020,0.50,at=(-0.15+0.15*k,0.060,0.42)) for k in range(3)] + [box(0.070,0.045,0.080,at=(-0.15+0.15*(k%3),0.045,0.22+0.16*floor(k/3))) for k in range(9)]
+def pipes()=[cyl(0.022,0.05,8,at=(-0.16,0.05,0.775)),cyl(0.022,0.05,8,at=(0.0,0.05,0.775)),cyl(0.022,0.05,8,at=(0.16,0.05,0.775)),cyl(0.030,0.026,8,at=(0.16,0.05,0.013))]
+def bolt()=extrude2d([(0.02,0.10),(-0.045,-0.015),(-0.005,-0.015),(-0.025,-0.10),(0.045,0.02),(0.005,0.02)],0,0.006) | rot(90,0,0)
+def lid()=[box(0.585,0.022,0.765)]
+def ribs()=[box(0.30,0.010,0.016,at=(0,-0.014,-0.23-0.035*k)) for k in range(4)]
+def knob()=[cyl(0.026,0.030,10,axis=y,at=(0.235,-0.020,0.02)),box(0.016,0.026,0.085,at=(0.235,-0.034,0.02))]
+def hinge()=[cyl(0.012,0.09,8,at=(-0.292,-0.006,z)) for z in [-0.26,0.26]]
+def sign()=[box(0.17,0.006,0.27,at=(0,-0.013,0.09))]
+def at0(m)=m | move(0,-0.088,0.40)
+def at1(m)=m | rot(2.5,0,-7) | move(-0.008,-0.094,0.396)
+
+c0 = stage(grey(case), 0)
+q0 = stage(dark(pipes()), 0)
+l0 = stage(lidm(at0(union(lid()))), 0)
+d0 = stage(dark(at0(union(ribs()+knob()+hinge()))), 0)
+t0 = stage(tape(at0(union(sign()))), 0)
+z0 = stage(dark(at0(bolt() | move(0,-0.015,0.09))), 0)
+lamp0 = lamp(cyl(0.020,0.020,10,axis=y,at=(0.235,-0.104,0.70)) | mat("pilot", (0.2,0.9,0.35)), 0)
+
+c1 = stage(grey(case), 1)
+q1 = stage(dark(pipes()), 1)
+w1 = stage(dark(works()), 1)
+e1 = stage(brass(bars()), 1)
+l1 = stage(lidm(at1(box(0.585,0.022,0.765) | cut(cone(0.075,0.020,0.030,8,rot=(90,0,0),at=(0.13,-0.004,-0.05))) | cut(cone(0.055,0.012,0.030,7,rot=(90,0,0),at=(-0.17,-0.004,0.26))))), 1)
+d1 = stage(dark(at1(union(ribs()+knob()+hinge()))), 1)
+t1 = stage(tape(at1(box(0.17,0.006,0.27,at=(0,-0.013,0.09)) | cut(cone(0.085,0.030,0.030,8,rot=(90,0,0),at=(0.13,-0.013,-0.05))))), 1)
+z1 = stage(dark(at1(bolt() | move(0,-0.015,0.09))), 1)
+lamp1 = lamp(cyl(0.020,0.020,10,axis=y,at=(0.235,-0.104,0.70)) | mat("pilot", (0.2,0.9,0.35)), 1)
+
+# The lid lies folded back along the left side, inside the collider's 0.6 m.
+c2 = stage(grey(case), 2)
+q2 = stage(dark(pipes()), 2)
+w2 = stage(dark(works()), 2)
+e2 = stage(brass([box(0.025,0.020,0.50,at=(-0.15,0.060,0.42)),box(0.025,0.020,0.24,at=(0,0.060,0.55)),box(0.025,0.020,0.50,rot=(0,9,0),at=(0.15,0.050,0.42))] + [box(0.070,0.045,0.080,rot=(0,20*rand(k,5)-10,0),at=(-0.15+0.15*(k%3),0.045,0.22+0.16*floor(k/3))) for k in range(6)]), 2)
+l2 = stage(lidm(box(0.022,0.20,0.56,rot=(0,5,0),at=(-0.265,-0.018,0.30)) | cut(cone(0.060,0.015,0.030,8,rot=(0,90,0),at=(-0.252,-0.04,0.36)))), 2)
+wa = stage(wire(bezier([(0.02,0.05,0.66),(0.05,-0.09,0.62),(0.10,-0.10,0.40),(0.04,-0.06,0.18)],segs=8),"red",(0.60,0.06,0.04)), 2)
+wb = stage(wire(bezier([(0.12,0.05,0.62),(0.22,-0.10,0.60),(0.16,-0.11,0.34),(0.20,-0.05,0.12)],segs=8),"blue",(0.08,0.16,0.50)), 2)
+wc = stage(wire(bezier([(-0.08,0.05,0.64),(-0.14,-0.08,0.56),(-0.02,-0.10,0.44),(-0.10,-0.04,0.30)],segs=8),"yellow",(0.80,0.58,0.08)), 2)
+lamp2 = lamp(cyl(0.020,0.020,10,axis=y,at=(0.262,-0.082,0.70)) | mat("pilot", (0.2,0.9,0.35)), 2)

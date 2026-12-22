@@ -385,3 +385,53 @@ fn monsters_batter_doors_and_never_pass_a_closed_one() {
         assert!(broke > 60 && hurt, "seed {seed}: broke {broke}, hurt {hurt}");
     }
 }
+
+/// F opens and shuts. A shut door hides you, an open one lets everything in, and it never shuts on a body.
+#[test]
+fn doors_open_and_shut_but_never_on_somebody() {
+    let (mut room, mut c) = playing(2, MapId::Pinefall);
+    let (k, d) = door(&room);
+    let spot = |m: f32| (d.p[0] + d.yaw.sin() * m, d.p[2] + d.yaw.cos() * m);
+    let press = |room: &mut Room, c: &mut Vec<Client>, yaw: f32| {
+        run(room, c, 1, |_| InputFrame { yaw, ..Default::default() });
+        run(room, c, 1, |i| InputFrame { yaw, revive: i == 0, ..Default::default() });
+        run(room, c, 1, |_| InputFrame { yaw, ..Default::default() });
+    };
+    put(&mut room, 0, spot(1.6).0, spot(1.6).1, d.yaw + PI);
+    press(&mut room, &mut c, d.yaw + PI);
+    assert!(room.sim.breakables[k].on && room.sim.breakables[k].collider.is_none());
+    run(&mut room, &mut c, 25, |i| InputFrame { move_z: if i == 0 { 1.0 } else { 0.0 }, yaw: d.yaw + PI, ..Default::default() });
+    let side = |v: Vector| (v.x - d.p[0]) * d.yaw.sin() + (v.z - d.p[2]) * d.yaw.cos();
+    assert!(side(at(&room, 0)) < -0.8, "could not walk through an open door");
+    // Somebody in the frame: it stays open.
+    put(&mut room, 0, spot(-1.3).0, spot(-1.3).1, d.yaw);
+    put(&mut room, 1, spot(0.1).0, spot(0.1).1, 0.0);
+    press(&mut room, &mut c, d.yaw);
+    assert!(room.sim.breakables[k].on, "shut on a teammate");
+    put(&mut room, 1, spot(4.0).0, spot(4.0).1, 0.0);
+    press(&mut room, &mut c, d.yaw);
+    assert!(!room.sim.breakables[k].on && room.sim.breakables[k].collider.is_some());
+    let told: Vec<_> = c[1].events("interact").iter().map(|e| (e["what"].clone(), e["key"].clone())).collect();
+    assert_eq!(told, [("door".into(), "open".into()), ("door".into(), "shut".into())]);
+    // Shut again, it stops the one outside.
+    run(&mut room, &mut c, 40, |i| InputFrame { move_z: if i == 1 { 1.0 } else { 0.0 }, yaw: d.yaw + if i == 1 { PI } else { 0.0 }, ..Default::default() });
+    assert!(side(at(&room, 1)) > 0.3);
+}
+
+/// Every zone of the design is flat, inside the cliff, and everybody spawns on level ground.
+#[test]
+fn zones_and_spawns_are_level_ground() {
+    for map in [MapId::Pinefall] {
+        for seed in 0..10 {
+            let w = maps::build(map, seed);
+            for (name, [x, z, r]) in &maps::def(map).zones {
+                for k in 0..16 {
+                    let (a, r) = (k as f32 * 0.3927, r.min(w.limit - w.edge(*x, *z) - w.size / (w.grid - 1) as f32));
+                    let h = w.height_at(x + a.sin() * r, z + a.cos() * r);
+                    assert!(h.abs() < 0.05, "{map:?} seed {seed}: {name} is {h} m high at its rim");
+                }
+            }
+            assert!(w.spawns.iter().all(|(p, _)| p[1].abs() < 0.05), "{:?}", w.spawns);
+        }
+    }
+}

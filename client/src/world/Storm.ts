@@ -1,7 +1,7 @@
 // Rain, wind, wet ground and lightning. The server owns the weather: `env` sets every level, and `flash` only
 // ever answers a `lightning` event. Nothing is created here after the constructor.
 import * as THREE from 'three';
-import type { EnvSnap, Vec3 } from '../../../shared/protocol';
+import type { EnvSnap, IndoorInit, Vec3 } from '../../../shared/protocol';
 import { MAX_PLAYERS } from '../../../shared/protocol';
 import { weather } from '../textures/weather';
 import type { Forest } from './Forest';
@@ -12,10 +12,13 @@ export const CALM: EnvSnap = { storm: 0.12, rain: 0, wind: [0, 2.8], daylight: 0
 
 /** Drops at full rain, the box they fill (metres) and how fast they fall. */
 const DROPS = 5200, BOX = new THREE.Vector3(30, 15, 30), FALL = 11, AHEAD = 9, GALE = 12.5;
+/** Roofs the rain knows about, how far they reach over the inner walls and how thick they are (House::raise). */
+const ROOFS = 16, EAVES = 0.4, SLAB = 0.2;
 const _f = new THREE.Vector3(), _at = new THREE.Vector3();
 
 const VERT = /* glsl */`
 uniform vec3 uBox, uFall, uVel, uMid; uniform float uPixel, uFlash; uniform vec4 uTorch[ ${MAX_PLAYERS} ]; uniform vec3 uAim[ ${MAX_PLAYERS} ]; uniform vec4 uFire;
+uniform vec4 uRoof[ ${ROOFS} ]; uniform vec3 uTurn[ ${ROOFS} ]; uniform int uRoofs;
 attribute vec4 aSeed; varying vec3 vC; varying vec2 vQ;
 void main() {
   // Each drop repeats once per box, so a box that follows the camera never shows a seam.
@@ -31,6 +34,13 @@ void main() {
   }
   vec3 h = p - uFire.xyz; light += vec3( 1.0, 0.45, 0.16 ) * uFire.w * 1.3 / ( 1.0 + 0.30 * dot( h, h ) );
   vC = light * fade * ( w / wide ) * ( 0.55 + 0.45 * aSeed.w ); vQ = position.xy;
+  // Dry below a roof, and in the lee of it: a drop that would have come through the slab was never there.
+  for ( int i = 0; i < ${ROOFS}; i ++ ) {
+    if ( i >= uRoofs ) break; float up = uTurn[ i ].z - p.y; if ( up < 0.0 ) continue;
+    vec2 a = p.xz - uRoof[ i ].xy, b = a + uVel.xz / uVel.y * up, t = uTurn[ i ].xy;
+    a = abs( vec2( a.x * t.y - a.y * t.x, a.x * t.x + a.y * t.y ) ); b = abs( vec2( b.x * t.y - b.y * t.x, b.x * t.x + b.y * t.y ) );
+    if ( all( lessThan( a, uRoof[ i ].zw ) ) || all( lessThan( b, uRoof[ i ].zw ) ) ) { vC = vec3( 0.0 ); gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 ); return; }
+  }
   gl_Position = projectionMatrix * viewMatrix * vec4( p + dir * position.y * ( 0.30 + 0.34 * aSeed.w ) + side * position.x * wide, 1.0 );
 }`;
 const FRAG = /* glsl */`
@@ -44,6 +54,7 @@ export class Storm {
   private u = {
     uBox: { value: BOX }, uFall: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -FALL, 0) }, uMid: { value: new THREE.Vector3() }, uPixel: { value: 0.001 }, uFlash: weather.flash,
     uTorch: { value: this.torch }, uAim: { value: this.aim }, uFire: { value: new THREE.Vector4() },
+    uRoof: { value: Array.from({ length: ROOFS }, () => new THREE.Vector4()) }, uTurn: { value: Array.from({ length: ROOFS }, () => new THREE.Vector3()) }, uRoofs: { value: 0 },
   };
   private wet = -1;
   /** For photosensitive players: each strike is one slow, dim swell instead of a flicker. */
@@ -61,6 +72,12 @@ export class Storm {
     this.rain = new THREE.Mesh(g, m); this.rain.name = 'rain'; this.rain.frustumCulled = false; this.rain.renderOrder = 3; scene.add(this.rain);
     // Read here, not in update: torches and the final camera are only known when the frame is drawn.
     this.rain.onBeforeRender = (renderer, _s, camera) => this.aimRain(renderer, camera);
+  }
+
+  /** Houses that keep the rain out. Call after every world build; an empty list takes them all away. */
+  roofs(list: readonly IndoorInit[]) {
+    const u = this.u; u.uRoofs.value = Math.min(ROOFS, list.length);
+    for (let i = 0; i < u.uRoofs.value; i++) { const r = list[i]; u.uRoof.value[i].set(r.p[0], r.p[2], r.half[0] + EAVES, r.half[2] + EAVES); u.uTurn.value[i].set(Math.sin(r.yaw), Math.cos(r.yaw), r.p[1] + r.half[1] + SLAB + 0.15); } // a streak hangs 15 cm below its drop
   }
 
   update(env: EnvSnap, camera: THREE.Vector3, dt: number) {

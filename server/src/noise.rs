@@ -5,6 +5,7 @@ pub enum NoiseKind {
     Gunshot,
     Melee,
     Voice,
+    Door,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

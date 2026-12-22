@@ -701,7 +701,7 @@ impl EnemySystem {
         for _ in 0..24 {
             let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), sim.rng.range(d.min_spawn_dist + 1.0, d.max_spawn_dist));
             let (x, z) = (prey.x + a.sin() * r, prey.z + a.cos() * r);
-            if x.hypot(z) > sim.data.limit - 1.0 || sim.data.indoors_at(x, z) {
+            if sim.data.edge(x, z) > sim.data.limit - 1.0 || sim.data.indoors_at(x, z) {
                 continue;
             }
             let at = Vector::new(x, sim.data.height_at(x, z) + 1.0, z);

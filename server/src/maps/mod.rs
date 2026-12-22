@@ -3,7 +3,7 @@
 use crate::constants::*;
 use crate::design::{DESIGN, MapDef};
 use crate::protocol::*;
-use crate::world::{Rng, WorldData, q, smoothstep};
+use crate::world::{Rng, WorldData, edge, q, smoothstep};
 
 pub mod pinefall;
 
@@ -44,7 +44,7 @@ pub fn terrain(map: MapId, rng: &mut Rng) -> WorldData {
             // One grid cell more than the zone, so every cell that touches it is perfectly flat.
             let open = d.zones.values().map(|c| smoothstep(c[2] + 2.0, c[2] + 10.0, (x - c[0]).hypot(z - c[1]))).fold(1.0, f32::min);
             let hills: f32 = waves.iter().map(|w| (x * w[0] + z * w[1] + w[2]).sin() * w[3]).sum();
-            heights.push(q((hills + 0.5) * open + 15.0 * smoothstep(limit, limit + 4.0, x.hypot(z))));
+            heights.push(q((hills + 0.5) * open + 15.0 * smoothstep(limit, limit + 4.0, edge(map, x, z))));
         }
     }
     WorldData { map, size, grid: n, limit, heights, ..WorldData::empty() }
@@ -54,9 +54,12 @@ pub fn terrain(map: MapId, rng: &mut Rng) -> WorldData {
 pub fn forest(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize) {
     let zones: Vec<[f32; 3]> = w.def().zones.values().copied().collect();
     let clear = |x: f32, z: f32, room: f32| zones.iter().all(|c| (x - c[0]).hypot(z - c[1]) > c[2] + room);
-    let spot = |rng: &mut Rng, r: f32| {
-        let (a, d) = (rng.range(0.0, std::f32::consts::TAU), r * rng.f().sqrt());
-        (a.cos() * d, a.sin() * d)
+    let map = w.map;
+    let spot = move |rng: &mut Rng, r: f32| loop {
+        let (x, z) = (rng.range(-r, r), rng.range(-r, r));
+        if edge(map, x, z) < r {
+            break (x, z);
+        }
     };
     let fixed = w.rocks.len();
     for _ in 0..rocks * 40 {

@@ -10,6 +10,9 @@ import {
 import { G_MOVE, RAPIER, type Physics } from '../physics/World';
 
 export const DT = 1 / TICK_HZ;
+/** Metres. A correction up to GLIDE is smoothed, so a door giving way under a sprint is a lunge and not a cut. The checks
+ *  still count everything beyond SNAP as a failure of prediction. */
+const GLIDE = 1.4, SNAP = 0.8;
 export interface Motion {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; height: number; grounded: boolean;
   rollDir: number; rollT: number; rollCd: number; rvx: number; rvz: number; stagger: number;
@@ -33,6 +36,7 @@ export class Predictor {
   /** Visual error left to blend out after a correction. */
   readonly offset = new THREE.Vector3();
   readonly stats = { corrections: 0, snaps: 0, worst: 0, snapshots: 0 };
+  private wasHeld = false;
   private pending: { f: InputFrame; after: Motion }[] = [];
   private col: RAPIER.Collider;
   private kcc: RAPIER.KinematicCharacterController;
@@ -46,9 +50,6 @@ export class Predictor {
     k.setMaxSlopeClimbAngle(MAX_SLOPE_DEG * Math.PI / 180); k.setMinSlopeSlideAngle(MAX_SLOPE_DEG * Math.PI / 180);
   }
 
-  /** Set down: carry on from where the eye was, and let the difference fade. */
-  blendFrom(at: THREE.Vector3) { this.offset.set(at.x - this.cur.x, at.y - this.cur.y, at.z - this.cur.z).clampLength(0, 1.6); }
-
   /** Applies one input immediately. */
   push(f: InputFrame, ctx: MoveCtx) {
     this.prev = this.cur; this.cur = this.step(this.cur, f, ctx);
@@ -58,10 +59,15 @@ export class Predictor {
 
   reconcile(s: PlayerSnap, ctx: MoveCtx) {
     this.stats.snapshots++;
-    // The carrier moves this body. There is nothing to predict, so nothing can be wrong.
-    if (ctx.held) { this.cur = this.prev = fromSnap(s); this.pending.length = 0; this.offset.set(0, 0, 0); return; }
     let acked: Motion | null = null;
     while (this.pending.length && this.pending[0].f.seq <= s.ack) acked = this.pending.shift()!.after;
+    // The carrier moves this body. There is nothing to predict, so nothing can be wrong. Inputs still on their way stay
+    // queued: the server walks with them as soon as the feet are back on the ground.
+    if (ctx.held) { this.cur = this.prev = fromSnap(s); this.offset.set(0, 0, 0); this.wasHeld = true; return; }
+    if (this.wasHeld) { // set down: a new place by order of the server, not a mistake. FpsController carries the eye over.
+      this.wasHeld = false; let m = fromSnap(s), p = m; for (const e of this.pending) { p = m; m = e.after = this.step(m, e.f, ctx); }
+      this.cur = m; this.prev = p; return;
+    }
     const srv = fromSnap(s), a = acked ?? (this.pending.length ? null : this.cur);
     if (a && Math.hypot(a.x - srv.x, a.y - srv.y, a.z - srv.z) < 0.006 && Math.hypot(a.vx - srv.vx, a.vy - srv.vy, a.vz - srv.vz) < 0.05
       && a.height === srv.height && Math.abs(a.rollT - srv.rollT) < 0.005) return;
@@ -72,8 +78,9 @@ export class Predictor {
     const ex = old.x - m.x, ey = old.y - m.y, ez = old.z - m.z, err = Math.hypot(ex, ey, ez);
     if (err < 1e-4) return;
     this.stats.corrections++; this.stats.worst = Math.max(this.stats.worst, err);
-    if (err > 0.8) { this.stats.snaps++; this.offset.set(0, 0, 0); this.prev = this.cur; }
-    else this.offset.add(new THREE.Vector3(ex, ey, ez)).clampLength(0, 0.8);
+    if (err > SNAP) this.stats.snaps++;
+    if (err > GLIDE) { this.offset.set(0, 0, 0); this.prev = this.cur; }
+    else this.offset.add(new THREE.Vector3(ex, ey, ez)).clampLength(0, GLIDE);
   }
 
   /** Feet position between the last two ticks, plus the decaying correction. */

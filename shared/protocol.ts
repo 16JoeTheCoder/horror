@@ -19,7 +19,9 @@ export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 
 export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
-export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire';
+export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
+  /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
+  | 'door';
 export type PickupKind = 'ammo' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
@@ -80,7 +82,7 @@ export interface SolidInit { shape: 'box' | 'cylinder'; p: Vec3; half: Vec3; q: 
 export interface LandmarkInit { key: string; p: Vec3; yaw: number }
 /** p = bottom centre of the closed leaf or post. */
 export interface BreakableInit { id: number; kind: BreakableKind; p: Vec3; half: Vec3; yaw: number }
-export interface InteractInit { id: number; kind: InteractKind; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
+export interface InteractInit { id: number; kind: Exclude<InteractKind, 'door'>; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
 /** Walled volume that uses indoor reverb and no rain. */
 export interface IndoorInit { p: Vec3; half: Vec3; yaw: number }
 export interface WeaponInit {
@@ -160,7 +162,7 @@ export interface EnemySnap {
 /** p = bottom centre. hp 0..1. */
 export interface StructureSnap { id: number; kind: BuildKind; owner: number; p: Vec3; yaw: number; hp: number; tier: number }
 /** hp 0..1; 0 = broken and no longer solid. on = lit or powered. */
-/** hp = share of full health, 0 = broken. `on` = powered: floodlights and fuse boxes. */
+/** hp = share of full health, 0 = broken. `on` = powered: floodlights and fuse boxes. For a door: open, and nothing is in the way. */
 export interface BreakableSnap { id: number; hp: number; on: boolean }
 export interface PickupSnap { id: number; kind: PickupKind; p: Vec3 }
 /** p = chassis centre. seats[i] = player id or 0. */

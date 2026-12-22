@@ -181,7 +181,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise);
 }
 
-fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
+pub fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
     sim.noise.push(NoiseEvent { tick: sim.tick, kind, source, pos: pos.into(), radius });
 }
 

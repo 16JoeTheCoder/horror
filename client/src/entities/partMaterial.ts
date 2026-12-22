@@ -2,6 +2,7 @@
 // procedural in the part's own space, in metres: it sticks to the limb and is the same size on every scale.
 // `finish` = kind + roughness (0.01..0.99) picks the surface; the kind comes from the source material's name.
 import * as THREE from 'three';
+import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
 export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss'] as const;
@@ -50,7 +51,7 @@ function noise3(): THREE.Data3DTexture {
 
 const VERT_PARS = /* glsl */`
 attribute vec4 aPaint;
-varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR;
+varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen;
 `;
 const VERT = /* glsl */`
 {
@@ -61,10 +62,12 @@ const VERT = /* glsl */`
   int pi = int( getIndirectIndex( gl_DrawID ) ), pw = textureSize( batchingColorTexture, 0 ).x;
   float pf = texelFetch( batchingColorTexture, ivec2( pi % pw, pi / pw ), 0 ).a;
   vFinish = pf > 0.0 ? pf : aPaint.a; vColor.rgb *= aPaint.rgb;
+  // Fixtures only: COVER says which face of a door or lamp is under a roof.
+  vOpen = pf < -2.5 || ( pf < -1.5 && normal.z > -0.3 ) || ( pf < -0.5 && pf > -1.5 && normal.z < 0.3 ) ? 0.0 : 1.0;
 }
 `;
 const FRAG_PARS = /* glsl */`
-varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR;
+varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen;
 uniform highp sampler3D partNoise; uniform float partFlash;
 struct Part { vec3 color; vec3 bump; float rough; float metal; float glow; };
 /** Two noise octaves plus one pattern per surface. Fine patterns fade out before they can shimmer. */
@@ -77,6 +80,11 @@ Part partSurface( vec3 base, vec3 n ) {
   else if ( k == 5 || k == 6 ) { sa = vec3( 7.0 ); sb = vec3( 12.0, 60.0, 12.0 ); }
   else if ( k == 10 ) { sa = vec3( 6.0, 0.9, 6.0 ); sb = vec3( 26.0, 3.2, 26.0 ); }
   else if ( k == 9 || k == 12 ) { sa = vec3( 3.2 ); sb = vec3( 14.0, 9.0, 14.0 ); }
+  #ifdef PART_FIXTURE
+    // A door is ten times a limb: longer grain and wider stains, and every board from another tree.
+    if ( k == 10 ) { sa = vec3( 8.0, 0.42, 8.0 ); sb = vec3( 19.0, 0.90, 19.0 ); p += floor( p.x * 4.545 + 0.5 ) * vec3( 0.0, 0.37, 0.213 ) + base.r * 3.0; }
+    else if ( k == 5 || k == 0 ) { sa = vec3( 1.7 ); sb = vec3( 6.1, 7.3, 6.1 ); p += base.g * 2.0; }
+  #endif
   vec4 a = texture( partNoise, p * sa ), b = texture( partNoise, p * sb );
   vec3 ga = ( a.rgb * 2.0 - 1.0 ), gb = ( b.rgb * 2.0 - 1.0 );
   float px = max( length( dFdx( p ) ), length( dFdy( p ) ) );
@@ -112,6 +120,9 @@ Part partSurface( vec3 base, vec3 n ) {
     s.bump = ga * 0.22 + gb * 0.42 - ga * vein * 0.3; s.rough = 0.40 + 0.35 * b.a;
   } else if ( k == 10 ) {
     float crack = smoothstep( 0.46, 0.30, b.a );
+    #ifdef PART_FIXTURE
+      crack *= 0.4; b.a = mix( 0.5, b.a, 0.6 );
+    #endif
     s.color = base * ( 0.55 + 0.9 * b.a ) * ( 0.75 + 0.5 * a.a ); s.color = mix( s.color, base * 0.16, crack * 0.8 ); s.bump = gb * vec3( 1.1, 0.35, 1.1 ) + ga * vec3( 0.4, 0.1, 0.4 ); s.rough = 0.92;
   } else if ( k == 11 ) {
     s.color = base * mix( vec3( 0.62, 0.46, 0.30 ), vec3( 1.0 ), smoothstep( 0.2, 0.65, a.a ) ); s.bump = gb * 0.12; s.rough = 0.42;
@@ -124,13 +135,16 @@ Part partSurface( vec3 base, vec3 n ) {
 }
 `;
 
-let shared: THREE.MeshStandardMaterial | null = null, noise: THREE.Data3DTexture | null = null;
-/** One instance and one program for every batch, so a second batch never compiles anything new. */
-export function partMaterial(): THREE.MeshStandardMaterial {
-  if (shared) return shared;
-  noise = noise3(); const uniforms = { partNoise: { value: noise }, partFlash: weather.flash };
+/** Finish of a fixture whose paint is baked in: open sky, roof behind it (-Z), roof in front of it, roof all round. */
+export const COVER = { none: 0, back: -1, front: -2, all: -3 } as const;
+
+const shared: (THREE.MeshStandardMaterial | undefined)[] = []; let noise: THREE.Data3DTexture | null = null;
+/** One instance and one program for every batch of bodies, so a second batch never compiles anything new. `fixture` = doors and lamps, which stay lit in a flash like the house around them. */
+export function partMaterial(fixture = false): THREE.MeshStandardMaterial {
+  const old = shared[+fixture]; if (old) return old;
+  noise ??= noise3(); const uniforms = { partNoise: { value: noise }, partFlash: weather.flash };
   // Double sided with the true normal on both faces: mirrored parts flip their winding and must not turn black.
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.name = 'parts';
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.name = fixture ? 'fixtures' : 'parts'; if (fixture) m.defines = { ...m.defines, PART_FIXTURE: '' };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
@@ -141,13 +155,14 @@ export function partMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = part.metal;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize( normal - vPartR * ( part.bump - dot( part.bump, partN ) * partN ) );')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += part.color * part.glow * 1.6;')
-      // Lightning lights the haze, not the thing standing in it: from 14 m on a body turns into a black cut-out.
-      .replace('#include <fog_fragment>', `#ifdef USE_FOG
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += part.color * part.glow * 1.6;');
+    // Lightning lights the haze, not the thing standing in it: from 14 m on a body turns into a black cut-out.
+    if (fixture) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', roofedLights('vOpen'));
+    else s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
         float cutout = partFlash * smoothstep( 14.0, 28.0, vFogDepth );
         float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
         gl_FragColor.rgb = mix( gl_FragColor.rgb * ( 1.0 - 0.92 * cutout ), fogColor, fogFactor * ( 1.0 - 0.94 * cutout ) );
       #endif`);
   };
-  m.customProgramCacheKey = () => 'parts'; return shared = m;
+  m.customProgramCacheKey = () => m.name; return shared[+fixture] = m;
 }

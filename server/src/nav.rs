@@ -1,8 +1,8 @@
 //! Monster navigation: a 1 m walkable grid built once per map from the static solids, flow fields
 //! towards any goal cell, and exact circle-against-solid push-out. No physics engine involved.
 use crate::constants::*;
-use crate::protocol::BreakableKind;
-use crate::world::WorldData;
+use crate::protocol::{BreakableKind, MapId};
+use crate::world::{WorldData, edge};
 
 const CELL: f32 = 1.0;
 /// Room kept around a cell centre, for normal hosts and for the brute.
@@ -79,6 +79,7 @@ pub struct Nav {
     solids: Vec<Solid>,
     /// Breakable id and its solid. Paths lead through closed doors; bodies stop at them.
     doors: Vec<(u32, u16, Solid)>,
+    map: MapId,
     limit: f32,
     /// Solids that can touch a circle standing in each cell.
     near: Vec<Vec<u16>>,
@@ -116,7 +117,7 @@ impl Nav {
             doors.push((b.id, solids.len() as u16, solid));
             solids.push(solid);
         }
-        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
         for (k, s) in nav.solids.iter().enumerate() {
             let (x, z, r) = s.bounds();
             // Half a cell diagonal, the largest monster, and a little slack.
@@ -137,7 +138,7 @@ impl Nav {
                 .map(|i| {
                     let [x, z] = nav.centre(i);
                     let rise = |dx: f32, dz: f32| (w.height_at(x + dx, z + dz) - w.height_at(x - dx, z - dz)).abs();
-                    x.hypot(z) < w.limit - 0.5
+                    w.edge(x, z) < w.limit - 0.5
                         && rise(0.5, 0.0).hypot(rise(0.0, 0.5)) < max_rise
                         && nav.near[i].iter().filter(|s| !nav.doors.iter().any(|d| d.1 == **s)).all(|&s| nav.solids[s as usize].distance([x, z]).0 >= clear)
                 })
@@ -326,7 +327,7 @@ impl Nav {
                     moved = true;
                 }
             }
-            let r = p[0].hypot(p[1]);
+            let r = edge(self.map, p[0], p[1]);
             if r > self.limit {
                 p[0] *= self.limit / r;
                 p[1] *= self.limit / r;

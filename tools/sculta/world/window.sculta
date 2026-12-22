@@ -1,0 +1,22 @@
+# Window frame, 1.2 x 0.9 m, 0.1 deep, origin bottom centre, front -Y. The panes are drawn in code (Breakables.ts), because
+# they are see-through and crack where they were hit. stage1 has a sprung bar, stage2 a snapped one.
+# The states stand side by side here; each group's pivot is its own foot, so in the game they all share one place.
+def stage(m,k)=m | move(1.6*k,0,0) | group("stage"+k, pivot=(1.6*k,0,0))
+def wood(m,k)=m | flat() | mat("timber_sash", (0.62*k,0.52*k,0.38*k), roughness=0.85)
+def raw(m)=m | flat() | mat("timber_raw", (0.80,0.62,0.40), roughness=0.95)
+def ring()=[box(1.194,0.085,0.055,at=(0,0,0.030)),box(1.194,0.085,0.055,at=(0,0,0.870)),box(0.055,0.080,0.80,at=(-0.569,0,0.45)),box(0.055,0.080,0.80,at=(0.569,0,0.45))]
+def putty()=[box(1.09,0.045,0.018,at=(0,0,0.064)),box(1.09,0.045,0.018,at=(0,0,0.836)),box(0.018,0.045,0.77,at=(-0.534,0,0.45)),box(0.018,0.045,0.77,at=(0.534,0,0.45))]
+def grip()=[box(0.10,0.014,0.020,at=(0.0,0.048,0.045)),cyl(0.012,0.03,8,axis=y,at=(0,0.040,0.045))]
+f0 = stage(wood(ring(),1.0), 0)
+p0 = stage(wood(putty(),0.7), 0)
+b0 = stage(wood([box(0.034,0.060,0.78,at=(0,0,0.45)),box(1.08,0.055,0.030,at=(0,0,0.50))],0.92), 0)
+g0 = stage(grip() | mat("steel_catch", (0.22,0.21,0.20), roughness=0.5), 0)
+f1 = stage(wood(ring(),1.0), 1)
+p1 = stage(wood(putty(),0.7), 1)
+b1 = stage(wood([box(0.034,0.060,0.78,at=(0,0,0.45)),box(0.54,0.055,0.030,at=(-0.27,0,0.50)),box(0.55,0.055,0.030,rot=(0,4,0),at=(0.27,0,0.482))],0.92), 1)
+g1 = stage(grip() | mat("steel_catch", (0.22,0.21,0.20), roughness=0.5), 1)
+f2 = stage(wood(ring(),1.0), 2)
+p2 = stage(wood(putty(),0.7), 2)
+b2 = stage(wood([box(0.034,0.060,0.46,at=(0,0,0.29)),box(0.034,0.060,0.20,rot=(0,-13,0),at=(0.02,0,0.745)),box(0.54,0.055,0.030,at=(-0.27,0,0.50)),box(0.40,0.055,0.030,rot=(0,9,0),at=(0.345,0,0.47))],0.92), 2)
+s2 = stage(raw([cone(0.012,0.002,0.09,4,at=(-0.006,-0.01,0.555),rot=(0,8,0)),cone(0.010,0.002,0.07,4,at=(0.010,0.012,0.545),rot=(0,-12,0)),cone(0.010,0.002,0.08,4,at=(0.125,0,0.512),rot=(0,-80,0))]), 2)
+g2 = stage(grip() | mat("steel_catch", (0.22,0.21,0.20), roughness=0.5), 2)

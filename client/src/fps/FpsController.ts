@@ -12,7 +12,7 @@ import { Viewmodel } from './Viewmodel';
 const HIP_FOV = 75, ADS_FOV = 52, ROLL_DIP = 0.52, ROLL_BANK = 15 * Math.PI / 180;
 /** Free aim: the muzzle may lead the camera by this many radians from the hip. */
 const DEADZONE = 3.8 * Math.PI / 180;
-const _d = new THREE.Vector3(), _iq = new THREE.Quaternion();
+const _d = new THREE.Vector3(), _was = new THREE.Vector3(), _iq = new THREE.Quaternion();
 export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void }
 
 export class FpsController {
@@ -20,7 +20,7 @@ export class FpsController {
   pred: Predictor | null = null;
   readonly feet = new THREE.Vector3();
   /** While somebody carries this player: where the carrier's back is drawn this frame. App sets it. */
-  readonly ride = new THREE.Vector3(); private riding = false;
+  readonly ride = new THREE.Vector3(); private riding = false; private readonly hoist = new THREE.Vector3();
   ads = 0; me: PlayerSnap | null = null;
   /** Current camera sway amplitude, radians. */
   sway = 0;
@@ -29,13 +29,13 @@ export class FpsController {
   /** Muzzle direction in the world, and where it sits on screen in NDC before the lens curve. */
   readonly aimDir = new THREE.Vector3(0, 0, 1); readonly aim = new THREE.Vector2();
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
-  private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
+  private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private rocking = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); }
 
   begin(phys: Physics, me: PlayerSnap) {
     this.pred = new Predictor(phys, me); this.me = me; this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true;
-    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0;
+    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = me.carried_by !== 0; this.hoist.set(0, 0, 0); this.load = 0;
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
@@ -48,6 +48,10 @@ export class FpsController {
   /** True when this shot's flash and sound already played locally. */
   consumePredicted() { if (this.predicted > 0) { this.predicted--; return true; } return false; }
   get alive() { return !!this.me && !this.me.downed && !this.me.dead; }
+  /** Where the server's hands are: predicted feet plus its fixed eye heights, without bob, lag or blending. For `reach`, with `aimDir`. */
+  hand(out: THREE.Vector3): THREE.Vector3 {
+    const m = this.pred!.cur; return out.set(m.x, m.y + (!this.alive ? EYE_DOWNED : m.height < STAND_HEIGHT - 0.01 || this.me!.carried_by ? EYE_CROUCH : EYE_STAND), m.z);
+  }
   get rollCd() { return this.pred?.cur.rollCd ?? 0; }
 
   update(dt: number, chars: CharacterInit[], weapons: WeaponInit[], fireLight: number, flash: number) {
@@ -58,8 +62,11 @@ export class FpsController {
       this.acc -= DT; const f = I.sample(); this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c);
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
-    const m = p.cur; if (this.riding && !me.carried_by) p.blendFrom(this.feet); this.riding = me.carried_by !== 0;
-    if (this.riding) this.feet.copy(this.ride); else { p.view(this.acc / DT, dt, this.feet); this.feet.y -= KCC_OFFSET; }
+    const m = p.cur, held = me.carried_by !== 0; _was.copy(this.feet);
+    if (held) this.feet.copy(this.ride); else { p.view(this.acc / DT, dt, this.feet); this.feet.y -= KCC_OFFSET; }
+    // Hoisted or set down: the eye travels there instead of appearing there. Further than any arm reaches is a respawn.
+    if (held !== this.riding) { this.riding = held; this.hoist.subVectors(_was, this.feet); if (this.hoist.length() > 4) this.hoist.set(0, 0, 0); }
+    this.feet.add(this.hoist.multiplyScalar(Math.exp(-7 * dt)));
 
     // Eye height, then the roll: a dip and a gentle bank instead of a 360 degree flip.
     const speed = Math.hypot(m.vx, m.vz), low = m.height < STAND_HEIGHT - 0.01, rolling = m.rollT > 0;
@@ -74,8 +81,10 @@ export class FpsController {
     I.punchX *= Math.exp(-7 * dt); I.punchY *= Math.exp(-7 * dt);
 
     this.stride += m.grounded && !rolling && this.alive ? speed * dt : 0; if (this.stride > (low ? 1.5 : 2.1)) { this.stride = 0; this.hooks.step(); }
-    const bob = m.grounded && this.alive ? Math.sin(this.stride / 2.1 * Math.PI) * 0.028 * Math.min(1, speed / 5) * (1 - this.ads * 0.8) : 0;
-    this.camera.position.set(this.feet.x, this.feet.y + this.eye - env * ROLL_DIP + bob - this.land * 0.07, this.feet.z);
+    this.load += ((me.carrying && this.alive ? 1 : 0) - this.load) * (1 - Math.exp(-6 * dt)); // somebody on the shoulder: deeper steps and a lean from foot to foot
+    const gait = m.grounded && this.alive ? Math.min(1, speed / 5) * (1 - this.ads * 0.8) : 0, bob = Math.sin(this.stride / 2.1 * Math.PI) * 0.028 * gait * (1 + 1.1 * this.load); this.rocking += speed * dt * (m.grounded ? 1 : 0);
+    const lean = this.load * (0.016 + 0.017 * gait * Math.sin(this.rocking / 2.1 * Math.PI));
+    this.camera.position.set(this.feet.x, this.feet.y + this.eye - env * ROLL_DIP + bob - this.load * 0.05 - this.land * 0.07, this.feet.z);
     // Free aim. Mouse movement goes to the muzzle first; the camera is dragged at the edge of the deadzone and
     // catches up once the hand rests. Recoil lifts the muzzle the same way.
     const aimYaw = I.yaw + I.punchY, aimPitch = THREE.MathUtils.clamp(I.pitch + I.punchX, -1.5, 1.5), dYaw = I.yaw - this.lastYaw, dPitch = I.pitch - this.lastPitch; this.lastYaw = I.yaw; this.lastPitch = I.pitch;
@@ -89,7 +98,7 @@ export class FpsController {
     const t = this.t, f = this.fear, still = 1 - 0.45 * f, sx = this.sway * (still * Math.sin(t * 0.83) + 0.45 * f * Math.sin(t * 31) * Math.sin(t * 2.3)), sy = this.sway * (still * Math.sin(t * (1.6 + f * 2.6)) + 0.45 * f * Math.sin(t * 37 + 1));
     const camYaw = aimYaw - this.leadYaw - I.punchY * 0.35 * (1 - this.ads) + sx, camPitch = THREE.MathUtils.clamp(aimPitch - this.leadPitch - I.punchX * 0.35 * (1 - this.ads) + sy, -1.55, 1.55);
     this.lag.yaw = aimYaw - camYaw; this.lag.pitch = aimPitch - camPitch;
-    this.camera.rotation.set(camPitch, camYaw + Math.PI, this.bank, 'YXZ');
+    this.camera.rotation.set(camPitch, camYaw + Math.PI, this.bank + lean, 'YXZ');
     const fov = HIP_FOV + (ADS_FOV - HIP_FOV) * this.ads; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld(true);
 

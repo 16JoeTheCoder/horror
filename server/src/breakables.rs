@@ -2,8 +2,10 @@
 //! players, bullets, sight and monsters through on the very same tick, on both sides of the wire.
 use rapier3d::prelude::*;
 
-use crate::protocol::{BreakableKind, BreakableSnap, GameEvent};
+use crate::constants::CAPSULE_RADIUS;
+use crate::protocol::{BreakableInit, BreakableKind, BreakableSnap, GameEvent};
 use crate::sim::Sim;
+use crate::world::{G_PROP, G_STATIC, groups};
 
 pub fn hit_points(kind: BreakableKind) -> f32 {
     match kind {
@@ -24,9 +26,9 @@ pub struct Breakable {
     pub id: u32,
     pub kind: BreakableKind,
     pub hp: f32,
-    /// Powered: floodlights and fuse boxes.
+    /// Powered: floodlights and fuse boxes. For a door: open.
     pub on: bool,
-    /// None once it is broken.
+    /// None once it is broken, and while a door stands open.
     pub collider: Option<ColliderHandle>,
 }
 
@@ -39,6 +41,38 @@ impl Breakable {
 
 pub fn index_of(sim: &Sim, c: ColliderHandle) -> Option<usize> {
     sim.breakables.iter().position(|b| b.collider == Some(c))
+}
+
+/// Opens or shuts a door. It does not shut on anybody, nor on a monster. Says whether it is open now.
+pub fn swing(sim: &mut Sim, k: usize) -> Option<bool> {
+    let (b, d) = (&sim.breakables[k], &sim.data.breakables[k]);
+    if b.kind != BreakableKind::Door || b.hp <= 0.0 {
+        return None;
+    }
+    if let Some(c) = b.collider {
+        sim.phys.remove_collider(c);
+        (sim.breakables[k].collider, sim.breakables[k].on) = (None, true);
+    } else {
+        let (s, c) = d.yaw.sin_cos();
+        let near = |p: Vector, r: f32| {
+            let (dx, dz) = (p.x - d.p[0], p.z - d.p[2]);
+            (dx * c - dz * s).abs() < d.half[0] + r && (dx * s + dz * c).abs() < d.half[2] + r + 0.03
+        };
+        if sim.players.iter().any(|p| p.connected && !p.dead && near(p.m.pos, CAPSULE_RADIUS)) || sim.targets.iter().any(|t| near(t.pos, t.radius)) {
+            return None;
+        }
+        let shut = sim.phys.insert_collider(collider(d), None);
+        (sim.breakables[k].collider, sim.breakables[k].on) = (Some(shut), false);
+    }
+    sim.breakables_changed = true;
+    Some(sim.breakables[k].on)
+}
+
+/// Windows count as props: they stop bodies and bullets, but not eyes.
+pub fn collider(b: &BreakableInit) -> ColliderBuilder {
+    let g = groups(if b.kind == BreakableKind::Window { G_PROP } else { G_STATIC }, Group::ALL);
+    let c = ColliderBuilder::cuboid(b.half[0], b.half[1], b.half[2]).translation(Vector::new(b.p[0], b.p[1] + b.half[1], b.p[2]));
+    c.rotation(Vector::new(0.0, b.yaw, 0.0)).collision_groups(g).friction(0.9)
 }
 
 pub fn damage(sim: &mut Sim, k: usize, dmg: f32, at: Vector, impulse: Vector) {

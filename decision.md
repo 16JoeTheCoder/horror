@@ -76,3 +76,7 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **A rider with one leg can shoot.** Riders and carriers cannot hit each other.
 - **A carried player is not predicted at all.** The camera sits on the carrier's drawn position, so there is nothing to correct.
 - **`G` is carry again.** I had given it to a dev action; stage clear moved to `;`.
+- **Doors open and shut with F.** The first version only let you break them, so nobody could ever be inside a shut cabin and hear the pounding. Worker B pointed it out.
+- **Corrections glide up to 1.4 m, but the checks still count everything over 0.8 m as a snap.** Worker B had raised both. Only the look was allowed to get softer.
+- **Big maps have a rounded square cliff.** The zones reach into the corners, and Pinefall's camp stood against a round one.
+- **Chips from a hit close to the lens are smaller.** At arm's length they covered the picture.

@@ -50,11 +50,12 @@ export class Effects {
     const chain = this.now - f.last < 0.3; f.last = this.now; f.at.copy(at); if (f.t <= 0 && !f.gate.pass(this.now)) return;
     f.m.compose(at, _q.setFromUnitVectors(Z, _p.copy(dir).normalize()).multiply(_q2.setFromAxisAngle(Z, Math.random() * 6)), _s.setScalar(size)); f.t = chain ? 0.13 : 0.045;
   }
-  impact(p: Vec3, n: Vec3, surface: 'world' | 'prop' | 'player') {
+  /** size < 1 for a hit right in front of the lens, where a chip would cover the picture. */
+  impact(p: Vec3, n: Vec3, surface: 'world' | 'prop' | 'player', size = 1) {
     const col = surface === 'player' ? 0x9a0a12 : surface === 'prop' ? 0xa8814f : 0x5a5348;
     for (let i = 0; i < 9; i++) {
       const s = this.ps[this.n = (this.n + 1) % PUFFS];
-      s.p.fromArray(p); s.v.set(n[0] * 2.2 + j22(), n[1] * 2.2 + j22() + 1, n[2] * 2.2 + j22()); s.t = s.life = 0.35 + Math.random() * 0.3; s.s = 0.5 + Math.random(); s.col = col;
+      s.p.fromArray(p); s.v.set(n[0] * 2.2 + j22(), n[1] * 2.2 + j22() + 1, n[2] * 2.2 + j22()); s.t = s.life = 0.35 + Math.random() * 0.3; s.s = (0.5 + Math.random()) * size; s.col = col;
     }
   }
   update(dt: number) {

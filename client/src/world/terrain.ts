@@ -17,6 +17,12 @@ export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'
   return d + (1 - fx) * (at(ix, iz + 1) - d) + (1 - fz) * (at(ix + 1, iz) - d);
 }
 
+/** Metres from the inner walls of a house, negative inside. Same turn as `House::place` on the server. */
+export function outside(r: IndoorInit, x: number, z: number): number {
+  const s = Math.sin(r.yaw), c = Math.cos(r.yaw), dx = x - r.p[0], dz = z - r.p[2];
+  return Math.max(Math.abs(dx * c - dz * s) - r.half[0], Math.abs(dx * s + dz * c) - r.half[2]);
+}
+
 export function rng(seed: number) {
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

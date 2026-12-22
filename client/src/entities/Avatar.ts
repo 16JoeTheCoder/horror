@@ -1,9 +1,10 @@
 // One visible squad member: drives the merged CharacterAnimController from snapshot state.
 import * as THREE from 'three';
 import type { PlayerSnap } from '../../../shared/protocol';
-import { KCC_OFFSET, SPRINT_SPEED } from '../../../shared/protocol';
+import { CARRY_LIFT, KCC_OFFSET, SPRINT_SPEED } from '../../../shared/protocol';
 import { CHOP_JOINTS, type CharacterAnimController } from './CharacterAnimController';
 import { STANCES, type CharacterAssets } from './Characters';
+import { holdRider, ride } from './Carry';
 import { applyPersonality } from './Personality';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
@@ -23,7 +24,9 @@ export class Avatar {
   private rollKey = 0; private wasRolling = false;
   private air = false; private reloading = false; private jammed = false; private full: string | null = null;
   private twist = 0; private voice = 0;
-  private saved: { b: THREE.Object3D; q: THREE.Quaternion }[] = [];
+  private saved: { b: THREE.Object3D; q: THREE.Quaternion }[] = []; private kept = 0;
+  /** Carrying: the part played last, how far into its pose (0..1), how limp a rider hangs (0..1), and the other one. */
+  private part: 'carrier' | 'rider' = 'carrier'; private carried = false; private carryK = 0; private limp = 0; private mate: Avatar | null = null;
   private t = Math.random() * 10;
 
   constructor(private assets: CharacterAssets, readonly id: number, charId: number) {
@@ -34,7 +37,7 @@ export class Avatar {
 
   setCharacter(charId: number) {
     if (charId === this.charId) return;
-    this.charId = charId; this.root?.removeFromParent(); this.saved = [];
+    this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
     const c = this.assets.spawn(charId); this.root = c.root; this.ctrl = c.ctrl; this.holder.add(this.root);
     this.weapons = [1, 2, 3].map(s => this.assets.weapon(s));
     this.weaponSlot = 0; this.full = null; this.air = this.reloading = this.jammed = this.wasRolling = false; this.lobby = false;
@@ -42,10 +45,16 @@ export class Avatar {
 
   setVoice(level: number) { this.voice = level; }
 
+  /**
+   * Every frame before `updatePlaying`, or once when it changes. `other` is the one on the far end: a rider then sits square
+   * on the carrier's back and turns only the chest to where they look. Without it a rider faces their own way.
+   */
+  carry(as: 'carrier' | 'rider' | null, other: Avatar | null = null) { this.carried = as !== null; if (as) { this.part = as; this.mate = other; } }
+
   /** Campfire pose: unarmed idle plus a per-character personality layer (chef keeps his pipe). */
   updateLobby(dt: number, x: number, y: number, z: number, yaw: number) {
     if (!this.lobby) {
-      this.lobby = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
+      this.lobby = true; this.carried = false; this.carryK = 0; for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
       this.ctrl.setStance('none'); this.ctrl.resumeLoco = 'idle'; this.ctrl.setLocomotion('idle', true);
       if (this.charId === 3) this.ctrl.attachWeapon(this.weapons[2]);
     }
@@ -56,7 +65,11 @@ export class Avatar {
   updatePlaying(dt: number, x: number, y: number, z: number, yaw: number, pitch: number, s: PlayerSnap) {
     const c = this.ctrl;
     if (this.lobby) { this.lobby = false; this.weaponSlot = 0; }
-    this.holder.position.set(x, y - KCC_OFFSET, z); this.holder.rotation.y = yaw;
+    this.carryK = THREE.MathUtils.clamp(this.carryK + (this.carried && !s.dead ? dt : -dt) / 0.28, 0, 1);
+    const k = this.carryK * this.carryK * (3 - 2 * this.carryK), rider = this.part === 'rider' && k > 0, seat = rider && this.mate ? this.mate.holder.rotation.y : yaw;
+    // A rider's position is the carrier's feet plus the lift. The body hangs from the back, so it is posed from the ground up.
+    this.holder.position.set(x, y - KCC_OFFSET - (rider ? CARRY_LIFT * k : 0), z); this.holder.rotation.y = yaw + Math.atan2(Math.sin(seat - yaw), Math.cos(seat - yaw)) * k;
+    const slack = s.downed || s.dead; this.limp = this.carryK === 0 ? +slack : THREE.MathUtils.clamp(this.limp + (slack ? dt : -dt) / 0.3, 0, 1);
     this.syncLimbs(s.limbs);
     if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; }
 
@@ -64,7 +77,7 @@ export class Avatar {
     const rolling = s.roll_t > 0;
     if (rolling && (!this.wasRolling || s.roll_dir !== this.rollKey)) c.roll(s.roll_dir < 0 ? 'left' : 'right');
     this.wasRolling = rolling; this.rollKey = s.roll_dir;
-    const full = s.downed || s.dead ? 'downed_crawl' : s.reviving ? 'revive_kneel' : null;
+    const full = rider && this.carried ? null : s.downed || s.dead ? 'downed_crawl' : s.reviving ? 'revive_kneel' : null;
     if (full !== this.full) { this.full = full; if (full || !rolling) c.setFullBody(full); }
     const reloading = s.reload_t > 0; if (reloading && !this.reloading) c.reload(); this.reloading = reloading;
     if (s.jammed !== this.jammed) { this.jammed = s.jammed; c.jam(s.jammed); }
@@ -85,7 +98,9 @@ export class Avatar {
     this.air = airborne;
     if (!airborne && !c.locomotion.startsWith('jump')) { const want = [...c.severed].some(j => /thigh|shin/.test(j)) ? `limp_hop_${[...c.severed].some(j => /_l$/.test(j) && /thigh|shin/.test(j)) ? 'l' : 'r'}` : name; if (c.locomotion !== want) c.setLocomotion(name); }
 
+    if (c.weapon) c.weapon.visible = !(rider && slack); // nothing in a hand that hangs
     this.tick(dt, () => {
+      if (k > 0) { this.root.updateMatrixWorld(true); if (rider) ride(this.root, this.touch, k, this.limp, Math.atan2(Math.sin(yaw - seat), Math.cos(yaw - seat)), this.t); else holdRider(this.root, this.touch, k, this.t); return; }
       if (full || rolling || Math.abs(this.twist) < 1e-3) return;
       // Legs face the travel direction, chest stays on the aim line.
       const hips = c.bones['hips'], sp = c.bones['spine_01']; this.touch('hips'); this.touch('spine_01');
@@ -107,10 +122,13 @@ export class Avatar {
 
   // The mixer skips channels whose value did not change, so every bone the extra layer edits is put
   // back to the controller's own output before the next controller update.
-  private touch = (name: string) => { const b = this.ctrl.bones[name]; if (!this.saved.some(s => s.b === b)) this.saved.push({ b, q: b.quaternion.clone() }); return b; };
+  private touch = (name: string) => {
+    const b = this.ctrl.bones[name]; for (let i = 0; i < this.kept; i++) if (this.saved[i].b === b) return b;
+    const s = this.saved[this.kept] ??= { b, q: new THREE.Quaternion() }; this.kept++; s.b = b; s.q.copy(b.quaternion); return b;
+  };
   private tick(dt: number, layer: () => void) {
     this.t += dt;
-    for (const s of this.saved) s.b.quaternion.copy(s.q); this.saved.length = 0;
+    for (let i = 0; i < this.kept; i++) this.saved[i].b.quaternion.copy(this.saved[i].q); this.kept = 0; this.root.position.set(0, 0, 0);
     this.ctrl.update(dt); layer();
     this.root.visible = !this.hidden;
     const m = this.ring.material as THREE.MeshBasicMaterial, v = Math.min(1, this.voice / 120);

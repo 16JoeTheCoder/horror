@@ -3,12 +3,16 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { BreakableSnap, PropSnap } from '../../../shared/protocol';
 import type { WorldShape } from '../world/terrain';
 
-const STATIC = 1, PROP = 2, PLAYER = 4, RAGDOLL = 8;
+const STATIC = 1, PROP = 2, PLAYER = 4, RAGDOLL = 8, DEBRIS = 16;
 const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;
 /** What a walking player collides with: never teammates, never ragdolls. */
 export const G_MOVE = groups(PLAYER, STATIC | PROP);
 /** Limbs hit the world and props only. No limb-limb contacts, so ragdolls cannot explode. */
 export const G_RAGDOLL = groups(RAGDOLL, STATIC | PROP);
+/** Splinters hit the world and props only. Nothing asks for them, so they cannot touch prediction. */
+export const G_DEBRIS = groups(DEBRIS, STATIC | PROP);
+/** What stops eyes and hands: walls and closed doors. Windows and props do not. */
+const G_SIGHT = groups(PLAYER, STATIC);
 const G_PLAYER_BODY = groups(PLAYER, 0);
 const STEP = 1 / 60;
 
@@ -18,6 +22,7 @@ export const initPhysics = () => RAPIER.init();
 export class Physics {
   readonly world = new RAPIER.World({ x: 0, y: -14, z: 0 });
   private props = new Map<number, RAPIER.RigidBody>();
+  private doors = new Set<number>();
   private breakables = new Map<number, RAPIER.Collider>();
   private acc = 0;
   onStep: (() => void)[] = [];
@@ -29,7 +34,7 @@ export class Physics {
     const add = (d: RAPIER.ColliderDesc) => this.world.createCollider(d.setCollisionGroups(g).setFriction(0.9));
     add(RAPIER.ColliderDesc.heightfield(n - 1, n - 1, cm, { x: shape.map_size, y: 1, z: shape.map_size }));
     for (const s of shape.solids) add((s.shape === 'cylinder' ? RAPIER.ColliderDesc.cylinder(s.half[1], s.half[0]) : RAPIER.ColliderDesc.cuboid(...s.half)).setTranslation(...s.p).setRotation({ x: s.q[0], y: s.q[1], z: s.q[2], w: s.q[3] }));
-    for (const b of shape.breakables) this.setBreakable(b.id, true);
+    for (const b of shape.breakables) { this.setBreakable(b.id, true); if (b.kind === 'door') this.doors.add(b.id); }
     for (const t of shape.trees) add(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]));
     for (const r of shape.rocks) {
       const [x, y, z] = r.half, d = r.kind === 'ball' ? RAPIER.ColliderDesc.ball(x) : r.kind === 'tent' ? RAPIER.ColliderDesc.convexHull(new Float32Array([-x, 0, z, x, 0, z, 0, y, z, -x, 0, -z, x, 0, -z, 0, y, -z]))! : RAPIER.ColliderDesc.cuboid(x, y, z);
@@ -46,7 +51,7 @@ export class Physics {
     const d = RAPIER.ColliderDesc.cuboid(...b.half).setTranslation(b.p[0], b.p[1] + b.half[1], b.p[2]).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) });
     this.breakables.set(id, this.world.createCollider(d.setFriction(0.9).setCollisionGroups(groups(b.kind === 'window' ? PROP : STATIC, 0xffff))));
   }
-  syncBreakables(list: BreakableSnap[]) { for (const b of list) this.setBreakable(b.id, b.hp > 0); }
+  syncBreakables(list: BreakableSnap[]) { for (const b of list) this.setBreakable(b.id, b.hp > 0 && !(b.on && this.doors.has(b.id))); }
 
   playerCollider(halfHeight: number, radius: number) {
     return this.world.createCollider(RAPIER.ColliderDesc.capsule(halfHeight, radius).setCollisionGroups(G_PLAYER_BODY));
@@ -73,6 +78,12 @@ export class Physics {
   ray(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number): number {
     const h = this.world.castRay(new RAPIER.Ray(o, d), max, true, undefined, G_MOVE);
     return h ? h.timeOfImpact : max;
+  }
+  private sight = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  /** Is there a wall or a closed door between o and o + d? Same filter as the server's reach and sight checks. */
+  walled(o: { x: number; y: number; z: number }, dx: number, dy: number, dz: number): boolean {
+    const r = this.sight; r.origin.x = o.x; r.origin.y = o.y; r.origin.z = o.z; r.dir.x = dx; r.dir.y = dy; r.dir.z = dz;
+    return this.world.castRay(r, 1, true, undefined, G_SIGHT) !== null;
   }
   dispose() { this.world.free(); }
 }

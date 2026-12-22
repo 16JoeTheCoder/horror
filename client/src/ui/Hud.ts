@@ -6,7 +6,7 @@ import { settings } from './Settings';
 
 const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['F', 'hold to revive'], ['T', 'flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'hide this list'],
+  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['F', 'use, or hold to revive'], ['G', 'carry or put down'], ['T', 'flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'hide this list'],
 ];
 /** Only while the server allows dev actions. App.ts owns the keys, so it can pass its own list. */
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match']];
