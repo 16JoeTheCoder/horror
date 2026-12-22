@@ -1,14 +1,15 @@
 //! Fear and the camera lens, once per tick. Causes live in `game_design.json` under `fear`; the
 //! wire carries only the result, so clients never guess why a player is afraid.
-//! Still to join: monsters (CS03) and lightning (CS04).
+//! Still to join: lightning (CS04).
 use crate::constants::*;
 use crate::design::DESIGN;
 use crate::protocol::GameEvent;
+use crate::enemies::Threat;
 use crate::sim::{PlayerState, Sim};
 
 /// Moves every player's fear towards what their situation deserves, and heals the glass.
 pub fn step(sim: &mut Sim, dt: f32) {
-    let want: Vec<f32> = (0..sim.players.len()).map(|i| target(&sim.players, i)).collect();
+    let want: Vec<f32> = (0..sim.players.len()).map(|i| target(&sim.players, &sim.threats, i)).collect();
     for (p, want) in sim.players.iter_mut().zip(want) {
         p.hurt_t = (p.hurt_t - dt).max(0.0);
         p.fear = if want > p.fear { (p.fear + FEAR_RISE_PER_SEC * dt).min(want) } else { (p.fear - FEAR_FALL_PER_SEC * dt).max(want) };
@@ -18,7 +19,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
     }
 }
 
-fn target(all: &[PlayerState], i: usize) -> f32 {
+fn target(all: &[PlayerState], threats: &[Threat], i: usize) -> f32 {
     let (p, d) = (&all[i], &DESIGN.fear);
     if p.dead || !p.connected {
         return 0.0;
@@ -41,6 +42,12 @@ fn target(all: &[PlayerState], i: usize) -> f32 {
     if !mates().any(near) {
         f += d.alone_add;
     }
+    // The worst single monster counts, not the sum: a swarm of crawlers is not five Brutes.
+    let dread = |t: &Threat| {
+        let k = 1.0 - (t.pos - p.m.pos).length() / d.enemy_near;
+        if k <= 0.0 { 0.0 } else { t.scare * k + if t.sees == p.pid { d.los_bonus * t.scare } else { 0.0 } }
+    };
+    f += threats.iter().map(dread).fold(0.0, f32::max);
     f.min(1.0)
 }
 

@@ -40,6 +40,7 @@ fn playing(n: usize) -> (Room, Vec<Client>) {
     let (pid, conn) = (c[0].pid, c[0].conn);
     room.handle(pid, conn, ClientMsg::LobbyStartMatch);
     assert_eq!(room.phase, Phase::Playing);
+    room.enemies.auto = false;
     // Open ground, everyone facing +Z, well apart.
     for i in 0..n {
         room.sim.teleport(i, ([i as f32 * 3.0 - 3.0, 0.0, 3.0], 0.0));

@@ -18,3 +18,24 @@
 - **Hats** are anchored on the head bone at hatMount coordinates rather than on the hatMount node.
 - **Rolls (revised Dec 22).** Shoulder roll instead of a constant barrel spin: the lead hand reaches for the floor while the body drops, the spin eases in and out (zero angular speed at the start and end, fastest mid-roll) about a sideways-and-forward axis, the lead shoulder folds under, the chin tucks to the trailing shoulder, and the character lands on the trailing knee before rising into a ready crouch. Still 0.55 s, zero X/Z drift, always in floor contact.
 - **Repo layout.** Runtime code in `client/src/entities/`, data in `shared/`, assets in `client/public/assets/characters/`, generator + QA viewer in `tools/rig/` (its own package.json so the game client stays dependency-free until it exists).
+
+
+# decision.md — CS03 (monsters, Echo Mimic, Dead Air, Wrong Camera)
+
+Newest last. "Owner" = decided by the owner, everything else by MAIN.
+
+- **Owner: death rule.** No 60 s timer in story. Dead players spectate and come back whole, with starter ammo, only on stage clear; a full wipe restarts the stage. Survival: back at dawn, a full wipe ends the run. `RESPAWN_SEC` deleted.
+- **Owner: Dead Air and the Wrong Camera hook move from CS04 into CS03.** Limits: under 120 draw calls, at most 6 simulated ragdolls, tick p99 under 8.0 ms. These replace the looser numbers in MASTER_PLAN.
+- **Branch from `origin/main`.** PR 4 (CS02) is merged, so nothing is missing from it.
+- **General Opus agents instead of the repo's `worker-a` / `worker-b` types.** Those types and the path guard only load when Claude starts inside the repo, and moving this session there was refused. Workers get the same briefs; MAIN checks every changed path with `owners.sh`.
+- **Draw calls are counted over a whole frame.** `renderer.info` resets on each `render()`, so the old gate reported the last pass (1 call). Real numbers before CS03: 252 facing the squad, 437 worst. The gate will use `info.autoReset = false` and the worst frame.
+- **Batch everything rigid with `THREE.BatchedMesh`** instead of one `InstancedMesh` per (kind, part). Five kinds of about 14 parts would cost 70 calls per pass; a batch costs one. Avatars, weapons, corpses and gibs go the same way.
+- **Corpses are bone hierarchies without meshes.** The ragdoll moves the joints, `MonsterView` keeps drawing them from its batch, so a corpse costs no draw call.
+- **Bullets test monsters analytically (segment against vertical capsule)** instead of 35 kinematic Rapier bodies. Same result, no broad-phase work every tick. Deviates from MASTER_PLAN's "one kinematic capsule each".
+- **Wipe = nobody connected is standing for 3 s.** Downed players count as down, because nobody is left to revive them. Three seconds so the last fall is seen.
+- **A small budget spawner ships in CS03,** using the director's calm and build numbers, so matches have monsters before CS04 replaces it. The dev key action `calm` switches it off for tests.
+- **Flow fields: 14 cached per room, at most 2 new per tick.** While the budget is spent a monster follows a field whose goal is within 6 m. Keeps the worst tick flat when a whole squad splits up.
+- **The Extra is unmasked by a hit, a blocked path (0.25 s), three seconds of company within 3.5 m, or its model dying or leaving.** Its trail breaks at a death or teleport, because a replayed jump would give it away.
+- **The Extra causes no fear and never carries a dead player's voice.** Either one would tell players it is not a friend.
+- **Voice loudness is repeated by the server three times a second.** Clients only report changes, so a steady scream used to fall silent for monsters after one event.
+- **Long simulation tests run side by side, with `opt-level = 1` for tests.** Same seeds and same simulated time.

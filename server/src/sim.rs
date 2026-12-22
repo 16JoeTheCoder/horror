@@ -10,8 +10,10 @@ use rapier3d::prelude::*;
 use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
+use crate::design::DESIGN;
+use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
-use crate::noise::NoiseEventBus;
+use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
 use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
@@ -208,6 +210,12 @@ pub struct Sim {
     pub next_projectile: u32,
     pub events: Vec<GameEvent>,
     pub noise: NoiseEventBus,
+    /// Seconds of thunder left that swallow noise.
+    pub mask_t: f32,
+    /// Monsters as `enemies` left them last tick, what hit them since, and how frightening they are.
+    pub targets: Vec<Target>,
+    pub enemy_hits: Vec<Hit>,
+    pub threats: Vec<Threat>,
     pub rng: Rng,
     pub tick: u64,
 }
@@ -221,7 +229,7 @@ impl Sim {
         let props = data.build_props(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -324,6 +332,11 @@ impl Sim {
     pub fn step(&mut self, dt: f32) {
         self.tick += 1;
         self.noise.expire(self.tick);
+        self.mask_t = (self.mask_t - dt).max(0.0);
+        self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
+        if self.tick.is_multiple_of(10) {
+            self.voices();
+        }
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }
@@ -334,6 +347,21 @@ impl Sim {
         self.phys.step();
         combat::step_projectiles(self, dt);
         fear::step(self, dt);
+    }
+
+    /// Clients report loudness only when it changes, so a steady scream has to be repeated here.
+    fn voices(&mut self) {
+        for i in 0..self.players.len() {
+            self.voice_noise(i);
+        }
+    }
+
+    pub fn voice_noise(&mut self, i: usize) {
+        let p = &self.players[i];
+        if p.connected && !p.dead && p.voice_level > VOICE_NOISE_MIN {
+            let e = NoiseEvent { tick: self.tick, kind: NoiseKind::Voice, source: p.pid, pos: p.eye().into(), radius: p.voice_level as f32 / 255.0 * 30.0 };
+            self.noise.push(e);
+        }
     }
 
     /// A clean world with the same people in it: props back in place, no bullets in the air.
