@@ -61,6 +61,7 @@ async function boot() {
   input.onKey = c => {
     if (c === 'KeyM') voice.toggleMute(); if (c === 'KeyH') hud.toggleHelp();
     if (c === 'KeyK') net.send({ type: 'DevAction', kind: 'ammo' }); if (c === 'KeyJ') net.send({ type: 'DevAction', kind: 'ragdoll' });
+    if (c === 'KeyU') net.send({ type: 'DevAction', kind: 'hit' }); if (c === 'KeyL') net.send({ type: 'DevAction', kind: 'end' });
   };
   ui.append(lobby.root, banner); bindHud(hud); loading.remove();
   canvas.addEventListener('click', () => { if (mode === 'playing') input.lock(); });
@@ -98,7 +99,7 @@ async function boot() {
     if (s.phase === 'playing') {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); }
       else fps.snapshot(mine, world.characters);
-    } else lobby.update(s, me);
+    } else { if (document.pointerLockElement) document.exitPointerLock(); lobby.update(s, me); }
     voice.sync(me, s.players.filter(p => p.connected).map(p => p.id));
     const ids = new Set(s.players.map(p => p.id));
     for (const id of [...avatars.keys()]) if (!ids.has(id)) dropAvatar(id);

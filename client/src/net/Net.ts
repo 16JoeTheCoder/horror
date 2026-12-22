@@ -62,7 +62,7 @@ export class Net {
     switch (m.type) {
       case 'WorldInit': this.room = m.room_code; this.h.link(true); this.h.world(m); break;
       case 'Snapshot': this.h.snapshot(m); break;
-      case 'GameEvent': this.h.event(m); break;
+      case 'Events': for (const e of m.list) this.h.event(e); break;
       case 'RtcSignal': this.h.rtc(m.from_id, m.kind, m.payload); break;
       case 'Error':
         if (m.code === 'replaced' || (m.code === 'room_not_found' && this.room)) { this.stopped = true; this.room = null; }

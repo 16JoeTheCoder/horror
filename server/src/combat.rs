@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::characters;
 use crate::constants::*;
+use crate::fear;
 use crate::noise::{NoiseEvent, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, ProjectileSnap};
 use crate::sim::Sim;
@@ -95,12 +96,22 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         p.reload_t = 0.0;
         p.clear_t = 0.0;
         p.clear_commit = false;
+        p.mag_t = 0.0;
         p.fire_cd = 0.25;
     }
     let w = p.weapon;
     let def = &WEAPONS[w];
     let perks = characters::def(p.char_id);
     let busy = p.m.roll_t > 0.0 || p.reviving;
+
+    // One press is one look at the magazine. Hands are busy until it ends; a roll ends it early.
+    p.mag_t = if busy { 0.0 } else { (p.mag_t - dt).max(0.0) };
+    if input.mag_check && !prev.mag_check && p.mag_t == 0.0 && def.mag > 0 && !busy && p.reload_t <= 0.0 && p.clear_t <= 0.0 {
+        p.mag_t = MAG_CHECK_SEC;
+    }
+    if p.mag_t > 0.0 {
+        return;
+    }
 
     if w == 0 && p.jammed {
         p.clear_commit |= input.clear_jam;
@@ -259,6 +270,7 @@ pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector
     p.hp = (p.hp - dmg).max(0.0);
     let (target, lethal) = (p.pid, p.hp <= 0.0 && !p.downed);
     sim.events.push(GameEvent::HitImpulse { target, by, weapon, dmg, p: at.into(), impulse: impulse.into(), ragdoll: false });
+    fear::on_damage(sim, t, dmg);
     if lethal {
         down(sim, t, by, impulse);
         if sim.rng.f() < 0.5 {
@@ -274,6 +286,7 @@ pub fn down(sim: &mut Sim, t: usize, by: u32, impulse: Vector) {
     p.revive = 0.0;
     p.reviving = false;
     p.reload_t = 0.0;
+    p.mag_t = 0.0;
     p.bleedout = BLEEDOUT_SEC * characters::def(p.char_id).bleedout_mult;
     sim.events.push(GameEvent::PlayerDowned { target: p.pid, by, impulse: impulse.into() });
 }

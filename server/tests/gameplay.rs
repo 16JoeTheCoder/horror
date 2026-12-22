@@ -19,8 +19,12 @@ struct Client {
 }
 
 impl Client {
-    fn msgs(&mut self) -> Vec<serde_json::Value> {
+    fn frames(&mut self) -> Vec<serde_json::Value> {
         std::iter::from_fn(|| self.rx.try_recv().ok()).map(|t| serde_json::from_str(&t).unwrap()).collect()
+    }
+    /// Frames, with every `Events` batch unpacked into its events.
+    fn msgs(&mut self) -> Vec<serde_json::Value> {
+        self.frames().into_iter().flat_map(|m| if m["type"] == "Events" { m["list"].as_array().unwrap().clone() } else { vec![m] }).collect()
     }
 }
 
@@ -627,4 +631,128 @@ fn only_the_host_sets_mode_and_unlocked_modifiers_in_the_lobby() {
     room.handle(a.pid, a.conn, ClientMsg::LobbyStartMatch);
     room.handle(a.pid, a.conn, ClientMsg::LobbySetMode { mode: Mode::Story2 });
     assert_eq!(room.mode, Mode::Survival, "mode changed mid-match");
+}
+
+/// Somebody else's hit, so friendly-fire scaling does not apply.
+fn hurt(room: &mut Room, t: usize, dmg: f32) {
+    let at = room.sim.players[t].center();
+    combat::damage(&mut room.sim, t, 0, 0, dmg, at, Vector::Z, 0.0, 0.0);
+}
+
+#[test]
+fn fear_rises_after_a_hit_and_falls_again() {
+    let (mut room, mut c) = playing(2);
+    let idle = |_: usize| InputFrame::default();
+    run(&mut room, &mut c, 30, idle);
+    assert_eq!(room.sim.players[0].fear, 0.0, "calm next to a friend");
+    hurt(&mut room, 0, 10.0);
+    run(&mut room, &mut c, 30, idle);
+    let peak = room.snapshot(false).players[0].fear;
+    assert!((0.4..=1.0).contains(&peak), "fear {peak}");
+    assert_eq!(room.sim.players[1].fear, 0.0, "only the victim is scared");
+    run(&mut room, &mut c, 300, idle);
+    assert_eq!(room.sim.players[0].fear, 0.0, "never calmed down");
+    // Being alone is a small, lasting worry.
+    room.sim.teleport(1, ([0.0, 0.0, 40.0], 0.0));
+    run(&mut room, &mut c, 30, idle);
+    assert!((0.05..0.3).contains(&room.sim.players[0].fear), "alone: {}", room.sim.players[0].fear);
+}
+
+#[test]
+fn only_hard_hits_crack_the_lens_and_it_heals_above_half_health() {
+    let (mut room, mut c) = playing(1);
+    let idle = |_: usize| InputFrame::default();
+    c[0].msgs();
+    hurt(&mut room, 0, LENS_CRACK_DMG - 0.1);
+    assert_eq!(room.sim.players[0].lens, 0.0);
+    hurt(&mut room, 0, LENS_CRACK_DMG);
+    let cracked = room.sim.players[0].lens;
+    assert!((0.2..0.5).contains(&cracked), "lens {cracked}");
+    run(&mut room, &mut c, 30, idle);
+    let n = c[0].msgs().iter().filter(|m| m["kind"] == "lens_crack").count();
+    assert_eq!(n, 1);
+    let healed = room.sim.players[0].lens;
+    assert!((cracked - healed - LENS_HEAL_PER_SEC).abs() < 0.002, "{cracked} to {healed}");
+    hurt(&mut room, 0, 40.0);
+    let low = room.sim.players[0].lens;
+    run(&mut room, &mut c, 30, idle);
+    assert_eq!(room.sim.players[0].lens, low, "glass must not heal at low health");
+    for _ in 0..5 {
+        room.sim.players[0].hp = MAX_HP;
+        hurt(&mut room, 0, 90.0);
+    }
+    assert!(room.sim.players[0].lens <= 1.0);
+}
+
+#[test]
+fn a_mag_check_blocks_the_trigger_for_its_whole_length() {
+    let (mut room, mut c) = playing(1);
+    run(&mut room, &mut c, 1, |_| InputFrame { mag_check: true, ..Default::default() });
+    let (mag, mut ticks) = (room.sim.players[0].mag[0], 1);
+    // V stays held: one press is one look, never an endless one.
+    while room.snapshot(false).players[0].mag_check {
+        assert_eq!(room.sim.players[0].mag[0], mag, "fired during a mag-check");
+        run(&mut room, &mut c, 1, |_| InputFrame { mag_check: true, fire: true, ..Default::default() });
+        ticks += 1;
+        assert!(ticks < 60, "never ended");
+    }
+    assert!((ticks as f32 * DT - MAG_CHECK_SEC).abs() <= 2.0 * DT, "{ticks} ticks");
+    run(&mut room, &mut c, 3, |_| InputFrame { mag_check: true, fire: true, ..Default::default() });
+    assert!(room.sim.players[0].mag[0] < mag, "trigger still dead afterwards");
+    // A roll drops the magazine back in.
+    run(&mut room, &mut c, 40, |_| InputFrame::default());
+    run(&mut room, &mut c, 1, |_| InputFrame { mag_check: true, ..Default::default() });
+    assert!(room.sim.players[0].mag_t > 0.0);
+    run(&mut room, &mut c, 2, |_| InputFrame { roll_dir: 1, ..Default::default() });
+    assert_eq!(room.sim.players[0].mag_t, 0.0);
+}
+
+#[test]
+fn a_match_ends_in_the_lobby_and_the_room_can_play_again() {
+    let (mut room, mut c) = playing(3);
+    let gone = c.pop().unwrap();
+    room.disconnect(gone.pid, gone.conn);
+    let crate0 = room.sim.phys.bodies[room.sim.props[0]].translation();
+    let b = &mut room.sim.phys.bodies[room.sim.props[0]];
+    b.set_translation(crate0 + Vector::Y * 5.0, true);
+    hurt(&mut room, 0, 60.0);
+    combat::down(&mut room.sim, 1, 0, Vector::ZERO);
+    run(&mut room, &mut c, 30, |_| InputFrame { fire: true, ..Default::default() });
+    c[0].msgs();
+    room.end_match(true);
+    assert_eq!(room.phase, Phase::Lobby);
+    room.end_match(true); // a second call must not send a second result
+    let seen = c[0].frames();
+    let order: Vec<&str> = seen.iter().map(|m| m["type"].as_str().unwrap()).filter(|t| *t != "Events").collect();
+    assert_eq!(order, ["MatchEnd", "WorldInit", "Snapshot"]);
+    assert_eq!((&seen[seen.len() - 3]["won"], &seen[seen.len() - 1]["phase"]), (&serde_json::json!(true), &serde_json::json!("lobby")));
+    assert!(room.sim.projectiles.is_empty());
+    assert!((room.sim.phys.bodies[room.sim.props[0]].translation() - crate0).length() < 0.05, "props not reset");
+    for p in &room.sim.players {
+        assert!(p.alive() && p.hp == MAX_HP && !p.ready && p.fear == 0.0 && p.lens == 0.0);
+        assert_eq!(p.connected, p.pid != gone.pid);
+    }
+
+    room.handle(c[0].pid, c[0].conn, ClientMsg::LobbyStartMatch);
+    assert_eq!(room.phase, Phase::Playing);
+    // The clients start counting from 1 again.
+    c.iter_mut().for_each(|c| c.seq = 0);
+    let from = pos(&room, 0);
+    run(&mut room, &mut c, 20, |_| InputFrame { move_z: 1.0, ..Default::default() });
+    assert!((pos(&room, 0) - from).length() > 1.5, "nobody can move in the second match");
+}
+
+#[test]
+fn a_tick_sends_at_most_one_events_frame() {
+    let (mut room, mut c) = playing(2);
+    c[1].msgs();
+    for _ in 0..20 {
+        hurt(&mut room, 0, 1.0);
+    }
+    room.tick();
+    let f = c[1].frames();
+    assert_eq!(f.iter().map(|m| m["type"].as_str().unwrap()).collect::<Vec<_>>(), ["Events", "Snapshot"]);
+    assert_eq!(f[0]["list"].as_array().unwrap().len(), 20);
+    room.tick();
+    assert_eq!(c[1].frames().len(), 1, "an empty batch was sent");
 }

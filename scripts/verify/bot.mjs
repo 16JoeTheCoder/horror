@@ -10,7 +10,7 @@ export class Bot {
         this.bytes += e.data.length; const m = JSON.parse(e.data);
         if (m.type === 'WorldInit') { this.world = m; this.id = m.player_id; res(m.room_code); }
         else if (m.type === 'Snapshot') { this.snaps++; this.maxSnap = Math.max(this.maxSnap, e.data.length); this.onSnap(m); }
-        else if (m.type === 'GameEvent') { this.events.push(m); if (this.events.length > 4000) this.events.splice(0, 2000); }
+        else if (m.type === 'Events') { this.events.push(...m.list); if (this.events.length > 4000) this.events.splice(0, 2000); }
         else if (m.type === 'Error') rej(new Error(m.message)); else this.msgs.push(m);
       };
     });

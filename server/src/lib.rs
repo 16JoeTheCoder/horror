@@ -4,6 +4,7 @@ pub mod combat;
 pub mod constants;
 pub mod design;
 pub mod enemies;
+pub mod fear;
 pub mod metrics;
 pub mod net;
 pub mod noise;
