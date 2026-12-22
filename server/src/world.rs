@@ -11,6 +11,11 @@ use crate::protocol::*;
 pub const G_STATIC: Group = Group::GROUP_1;
 pub const G_PROP: Group = Group::GROUP_2;
 pub const G_PLAYER: Group = Group::GROUP_3;
+/// Terrain is a mesh, and a step on it costs six times a step on a plane. On level ground players walk on a plane
+/// instead: they query as G_LEVEL, which the mesh ignores and only the plane answers. It has to be a plane: against a
+/// box this wide the shape cast is off by centimetres, and never by the same ones in the browser. `physics/World.ts` does the same.
+pub const G_FLOOR: Group = Group::GROUP_6;
+pub const G_LEVEL: Group = Group::GROUP_7;
 
 pub fn groups(member: Group, filter: Group) -> InteractionGroups {
     InteractionGroups::new(member, filter, InteractionTestMode::And)
@@ -71,6 +76,8 @@ pub struct WorldData {
     pub indoors: Vec<IndoorInit>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
+    /// Where scrap can lie in the morning.
+    pub spots: Vec<[f32; 3]>,
 }
 
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -107,6 +114,7 @@ impl WorldData {
             interacts: vec![],
             indoors: vec![],
             spawns: vec![],
+            spots: vec![],
         }
     }
 
@@ -138,6 +146,13 @@ impl WorldData {
     pub fn interact(&mut self, kind: InteractKind, key: &str, p: [f32; 3], yaw: f32) {
         let id = self.interacts.len() as u32 + 1;
         self.interacts.push(InteractInit { id, kind, key: key.into(), p: p.map(q), yaw: q(yaw) });
+    }
+
+    /// Is the ground perfectly level at height 0 here and one grid cell around? Farther than anybody moves in a tick.
+    pub fn level_at(&self, x: f32, z: f32) -> bool {
+        let cell = |v: f32| ((v / self.size + 0.5) * (self.grid - 1) as f32).floor() as isize;
+        let (cx, cz, n) = (cell(x), cell(z), self.grid as isize);
+        cx >= 1 && cz >= 1 && cx + 2 < n && cz + 2 < n && (cz - 1..=cz + 2).all(|iz| (cx - 1..=cx + 2).all(|ix| self.heights[(iz * n + ix) as usize] == 0.0))
     }
 
     pub fn indoors_at(&self, x: f32, z: f32) -> bool {
@@ -267,7 +282,9 @@ impl WorldData {
             }
         }
         let hf = ColliderBuilder::heightfield(Array2::new(self.grid, self.grid, cm), Vector::new(self.size, 1.0, self.size));
-        w.insert_collider(hf.collision_groups(g).friction(0.9), None);
+        w.insert_collider(hf.collision_groups(groups(G_STATIC, !G_LEVEL)).friction(0.9), None);
+        let floor = ColliderBuilder::halfspace(rapier3d::na::Unit::new_unchecked(Vector::Y));
+        w.insert_collider(floor.collision_groups(groups(G_FLOOR, G_LEVEL)).friction(0.9), None);
         for s in &self.solids {
             let c = if s.shape == "cylinder" { ColliderBuilder::cylinder(s.half[1], s.half[0]) } else { ColliderBuilder::cuboid(s.half[0], s.half[1], s.half[2]) };
             let pose = Pose::from_parts(Vector::from(s.p), Rotation::from_xyzw(s.q[0], s.q[1], s.q[2], s.q[3]).normalize());

@@ -7,6 +7,8 @@ export const weather = {
   wet: { value: 0 },
   /** Lightning, 0..1. Distant bodies turn into silhouettes with it. */
   flash: { value: 0 },
+  /** 0 night .. 1 dawn. Forest.setDay eases it; the sky reads it. */
+  day: { value: 0 },
   /** World x and z of the last strike: the clouds glow around it. */
   strike: { value: new THREE.Vector2() },
   /** xy = wind direction times strength (0..1), z and w = slow and fast phase. */

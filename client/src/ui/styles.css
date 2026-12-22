@@ -46,6 +46,9 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .roomcode { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); text-align: center; color: var(--dim); text-shadow: 0 1px 8px #000; }
 .roomcode b { display: block; font-size: 44px; line-height: 1; letter-spacing: .14em; margin-right: -.14em; color: var(--text); }
+.tonight { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.seg { display: flex; } .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin: 0; } .seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button.mine { position: relative; border-color: var(--ember); background: rgb(255 154 74 / .2); }
 .perk { flex-basis: 100%; color: var(--dim); min-height: 1.3em; }
 
 /* name tags */
@@ -103,6 +106,26 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .reach .idle { color: var(--dim); }
 .reach .stay { animation: settle .8s 4s forwards; } @keyframes settle { to { opacity: .5; } }
 
+/* Camp Endless: two lines at the foot of the picture, a few words when the light changes */
+.survival { position: absolute; inset: 0; text-shadow: 0 1px 4px rgb(0 0 0 / .9); }
+/* above the recorder's own two lines, BodycamPass.TEXT_BOTTOM */
+.survival .lines { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); display: grid; justify-items: center; gap: 1px; color: var(--dim); font-size: 17px; line-height: 1.2; white-space: nowrap; opacity: .85; }
+.survival .lines > div { display: flex; gap: 14px; } .survival .lines b { color: var(--text); font-size: 19px; } .survival .lines b.soon { color: var(--ember); }
+.survival em { font-style: normal; font-weight: 700; color: var(--go); margin-left: -8px; } .survival span:empty { display: none; }
+.turn { position: absolute; left: 50%; top: 21%; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; white-space: nowrap; color: var(--dim); font-size: 21px; animation: turn 5.5s both; }
+.turn b { font-size: 40px; line-height: 1; color: var(--text); } @keyframes turn { 0%, 100% { opacity: 0; } 8%, 78% { opacity: 1; } }
+
+/* building: a reason by the crosshair, the keys above the two lines */
+.build { position: absolute; inset: 0; text-shadow: 0 1px 4px rgb(0 0 0 / .9); }
+.build .why { position: absolute; left: 50%; top: 55%; transform: translateX(-50%); white-space: nowrap; font-weight: 700; font-size: 21px; line-height: 1; padding: 6px 12px 7px; border-radius: 6px; color: #ffb4ab; background: rgb(6 9 26 / .74); } .build .why:empty { display: none; }
+.build .why.nope { animation: nope .28s; } @keyframes nope { 25% { translate: -7px 0; } 75% { translate: 7px 0; } }
+.build .tray { position: absolute; left: 50%; bottom: 116px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; white-space: nowrap; font-size: 17px; line-height: 1; }
+.build .picks { display: flex; gap: 6px; } .build .picks span { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 5px; border-radius: 6px; background: rgb(6 9 26 / .55); color: var(--text); }
+.build i { font-style: normal; color: var(--dim); } .build .picks .poor { color: var(--dim); } .build .picks .poor i { color: var(--bad); }
+.build .picks .on { background: var(--ember); color: var(--ember-ink); font-weight: 700; text-shadow: none; } .build .picks .on i { color: inherit; } .build .picks .on.poor i { color: #7c0d04; }
+.build kbd { font: inherit; font-weight: 700; } .build .picks kbd { min-width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 4px; background: rgb(190 205 255 / .14); } .build .picks .on kbd { background: rgb(29 13 2 / .22); }
+.build .keys { display: flex; gap: 16px; color: var(--dim); } .build .keys kbd { color: var(--text); margin-right: 5px; } .build .down { color: var(--text); } .build .down kbd { color: var(--ember); }
+
 /* a note held up to the camera */
 #ui:has(.note:not([hidden])) .reach { visibility: hidden; }
 .note { z-index: 1; position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 14px; animation: raise .18s ease-out; }
@@ -141,4 +164,4 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .load { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); font-size: 22px; background: var(--night); }
 @media (max-height: 640px) { .reach { font-size: 19px; } .help { display: none; } }
 @media (max-width: 760px) { .rod .call b { font-size: 44px; } .rod .call span { font-size: 20px; } .help { display: none; } .card h1 { font-size: 54px; } .bar { gap: 10px; } .pick button span { display: none; } .roomcode b { font-size: 34px; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .build .why.nope { animation: none; } }

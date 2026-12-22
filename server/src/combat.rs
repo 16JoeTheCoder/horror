@@ -294,6 +294,8 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         let surface = if let Some(t) = sim.players.iter().position(|p| p.collider == h) {
             damage(sim, t, b.owner, def.slot, def.dmg, at, dir, def.knock, 0.0);
             "player"
+        } else if sim.structures.iter().any(|s| s.collider == Some(h)) {
+            "wood"
         } else if let Some(k) = breakables::index_of(sim, h) {
             let kind = sim.breakables[k].kind;
             breakables::damage(sim, k, def.dmg, at, dir * def.knock);

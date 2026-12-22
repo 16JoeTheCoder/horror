@@ -80,3 +80,28 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Corrections glide up to 1.4 m, but the checks still count everything over 0.8 m as a snap.** Worker B had raised both. Only the look was allowed to get softer.
 - **Big maps have a rounded square cliff.** The zones reach into the corners, and Pinefall's camp stood against a round one.
 - **Chips from a hit close to the lens are smaller.** At arm's length they covered the picture.
+
+## Scarify amendment (owner's order, 2026-12-22)
+- **Everything from it starts in CS06 part 2.** The owner moved it out of CS05. Full text in `checkstones/SCARIFY_AMENDMENT.md`, schedule in `MASTER_PLAN.md` section 2b.
+- **Shadow darts and random panic fails are not built.** The second amendment replaces both, so building them first would be wasted.
+- **The death-grab is scheduled once, in CS07.** The second amendment changes its form there.
+- **Strobes and static obey Reduced flashes.** A torch at 3 to 6 Hz can trigger seizures.
+- **"Night must be readable" became "the torch is the only safe place".** Everything inside the beam still has to read.
+
+
+## CS06: building and Camp Endless
+- **A structure is a toll on the path, up to 12 m of detour.** Blocking would make a closed ring perfectly safe; ignoring it would make walls pointless.
+- **Every monster in a wave knows where the squad is.** Survival is a siege. Stalkers still stalk once they are close.
+- **A night ends early when everything is dead,** but its purse lasts 88% of the night, so a strong squad saves minutes, not the whole night.
+- **Boss nights bring more Brutes for now.** The Matriarch and the Abomination have numbers but no models until CS08 and CS09.
+- **Refused building gets no answer.** The ghost runs the same rules, so an honest client never asks.
+- **Tightened my own limit:** 80 structures with 35 monsters must stay under 8 ms, not the 10 ms first planned. The owner's guardrail is 8.
+- **The load test now has two rooms with full forts.** Its first run failed: p99 14.4 ms and 243 KB/s. Nothing before had put five people inside 80 walls.
+- **Players skip the "try again from slightly higher" move against walls.** It clears snags on terrain; against walls it helped 9 times in 1,943 and doubled the price. Client and server follow the same rule, or prediction would drift.
+- **Scratches on walls are sent about four times a second.** The hit event still goes out at once. Building and collapsing still send the list immediately.
+- **Walking into a watch platform climbs it, from any side.** It is 2.4 m high and a jump reaches about 1 m. Before, the only way up was a bench and a flaw in the movement code that I then removed. Worker B noticed.
+- **Players walk on a plane where the ground is level.** The terrain mesh was most of the price of a step. My first version used a wide box, and prediction went from 3 corrections per walk to 70, because the library loses centimetres against a box that wide. The plane is exact: 0 corrections.
+- **Path searches are spread over a few ticks.** One search took up to 2 ms in one go. Monsters follow a neighbouring path in the meantime.
+- **The rule for monsters inside players is now 3 cm in 16 worlds, except for 0.1 s after a throw nearby.** It was 12 cm in one world, which passed by luck. A thrown body can land anywhere, so that moment is judged by how long it lasts.
+- **Five big wrecks and piles became solid.** They were drawn at the edge of the camp but could be walked through.
+- **Browser checks refuse an old build.** I once measured the previous version and nearly drew the wrong conclusion.

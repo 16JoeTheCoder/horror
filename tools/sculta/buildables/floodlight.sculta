@@ -1,0 +1,68 @@
+# Floodlight tower, 0.8 x 0.8 m at the foot and 4 m high: four lashed poles, two car headlamps, a car battery.
+# lamp* are the glasses that light up (one dead in stage2). They face -Y and look a little down; Fixtures.ts puts a
+# real lamp at their height, 3.72 m. House rules (box, stakes, grain, stages): see barricade.sculta.
+def stage(m,k)=m | move(1.4*k,0,0) | group("stage"+k, pivot=(1.4*k,0,0))
+def lamp(m,k)=m | move(1.4*k,0,0) | group("lamp"+k, pivot=(1.4*k,0,0))
+def pole(m)=m | flat() | mat("timber_pole", (0.55,0.40,0.26), roughness=0.9)
+def rung(m)=m | flat() | mat("timber_x_rung", (0.74,0.57,0.36), roughness=0.9)
+def rungz(m)=m | flat() | mat("timber_z_rung", (0.62,0.46,0.30), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.95,0.76,0.50), roughness=0.95)
+def dark(m)=m | flat() | mat("head_black", (0.10,0.10,0.11), metallic=0.4, roughness=0.6)
+def chrome(m)=m | flat() | mat("steel_rim", (0.55,0.58,0.60), metallic=0.5, roughness=0.35)
+def red(m)=m | flat() | mat("battery_red", (0.45,0.07,0.05), roughness=0.6)
+def rope(m)=m | flat() | mat("rope_cloth", (0.66,0.53,0.32), roughness=0.95)
+def rub(m)=m | flat() | mat("rubber", (0.035,0.035,0.04), roughness=0.85)
+def glass(m)=m | flat() | mat("lamp_glass", (1.0,0.93,0.78))
+C4 = [(-1,-1),(1,-1),(-1,1),(1,1)]
+# A leg from the corner of the foot to the neck under the lamps.
+def leg(a,b,h=3.44)=sweep([(0.040*cos(i*pi/3),0.040*sin(i*pi/3)) for i in range(6)], [(a*0.355,b*0.355,0.004),(a*0.140,b*0.140,h)])
+# Half width of the frame at a height, on the axis of the legs.
+def w(z)=0.355-0.0625*z
+def rx(z,s,a=0)=box(2*w(z)+0.12,0.030,0.065,rot=(0,a,0),at=(0,s*(w(z)+0.045),z))
+def ry(z,s,a=0)=box(0.030,2*w(z)+0.12,0.065,rot=(a,0,0),at=(s*(w(z)+0.045),0,z))
+def lash(z,h=0.09)=box(2*w(z)+0.10,2*w(z)+0.10,h,at=(0,0,z))
+# A round headlamp out of a car: bowl, rim, glass. Centred on its hinge, tilted down by t.
+def bowl(x,t,z)=cone(0.165,0.085,0.17,10,rot=(-90,0,0)) | move(0,0.030,0) | rot(t,0,0) | move(x,-0.12,z)
+def ring(x,t,z)=cyl(0.180,0.035,12,axis=y,at=(0,-0.065,0)) | rot(t,0,0) | move(x,-0.12,z)
+def pane(x,t,z)=cyl(0.150,0.020,12,axis=y,at=(0,-0.085,0)) | rot(t,0,0) | move(x,-0.12,z)
+def bar(z)=[box(0.80,0.060,0.090,at=(0,0.040,z)),box(0.36,0.30,0.050,at=(0,0,z-0.24))]
+def mast(z)=[box(0.080,0.080,0.64,at=(0,0.060,z-0.02))]
+def batt()=[box(0.34,0.20,0.20,at=(0,0.02,0.13))]
+def cable()=tube(bezier([(0.05,0.0,0.24),(0.16,0.10,1.0),(-0.08,0.14,2.2),(0.04,0.10,3.60)],segs=10), r=0.012)
+def feet()=[box(0.80,0.10,0.06,at=(0,s*0.35,0.030)) for s in [-1,1]]
+def feety()=[box(0.10,0.80,0.05,at=(s*0.35,0,0.085)) for s in [-1,1]]
+
+p0 = stage(pole([leg(a,b) for (a,b) in C4]+mast(3.70)), 0)
+r0 = stage(rung(feet()+[rx(0.62,-1),rx(1.20,-1),rx(1.78,-1),rx(2.36,-1),rx(2.94,-1),rx(1.00,1),rx(2.10,1)]+bar(3.70)), 0)
+z0 = stage(rungz(feety()+[ry(0.80,-1),ry(1.90,-1),ry(0.80,1),ry(1.90,1),ry(2.90,1),ry(2.90,-1)]), 0)
+h0 = stage(dark([bowl(-0.205,12,3.74),bowl(0.205,12,3.74)]), 0)
+c0 = stage(chrome([ring(-0.205,12,3.74),ring(0.205,12,3.74)]), 0)
+b0 = stage(red(batt()), 0)
+o0 = stage(rope([lash(3.36,0.11)]), 0)
+k0 = stage(rub([cable(),box(0.36,0.22,0.03,at=(0,0.02,0.245)),box(0.10,0.05,0.20,at=(0,0.06,3.90))]), 0)
+lamp0 = lamp(glass([pane(-0.205,12,3.74),pane(0.205,12,3.74)]), 0)
+
+# One head hangs, rungs are gone.
+p1 = stage(pole([leg(a,b) for (a,b) in C4]+mast(3.70)), 1)
+r1 = stage(rung(feet()+[rx(0.62,-1,6),rx(1.78,-1),rx(2.36,-1,-13),rx(1.00,1)]+bar(3.70)), 1)
+z1 = stage(rungz(feety()+[ry(0.80,-1),ry(1.90,1),ry(2.90,1)]), 1)
+h1 = stage(dark([bowl(-0.205,12,3.74),bowl(0.205,40,3.58)]), 1)
+c1 = stage(chrome([ring(-0.205,12,3.74),ring(0.205,40,3.58)]), 1)
+b1 = stage(red(batt()), 1)
+o1 = stage(rope([lash(3.36,0.11)]), 1)
+k1 = stage(rub([cable(),box(0.36,0.22,0.03,at=(0,0.02,0.245)),box(0.10,0.05,0.20,at=(0,0.06,3.90))]), 1)
+lamp1 = lamp(glass([pane(-0.205,12,3.74),pane(0.205,40,3.58)]), 1)
+
+# A leg snapped: the top leans over it and one lamp is out.
+def lean(m)=m | rot(0,3.1,0) | move(-0.004,0,0.038)
+p2 = stage(pole([lean(leg(-1,-1)),lean(leg(-1,1)),lean(leg(1,1)),lean(box(0.080,0.080,0.60,at=(0,0.060,3.62)))]+[leg(1,-1,1.15)]), 2)
+r2 = stage(rung(feet()+[lean(rx(1.20,-1,9)),lean(rx(2.36,-1,-20)),lean(box(0.56,0.060,0.090,at=(-0.10,0.040,3.66))),lean(box(0.34,0.28,0.050,at=(0,0,3.46)))]), 2)
+z2 = stage(rungz(feety()+[lean(ry(0.90,-1,8)),lean(ry(2.60,-1))]), 2)
+h2 = stage(dark([lean(bowl(-0.205,14,3.66)),lean(bowl(0.010,72,3.36))]), 2)
+c2 = stage(chrome([lean(ring(-0.205,14,3.66)),lean(ring(0.010,72,3.36))]), 2)
+b2 = stage(red(batt()), 2)
+o2 = stage(rope(lean(lash(3.36,0.11))), 2)
+k2 = stage(rub([lean(cable()),box(0.36,0.22,0.03,at=(0,0.02,0.245))]), 2)
+w2 = stage(raw([cone(0.045,0.004,0.20,5,rot=(4,-4,0),at=(0.282,-0.282,1.22)),lean(cone(0.004,0.045,0.18,5,at=(0.262,-0.262,1.62)))]), 2)
+lamp2 = lamp(glass(lean(pane(-0.205,14,3.66))), 2)
+st = pole([cone(0.02,0.045,0.60,5,at=(a*0.34,b*0.34,-0.28)) for (a,b) in C4]) | group("stakes", pivot=(0,0,0))

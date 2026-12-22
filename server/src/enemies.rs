@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rapier3d::prelude::*;
 
 use crate::breakables;
+use crate::build;
 use crate::combat;
 use crate::constants::*;
 use crate::design::{DESIGN, EnemyDef};
@@ -91,6 +92,8 @@ pub struct Enemy {
     heard: u64,
     stuck_t: f32,
     sidestep: f32,
+    /// Where it stood after the last tick.
+    was: P2,
     /// Seconds The Extra has been blocked, and seconds somebody has stood close to it.
     blocked_t: f32,
     close_t: f32,
@@ -245,6 +248,7 @@ impl EnemySystem {
             heard: sim.tick,
             stuck_t: 0.0,
             sidestep: 0.0,
+            was: flat(pos),
             blocked_t: 0.0,
             close_t: 0.0,
         });
@@ -279,6 +283,7 @@ impl EnemySystem {
         self.ticks += 1;
         self.age += dt;
         self.nav.begin_tick();
+        self.nav.rebuild(sim.layout, &sim.structures);
         self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none()));
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
@@ -313,17 +318,35 @@ impl EnemySystem {
         separate(&mut list);
         for e in list.iter_mut().filter(|e| !e.disguised && e.state != S::Dead) {
             let mut p = flat(e.pos);
-            // Players are not pushed: prediction would fight it. The monster goes round, or stops.
-            for q in sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height) {
-                let (dx, dz, min) = (p[0] - q.m.pos.x, p[1] - q.m.pos.z, e.def.radius + CAPSULE_RADIUS);
-                let d = dx.hypot(dz);
-                if d < min {
+            // Players are not pushed: prediction would fight it. The monster goes round, or stops. Leaving one player may
+            // mean stepping into the next, or into a trunk, so it is settled a few times. Without room anywhere, somebody
+            // having been thrown into it, it takes the place that is least inside anybody, its last one included.
+            let deepest = |p: P2| {
+                let inside = sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height).map(|q| {
+                    let (dx, dz, min) = (p[0] - q.m.pos.x, p[1] - q.m.pos.z, e.def.radius + CAPSULE_RADIUS);
+                    let d = dx.hypot(dz);
                     let (nx, nz) = if d > 1e-3 { (dx / d, dz / d) } else { ((e.id as f32).sin(), (e.id as f32).cos()) };
-                    p = [q.m.pos.x + nx * min, q.m.pos.z + nz * min];
-                }
-            }
+                    (min - d, [q.m.pos.x + nx * min, q.m.pos.z + nz * min])
+                });
+                inside.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((-1.0, p))
+            };
             self.nav.resolve(&mut p, e.def.radius);
+            let mut best = (deepest(e.was).0, e.was);
+            for _ in 0..6 {
+                let (depth, out) = deepest(p);
+                if depth < 0.01 {
+                    best = (depth, p);
+                    break;
+                }
+                if depth < best.0 {
+                    best = (depth, p);
+                }
+                p = out;
+                self.nav.resolve(&mut p, e.def.radius);
+            }
+            p = best.1;
             e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
+            e.was = p;
         }
         list.retain(|e| e.state != S::Dead || e.state_t < CORPSE_TICKS);
         self.list = list;
@@ -499,6 +522,17 @@ impl EnemySystem {
             e.attack_cd = e.def.cooldown;
             e.set(S::Attack);
         }
+        // Nor pulls down a wall. The Brute is made for it.
+        if e.state == S::Chase
+            && speed > 0.0
+            && e.attack_cd <= 0.0
+            && let Some(id) = self.nav.wall(p, e.def.radius)
+        {
+            let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+            build::damage(sim, id, e.def.dmg * if e.kind == EnemyKind::Brute { 3.0 } else { 1.0 }, dir * 5.0);
+            e.attack_cd = e.def.cooldown;
+            e.set(S::Attack);
+        }
         // Pressed against something: step round it for a moment.
         e.sidestep *= 1.0 - 1.5 * dt;
         if speed > 0.5 && dist2(before, e.pos) < speed * dt * 0.25 {
@@ -664,6 +698,33 @@ impl EnemySystem {
     /// Budget points walking around right now.
     pub fn spent(&self) -> f32 {
         self.list.iter().filter(|e| e.state != S::Dead).map(|e| e.def.cost).sum()
+    }
+
+    /// Survival: everybody knows where the camp is. The nearest player to each monster, again and again.
+    pub fn press(&mut self, sim: &Sim) {
+        for e in self.list.iter_mut().filter(|e| !e.disguised && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
+            let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
+            let Some(p) = near else { continue };
+            let new = e.target != p.pid;
+            e.hunt(p.pid, p.m.pos, SCENT);
+            // Stalkers keep their ways once they have found somebody.
+            if new || e.state == S::Idle {
+                e.set(if matches!(e.kind, EnemyKind::Lurker | EnemyKind::Mimic) && dist2(p.m.pos, e.pos) < STALK_MAX { S::Stalk } else { S::Chase });
+            }
+        }
+    }
+
+    /// Daylight: whatever is left falls apart where it stands.
+    pub fn burn(&mut self, sim: &mut Sim) {
+        for e in self.list.iter_mut().filter(|e| e.state != S::Dead) {
+            e.hp = 0.0;
+            e.set(S::Dead);
+            sim.events.push(GameEvent::EnemyDied { id: e.id, enemy: e.kind, by: 0, p: e.pos.into(), impulse: [0.0, 1.0, 0.0] });
+        }
+    }
+
+    pub fn alive(&self) -> usize {
+        self.list.iter().filter(|e| e.state != S::Dead).count()
     }
 
     /// Tells a stalker or scout where somebody is, without making it charge.

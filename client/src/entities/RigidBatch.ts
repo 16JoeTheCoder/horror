@@ -19,6 +19,8 @@ export class RigidBatch extends THREE.BatchedMesh {
   readonly viewer = new THREE.Vector3(); viewed = false;
   /** Instances further than this from the last main camera cast no shadow. */
   shadowRange = Infinity;
+  /** Instances further than this from the campfire stay out of its shadow map, which is up to six passes (camera.userData.hearth). */
+  hearthRange = Infinity;
   /** Bodies move, so a shadow map that is drawn once and kept (camera.userData.still) leaves them out. */
   moves = true;
   private nodes: (THREE.Object3D | null)[] = [];
@@ -89,9 +91,12 @@ export class RigidBatch extends THREE.BatchedMesh {
     const p = this.p, info = p._instanceInfo, geo = p._geometryInfo, starts = p._multiDrawStarts, counts = p._multiDrawCounts, order = p._indirectTexture.image.data as unknown as Uint32Array;
     const bytes = geometry.index!.array.BYTES_PER_ELEMENT, w = this.world, planes = _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), renderer.coordinateSystem).planes;
     const e = this.viewer, far = scene || !this.viewed ? Infinity : this.shadowRange * this.shadowRange; let n = 0;
+    // The face that looks up only darkens treetops, and the one that looks down sees no further than its own ring.
+    const c = camera.matrixWorld.elements, hearth = this.hearthRange < Infinity && camera.userData.hearth; let reach = Infinity; if (hearth) { reach = c[9] < -0.9 ? 0 : c[9] > 0.9 ? 1.5 : this.hearthRange; reach *= reach; }
     next: for (let i = 1; i < info.length; i++) {
       if (!this.shown[i] || !this.nodes[i]) continue; const o = i * 4, x = w[o], y = w[o + 1], z = w[o + 2], r = -w[o + 3];
       if (far !== Infinity && (x - e.x) * (x - e.x) + (z - e.z) * (z - e.z) > far) continue;
+      if (reach !== Infinity && (x - c[12]) * (x - c[12]) + (z - c[14]) * (z - c[14]) > reach) continue;
       for (let k = 0; k < 6; k++) { const q = planes[k], v = q.normal; if (v.x * x + v.y * y + v.z * z + q.constant < r) continue next; }
       const g = geo[info[i].geometryIndex]; starts[n] = g.start * bytes; counts[n] = g.count; order[n++] = i;
     }

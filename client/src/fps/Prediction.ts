@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import type { InputFrame, PlayerSnap } from '../../../shared/protocol';
 import {
   ADS_SPEED_MULT, AIR_ACCEL, CAPSULE_RADIUS, CROUCH_HEIGHT, CROUCH_SPEED, DOWNED_SPEED, GRAVITY, GROUND_ACCEL, JUMP_SPEED, KCC_OFFSET,
-  MAX_SLOPE_DEG, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAND_HEIGHT, STEP_HEIGHT,
+  MAX_SLOPE_DEG, CLIMB_SPEED, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAND_HEIGHT, STEP_HEIGHT,
   STEP_MIN_WIDTH, TICK_HZ, WALK_SPEED,
 } from '../../../shared/protocol';
-import { G_MOVE, RAPIER, type Physics } from '../physics/World';
+import { G_MOVE, G_MOVE_LEVEL, RAPIER, type Physics } from '../physics/World';
 
 export const DT = 1 / TICK_HZ;
 /** Metres. A correction up to GLIDE is smoothed, so a door giving way under a sprint is a lunge and not a cut. The checks
@@ -96,9 +96,19 @@ export class Predictor {
       this.probe, 0, 1, false, undefined, G_MOVE);
   }
 
+  /** Did the last move touch nothing but terrain? */
+  private onlyGround(): boolean {
+    for (let i = this.kcc.numComputedCollisions(); i-- > 0;) { const c = this.kcc.computedCollision(i)?.collider; if (c && !this.phys.ground.has(c.handle)) return false; }
+    return true;
+  }
+  /** Did the last move run into something climbable whose top is still above these feet? */
+  private climbs(y: number): boolean {
+    if (this.phys.tops.size) for (let i = this.kcc.numComputedCollisions(); i-- > 0;) { const c = this.kcc.computedCollision(i)?.collider, top = c ? this.phys.tops.get(c.handle) : undefined; if (top !== undefined && y < top - 0.05) return true; }
+    return false;
+  }
   private move(m: Motion, lift: number, want: { x: number; y: number; z: number }) {
     this.col.setTranslation({ x: m.x, y: m.y + lift + m.height / 2, z: m.z });
-    this.kcc.computeColliderMovement(this.col, want, undefined, G_MOVE);
+    this.kcc.computeColliderMovement(this.col, want, undefined, this.phys.level(m.x, m.z) ? G_MOVE_LEVEL : G_MOVE);
     const t = this.kcc.computedMovement();
     return { x: t.x, y: t.y + lift, z: t.z, grounded: this.kcc.computedGrounded() };
   }
@@ -139,13 +149,15 @@ export class Predictor {
     const want = { x: m.vx * dt, y: m.vy * dt, z: m.vz * dt };
     let t = this.move(m, 0, want);
     const go = Math.hypot(want.x, want.z);
-    if (go > 1e-3 && Math.hypot(t.x, t.z) < go * SNAG_RATIO) {
+    if (go > 1e-3 && Math.hypot(t.x, t.z) < go * SNAG_RATIO && this.onlyGround()) {
       const r = this.move(m, SNAG_LIFT, want);
       if (Math.hypot(r.x, r.z) >= go * SNAG_RATIO) t = r;
     }
+    const climb = i.move_z > 0.5 && !ctx.downed && !ctx.reviving && !ctx.loaded && !rolling && this.climbs(m.y);
     m.x += t.x; m.y += t.y; m.z += t.z;
     m.grounded = t.grounded && m.vy <= 0;
     if (m.grounded || (m.vy > 0 && t.y < want.y * 0.5)) m.vy = 0;
+    if (climb) m.vy = CLIMB_SPEED;
     return m;
   }
 }

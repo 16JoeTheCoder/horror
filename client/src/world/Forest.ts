@@ -6,15 +6,22 @@ import { CAMP_RADIUS, MAX_PLAYERS } from '../../../shared/protocol';
 import type { PbrKind } from '../textures/generate';
 import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
-import { addSway, swayDepth, type SwayShape } from '../textures/weather';
-import { heightAt, outside, rng, type WorldShape } from './terrain';
+import { addSway, swayDepth, weather, type SwayShape } from '../textures/weather';
+import { bigOf, heightAt, outside, rng, type WorldShape } from './terrain';
 
-const NIGHT = 0x0b1230;
+const NIGHT = 0x0b1230, THICK = 0.030;
 /** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
 const MOON = { color: new THREE.Color(0x8b98f0), power: 1.25, at: new THREE.Vector3(-30, 50, -40) };
 const BOLT = new THREE.Color(0xdfe6ff), BOLT_POWER = 3.1;
 /** What a full flash adds to the haze and the open sky, linear. */
 const HAZE = new THREE.Color(0.052, 0.070, 0.120);
+/** Skylight at night, and the dawn: the one warm, clean light in the game (STORY_BIBLE.md). `haze` is linear for the graded
+ *  picture, `raw` the same for the bare canvas. The sun stands where the clouds glow (Sky.ts). */
+const DOME = { sky: new THREE.Color(0x7482d6), ground: new THREE.Color(0x3a3358), power: 1.7 };
+export const SUN = new THREE.Vector3(46, 15, -24), DAWN_HAZE = new THREE.Color(0.50, 0.275, 0.135);
+const DAWN = { sun: new THREE.Color(1.0, 0.60, 0.28), power: 5.6, sky: new THREE.Color(1.0, 0.82, 0.74), ground: new THREE.Color(0.40, 0.27, 0.20), dome: 1.75, haze: DAWN_HAZE, raw: new THREE.Color(0.62, 0.42, 0.28), thick: 0.013, sec: 4 };
+/** How big the campfire burns. 1 = the story's campfire; Endless.ts turns it from embers (0.3) to a bonfire. */
+export const blaze = { want: 1 };
 /** A blackout leaves this much of the fire, in this colour. */
 const EMBER = 0.045, FIRE_HOT = new THREE.Color(0xffa662), FIRE_LOW = new THREE.Color(0xff4a1c), DARK_SEC = 0.3, RELIGHT_SEC = 1;
 // App.ts drives torch intensity (around 100). The dim colour and slow falloff turn that into a beam that
@@ -73,7 +80,10 @@ export class Forest {
   readonly fireLight = new THREE.PointLight(FIRE_HOT, 36, 34, 1.65);
   /** Soft key from the lobby camera so faces and outfits read; off while playing. */
   readonly lobbyKey = new THREE.DirectionalLight(0xcdd6ff, 0);
-  readonly moon = new THREE.DirectionalLight(MOON.color, MOON.power);
+  readonly moon = new THREE.DirectionalLight(MOON.color, MOON.power); private dome = new THREE.HemisphereLight(DOME.sky, DOME.ground, DOME.power);
+  /** Moon and air without lightning: equal to MOON and `calm` at night, the sun and its haze at dawn. */
+  private key = { color: MOON.color.clone(), power: MOON.power, at: MOON.at.clone() }; private air = new THREE.Color(NIGHT); private graded = false;
+  private day = 0; private dayWant = 0; private stars!: THREE.PointsMaterial; private disc!: THREE.Mesh; private blaze = 1;
   heights: number[] = [];
   /** Fog and sky without lightning. */
   private calm = new THREE.Color(NIGHT); private lit = false;
@@ -90,10 +100,10 @@ export class Forest {
   private t = 0; private frame = 0;
 
   constructor(readonly scene: THREE.Scene) {
-    scene.fog = new THREE.FogExp2(NIGHT, 0.030);
+    scene.fog = new THREE.FogExp2(NIGHT, THICK);
     scene.background = new THREE.Color(NIGHT);
     scene.add(this.group); this.group.add(this.world, this.fire);
-    this.group.add(new THREE.HemisphereLight(0x7482d6, 0x3a3358, 1.7));
+    this.group.add(this.dome);
     this.moon.position.copy(MOON.at); this.group.add(this.moon);
     this.lobbyKey.position.set(2.5, 4, 9); this.group.add(this.lobbyKey);
     this.buildSky(); this.buildFire();
@@ -112,18 +122,31 @@ export class Forest {
    */
   setPostGraded(on: boolean) {
     if (on) this.calm.setRGB(0.01041, 0.01421, 0.04151, THREE.LinearSRGBColorSpace); else this.calm.setHex(NIGHT);
-    this.haze(0);
+    this.graded = on; this.daylight();
   }
   private haze(k: number) {
-    const c = (this.scene.fog as THREE.FogExp2).color.copy(this.calm); if (k > 0) { c.r += HAZE.r * k; c.g += HAZE.g * k; c.b += HAZE.b * k; }
+    const c = (this.scene.fog as THREE.FogExp2).color.copy(this.air); if (k > 0) { c.r += HAZE.r * k; c.g += HAZE.g * k; c.b += HAZE.b * k; }
     (this.scene.background as THREE.Color).copy(c);
   }
 
   /** Lightning, driven by Storm every frame: the moon light turns to come from `at` as seen from `eye`. 0 restores the calm night exactly. */
   setFlash(light: number, at: THREE.Vector3, eye: THREE.Vector3) {
-    const m = this.moon; if (light <= 0) { if (this.lit) { this.lit = false; m.color.copy(MOON.color); m.intensity = MOON.power; m.position.copy(MOON.at); this.haze(0); } return; }
+    const m = this.moon; if (light <= 0) { if (this.lit) { this.lit = false; m.color.copy(this.key.color); m.intensity = this.key.power; m.position.copy(this.key.at); this.haze(0); } return; }
     this.lit = true; const x = at.x - eye.x, z = at.z - eye.z;
-    m.position.set(x, Math.max(30, Math.hypot(x, z) * 0.62), z); m.color.lerpColors(MOON.color, BOLT, light); m.intensity = MOON.power + BOLT_POWER * light; this.haze(light);
+    m.position.set(x, Math.max(30, Math.hypot(x, z) * 0.62), z); m.color.lerpColors(this.key.color, BOLT, light); m.intensity = this.key.power + BOLT_POWER * light; this.haze(light);
+  }
+
+  /** 0 = night, 1 = dawn. Call it with the same value as often as you like: the light takes four seconds to get there. */
+  setDay(k: number) { this.dayWant = THREE.MathUtils.clamp(k, 0, 1); }
+  /** Writes the light of the current hour. At 0 every number is the night's own, bit for bit. */
+  private daylight() {
+    const d = this.day, k = d * d * (3 - 2 * d), key = this.key, lerp = THREE.MathUtils.lerp; weather.day.value = k;
+    key.color.copy(MOON.color); key.at.copy(MOON.at); this.air.copy(this.calm); this.dome.color.copy(DOME.sky); this.dome.groundColor.copy(DOME.ground);
+    if (k > 0) { key.color.lerp(DAWN.sun, k); key.at.lerp(SUN, k); this.air.lerp(this.graded ? DAWN.haze : DAWN.raw, k); this.dome.color.lerp(DAWN.sky, k); this.dome.groundColor.lerp(DAWN.ground, k); }
+    key.power = k > 0 ? lerp(MOON.power, DAWN.power, k) : MOON.power; this.dome.intensity = k > 0 ? lerp(DOME.power, DAWN.dome, k) : DOME.power; (this.scene.fog as THREE.FogExp2).density = k > 0 ? lerp(THICK, DAWN.thick, k) : THICK;
+    // The moon goes down behind the trees while the stars fade.
+    this.stars.opacity = 0.75 * (1 - k); this.disc.position.y = 46 - 90 * k;
+    if (!this.lit) { this.moon.color.copy(key.color); this.moon.intensity = key.power; this.moon.position.copy(key.at); this.haze(0); }
   }
 
   /** Power cut: the fire collapses to embers in a third of a second and catches again within one. Torches are the players' own. */
@@ -229,7 +252,7 @@ export class Forest {
       stones.push(this.caster(place(shaded, _m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
     });
     // Houses are drawn by Landmarks.ts, but cast from here: walls, stones and logs together are one call per pass.
-    for (const s of w.solids) if (s.shape === 'box') { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
+    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s)) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
     if (stones.length) this.addMerged(this.world, stones, triMaterial('rock', { vertexColors: true })).castShadow = false;
   }
 
@@ -297,8 +320,8 @@ export class Forest {
     const r = rng(3), pos: number[] = [];
     for (let i = 0; i < 700; i++) { const a = r() * 6.283, y = 0.12 + r() * 0.88, h = Math.sqrt(1 - y * y); pos.push(Math.cos(a) * h * 90, y * 90, Math.sin(a) * h * 90); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xc9d4ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.75, depthWrite: false }));
-    const moon = new THREE.Mesh(new THREE.CircleGeometry(4.2, 32), new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false }));
+    const stars = new THREE.Points(g, this.stars = new THREE.PointsMaterial({ color: 0xc9d4ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.75, depthWrite: false }));
+    const moon = this.disc = new THREE.Mesh(new THREE.CircleGeometry(4.2, 32), new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false }));
     moon.position.set(-34, 46, -62); moon.lookAt(0, 0, 0);
     // Behind the clouds (Sky.ts), which hang up to 200 m out.
     this.sky.scale.setScalar(2.35); stars.renderOrder = -3; this.sky.add(stars, moon); this.group.add(this.sky);
@@ -327,7 +350,7 @@ export class Forest {
     this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ color: 0xffa040, size: 0.035, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.embers.frustumCulled = false; this.fire.add(this.embers);
     this.fireLight.position.set(0, 1.15, 0); this.fireLight.castShadow = true;
-    this.fireLight.shadow.mapSize.set(512, 512); this.fireLight.shadow.camera.near = 0.35; this.fireLight.shadow.camera.far = 16; this.fireLight.shadow.bias = -0.01; this.fireLight.shadow.radius = 3;
+    this.fireLight.shadow.mapSize.set(512, 512); this.fireLight.shadow.camera.near = 0.35; this.fireLight.shadow.camera.userData.hearth = true; this.fireLight.shadow.camera.far = 16; this.fireLight.shadow.bias = -0.01; this.fireLight.shadow.radius = 3;
     this.group.add(this.fireLight);
   }
 
@@ -369,10 +392,13 @@ export class Forest {
     this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.frame++ % 3 === 0 && this.burning && cam.distanceToSquared(this.hearth) < 34 * 34;
     this.sky.position.copy(cam);
     this.moveProps(dt);
+    if (this.day !== this.dayWant) { const step = dt / DAWN.sec; this.day = this.day < this.dayWant ? Math.min(this.dayWant, this.day + step) : Math.max(this.dayWant, this.day - step); this.daylight(); }
     this.power = THREE.MathUtils.clamp(this.power + (this.powered ? dt / RELIGHT_SEC : -dt / DARK_SEC), 0, 1); const on = this.power * this.power * (3 - 2 * this.power);
     const f = 0.86 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3 + 1) * 0.045 + Math.sin(t * 29.7) * 0.035;
-    this.fireLight.intensity = !this.burning ? 0 : 36 * f * (EMBER + (1 - EMBER) * on); this.fireLight.color.lerpColors(FIRE_LOW, FIRE_HOT, on);
-    this.flames.scale.set(0.55 + 0.45 * on, 0.1 + 0.9 * on, 0.55 + 0.45 * on); (this.flames.material as THREE.Material).opacity = 0.3 + 0.52 * on; (this.embers.material as THREE.Material).opacity = 0.35 + 0.55 * on;
+    // A bigger fire is a stronger, higher and further light, never another one. All factors are 1 for the story's fire.
+    const big = this.blaze += (blaze.want - this.blaze) * Math.min(1, dt * 1.5); if (Math.abs(blaze.want - big) < 1e-3) this.blaze = blaze.want;
+    this.fireLight.intensity = !this.burning ? 0 : 36 * big * f * (EMBER + (1 - EMBER) * on); this.fireLight.color.lerpColors(FIRE_LOW, FIRE_HOT, on * Math.min(1, 0.5 + 0.5 * big)); this.fireLight.distance = 34 * (0.6 + 0.4 * big); this.fireLight.position.y = this.hearth.y + 1.15 * (0.6 + 0.4 * big);
+    this.flames.scale.set(0.55 + 0.45 * on, 0.1 + 0.9 * on, 0.55 + 0.45 * on); if (big !== 1) this.flames.scale.multiplyScalar(big > 1 ? 0.45 + 0.55 * big : 0.1 + 0.9 * big); (this.flames.material as THREE.Material).opacity = 0.3 + 0.52 * on; (this.embers.material as THREE.Material).opacity = 0.35 + 0.55 * on;
     if (!this.burning) return;
     this.fireLight.position.x = this.hearth.x + Math.sin(t * 9) * 0.03; this.fireLight.position.z = this.hearth.z + Math.cos(t * 7.3) * 0.03;
     const fp = this.flames.geometry.attributes.position as THREE.BufferAttribute, b = this.flameBase, per = fp.count / 3;
@@ -382,9 +408,10 @@ export class Forest {
     }
     fp.needsUpdate = true;
     const e = this.embers.geometry.attributes.position as THREE.BufferAttribute;
+    const rise = big > 1 ? 0.4 + 0.6 * big : big; // sparks fly as high as the fire is big
     for (let i = 0; i < e.count; i++) {
       const l = (t * (0.28 + (i % 5) * 0.05) + i * 0.37) % 1, a = i * 2.4 + l * 2;
-      e.setXYZ(i, Math.cos(a) * (0.1 + l * 0.45), 0.3 + l * 2.6, Math.sin(a) * (0.1 + l * 0.45));
+      e.setXYZ(i, Math.cos(a) * (0.1 + l * 0.45), 0.3 + l * 2.6 * rise, Math.sin(a) * (0.1 + l * 0.45));
     }
     e.needsUpdate = true;
   }

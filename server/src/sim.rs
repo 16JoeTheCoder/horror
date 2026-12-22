@@ -8,18 +8,19 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
 use crate::breakables::Breakable;
+use crate::build::Structure;
 use crate::carry;
 use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
 use crate::design::DESIGN;
-use crate::director::AmmoDrop;
+use crate::director::Drop;
 use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
 use crate::interact;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
-use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
+use crate::world::{self, G_FLOOR, G_LEVEL, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
 /// Predicted by the owning client, so every field is in the snapshot.
 #[derive(Debug, Clone)]
@@ -142,6 +143,15 @@ impl PlayerState {
     pub fn center(&self) -> Vector {
         self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
     }
+    pub fn wants_ammo(&self) -> bool {
+        WEAPONS[..2].iter().enumerate().any(|(i, w)| self.reserve[i] < w.reserve)
+    }
+    /// One magazine per gun.
+    pub fn restock(&mut self) {
+        for (i, w) in WEAPONS[..2].iter().enumerate() {
+            self.reserve[i] = (self.reserve[i] + w.mag).min(w.reserve);
+        }
+    }
     pub fn refill(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate() {
             self.mag[i] = w.mag;
@@ -222,11 +232,21 @@ pub struct Sim {
     pub mask_t: f32,
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
-    pub drops: Vec<AmmoDrop>,
+    pub drops: Vec<Drop>,
     /// Counts up over the life of the room, so clients never confuse two drops.
     pub next_drop: u32,
     pub drops_changed: bool,
     pub breakables: Vec<Breakable>,
+    pub structures: Vec<Structure>,
+    pub next_structure: u32,
+    pub structures_changed: bool,
+    /// Only health changed since the last full list. That can wait a moment, see `build::step`.
+    pub structures_worn: bool,
+    /// Goes up whenever a structure appears or falls, so paths know they are stale.
+    pub layout: u32,
+    /// Campfire tier, and the scrap already given towards the next one.
+    pub fire_tier: usize,
+    pub fire_bank: u16,
     pub breakables_changed: bool,
     /// Interactables that are gone or fixed, and the fuses and keycards the squad carries.
     pub used: BTreeSet<u32>,
@@ -250,7 +270,7 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -334,6 +354,12 @@ impl Sim {
         self.sync_capsule(i);
     }
 
+    pub fn built(&mut self) {
+        self.structures_changed = true;
+        self.structures_worn = false;
+        self.layout = self.layout.wrapping_add(1);
+    }
+
     pub fn spawn(&self, i: usize) -> ([f32; 3], f32) {
         self.data.spawns[self.players[i].slot as usize]
     }
@@ -400,9 +426,9 @@ impl Sim {
     /// Everyone keeps their identity and connection and stands at their campfire slot.
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.players);
-        let (rng, next_drop) = (self.rng.clone(), self.next_drop);
+        let (rng, next_drop, next_structure, layout) = (self.rng.clone(), self.next_drop, self.next_structure, self.layout);
         *self = Sim::new(self.data.clone());
-        (self.rng, self.next_drop) = (rng, next_drop);
+        (self.rng, self.next_drop, self.next_structure, self.layout) = (rng, next_drop, next_structure, layout.wrapping_add(1));
         for p in old {
             self.add_player(p.pid, p.auth_id, p.name, p.char_id, p.slot, world::lobby_slot(p.slot));
             let n = self.players.last_mut().unwrap();
@@ -454,7 +480,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
@@ -522,6 +548,8 @@ pub struct MoveCtx {
     pub held: bool,
     /// Somebody on their own back: no roll, no jump.
     pub loaded: bool,
+    /// Standing where `WorldData::level_at` says yes.
+    pub level: bool,
     pub speed_mult: f32,
     pub roll_distance: f32,
     pub roll_cooldown: f32,
@@ -529,9 +557,12 @@ pub struct MoveCtx {
 
 impl Default for MoveCtx {
     fn default() -> Self {
-        MoveCtx { downed: false, reviving: false, held: false, loaded: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0 }
+        MoveCtx { downed: false, reviving: false, held: false, loaded: false, level: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0 }
     }
 }
+
+/// Marks a collider people can climb.
+pub const CLIMBABLE: u128 = 1;
 
 pub fn controller() -> KinematicCharacterController {
     KinematicCharacterController {
@@ -639,15 +670,18 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
     let shape = Capsule::new_y(m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS);
     let pose = Pose::from_translation(m.pos + Vector::new(0.0, m.height * 0.5, 0.0));
     let want = m.vel * dt;
-    let qp = phys.query_pipeline_with_filter(move_filter());
+    let on_box = QueryFilter::new().groups(groups(G_LEVEL, G_STATIC | G_PROP | G_FLOOR));
+    let qp = phys.query_pipeline_with_filter(if ctx.level { on_box } else { move_filter() });
     let kcc = controller();
     let mut hits = Vec::new();
     let mut out = kcc.move_shape(dt, &qp, &shape, &pose, want, |c| hits.push(c.handle));
     let go = want.x.hypot(want.z);
-    if go > 1e-3 && out.translation.x.hypot(out.translation.z) < go * SNAG_RATIO {
+    let ground = |h: &ColliderHandle| phys.colliders[*h].shape().as_heightfield().is_some() || phys.colliders[*h].collision_groups().memberships == G_FLOOR;
+    if go > 1e-3 && out.translation.x.hypot(out.translation.z) < go * SNAG_RATIO && hits.iter().all(ground) {
         // Either a real obstacle or a one-tick snag on a terrain triangle edge. Retrying from
         // slightly higher clears an edge completely. A retry that is still held back met a wall or
-        // a slope over the limit, and keeping its lift would ratchet players up it.
+        // a slope over the limit, and keeping its lift would ratchet players up it. Against anything but terrain
+        // it hardly ever helps (9 times in 1,943) and doubles the price, so five people in a fort skip it.
         let lift = Vector::new(0.0, SNAG_LIFT, 0.0);
         let mut again = Vec::new();
         let retry = kcc.move_shape(dt, &qp, &shape, &(Pose::from_translation(lift) * pose), want, |c| again.push(c.handle));
@@ -657,10 +691,18 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
             hits = again;
         }
     }
+    // Walking into a watch platform is climbing it, from any side. Not with a friend on your back.
+    let climb = input.move_z > 0.5 && !ctx.downed && !ctx.reviving && !ctx.loaded && !rolling && hits.iter().any(|h| {
+        let c = &phys.colliders[*h];
+        c.user_data == CLIMBABLE && m.pos.y < c.translation().y + c.shape().as_cuboid().map_or(0.0, |b| b.half_extents.y) - 0.05
+    });
     hits.into_iter().for_each(&mut on_hit);
     m.pos += out.translation;
     m.grounded = out.grounded && m.vel.y <= 0.0;
     if m.grounded || (m.vel.y > 0.0 && out.translation.y < want.y * 0.5) {
         m.vel.y = 0.0;
+    }
+    if climb {
+        m.vel.y = CLIMB_SPEED;
     }
 }

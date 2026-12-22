@@ -1,16 +1,17 @@
-# LATEST: CS05 done, next is CS06
+# LATEST: CS06 part 1 done, next is CS06 part 2 (Scarify I)
 
-1. Run `scripts/verify_checkstone.sh CS05` once if anything changed since.
-2. MAIN reads `CHECKSTONE_05.md` (gaps, module contract), then CS06 in `MASTER_PLAN.md`.
+1. Run `scripts/verify_checkstone.sh CS06` once if anything changed since.
+2. MAIN reads `CHECKSTONE_06.md` (gaps, engine changes), then CS06 part 2 in `MASTER_PLAN.md`.
 3. Start Claude **inside the repo**, so the worker agents and the path guard load.
-4. Say: **"Continue from checkstones/LATEST.md with CS06."** Say "pause at next checkstone" at any time.
+4. Say: **"Continue from checkstones/LATEST.md with CS06 part 2."** Say "pause at next checkstone" at any time.
 
 - [x] CS01 Tooling, story bible, contracts, gate, harness
 - [x] CS02 Bodycam, materials, ragdolls, match loop
 - [x] CS03 Monsters, the Echo Mimic, The Extra, Dead Air, Wrong Camera
 - [x] CS04 Horror Director, storm, stakes, Lightning Rod
 - [x] CS05 Carry, interact, destroy, load maps
-- [ ] CS06 Building, Camp Endless, playtest gate 1, staging deploy
+- [x] CS06 part 1: Building, Camp Endless
+- [ ] CS06 part 2: Scarify I. Then playtest gate 1 and the staging deploy, which need people
 - [ ] CS07 Camp Mule (moved ahead of the chapters, which end in it)
 - [ ] CS08 Chapter 1, Pinefall Quarantine
 - [ ] CS09 Chapter 2, Site-09

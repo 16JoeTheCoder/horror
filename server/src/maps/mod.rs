@@ -5,13 +5,15 @@ use crate::design::{DESIGN, MapDef};
 use crate::protocol::*;
 use crate::world::{Rng, WorldData, edge, q, smoothstep};
 
+pub mod endless;
 pub mod pinefall;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
     match map {
-        // Camp Endless gets its own builder in CS06, Site-09 in CS09.
-        MapId::Camp | MapId::Endless | MapId::Site09 => WorldData::generate(seed),
+        // Site-09 gets its own builder in CS09.
+        MapId::Camp | MapId::Site09 => WorldData::generate(seed),
         MapId::Pinefall => pinefall::build(seed),
+        MapId::Endless => endless::build(seed),
     }
 }
 

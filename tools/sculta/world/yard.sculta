@@ -1,0 +1,62 @@
+# What lies about in Camp Endless. Every group is one model with its origin at the bottom centre, front -Y.
+# Big ones fill a box that the server makes solid: client/src/world/Endless.ts (BIG) knows them by its half size.
+#   wreck 0.86 0.66 2.05   digger 1.30 1.45 1.95 (its arm hangs above 2.5 m, outside the box)   block 0.90 0.50 0.60
+#   tyres 0.36 0.42 0.35   woodpile 1.10 0.56 0.41
+# The rest is litter no higher than 0.22 m, which feet step over: tyre, tin, offcut, planks.
+# The models stand side by side here; each group's pivot is its own foot.
+def set_(m,n,x)=m | move(x,0,0) | group(n, pivot=(x,0,0))
+def rust(m,n="a",k=1.0)=m | flat() | mat("rust_"+n, (0.46*k,0.23*k,0.14*k), metallic=0.3, roughness=0.85)
+def paint(m)=m | flat() | mat("steel_teal", (0.20,0.33,0.33), metallic=0.4, roughness=0.6)
+def yellow(m)=m | flat() | mat("rust_yellow", (0.52,0.35,0.10), metallic=0.3, roughness=0.8)
+def dark(m,n="a")=m | flat() | mat("rubber_"+n, (0.035,0.035,0.04), roughness=0.9)
+def tin(m)=m | flat() | mat("steel_tin", (0.44,0.50,0.53), metallic=0.4, roughness=0.5)
+def bark(m)=m | flat() | mat("timber_z_bark", (0.30,0.21,0.15), roughness=0.9)
+def pale(m,n="z")=m | flat() | mat("timber_"+n+"_pale", (0.78,0.60,0.38), roughness=0.9)
+def stone(m,n="a",k=1.0)=m | flat() | mat("stone_"+n, (0.42*k,0.42*k,0.44*k), roughness=0.95)
+def lens(m)=m | flat() | mat("lens_red", (0.75,0.05,0.03), roughness=0.3)
+# Side profiles: (y, z) outline, from x=a to x=b. A bar from one (y, z) to another, w wide and h high.
+def side(pts,a,b)=extrude2d(pts, a, b) | rot(90,0,90)
+def ang(y0,z0,y1,z1)=atan2(z1-z0,y1-y0)*180/pi
+def bar(y0,z0,y1,z1,w,h,x=0)=box(w,sqrt((y1-y0)*(y1-y0)+(z1-z0)*(z1-z0)),h,rot=(ang(y0,z0,y1,z1),0,0),at=(x,(y0+y1)/2,(z0+z1)/2))
+
+# ---- a car that will not leave: no glass, no bonnet, no wheels but one ----
+_body = side([(-2.05,0.14),(-2.05,0.52),(-1.96,0.64),(-0.85,0.74),(1.42,0.76),(1.98,0.72),(2.05,0.58),(2.05,0.14)], -0.86, 0.86) | cut(cyl(0.34,2,14,axis="x"), at=[(0,-1.28,0.24),(0,1.26,0.24)]) | cut(box(1.24,0.86,0.40,at=(0,-1.40,0.62))) | cut(box(1.40,1.70,0.50,at=(0,0.42,0.66)))
+w1 = set_(paint(_body), "wreck",0)
+w2 = set_(rust([bar(-0.86,0.74,-0.26,1.28,0.07,0.07,s*0.76) for s in [-1,1]]+[bar(0.36,0.74,0.36,1.28,0.08,0.06,s*0.76) for s in [-1,1]]+[bar(1.40,0.74,0.92,1.28,0.12,0.09,s*0.76) for s in [-1,1]]+[box(1.60,1.26,0.045,at=(0,0.34,1.2975)),box(1.56,0.05,0.06,at=(0,-0.26,1.26))]), "wreck",0)
+w3 = set_(dark([box(0.56,0.52,0.34,at=(0.02,-1.38,0.50)),box(0.50,0.46,0.52,at=(-0.36,0.18,0.60)),box(0.50,0.46,0.52,at=(0.36,0.18,0.60)),box(0.50,0.10,0.42,rot=(-14,0,0),at=(-0.36,0.44,0.90)),box(1.20,0.03,0.16,at=(0,-2.04,0.44)),box(1.30,0.40,0.30,at=(0,1.02,0.62))]), "wreck",0)
+w4 = set_(rust([cyl(0.15,1.50,8,axis="x",at=(0,-1.28,0.25)),box(0.34,0.34,0.08,at=(0.02,-1.38,0.70)),box(1.76*0.97,0.10,0.12,at=(0,-1.99,0.24)),box(1.66,0.08,0.12,at=(0,2.00,0.26))],"b",0.7), "wreck",0)
+w5 = set_(dark([cyl(0.29,0.20,12,axis="x",at=(-0.75,1.26,0.29)),cyl(0.12,0.16,8,axis="y",at=(-0.62,-2.0,0.52)),cyl(0.12,0.16,8,axis="y",at=(0.62,-2.0,0.52))],"b"), "wreck",0)
+w6 = set_(lens([box(0.26,0.03,0.10,at=(s*0.66,2.035,0.55)) for s in [-1,1]]), "wreck",0)
+w7 = set_(stone([box(0.22,0.40,0.16,at=(s*0.68,-0.60,0.08)) for s in [-1,1]],"b",0.8), "wreck",0)
+
+# ---- the digger that dug the pit and died in it ----
+def track(s)=side([(-1.95,0.42),(-1.70,0.10),(-1.40,0.0),(1.40,0.0),(1.70,0.10),(1.95,0.42),(1.72,0.74),(1.42,0.86),(-1.42,0.86),(-1.72,0.74)], s*1.05-0.25, s*1.05+0.25)
+d1 = set_(dark([track(-1),track(1)]), "digger",4)
+d2 = set_(rust([cyl(0.30,2.54,10,axis="x",at=(0,-1.46,0.44)),cyl(0.30,2.54,10,axis="x",at=(0,1.46,0.44)),box(1.70,2.20,0.40,at=(0,0,0.55)),cyl(0.62,0.24,14,at=(0,0,0.90))]+[cyl(0.13,2.56,8,axis="x",at=(0,-0.9+0.45*k,0.24)) for k in range(5)],"b",0.6), "digger",4)
+d3 = set_(yellow([side([(-0.95,0.98),(-0.95,1.52),(1.30,1.72),(1.90,1.60),(1.95,1.05),(1.80,0.98)], -1.15, 1.20)]), "digger",4)
+# The cab: frame and roof only, the glass went long ago.
+d4 = set_(yellow([box(0.07,0.07,1.40,at=(x,y,2.19)) for (x,y) in [(-1.10,-1.05),(-0.28,-1.05),(-1.10,0.25),(-0.28,0.25)]]+[box(0.95,1.46,0.07,at=(-0.69,-0.40,2.865)),box(0.86,0.05,0.50,at=(-0.69,-1.06,1.72)),box(0.05,1.30,0.42,at=(-1.11,-0.40,1.70))]), "digger",4)
+d5 = set_(dark([box(0.46,0.46,0.16,at=(-0.70,-0.15,1.80)),box(0.46,0.12,0.60,at=(-0.70,0.12,2.10)),cyl(0.05,0.62,8,at=(0.80,1.05,1.95)),box(0.80,0.60,0.04,at=(0.40,0.60,1.70))],"b"), "digger",4)
+d6 = set_(yellow([bar(-0.70,1.45,-1.75,3.70,0.34,0.44,0.36),bar(-1.65,3.60,-3.55,4.75,0.32,0.40,0.36),bar(-3.35,5.05,-4.75,3.15,0.26,0.32,0.36)]), "digger",4)
+d7 = set_(rust([bar(-0.90,1.20,-1.95,3.05,0.10,0.10,0.10),bar(-0.90,1.20,-1.95,3.05,0.10,0.10,0.62),bar(-1.80,4.10,-3.20,5.05,0.12,0.12,0.36),bar(-3.60,5.05,-4.55,3.75,0.09,0.09,0.36),cyl(0.12,0.46,8,axis="x",at=(0.36,-1.70,3.65)),cyl(0.12,0.44,8,axis="x",at=(0.36,-3.45,4.88))],"b",0.7), "digger",4)
+d8 = set_(rust([side([(-4.55,3.30),(-4.95,3.30),(-5.30,2.92),(-5.25,2.62),(-4.85,2.52),(-4.90,2.62),(-5.12,2.74),(-5.14,2.90),(-4.88,3.16),(-4.55,3.16)], -0.04, 0.76)]+[cone(0.06,0.02,0.22,4,rot=(-65,0,0),at=(0.06+0.20*k,-4.78,2.56)) for k in range(4)]), "digger",4)
+
+# ---- cut stone: drill marks down one face ----
+b1 = set_(stone(box(1.80,1.20,1.00,at=(0,0,0.50)) | bevel(all,0.03) | cut(cyl(0.035,1.2,6), at=[(-0.75,-0.60,0.5),(-0.50,-0.60,0.5),(-0.25,-0.60,0.5),(0,-0.60,0.5),(0.25,-0.60,0.5),(0.50,-0.60,0.5),(0.75,-0.60,0.5)]) | cut(box(0.7,0.5,0.35,rot=(0,24,18)), at=(0.92,0.55,1.0))), "block",7)
+o1 = set_(stone([extrude2d([(-0.42,-0.20),(0.10,-0.34),(0.46,-0.06),(0.30,0.28),(-0.24,0.30)],0,0.16),extrude2d([(0.55,0.20),(0.80,0.12),(0.92,0.34),(0.66,0.46)],0,0.11),extrude2d([(-0.66,0.34),(-0.44,0.42),(-0.52,0.62),(-0.74,0.54)],0,0.09),extrude2d([(0.52,-0.50),(0.70,-0.54),(0.72,-0.36),(0.58,-0.34)],0,0.07)],"c",1.1), "offcut",9.3)
+
+# ---- tyres, tin, wood ----
+def tyre(z,x=0,y=0,n=12)=pipe(0.33,0.18,0.20) | move(x,y,z)
+t1 = set_(dark([tyre(0.10),tyre(0.32,0.025,-0.015),tyre(0.53,-0.02,0.01),tyre(0.74,0.01,0.015)]), "tyres",10.6)
+t2 = set_(dark([tyre(0.10)]), "tyre",11.6)
+def wave(n,w,d,t)=[(-w/2+w*i/n, d*(i%2)) for i in range(n+1)]+[(w/2-w*i/n, d*((n-i)%2)+t) for i in range(n+1)]
+n1 = set_(tin([extrude2d(wave(8,0.95,0.055,0.008),-0.8,0.8) | rot(90,0,0) | rot(0,3,20) | move(0,0,0.05)]), "tin",13)
+n2 = set_(rust([extrude2d(wave(8,0.95,0.055,0.008),-0.6,0.6) | rot(90,0,0) | rot(5,-2,-24) | move(0.35,0.30,0.10),cyl(0.17,0.03,10,at=(-0.70,0.45,0.03)),cyl(0.022,1.1,6,axis="x",rot=(0,0,35),at=(-0.35,-0.75,0.03))]), "tin",13)
+p1 = set_(pale([box(0.17,1.9,0.030,rot=(0,0,8),at=(0,0,0.016)),box(0.15,1.5,0.030,rot=(3,0,-22),at=(0.18,0.10,0.07)),box(0.17,1.1,0.030,rot=(0,0,55),at=(-0.35,-0.30,0.046))]), "planks",14.8)
+# Rounds between two stakes: rows of eleven, ten, eleven...
+def lx(i,j)=-0.95+0.19*i+0.095*(j%2)
+def row(j,n)=[cyl(0.098,0.78,7,axis="y",at=(lx(i,j),0.02*rand(i,j)-0.01,0.095+0.166*j)) for i in range(n)]
+def ends(j,n)=[cyl(0.082,0.80,7,axis="y",at=(lx(i,j),0.02*rand(i,j)-0.01,0.095+0.166*j)) for i in range(n)]
+f1 = set_(bark(row(0,11)+row(1,10)+row(2,11)+row(3,10)+row(4,8)+row(5,5)), "woodpile",16.8)
+f2 = set_(pale(ends(0,11)+ends(1,10)+ends(2,11)+ends(3,10)+ends(4,8)+ends(5,5)), "woodpile",16.8)
+f3 = set_(pale([box(0.05,0.05,1.12,at=(s*1.075,0,0.56)) for s in [-1,1]],"up"), "woodpile",16.8)

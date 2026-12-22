@@ -50,7 +50,7 @@ export interface InputFrame {
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
-  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'legless' | 'map_camp' | 'map_pinefall';
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall';
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -160,6 +160,7 @@ export interface EnemySnap {
   phase: number;
 }
 /** p = bottom centre. hp 0..1. */
+/** hp = share of full health. */
 export interface StructureSnap { id: number; kind: BuildKind; owner: number; p: Vec3; yaw: number; hp: number; tier: number }
 /** hp 0..1; 0 = broken and no longer solid. on = lit or powered. */
 /** hp = share of full health, 0 = broken. `on` = powered: floodlights and fuse boxes. For a door: open, and nothing is in the way. */

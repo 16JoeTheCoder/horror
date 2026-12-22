@@ -5,7 +5,7 @@ use rapier3d::prelude::Vector;
 use crate::combat::WEAPONS;
 use crate::design::DESIGN;
 use crate::enemies::{EnemySystem, dist2, huntable};
-use crate::protocol::{EnemyKind, GameEvent};
+use crate::protocol::{EnemyKind, GameEvent, PickupKind};
 use crate::sim::Sim;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +81,16 @@ impl Director {
         self.tension += (want - self.tension).clamp(-0.08 * dt, 0.15 * dt);
         self.buy(sim, enemies, intensity * if poor { 0.5 } else { 1.0 }, dt);
         self.jams(sim);
+        self.light(sim, dt);
+    }
+
+    /// Survival buys its own monsters; mood, jams and the lights still work the same.
+    pub fn score(&mut self, sim: &mut Sim, base: f32, dt: f32) {
+        let worst = sim.players.iter().filter(|p| huntable(p)).map(|p| p.fear).fold(0.0, f32::max);
+        self.tension += (base * 0.7 + worst * 0.3 - self.tension).clamp(-0.08 * dt, 0.15 * dt);
+        if self.on {
+            self.jams(sim);
+        }
         self.light(sim, dt);
     }
 
@@ -177,12 +187,20 @@ impl Director {
     }
 }
 
-/// Rounds left behind by a dead host while the squad is nearly dry.
+/// Something to walk over: rounds left by a dead host while the squad is nearly dry, or a pile of scrap.
 #[derive(Debug, Clone, Copy)]
-pub struct AmmoDrop {
+pub struct Drop {
     pub id: u32,
     pub pos: Vector,
+    /// 0 = ammunition, which rots away. Scrap waits.
+    pub scrap: u16,
     pub age: f32,
+}
+
+impl Drop {
+    pub fn kind(&self) -> PickupKind {
+        if self.scrap > 0 { PickupKind::Scrap } else { PickupKind::Ammo }
+    }
 }
 
 const DROP_LIFE: f32 = 60.0;
@@ -190,9 +208,9 @@ const DROP_MAX: usize = 4;
 const DROP_REACH: f32 = 1.3;
 
 /// Leaves a drop on the ground.
-pub fn leave(sim: &mut Sim, pos: Vector) {
+pub fn leave(sim: &mut Sim, pos: Vector, scrap: u16) {
     sim.next_drop += 1;
-    sim.drops.push(AmmoDrop { id: sim.next_drop, pos, age: 0.0 });
+    sim.drops.push(Drop { id: sim.next_drop, pos, scrap, age: 0.0 });
     sim.drops_changed = true;
 }
 
@@ -202,9 +220,9 @@ pub fn drops(sim: &mut Sim, dt: f32) {
     for i in 0..sim.events.len() {
         if let GameEvent::EnemyDied { p, .. } = sim.events[i]
             && mercy
-            && sim.drops.len() < DROP_MAX
+            && sim.drops.iter().filter(|d| d.scrap == 0).count() < DROP_MAX
         {
-            leave(sim, p.into());
+            leave(sim, p.into(), 0);
         }
     }
     for k in (0..sim.drops.len()).rev() {
@@ -212,15 +230,17 @@ pub fn drops(sim: &mut Sim, dt: f32) {
         let d = sim.drops[k];
         let by = sim.players.iter_mut().find(|p| huntable(p) && (p.m.pos - d.pos).length() < DROP_REACH);
         let taken = by.map(|p| {
-            for (i, w) in WEAPONS[..2].iter().enumerate() {
-                p.reserve[i] = (p.reserve[i] + w.mag).min(w.reserve);
+            if d.scrap > 0 {
+                p.scrap = p.scrap.saturating_add(d.scrap);
+            } else {
+                p.restock();
             }
             p.pid
         });
         if let Some(by) = taken {
-            sim.events.push(GameEvent::Pickup { id: d.id, by, item: crate::protocol::PickupKind::Ammo });
+            sim.events.push(GameEvent::Pickup { id: d.id, by, item: d.kind() });
         }
-        if taken.is_some() || d.age > DROP_LIFE {
+        if taken.is_some() || d.scrap == 0 && d.age > DROP_LIFE {
             sim.drops.remove(k);
             sim.drops_changed = true;
         }

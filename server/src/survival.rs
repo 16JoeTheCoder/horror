@@ -1,0 +1,193 @@
+//! Camp Endless: short warm days to scavenge and build, long nights that buy monsters with a growing budget.
+use crate::constants::*;
+use crate::design::{DESIGN, SurvivalDef};
+use crate::director::{ammo_share, leave};
+use crate::enemies::{EnemySystem, huntable};
+use crate::protocol::{EnemyKind, GameEvent, MatchSnap};
+use crate::sim::Sim;
+use rapier3d::prelude::Vector;
+
+/// Share of the night in which the wave arrives. The rest is for finishing it.
+const ARRIVE: f32 = 0.88;
+/// Seconds between reminders of where the camp is.
+const PRESS_SEC: f32 = 2.0;
+/// Reach of the campfire's warmth.
+const WARMTH: f32 = 8.0;
+/// Scrap piles in the morning, per connected player on top of the first, and what is in one.
+const PILES: usize = 3;
+const PILE: [f32; 2] = [2.0, 5.0];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    Dusk,
+    Dawn,
+    Won,
+}
+
+#[derive(Debug, Default)]
+pub struct Survival {
+    /// Counts from 1. By day it is the night that is coming.
+    pub night: u32,
+    pub dark: bool,
+    pub left: f32,
+    /// Still to be spent tonight, and what has been earned of it so far.
+    purse: f32,
+    credit: f32,
+    rate: f32,
+    next: Option<EnemyKind>,
+    bosses: u32,
+    press_t: f32,
+}
+
+fn span(range: [f32; 2], night: u32) -> f32 {
+    let k = (night.saturating_sub(1)) as f32 / (DESIGN.survival.max_nights - 1) as f32;
+    range[0] + (range[1] - range[0]) * k.min(1.0)
+}
+
+/// What a night may spend on monsters.
+pub fn budget(night: u32, squad: usize) -> f32 {
+    let d: &SurvivalDef = &DESIGN.survival;
+    (d.budget_base + night as f32 * d.budget_per_night) * DESIGN.scaling.count[squad.clamp(1, 5) - 1]
+}
+
+impl Survival {
+    /// First morning.
+    pub fn start(&mut self, sim: &mut Sim) {
+        *self = Survival { night: 1, left: span(DESIGN.survival.day_sec, 1), ..Default::default() };
+        for p in &mut sim.players {
+            p.scrap = DESIGN.survival.start_scrap;
+        }
+        self.scatter(sim);
+    }
+
+    fn squad(sim: &Sim) -> usize {
+        sim.players.iter().filter(|p| p.connected).count().max(1)
+    }
+
+    fn scatter(&self, sim: &mut Sim) {
+        sim.drops.retain(|d| d.scrap == 0);
+        let mut spots = sim.data.spots.clone();
+        for _ in 0..PILES * (Self::squad(sim) + 1) {
+            if spots.is_empty() {
+                break;
+            }
+            let at = spots.swap_remove((sim.rng.next_u64() % spots.len() as u64) as usize);
+            let n = sim.rng.range(PILE[0], PILE[1] + 1.0) as u16;
+            leave(sim, at.into(), n);
+        }
+    }
+
+    pub fn tick(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) -> Option<Turn> {
+        self.left -= dt;
+        let heal = DESIGN.survival.campfire_heal[sim.fire_tier];
+        for p in sim.players.iter_mut().filter(|p| huntable(p) && p.m.pos.x.hypot(p.m.pos.z) < WARMTH) {
+            p.hp = (p.hp + heal * dt).min(MAX_HP);
+        }
+        // Whoever kills something finds a piece of the rig it wore.
+        for k in 0..sim.events.len() {
+            if let GameEvent::EnemyDied { by, enemy, .. } = sim.events[k]
+                && let Some(p) = sim.players.iter_mut().find(|p| p.pid == by)
+            {
+                p.scrap = p.scrap.saturating_add(if DESIGN.enemies[&enemy].cost > 3.0 { 2 } else { 1 });
+            }
+        }
+        if !self.dark {
+            return (self.left <= 0.0).then(|| self.dusk(sim));
+        }
+        self.wave(sim, enemies, dt);
+        self.press_t -= dt;
+        if self.press_t <= 0.0 {
+            self.press_t = PRESS_SEC;
+            enemies.press(sim);
+        }
+        if self.left <= 0.0 || (self.purse <= 0.0 && self.bosses == 0 && enemies.alive() == 0) {
+            return Some(self.dawn(sim, enemies));
+        }
+        None
+    }
+
+    fn dusk(&mut self, sim: &mut Sim) -> Turn {
+        let d = &DESIGN.survival;
+        self.dark = true;
+        self.left = span(d.night_sec, self.night);
+        self.purse = budget(self.night, Self::squad(sim));
+        self.rate = self.purse / (self.left * ARRIVE);
+        // The first of them is already on its way.
+        self.credit = 3.0;
+        self.next = None;
+        // Until the Matriarch and the Abomination exist (CS08, CS09), boss nights bring more Brutes.
+        self.bosses = if self.night.is_multiple_of(d.boss_every) { self.night / d.boss_every } else { 0 };
+        self.press_t = 0.0;
+        sim.events.push(GameEvent::Wave { night: self.night, day: false });
+        Turn::Dusk
+    }
+
+    fn dawn(&mut self, sim: &mut Sim, enemies: &mut EnemySystem) -> Turn {
+        enemies.burn(sim);
+        (self.dark, self.purse, self.bosses) = (false, 0.0, 0);
+        if self.night >= DESIGN.survival.max_nights {
+            return Turn::Won;
+        }
+        self.night += 1;
+        self.left = span(DESIGN.survival.day_sec, self.night);
+        self.scatter(sim);
+        sim.events.push(GameEvent::Wave { night: self.night, day: true });
+        Turn::Dawn
+    }
+
+    fn wave(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) {
+        // A squad on its last rounds gets half the pressure, not half the night.
+        let ease = if ammo_share(sim) < DESIGN.director.ammo_mercy { 0.5 } else { 1.0 };
+        self.credit += self.rate * ease * dt;
+        let half = span(DESIGN.survival.night_sec, self.night) * 0.5;
+        if self.bosses > 0 && self.left < half {
+            if self.send(sim, enemies, EnemyKind::Brute) {
+                self.bosses -= 1;
+            }
+            return;
+        }
+        if self.purse <= 0.0 {
+            return;
+        }
+        let kind = *self.next.get_or_insert_with(|| {
+            let open: Vec<(EnemyKind, f32)> = DESIGN.survival.unlock_night.iter().filter(|u| *u.1 <= self.night).map(|u| (*u.0, 1.0 / DESIGN.enemies[u.0].cost)).collect();
+            let mut at = sim.rng.f() * open.iter().map(|o| o.1).sum::<f32>();
+            open.iter().find(|o| { at -= o.1; at <= 0.0 }).unwrap_or(&open[0]).0
+        });
+        let cost = DESIGN.enemies[&kind].cost;
+        if self.credit >= cost.min(self.purse) && self.send(sim, enemies, kind) {
+            self.credit -= cost;
+            self.purse -= cost;
+            self.next = None;
+        }
+    }
+
+    fn send(&self, sim: &mut Sim, enemies: &mut EnemySystem, kind: EnemyKind) -> bool {
+        let who: Vec<(u32, Vector)> = sim.players.iter().filter(|p| huntable(p)).map(|p| (p.pid, p.m.pos)).collect();
+        if who.is_empty() || enemies.alive() >= MAX_ENEMIES {
+            return false;
+        }
+        let (pid, at) = who[(sim.rng.next_u64() % who.len() as u64) as usize];
+        let Some(spot) = enemies.hidden_spot(sim, at) else { return false };
+        let Some(id) = enemies.spawn(sim, kind, spot) else { return false };
+        enemies.hunt(sim, id, pid, 20.0);
+        true
+    }
+
+    pub fn mood(&self) -> f32 {
+        if self.dark { 0.6 + 0.4 * (1.0 - self.left / span(DESIGN.survival.night_sec, self.night)).clamp(0.0, 1.0) } else { 0.1 }
+    }
+
+    pub fn snap(&self, sim: &Sim, enemies: &EnemySystem) -> MatchSnap {
+        MatchSnap {
+            stage: if self.dark { "night" } else { "day" }.into(),
+            progress: sim.fire_bank as u32,
+            goal: DESIGN.survival.campfire_cost.get(sim.fire_tier).map_or(0, |c| *c as u32),
+            timer: self.left.max(0.0),
+            night: self.night,
+            campfire: sim.fire_tier as u8,
+            enemies_left: enemies.alive() as u32,
+            ..Default::default()
+        }
+    }
+}
