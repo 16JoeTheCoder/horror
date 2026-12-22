@@ -11,7 +11,7 @@ Five strangers won a free weekend at **Pinefall Adventure Retreat**. The waiver 
 A growth in the island's soil that learns by listening. It copies sounds first, then the throats that make them. Rules every system obeys:
 1. **Sound is how it finds you.** Every host reacts to loudness. That is the core decision of the game: the best way to save a friend is to shout, and shouting is what kills you.
 2. **Hosts differ in what loudness means.** Loud attracts the Shrieker, repels the Lurker, and feeds the Mimic.
-3. **It repeats, it never converses.** Echoed voices are always something a player already said, slightly wrong. No host speaks new words.
+3. **It repeats, it never converses.** Echoed voices are always something a player already said, slightly wrong. No host speaks new words. **One exception: the dead.** A player who dies keeps talking, live, through the nearest host. So an answer proves nothing.
 4. **It fears what is louder than it.** Thunder deafens the whole island for a few seconds. Those are the seconds to be brave.
 
 ## Cast
@@ -32,7 +32,7 @@ Off-stage voices: **Dot Halloran**, camp director (laminated signs, relentless c
 |---|---|---|---|---|
 | Shrieker Stalker | Hikers | Tall, long shins, jaw split to the sternum, pale | Go quiet, kill the torch, let it pass | Inhale, then a rising two-note scream |
 | Whisper-Lurker | Camp cook staff | Low, folded, hands too long, face always turned to you | Shout at it. It flinches from anything loud | Wet whisper close to one ear |
-| Echo Mimic | The night shift | Almost a person in a camp jacket; arms hang wrong, no face | Ask it something. It can only repeat | A friend's own voice, through static |
+| Echo Mimic | The night shift | Almost a person in a camp jacket; arms hang wrong, no face | Ask it something. It can only repeat, unless a friend has died. When it wears a friend, look for the missing name and torch | A friend's own voice, through static |
 | Swarm Crawler | Camp pets and foxes | Knee high, too many elbows | Pipe. They fly beautifully | Claws on wood, dry clicks |
 | Siege Brute | The maintenance crew, together | Three metres, shoulders of roots and timber | Legs of the fort, headshots, spikes. Stay out of the swing | Slow footsteps you feel, timber cracking |
 | **Island Matriarch** | Dot | Four metres, antler crown of signposts, glowing throat | Break the arms to open the throat, then the throat | Dot's tannoy chime, reversed |

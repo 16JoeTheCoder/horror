@@ -1,18 +1,18 @@
 # Proposed additions
 
-Nothing here is approved or built. Each idea reuses a system that exists or is already planned. Ranked by fun per token.
-Say **"approve 1, 2, 5"** and MAIN adds them to the named checkstones.
+**Ideas 1 to 5 are approved** (2026-12-22) and specified in `MASTER_PLAN.md`, which wins where the two differ. 6 to 8 are still proposals. Nothing is built yet.
+Each idea reuses a system that exists or is already planned. Ranked by fun per token.
 
-| # | Idea | Checkstone | Work | Server cost |
-|---|---|---|---|---|
-| 1 | Dead Air | CS04 | Low | None |
-| 2 | Wrong Camera | CS04 | Low | None |
-| 3 | The Extra | CS03 | Medium | 50 KB per room |
-| 4 | Open Channel | CS10 | Low | None |
-| 5 | Lightning Rod | CS04 | Low | None |
-| 6 | Claim Denied | CS12 | Low | None |
-| 7 | Private Clauses | CS12 | Low | None |
-| 8 | Lost and Found | CS05 | Medium to high | Few extra pickups |
+| # | Idea | Checkstone | Work | Server cost | Status |
+|---|---|---|---|---|---|
+| 1 | Dead Air | CS04 | Low | None | Approved |
+| 2 | Wrong Camera | CS04 | Low | None | Approved |
+| 3 | The Extra | CS03 | Medium | 50 KB per room | Approved |
+| 4 | Open Channel | CS10 | Low | None | Approved |
+| 5 | Lightning Rod | CS04 | Low | None | Approved |
+| 6 | Claim Denied | CS12 | Low | None | Proposed |
+| 7 | Private Clauses | CS12 | Low | None | Proposed |
+| 8 | Lost and Found | CS05 | Medium to high | Few extra pickups | Proposed |
 
 ## 1. Dead Air: the dead speak through the monsters
 **Moment.** Marco dies. His live microphone now comes out of the nearest monster's mouth. He screams "do not come over here, it's me", and from the dark that is exactly what a Mimic would play. The squad argues about whether to trust it. He was telling the truth.

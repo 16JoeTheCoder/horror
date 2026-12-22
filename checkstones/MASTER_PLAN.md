@@ -2,6 +2,7 @@
 
 Read by MAIN only. Workers read the "Next" section that MAIN copies into the latest `CHECKSTONE_XX.md`.
 World and tone are in `STORY_BIBLE.md`, numbers in `shared/game_design.json`, optional extras in `BRAINSTORM_ADDITIONS.md`.
+Ideas 1 to 5 there are **approved** and built into CS03, CS04 and CS10 below.
 
 ## 1. Ground truth (audited 2026-12-22)
 
@@ -89,8 +90,8 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 ### CS03 Monsters and the Echo Mimic
 | Owner | Scope and files |
 |---|---|
-| MAIN | `enemies.rs`, `nav.rs` (new), `noise.rs`, `combat.rs`, `protocol.rs`: movement, senses, attacks, limb health, spawning by budget, seams 2 and 11 |
-| Worker A | `tools/sculta/monsters/{shrieker,lurker,mimic,crawler,brute}`, `entities/{Monsters,MonsterAnim}.ts` (new) |
+| MAIN | `enemies.rs`, `nav.rs` (new), `noise.rs`, `combat.rs`, `protocol.rs`: movement, senses, attacks, limb health, spawning by budget, seams 2 and 11; **The Extra** (60 s path history per player) |
+| Worker A | `tools/sculta/monsters/{shrieker,lurker,mimic,crawler,brute}`, `entities/{Monsters,MonsterAnim}.ts` (new), a disguised Mimic drawn as an `Avatar` |
 | Worker B | `audio/{VoiceBank,MimicVoice}.ts` (new), `net/Interp.ts` (monsters), `physics/RagdollSystem.ts` (monster parts), `ui/Hud.ts` (hit marks) |
 
 **Freeze**
@@ -99,6 +100,7 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 - **Wire:** `enemies: EnemySnap[] | null`, null on odd ticks (15 Hz), the same rule as the other lists.
 - `MonsterView.sync(poses, dt)`: one `InstancedMesh` per (kind, part). `detach(id): Object3D` returns a loose hierarchy with the rig's joint names for the ragdoll.
 - `VoiceBank.pick(playerId, seed): AudioBuffer | null` holds the last 40 s of speech per teammate, cut on silence, in memory only. `MimicVoice.play(buffer, node, { pitch, static })`. Fallback when null: a synthetic whisper.
+- **The Extra:** a Mimic with `state: 'stalk'`, `target` = the player it wears and `phase: 1`. The server replays that player's own path from 60 s ago (10 Hz, about 50 KB per room). `phase: 0` means unmasked: it then hunts as a normal Mimic. Never worn: a squad of 2 or fewer, or a disconnected player. Never copies live movement.
 
 **Accept**
 - 35 monsters in each of 4 rooms: p99 under 8 ms, under 230 KB/s per player.
@@ -106,25 +108,32 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 - A bot holding `VoiceLevel 255` stays audible for 5 s (the seam 2 regression).
 - Every monster released behind a rock reaches the player within 20 s, on 20 seeds, without entering a solid.
 - With a fake microphone the bank fills, `mimic_broadcast` plays a buffer cut from that player's own audio, and no network request carries audio.
-- Look: a black-silhouette sheet of all five at 40 m, each identifiable.
+- The Extra stays within 0.3 m of the path recorded 60 s earlier. Any hit, or a blocked path, unmasks it within 0.5 s. It has no name label and no torch.
+- Look: a black-silhouette sheet of all five at 40 m, each identifiable. The Extra beside its original: same skin, told apart only by the missing label and torch.
 
 ### CS04 Horror Director, storm, stakes
 | Owner | Scope and files |
 |---|---|
-| MAIN | `director.rs`, `storm.rs` (new), `room.rs`: tension curve, spawn budget, isolation, blackouts, mercy ammo, death rules |
+| MAIN | `director.rs`, `storm.rs` (new), `room.rs`: tension curve, spawn budget, isolation, blackouts, mercy ammo, death rules, **Dead Air**, **Wrong Camera**, **Lightning Rod** |
 | Worker A | `world/{Sky,Storm}.ts` (new): clouds, rain, wind in trees and grass, lightning from the existing moon light |
-| Worker B | `audio/{Storm,Score}.ts` (new), `fx/Lightning.ts` (new), `ui/Hud.ts` (blackout) |
+| Worker B | `audio/{Storm,Score}.ts` (new), `fx/{Lightning,FeedCut}.ts` (new), `audio/VoiceChat.ts` (dead voices), `ui/{Hud,Settings}.ts` (blackout, feed-cut switch) |
 
 **Freeze**
 - `EnvSnap` drives all weather. Clients never invent lightning; `lightning.delay` times the thunder.
 - `Director::tick(&mut Sim, &mut EnemySystem, intensity)` is the only spawner outside survival waves.
 - **Death (default, change it by saying so):** in story you return when the squad finishes the stage or after 60 s, whichever is first; everyone down restarts the stage. In survival you return at dawn; everyone down ends the run.
+- **Dead Air:** `PlayerSnap.haunts` is a monster id, 0 = none. The server gives a dead player the monster nearest a living one, and picks again when it dies. Every client moves that voice onto the monster. With no monster, it stays at the body. The dead never steer the monster, and their loudness never becomes noise.
+- **Wrong Camera:** event `feed_cut { target, source, seconds }`, sent to everyone, acted on by the target. Two seconds at most, once per 3 minutes per player, only while stalked, unhurt and not firing. Input keeps working. A settings switch turns it off.
+- **Lightning Rod:** a strike prefers a living player holding the pipe outdoors. Event `rod_hum { target, seconds: 1 }` comes first, and putting the pipe away in that second cancels it. A strike downs, never kills, and stuns monsters within 5 m.
 
 **Accept**
 - One simulated hour, 50 seeds, headless: tension visits calm, build, peak and relax; no peak over 45 s; no spawn under 24 m or in view.
 - A player 25 m from the squad is targeted at least twice as often as a grouped one.
 - Rifle noise under thunder reaches less than 20% of its normal radius.
 - Shader program count is the same before and after ten flashes (seam 10).
+- With one dead bot, its voice node sits on the haunted monster in two browsers and moves to another within 0.5 s when that monster dies. Loudness 255 from the dead bot adds nothing to the noise bus.
+- During a feed cut the camera is within 0.5 m of the source monster's head and returns after 2 s. Damage ends it at once. Two cuts never come within 3 minutes.
+- Over 200 forced strikes: holding the pipe outdoors is hit, indoors never, and putting it away during the hum always escapes. No strike sets `dead`.
 - Look: silhouettes at 40 m in a flash frame, and a blackout where a teammate's torch still reads.
 
 ### CS05 Carry, interact, destroy, load maps
@@ -224,7 +233,7 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 ### CS10 Arsenal, throwables, radio, playtest gate 2
 | Owner | Scope and files |
 |---|---|
-| MAIN | `combat.rs`, `pickups.rs` (new), `sim.rs`: four slots (seam 7), pellets, attachments, flares, frags |
+| MAIN | `combat.rs`, `pickups.rs` (new), `sim.rs`: four slots (seam 7), pellets, attachments, flares, frags, **Open Channel** |
 | Worker A | `tools/sculta/weapons/{shotgun_pump,suppressor,extmag,reddot,torch,flare,frag}`, `entities/{Characters,Avatar}.ts` |
 | Worker B | `fps/Viewmodel.ts`, `audio/Radio.ts` (new), `fx/{Flare,Explosion}.ts` (new) |
 | P1 to P3 | P1 weapons and attachments, P2 voice near and far, P3 a full Chapter 1 |
@@ -233,12 +242,14 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 - Weapon arrays become length 4 everywhere. `STANCES[3]` is the rifle stance, since the rig is read-only.
 - Voice is spatial under 18 m, blends to radio by 45 m. Radio is band-passed with clicks and static.
 - Flares use a fixed pool of 3 lights.
+- **Open Channel:** a voice reaching a living listener beyond 18 m also makes a noise at that listener, at 40% of its radius and at most once per half second. B switches your own walkie off (`ClientMsg::Radio { on }`, `PlayerSnap.radio`): then you hear nobody by radio and give nothing away. The dead are never on the radio.
 
 **Accept**
 - A shotgun sends 8 pellets in one `Events` frame; at 2 m it severs, at 20 m it does not kill a Shrieker.
 - A suppressed rifle at 30 m does not wake a Shrieker; an unsuppressed one does.
 - A frag pushes props, structures, monsters, players and the cart within its limits and never through a wall.
 - An offline render of radio voice has at least 20 dB less energy under 300 Hz than the direct path.
+- A Shrieker 5 m from a silent bot turns on it when a teammate 40 m away shouts. With that bot's walkie off, it does not. Five constant talkers add at most 2 noises a second per listener.
 - Zero open P0 or P1 tickets.
 
 ### CS11 Found footage
