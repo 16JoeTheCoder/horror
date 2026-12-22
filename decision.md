@@ -87,3 +87,12 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **The death-grab is scheduled once, in CS07.** The second amendment changes its form there.
 - **Strobes and static obey Reduced flashes.** A torch at 3 to 6 Hz can trigger seizures.
 - **"Night must be readable" became "the torch is the only safe place".** Everything inside the beam still has to read.
+
+
+## CS06: building and Camp Endless
+- **A structure is a toll on the path, up to 12 m of detour.** Blocking would make a closed ring perfectly safe; ignoring it would make walls pointless.
+- **Every monster in a wave knows where the squad is.** Survival is a siege. Stalkers still stalk once they are close.
+- **A night ends early when everything is dead,** but its purse lasts 88% of the night, so a strong squad saves minutes, not the whole night.
+- **Boss nights bring more Brutes for now.** The Matriarch and the Abomination have numbers but no models until CS08 and CS09.
+- **Refused building gets no answer.** The ghost runs the same rules, so an honest client never asks.
+- **Tightened my own limit:** 80 structures with 35 monsters must stay under 8 ms, not the 10 ms first planned. The owner's guardrail is 8.
