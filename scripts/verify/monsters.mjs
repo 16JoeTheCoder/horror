@@ -55,16 +55,17 @@ try {
 
   // --- the horde ---
   nurse = setInterval(() => { void dev('heal').catch(() => {}); for (const b of bots) b.send({ type: 'DevAction', kind: 'heal' }); if (bots[0].snap.players.some(p => p.dead || p.downed)) void dev('stage_clear').catch(() => {}); }, 400);
+  await dev('die'); await until(() => game(() => window.__game.fps.me.dead)); await dev('stage_clear'); await until(() => game(() => window.__game.fps.alive)); // back to the camp
   await dev('horde'); check('35 monsters on screen', await until(() => game(() => window.__game.interp.enemies.length >= 34))); await sleep(2500);
   const load = await game(async () => {
     const g = window.__game, info = g.renderer.info, d = []; let worst = 0, sum = 0, tris = 0, live = 0; const views = [];
     for (let v = 0; v < 6; v++) {
-      const f = g.fps.feet; g.input.yaw = v === 0 ? Math.atan2(-f.x, -f.z) : v * 1.047; g.input.pitch = -0.05; let w = 0, last = await new Promise(requestAnimationFrame);
+      const f = g.fps.feet; let x = 0, z = 0; for (const m of g.interp.enemies) { x += m.p[0]; z += m.p[2]; } const n = g.interp.enemies.length || 1; g.input.yaw = Math.atan2(x / n - f.x, z / n - f.z) + v * 1.047; g.input.pitch = -0.05; let w = 0, last = await new Promise(requestAnimationFrame);
       for (let i = 0; i < 90; i++) { const t = await new Promise(requestAnimationFrame); d.push(t - last); last = t; const c = info.render.calls; w = Math.max(w, c); sum += c; tris = Math.max(tris, info.render.triangles); live = Math.max(live, g.dolls.live); }
       views.push(w); worst = Math.max(worst, w);
     }
     d.sort((a, b) => a - b); return { fps: 1000 / d[d.length >> 1], p95: d[Math.floor(d.length * 0.95)], worst, mean: sum / d.length, tris, live, views, n: g.interp.enemies.length, ratio: g.renderer.getPixelRatio() };
-  }); await a.screenshot({ path: shot('horde') });
+  }); await game(() => { const g = window.__game, f = g.fps.feet; let x = 0, z = 0; for (const m of g.interp.enemies) { x += m.p[0] - f.x; z += m.p[2] - f.z; } g.input.yaw = Math.atan2(x, z); }); await sleep(200); await a.screenshot({ path: shot('horde') });
   check('under 120 draw calls in the worst whole frame', load.worst < 120, `worst ${load.worst} [${load.views.join(' ')}], mean ${r1(load.mean)}, ${Math.round(load.tris / 1000)}k triangles, ${load.n} monsters`);
   const pace = `${Math.round(load.fps)} fps median, p95 ${r1(load.p95)} ms, ratio ${load.ratio}`; if (q.gpu.hardware) check('60 fps at 1280x720 with the horde', load.fps >= 55 && load.p95 <= 25 && load.ratio >= max * 0.99, pace); else console.log(`      pacing not asserted in software: ${pace}`);
 
