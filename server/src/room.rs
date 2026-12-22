@@ -286,7 +286,7 @@ impl Room {
             }
             ClientMsg::DevAction { kind } => {
                 // The dead may still ask for the things that end their wait.
-                let global = matches!(kind.as_str(), "stage_clear" | "dawn" | "end" | "clear_enemies" | "calm" | "horde");
+                let global = matches!(kind.as_str(), "stage_clear" | "dawn" | "skip" | "end" | "clear_enemies" | "calm" | "horde");
                 if self.dev_actions && !lobby && (global || self.sim.players[i].alive()) {
                     self.dev_action(i, &kind);
                 }

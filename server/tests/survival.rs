@@ -340,3 +340,27 @@ fn platforms_are_climbed_and_walls_are_not() {
         }
     }
 }
+
+/// Every pile of scrap can be walked to from the fire, by a player and by the widest monster in the woods.
+#[test]
+fn scrap_never_lies_out_of_reach() {
+    for seed in 0..30 {
+        let w = horror_server::maps::build(MapId::Endless, seed);
+        assert!(w.spots.len() >= 18, "seed {seed}: {} spots", w.spots.len());
+        let mut nav = horror_server::nav::Nav::new(&w);
+        nav.sync(|_| true); // every door open
+        for s in &w.spots {
+            let mut at = [0.0f32, 5.0];
+            for _ in 0..400 {
+                nav.begin_tick();
+                let Some(d) = nav.steer(at, [s[0], s[2]], 0) else { continue };
+                at = [at[0] + d[0] * 0.3, at[1] + d[1] * 0.3];
+                nav.resolve(&mut at, 0.36);
+                if (at[0] - s[0]).hypot(at[1] - s[2]) < 1.2 {
+                    break;
+                }
+            }
+            assert!((at[0] - s[0]).hypot(at[1] - s[2]) < 1.2, "seed {seed}: cannot reach the scrap at {s:?}, stuck at {at:?}");
+        }
+    }
+}

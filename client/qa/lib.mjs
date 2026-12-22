@@ -1,7 +1,7 @@
 // Shared QA harness: boots the real Rust binary serving client/dist and opens GPU-backed pages.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,11 +42,20 @@ export async function launch() {
   throw new Error(`REQUIRE_GPU=1, but no launch mode reached a hardware GPU:\n  ${tried.join('\n  ')}\nCheck nvidia-smi and vulkaninfo --summary.`);
 }
 
+/** A browser build older than its sources measures yesterday's code. */
+function fresh() {
+  if (process.env.STATIC_DIR) return;
+  const newest = d => Math.max(...readdirSync(d, { withFileTypes: true }).map(e => e.isDirectory() ? newest(`${d}/${e.name}`) : statSync(`${d}/${e.name}`).mtimeMs));
+  const built = existsSync(`${root}/client/dist/index.html`) ? statSync(`${root}/client/dist/index.html`).mtimeMs : 0;
+  if (Math.max(newest(`${root}/client/src`), newest(`${root}/shared`)) > built) throw new Error('client/dist is older than its sources. Build it first: (cd client && npm run build)');
+}
+
 /** seed pins the world, for checks that measure distances. Without it every room is random. */
 export async function boot({ seed } = {}) {
   const exe = process.platform === 'win32' ? '.exe' : '';
   const bin = [process.env.SERVER_BIN, `${root}/server/target/release/horror-server${exe}`, `${root}/server/target/debug/horror-server${exe}`].find(p => p && existsSync(p));
   if (!bin) throw new Error('Build the server first: cargo build --release');
+  fresh();
   const { browser, gpu } = await launch(); // first, so a refused GPU leaves no server behind
   const port = await freePort();
   const srv = spawn(bin, { env: { ...process.env, PORT: String(port), STATIC_DIR: process.env.STATIC_DIR ?? `${root}/client/dist`, RUST_LOG: 'warn', ...(seed === undefined ? {} : { ROOM_SEED: String(seed) }) }, stdio: 'inherit' });

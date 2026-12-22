@@ -100,3 +100,8 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Players skip the "try again from slightly higher" move against walls.** It clears snags on terrain; against walls it helped 9 times in 1,943 and doubled the price. Client and server follow the same rule, or prediction would drift.
 - **Scratches on walls are sent about four times a second.** The hit event still goes out at once. Building and collapsing still send the list immediately.
 - **Walking into a watch platform climbs it, from any side.** It is 2.4 m high and a jump reaches about 1 m. Before, the only way up was a bench and a flaw in the movement code that I then removed. Worker B noticed.
+- **Players walk on a plane where the ground is level.** The terrain mesh was most of the price of a step. My first version used a wide box, and prediction went from 3 corrections per walk to 70, because the library loses centimetres against a box that wide. The plane is exact: 0 corrections.
+- **Path searches are spread over a few ticks.** One search took up to 2 ms in one go. Monsters follow a neighbouring path in the meantime.
+- **The rule for monsters inside players is now 3 cm in 16 worlds, except for 0.1 s after a throw nearby.** It was 12 cm in one world, which passed by luck. A thrown body can land anywhere, so that moment is judged by how long it lasts.
+- **Five big wrecks and piles became solid.** They were drawn at the edge of the camp but could be walked through.
+- **Browser checks refuse an old build.** I once measured the previous version and nearly drew the wrong conclusion.

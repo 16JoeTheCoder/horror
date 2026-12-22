@@ -92,6 +92,8 @@ pub struct Enemy {
     heard: u64,
     stuck_t: f32,
     sidestep: f32,
+    /// Where it stood after the last tick.
+    was: P2,
     /// Seconds The Extra has been blocked, and seconds somebody has stood close to it.
     blocked_t: f32,
     close_t: f32,
@@ -246,6 +248,7 @@ impl EnemySystem {
             heard: sim.tick,
             stuck_t: 0.0,
             sidestep: 0.0,
+            was: flat(pos),
             blocked_t: 0.0,
             close_t: 0.0,
         });
@@ -315,20 +318,35 @@ impl EnemySystem {
         separate(&mut list);
         for e in list.iter_mut().filter(|e| !e.disguised && e.state != S::Dead) {
             let mut p = flat(e.pos);
-            // Players are not pushed: prediction would fight it. The monster goes round, or stops. Twice, because
-            // leaving one player may mean stepping into the next.
-            for _ in 0..2 {
-                for q in sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height) {
+            // Players are not pushed: prediction would fight it. The monster goes round, or stops. Leaving one player may
+            // mean stepping into the next, or into a trunk, so it is settled a few times. Without room anywhere, somebody
+            // having been thrown into it, it takes the place that is least inside anybody, its last one included.
+            let deepest = |p: P2| {
+                let inside = sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height).map(|q| {
                     let (dx, dz, min) = (p[0] - q.m.pos.x, p[1] - q.m.pos.z, e.def.radius + CAPSULE_RADIUS);
                     let d = dx.hypot(dz);
-                    if d < min {
-                        let (nx, nz) = if d > 1e-3 { (dx / d, dz / d) } else { ((e.id as f32).sin(), (e.id as f32).cos()) };
-                        p = [q.m.pos.x + nx * min, q.m.pos.z + nz * min];
-                    }
-                }
-            }
+                    let (nx, nz) = if d > 1e-3 { (dx / d, dz / d) } else { ((e.id as f32).sin(), (e.id as f32).cos()) };
+                    (min - d, [q.m.pos.x + nx * min, q.m.pos.z + nz * min])
+                });
+                inside.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((-1.0, p))
+            };
             self.nav.resolve(&mut p, e.def.radius);
+            let mut best = (deepest(e.was).0, e.was);
+            for _ in 0..6 {
+                let (depth, out) = deepest(p);
+                if depth < 0.01 {
+                    best = (depth, p);
+                    break;
+                }
+                if depth < best.0 {
+                    best = (depth, p);
+                }
+                p = out;
+                self.nav.resolve(&mut p, e.def.radius);
+            }
+            p = best.1;
             e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
+            e.was = p;
         }
         list.retain(|e| e.state != S::Dead || e.state_t < CORPSE_TICKS);
         self.list = list;

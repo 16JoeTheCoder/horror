@@ -7,7 +7,7 @@ import {
   MAX_SLOPE_DEG, CLIMB_SPEED, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAND_HEIGHT, STEP_HEIGHT,
   STEP_MIN_WIDTH, TICK_HZ, WALK_SPEED,
 } from '../../../shared/protocol';
-import { G_MOVE, RAPIER, type Physics } from '../physics/World';
+import { G_MOVE, G_MOVE_LEVEL, RAPIER, type Physics } from '../physics/World';
 
 export const DT = 1 / TICK_HZ;
 /** Metres. A correction up to GLIDE is smoothed, so a door giving way under a sprint is a lunge and not a cut. The checks
@@ -98,7 +98,7 @@ export class Predictor {
 
   /** Did the last move touch nothing but terrain? */
   private onlyGround(): boolean {
-    for (let i = this.kcc.numComputedCollisions(); i-- > 0;) { const c = this.kcc.computedCollision(i)?.collider; if (c && c.shapeType() !== RAPIER.ShapeType.HeightField) return false; }
+    for (let i = this.kcc.numComputedCollisions(); i-- > 0;) { const c = this.kcc.computedCollision(i)?.collider; if (c && !this.phys.ground.has(c.handle)) return false; }
     return true;
   }
   /** Did the last move run into something climbable whose top is still above these feet? */
@@ -108,7 +108,7 @@ export class Predictor {
   }
   private move(m: Motion, lift: number, want: { x: number; y: number; z: number }) {
     this.col.setTranslation({ x: m.x, y: m.y + lift + m.height / 2, z: m.z });
-    this.kcc.computeColliderMovement(this.col, want, undefined, G_MOVE);
+    this.kcc.computeColliderMovement(this.col, want, undefined, this.phys.level(m.x, m.z) ? G_MOVE_LEVEL : G_MOVE);
     const t = this.kcc.computedMovement();
     return { x: t.x, y: t.y + lift, z: t.z, grounded: this.kcc.computedGrounded() };
   }

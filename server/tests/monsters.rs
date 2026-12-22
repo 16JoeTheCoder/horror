@@ -490,26 +490,47 @@ fn snapshots_carry_monsters_on_even_ticks_and_never_more_than_the_cap() {
 /// A camera inside a Brute shows nothing but the inside of a Brute.
 #[test]
 fn monsters_never_stand_inside_a_living_player() {
-    let mut g = Game::new(3, 7, Mode::Survival);
+    for seed in 1..=16 {
+        crowded(seed);
+    }
+}
+
+fn crowded(seed: u32) {
+    let mut g = Game::new(3, seed, Mode::Survival);
     g.place(0, 0.0, 6.0, 0.0);
     g.place(1, 1.5, 6.0, 0.0);
     g.place(2, -1.5, 6.0, 0.0);
     g.dev(0, "horde");
-    let mut worst = 9.0f32;
-    for t in 0..600 {
+    let (mut worst, mut deep) = (9.0f32, std::collections::HashMap::<(u32, u32), u32>::new());
+    // Per monster: the last tick in which somebody was thrown about next to it.
+    let (mut thrown, mut calm) = (std::collections::HashMap::<u32, i32>::new(), 0);
+    for t in 0..450 {
         for p in &mut g.room.sim.players {
             p.hp = MAX_HP;
         }
         g.step(|_| idle());
         for e in g.room.enemies.list.iter().filter(|e| t > 30 && !e.disguised && e.state != EnemyState::Dead) {
+            // Nobody here touches a key: whoever moves was hit.
+            if g.room.sim.players.iter().any(|p| p.m.vel.x.hypot(p.m.vel.z) > 0.5 && flat(e.pos, p.m.pos) < 2.0) {
+                thrown.insert(e.id, t);
+            }
             for p in g.room.sim.players.iter().filter(|p| p.alive()) {
                 let above = p.m.pos.y - e.pos.y > DESIGN.enemies[&e.kind].height;
-                worst = worst.min(if above { 9.0 } else { flat(e.pos, p.m.pos) - DESIGN.enemies[&e.kind].radius - CAPSULE_RADIUS });
+                let gap = if above { 9.0 } else { flat(e.pos, p.m.pos) - DESIGN.enemies[&e.kind].radius - CAPSULE_RADIUS };
+                // A blow can throw somebody right into the next monster. That may last three ticks, not longer.
+                let ticks = deep.entry((e.id, p.pid)).or_default();
+                *ticks = if gap < -0.12 { *ticks + 1 } else { 0 };
+                assert!(*ticks <= 3, "seed {seed}: {:?} {} m deep in a player for {ticks} ticks", e.kind, -gap);
+                if t > thrown.get(&e.id).map_or(0, |t| t + 3) {
+                    calm += (gap < 0.5) as u32;
+                    worst = worst.min(gap);
+                }
             }
         }
         assert!(g.room.enemies.list.iter().all(|e| g.room.enemies.gap(e.id) > -0.05), "pushed into a solid");
     }
-    assert!(worst > -0.12, "a monster stood {} m deep in a player", -worst);
+    assert!(calm > 100, "seed {seed}: only {calm} close encounters looked at");
+    assert!(worst > -0.03, "seed {seed}: a monster stood {} m deep in a player", -worst);
 }
 
 /// The voice is the whole point of it: nobody gets hit by a Mimic that never said a word.

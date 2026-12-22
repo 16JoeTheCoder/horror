@@ -20,7 +20,7 @@ use crate::fear;
 use crate::interact;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
-use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
+use crate::world::{self, G_FLOOR, G_LEVEL, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
 /// Predicted by the owning client, so every field is in the snapshot.
 #[derive(Debug, Clone)]
@@ -480,7 +480,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
@@ -548,6 +548,8 @@ pub struct MoveCtx {
     pub held: bool,
     /// Somebody on their own back: no roll, no jump.
     pub loaded: bool,
+    /// Standing where `WorldData::level_at` says yes.
+    pub level: bool,
     pub speed_mult: f32,
     pub roll_distance: f32,
     pub roll_cooldown: f32,
@@ -555,7 +557,7 @@ pub struct MoveCtx {
 
 impl Default for MoveCtx {
     fn default() -> Self {
-        MoveCtx { downed: false, reviving: false, held: false, loaded: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0 }
+        MoveCtx { downed: false, reviving: false, held: false, loaded: false, level: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0 }
     }
 }
 
@@ -668,12 +670,13 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
     let shape = Capsule::new_y(m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS);
     let pose = Pose::from_translation(m.pos + Vector::new(0.0, m.height * 0.5, 0.0));
     let want = m.vel * dt;
-    let qp = phys.query_pipeline_with_filter(move_filter());
+    let on_box = QueryFilter::new().groups(groups(G_LEVEL, G_STATIC | G_PROP | G_FLOOR));
+    let qp = phys.query_pipeline_with_filter(if ctx.level { on_box } else { move_filter() });
     let kcc = controller();
     let mut hits = Vec::new();
     let mut out = kcc.move_shape(dt, &qp, &shape, &pose, want, |c| hits.push(c.handle));
     let go = want.x.hypot(want.z);
-    let ground = |h: &ColliderHandle| phys.colliders[*h].shape().as_heightfield().is_some();
+    let ground = |h: &ColliderHandle| phys.colliders[*h].shape().as_heightfield().is_some() || phys.colliders[*h].collision_groups().memberships == G_FLOOR;
     if go > 1e-3 && out.translation.x.hypot(out.translation.z) < go * SNAG_RATIO && hits.iter().all(ground) {
         // Either a real obstacle or a one-tick snag on a terrain triangle edge. Retrying from
         // slightly higher clears an edge completely. A retry that is still held back met a wall or
