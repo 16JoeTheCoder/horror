@@ -76,7 +76,6 @@ pub struct PlayerState {
     pub downed: bool,
     pub dead: bool,
     pub bleedout: f32,
-    pub respawn_t: f32,
     pub revive: f32,
     pub reviving: bool,
 
@@ -105,6 +104,8 @@ pub struct PlayerState {
     pub hurt_t: f32,
     /// Seconds left of a mag-check. It started with a key press and blocks the trigger.
     pub mag_t: f32,
+    /// Dead Air: monster id this dead player speaks through, 0 = none. Set by `enemies.rs`.
+    pub haunts: u32,
     /// Player id, 0 = none (CS05).
     pub carried_by: u32,
     /// Building material (CS06).
@@ -185,6 +186,7 @@ impl PlayerState {
             fear: self.fear,
             lens: self.lens,
             mag_check: self.mag_t > 0.0,
+            haunts: self.haunts,
             carried_by: self.carried_by,
             carrying: 0,
             vehicle: 0,
@@ -250,7 +252,6 @@ impl Sim {
             downed: false,
             dead: false,
             bleedout: 0.0,
-            respawn_t: 0.0,
             revive: 0.0,
             reviving: false,
             weapon: 0,
@@ -270,6 +271,7 @@ impl Sim {
             lens: 0.0,
             hurt_t: 0.0,
             mag_t: 0.0,
+            haunts: 0,
             carried_by: 0,
             scrap: 0,
             body,
@@ -314,6 +316,7 @@ impl Sim {
         p.fear = 0.0;
         p.lens = 0.0;
         p.hurt_t = 0.0;
+        p.haunts = 0;
         p.refill();
     }
 

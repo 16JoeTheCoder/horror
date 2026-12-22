@@ -18,7 +18,7 @@ export class Bot {
   get me() { return this.snap?.players.find(p => p.id === this.id); }
   onSnap(s) {
     // Unchanged lists arrive as null; keep the last full one.
-    for (const k of ['structures', 'breakables', 'pickups', 'used']) s[k] ??= this.snap?.[k] ?? [];
+    for (const k of ['enemies', 'structures', 'breakables', 'pickups', 'used']) s[k] ??= this.snap?.[k] ?? [];
     this.snap = s;
     if (s.players.some(p => ![...p.p, ...p.v, p.yaw, p.hp].every(Number.isFinite)) || s.enemies.some(e => ![...e.p, e.yaw].every(Number.isFinite)) || s.vehicles.some(v => ![...v.p, ...v.q].every(Number.isFinite))) this.bad++;
     if (s.phase === 'playing') this.send({ type: 'InputFrame', seq: ++this.seq, weapon_slot: 1, yaw: 0, ...this.drive?.(this.seq / 30, this) });

@@ -337,7 +337,7 @@ fn friendly_fire_knockback_down_revive_loop() {
 }
 
 #[test]
-fn bleedout_then_respawn_at_camp() {
+fn bleedout_kills_and_no_timer_revives() {
     let (mut room, mut c) = playing(2);
     combat::down(&mut room.sim, 1, 0, Vector::ZERO);
     run(&mut room, &mut c, (BLEEDOUT_SEC * 30.0) as usize - 5, |_| InputFrame::default());
@@ -345,10 +345,8 @@ fn bleedout_then_respawn_at_camp() {
     assert!(room.sim.players[1].downed);
     run(&mut room, &mut c, 8, |_| InputFrame::default());
     assert!(room.sim.players[1].dead);
-    run(&mut room, &mut c, (RESPAWN_SEC * 30.0) as usize + 2, |_| InputFrame::default());
-    let p = &room.sim.players[1];
-    assert!(p.alive() && p.hp == MAX_HP && p.limb_mask == 0);
-    assert!((p.m.pos.x.hypot(p.m.pos.z) - 6.0).abs() < 0.1);
+    run(&mut room, &mut c, 30 * 90, |_| InputFrame::default());
+    assert!(room.sim.players[1].dead, "no timer may bring anyone back");
 }
 
 #[test]

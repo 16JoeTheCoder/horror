@@ -367,7 +367,7 @@ impl Room {
             players: self.sim.players.iter().map(|p| p.snap()).collect(),
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
-            enemies: vec![],
+            enemies: self.clock.is_multiple_of(2).then(Vec::new),
             vehicles: vec![],
             env: EnvSnap::default(),
             // Stage, objective and timers join in CS06 and CS08.

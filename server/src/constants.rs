@@ -2,8 +2,8 @@
 //! `tests/constants_sync.rs` parses that file and fails when the two drift apart.
 
 macro_rules! constants {
-    ($($name:ident : $ty:ty = $val:expr;)*) => {
-        $(pub const $name: $ty = $val;)*
+    ($($(#[$m:meta])* $name:ident : $ty:ty = $val:expr;)*) => {
+        $($(#[$m])* pub const $name: $ty = $val;)*
         /// (name, value) of every shared constant, for the drift test.
         pub const ALL: &[(&str, f64)] = &[$((stringify!($name), $name as f64)),*];
     };
@@ -30,7 +30,6 @@ constants! {
     BLEEDOUT_SEC: f32 = 35.0;
     REVIVE_HP: f32 = 40.0;
     MAX_HP: f32 = 100.0;
-    RESPAWN_SEC: f32 = 4.0;
     GRAVITY: f32 = 18.0;
     JUMP_SPEED: f32 = 6.2;
     GROUND_ACCEL: f32 = 60.0;
@@ -63,6 +62,13 @@ constants! {
     // enemies (CS03)
     MAX_ENEMIES: usize = 35;
     MIMIC_VOICE_RANGE: f32 = 26.0;
+    /// The Extra replays its original's path this much later.
+    EXTRA_DELAY_SEC: f32 = 60.0;
+    FEED_CUT_SEC: f32 = 2.0;
+    FEED_CUT_COOLDOWN: f32 = 180.0;
+    /// How long a squad with nobody standing lies there before the stage restarts or the run ends.
+    WIPE_SEC: f32 = 3.0;
+    MAX_LIVE_DOLLS: usize = 6;
     // storm (CS04)
     THUNDER_MASK_SEC: f32 = 3.5;
     THUNDER_SPEED: f32 = 120.0;

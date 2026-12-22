@@ -309,7 +309,7 @@ pub fn sever_random(sim: &mut Sim, t: usize, impulse: Vector) {
     sim.events.push(GameEvent::LimbSever { target: p.pid, limb: LIMBS[limb], impulse: impulse.into() });
 }
 
-/// Revive holds, bleedout and respawn timers. Server time, once per tick.
+/// Revive holds and bleedout. Server time, once per tick.
 pub fn step_life(sim: &mut Sim, dt: f32) {
     let n = sim.players.len();
     let mut helper: Vec<Option<(usize, f32)>> = vec![None; n];
@@ -333,12 +333,8 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
     for t in 0..n {
         let p = &mut sim.players[t];
         if p.dead {
-            p.respawn_t -= dt;
-            if p.respawn_t <= 0.0 {
-                let target = p.pid;
-                sim.respawn(t);
-                sim.events.push(GameEvent::PlayerRespawned { target });
-            }
+            // No timer brings anyone back: see `Room::stage_clear`, `Room::dawn` and `Room::wipe`.
+            continue;
         } else if p.downed {
             if let Some((r, speed)) = helper[t] {
                 // Bleedout pauses while someone is working on them.
@@ -360,7 +356,6 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
                     p.bleedout = 0.0;
                     p.downed = false;
                     p.dead = true;
-                    p.respawn_t = RESPAWN_SEC;
                     sim.events.push(GameEvent::PlayerDied { target: p.pid });
                 }
             }
