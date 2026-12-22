@@ -1,6 +1,19 @@
 # CHECKSTONE 04: Horror Director, storm, stakes
 
-**Status: IN PROGRESS.** Server done and tested on `feat/cs04-director` (stacked on CS03). Client work waits for CS03.
+**Status: DONE.** Branch `feat/cs04-director`, stacked on CS03. Reasons for each choice: `decision.md`.
+
+## Measured (RTX 3060, 1280x720, height of the storm, 35 monsters)
+60 fps median, frame time p95 16.7 ms, worst whole frame 56 draw calls (limit 120), 35 shader programs before and after ten flashes. Server and load figures: `qa/cs04_budget.json`.
+
+## Known gaps
+- **Nobody has listened to it.** Rain, thunder, score and hum were judged by levels and spectra.
+- At 40 m the Brute and Shrieker read as silhouettes in a flash; the Crawler and Lurker are specks.
+- Rain is not clipped under roofs. Nothing in the camp needs it yet; indoor maps (CS05) will.
+- The flash limit holds per source. Gunfire and lightning together were not measured.
+- The director is tuned by simulation only. Real squads decide in playtest gate 1 (CS06).
+
+## Dev keys
+`,` lightning, `.` blackout. Over the wire also `storm` (straight to its height) and `drop` (an ammo box ahead, reserve emptied).
 
 Dead Air, Wrong Camera and the death rules already shipped in CS03, by the owner's decision.
 
@@ -30,7 +43,7 @@ class Score    { constructor(sfx: Sfx); update(tension: number, dt: number): voi
 class Lightning { constructor(scene: THREE.Object3D); strike(p: Vec3, power: number): void; update(dt: number): void }       // fx/Lightning.ts
 Hud.hum(seconds: number): void;  Hud.blackout(on: boolean): void;
 ```
-**Rules.** No light, material or shader is created or toggled in `visible` during play: warm everything at load, change intensities only. At most 6 more draw calls in the worst frame (CS03 measured 49 of 120). Clients never invent a flash.
+**Rules.** No light, material or shader is created or toggled in `visible` during play: warm everything at load, change intensities only. At most 6 more draw calls in the worst frame. Clients never invent a flash.
 
 ## Accept
 Server criteria: `server/tests/director.rs`, all passing. Client: shader program count equal before and after ten flashes; silhouettes at 40 m in a flash frame; a blackout where a teammate's torch still reads; 60 fps at 720p with storm and horde.

@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { Spot, Synth, master, noiseBuffer } from './Synth';
 
-export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal';
-export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal'];
+export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power';
+export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal', 'ammo', 'blackout', 'power'];
 
 /** One sound, built from layers. out(volume, reach) opens its place in the world. */
 export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: number) => AudioNode) {
@@ -43,6 +43,21 @@ export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: numbe
     case 'signal': { // the recorder loses its picture
       const o = out(0.26); s.burst(o, 'highpass', 1400, 2600, 0.24, 0.8, 0.7, { hold: 0.09 }); s.tone(o, 'square', 118, 118, 0.16, 0.22, { hold: 0.08 }); s.tone(o, 'sine', 2900, 700, 0.12, 0.16, { delay: 0.05 }); s.ticks(o, 6, 0.22, 1800, 5200, 0.5, 5); break;
     }
+    case 'ammo': { // loose rounds in a tin, then a magazine pushed home
+      const o = out(0.85, 4); s.burst(o, 'bandpass', 900, 600, 0.07, 0.5, 1.4); s.ticks(o, 7, 0.16, 2600, 5200, 0.55, 9, 0.02);
+      for (let i = 0; i < 4; i++) { const f = 2900 + r() * 1900; s.tone(o, 'sine', f, f * 0.99, 0.06 + r() * 0.05, 0.10, { delay: 0.03 + i * 0.04 + r() * 0.02 }); }
+      s.burst(o, 'bandpass', 1500, 1150, 0.05, 0.9, 3, { delay: 0.27 }); s.tone(o, 'sine', 165, 85, 0.07, 0.5, { delay: 0.27 }); break;
+    }
+    case 'blackout': { // a breaker lets go, the wind takes the fire, a hum runs down into nothing
+      const o = out(1); s.burst(o, 'lowpass', 1500, 170, 0.09, 1); s.tone(o, 'sine', 92, 38, 0.32, 0.9); s.ticks(o, 5, 0.12, 1300, 3400, 0.5, 6, 0.01);
+      s.burst(o, 'lowpass', 1500, 130, 0.95, 0.5, 0.6, { delay: 0.05, attack: 0.14 });
+      s.tone(o, 'sawtooth', 118, 24, 1.7, 0.11, { delay: 0.03, hold: 0.1 }); s.tone(o, 'triangle', 238, 41, 1.5, 0.20, { delay: 0.03, hold: 0.1 }); break;
+    }
+    case 'power': { // the breaker goes back in, tubes stutter, the fire takes
+      const o = out(0.8); s.burst(o, 'bandpass', 1500, 850, 0.05, 1, 2); s.tone(o, 'sine', 128, 66, 0.12, 0.7); s.ticks(o, 5, 0.42, 2300, 4800, 0.4, 7, 0.09);
+      s.tone(o, 'triangle', 62, 120, 0.95, 0.24, { delay: 0.06, attack: 0.36, hold: 0.16 }); s.tone(o, 'sawtooth', 121, 120, 0.8, 0.035, { delay: 0.3, attack: 0.2, hold: 0.1 });
+      s.burst(o, 'lowpass', 190, 720, 0.65, 0.5, 0.7, { delay: 0.32, attack: 0.16 }); break;
+    }
   }
 }
 
@@ -51,11 +66,21 @@ export class Sfx {
   readonly ctx = this.listener.context as AudioContext;
   /** Shared by every other sound module, so all of them use one noise bank, one valley and one limiter. */
   readonly synth: Synth;
+  /** What gives way while one sound carries the scene. The score plays into this. */
+  readonly under: GainNode;
+  /** The campfire crackles. Off while a blackout has put it out. */
+  fire = true;
   private noise: AudioBuffer;
-  private started = false;
+  private started = false; private ledTill = 0;
   constructor() {
     this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput());
     this.listener.gain.disconnect(); this.listener.gain.connect(master(this.ctx, this.ctx.destination));
+    this.under = this.ctx.createGain(); this.under.connect(this.listener.getInput());
+  }
+  /** From `at` (context time) for `sec` seconds one sound carries the scene: thunder, a shriek, a Brute's blow. */
+  lead(at: number, sec: number) {
+    const g = this.under.gain; this.ledTill = Math.max(this.ledTill, at + sec); g.cancelScheduledValues(at);
+    g.setTargetAtTime(0.1, at, 0.05); g.setTargetAtTime(1, this.ledTill, 0.9);
   }
   /** Must run inside a user gesture. */
   unlock() { void this.ctx.resume().catch(() => undefined); if (!this.started) { this.started = true; this.ambience(); } }
@@ -107,7 +132,7 @@ export class Sfx {
     wind.buffer = this.noise; wind.loop = true; f.type = 'lowpass'; f.frequency.value = 330; g.gain.value = 0.022; lfo.frequency.value = 0.09; lg.gain.value = 0.012;
     lfo.connect(lg).connect(g.gain); wind.connect(f).connect(g).connect(this.listener.getInput()); wind.start(); lfo.start();
     const at = new THREE.Vector3(0, 0.4, 0), tick = () => {
-      if (this.running && !document.hidden) this.synth.burst(this.out(at, 0.05 + Math.random() * 0.13, 2.5), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
+      if (this.running && this.fire && !document.hidden) this.synth.burst(this.out(at, 0.05 + Math.random() * 0.13, 2.5), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
       setTimeout(tick, 60 + Math.random() * 260);
     };
     tick();

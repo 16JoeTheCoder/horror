@@ -62,3 +62,5 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Lightning never flickers more than three times per flash,** for everyone. More than three flashes a second is the known danger line for photosensitive epilepsy. A "Reduced flashes" setting turns each strike into one slow, dim swell, and follows the system's reduced-motion setting by default.
 - **A seventh gate, `storm.mjs`.** Its dev actions `storm` and `drop` exist so the height of a storm and an ammo box can be tested without waiting for them.
 - **Dev keys `,` and `.`** (lightning, blackout): `Z` and `X` are already reserved for throwables in CS10.
+- **Reduced flashes also switch camera faults off.** Their static changes 20 times a second.
+- **The rod warning says what to press.** One second is too short to work out why the screen turns blue.

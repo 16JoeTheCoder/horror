@@ -12,6 +12,13 @@ export function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   noiseOf.set(ctx, b); return b;
 }
+const airOf = new WeakMap<BaseAudioContext, AudioBuffer>();
+/** Nine seconds of stereo noise for beds that never stop: two seconds would be heard coming round again. */
+export function airBuffer(ctx: BaseAudioContext): AudioBuffer {
+  let b = airOf.get(ctx); if (b) return b;
+  b = ctx.createBuffer(2, ctx.sampleRate * 9, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  airOf.set(ctx, b); return b;
+}
 const curves = new Map<string, Float32Array<ArrayBuffer>>();
 function curve(key: string, f: (x: number) => number) { let c = curves.get(key); if (!c) { c = new Float32Array(1025); for (let i = 0; i < 1025; i++) c[i] = f(i / 512 - 1); curves.set(key, c); } return c; }
 /** Throat and speaker distortion, 0 clean .. 1 torn. */
@@ -78,4 +85,21 @@ export class Spot {
     for (const [a, v] of [[p.positionX, x], [p.positionY, y], [p.positionZ, z]] as const) { if (now) { a.cancelScheduledValues(t); a.setValueAtTime(v, t); } else a.linearRampToValueAtTime(v, t + 0.02); }
   }
   reach(ref: number, rolloff: number, max: number) { this.panner.refDistance = ref; this.panner.rolloffFactor = rolloff; this.panner.maxDistance = max; }
+}
+
+/** A parameter of a node that runs all match. It is only scheduled when its goal has moved, so most frames cost one comparison. */
+export class Dial {
+  private goal = NaN;
+  constructor(private ctx: BaseAudioContext, private p: AudioParam, private tau: number, private step: number) {}
+  to(v: number, tau = this.tau) {
+    if (Math.abs(v - this.goal) < this.step && (v !== 0 || this.goal === 0)) return; // zero is always reached
+    this.goal = v; this.p.setTargetAtTime(v, this.ctx.currentTime, tau);
+  }
+}
+/** A looping noise bed. rate shifts it, so two beds from one buffer never line up. */
+export function bed(ctx: BaseAudioContext, rate: number): AudioBufferSourceNode {
+  const s = ctx.createBufferSource(); s.buffer = airBuffer(ctx); s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * 9); return s;
+}
+export function filter(ctx: BaseAudioContext, type: BiquadFilterType, hz: number, q = 0.7, db = 0): BiquadFilterNode {
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q; f.gain.value = db; return f;
 }

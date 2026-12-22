@@ -25,7 +25,7 @@ try {
   await dev('strike'); await until(() => game(() => window.__game.storm.light > 0.3), 1500); await a.screenshot({ path: shot('flash') });
 
   // --- Lightning Rod ---
-  await k.press('Digit3', { delay: 60 }); await until(async () => (await me(a)).weapon === 3); bots[0].events.length = 0; await dev('strike'); check('the pipe hums first', await until(() => bots[0].events.some(e => e.kind === 'rod_hum'), 1500)); await sleep(350); await a.screenshot({ path: shot('hum') });
+  await k.press('Digit3', { delay: 60 }); await until(async () => (await me(a)).weapon === 3); bots[0].events.length = 0; await dev('strike'); check('the pipe hums first', await until(() => bots[0].events.some(e => e.kind === 'rod_hum'), 1500)); check('  and the player is warned', await until(() => game(() => window.__game.hud().humming), 400)); await sleep(250); await a.screenshot({ path: shot('hum') });
   await k.press('Digit1', { delay: 60 }); await sleep(1500); check('  letting go in time saves you', !(await me(a)).downed);
   await k.press('Digit3', { delay: 60 }); await until(async () => (await me(a)).weapon === 3); await dev('strike'); check('  holding on puts you on the ground, alive', await until(async () => { const m = await me(a); return m.downed && !m.dead; }, 3000)); await sleep(80); await a.screenshot({ path: shot('struck') });
   await dev('stage_clear'); await until(async () => !(await me(a)).downed); await k.press('Digit1', { delay: 60 });
@@ -40,6 +40,8 @@ try {
 
   // --- the height of it ---
   nurse = setInterval(() => { void dev('heal').catch(() => {}); for (const b of bots) b.send({ type: 'DevAction', kind: 'heal' }); }, 400); await dev('horde'); await sleep(2500);
+  const comfort = await game(() => { const g = window.__game, set = v => { g.settings.softFlash = v; g.settings.onChange(g.settings); g.cut.stop(); g.cut.start(1, 2); const on = g.cut.active; g.cut.stop(); return on; }; const soft = set(true), gentle = g.storm.gentle && g.bolt.gentle && g.fx.gentle; return { soft, gentle, normal: set(false) }; });
+  check('reduced flashes also stop the camera static', !comfort.soft && comfort.gentle && comfort.normal, `cut runs: ${comfort.normal} normally, ${comfort.soft} reduced`);
   const load = await game(async () => { const g = window.__game, d = []; let worst = 0, last = await new Promise(requestAnimationFrame); for (let i = 0; i < 480; i++) { if (i % 120 === 0) { g.net.send({ type: 'DevAction', kind: 'strike' }); g.input.yaw += 1.57; } const t = await new Promise(requestAnimationFrame); d.push(t - last); last = t; worst = Math.max(worst, g.renderer.info.render.calls); } d.sort((a, b) => a - b); return { fps: 1000 / d[d.length >> 1], p95: d[Math.floor(d.length * 0.95)], worst, ratio: g.renderer.getPixelRatio(), max: Math.min(devicePixelRatio, 1.75), n: g.interp.enemies.length }; });
   check('under 120 draw calls with storm, lightning and horde', load.worst < 120, `worst ${load.worst}, ${load.n} monsters`); const pace = `${Math.round(load.fps)} fps median, p95 ${r2(load.p95)} ms, ratio ${load.ratio}`;
   if (q.gpu.hardware) check('60 fps at 1280x720 at the height of the storm', load.fps >= 55 && load.p95 <= 25 && load.ratio >= load.max * 0.99, pace); else console.log(`      pacing not asserted in software: ${pace}`);
