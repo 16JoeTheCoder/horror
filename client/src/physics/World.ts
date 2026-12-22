@@ -1,0 +1,67 @@
+// Client Rapier world: same static colliders as the server, kinematic props, ragdolls.
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { PropSnap } from '../../../shared/protocol';
+import { FIRE_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
+import type { WorldShape } from '../world/terrain';
+
+const STATIC = 1, PROP = 2, PLAYER = 4, RAGDOLL = 8;
+const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;
+/** What a walking player collides with: never teammates, never ragdolls. */
+export const G_MOVE = groups(PLAYER, STATIC | PROP);
+/** Limbs hit the world and props only. No limb-limb contacts, so ragdolls cannot explode. */
+export const G_RAGDOLL = groups(RAGDOLL, STATIC | PROP);
+const G_PLAYER_BODY = groups(PLAYER, 0);
+const STEP = 1 / 60;
+
+export { RAPIER };
+export const initPhysics = () => RAPIER.init();
+
+export class Physics {
+  readonly world = new RAPIER.World({ x: 0, y: -14, z: 0 });
+  private props = new Map<number, RAPIER.RigidBody>();
+  private acc = 0;
+  onStep: (() => void)[] = [];
+
+  constructor(readonly shape: WorldShape) {
+    this.world.timestep = STEP;
+    const g = groups(STATIC, 0xffff), n = GRID_RES, cm = new Float32Array(n * n);
+    for (let ix = 0; ix < n; ix++) for (let iz = 0; iz < n; iz++) cm[iz + ix * n] = shape.heights[iz * n + ix];
+    const add = (d: RAPIER.ColliderDesc) => this.world.createCollider(d.setCollisionGroups(g).setFriction(0.9));
+    add(RAPIER.ColliderDesc.heightfield(n - 1, n - 1, cm, { x: MAP_SIZE, y: 1, z: MAP_SIZE }));
+    add(RAPIER.ColliderDesc.cylinder(0.25, FIRE_RADIUS).setTranslation(0, 0.25, 0));
+    for (const t of shape.trees) add(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]));
+    for (const r of shape.rocks) {
+      const [x, y, z] = r.half, d = r.kind === 'ball' ? RAPIER.ColliderDesc.ball(x) : r.kind === 'tent' ? RAPIER.ColliderDesc.convexHull(new Float32Array([-x, 0, z, x, 0, z, 0, y, z, -x, 0, -z, x, 0, -z, 0, y, -z]))! : RAPIER.ColliderDesc.cuboid(x, y, z);
+      add(d.setTranslation(...r.p).setRotation({ x: 0, y: Math.sin(r.yaw / 2), z: 0, w: Math.cos(r.yaw / 2) }));
+    }
+    this.world.step();
+  }
+
+  playerCollider(halfHeight: number, radius: number) {
+    return this.world.createCollider(RAPIER.ColliderDesc.capsule(halfHeight, radius).setCollisionGroups(G_PLAYER_BODY));
+  }
+
+  setProps(list: PropSnap[]) {
+    for (const s of list) {
+      let b = this.props.get(s.id);
+      const p = { x: s.p[0], y: s.p[1], z: s.p[2] }, q = { x: s.q[0], y: s.q[1], z: s.q[2], w: s.q[3] };
+      if (!b) {
+        b = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z).setRotation(q));
+        const d = s.kind === 'crate' ? RAPIER.ColliderDesc.cuboid(...s.half) : RAPIER.ColliderDesc.cylinder(s.half[1], s.half[0]);
+        this.world.createCollider(d.setCollisionGroups(groups(PROP, 0xffff)), b); this.props.set(s.id, b);
+      }
+      b.setNextKinematicTranslation(p); b.setNextKinematicRotation(q);
+    }
+  }
+
+  update(dt: number) {
+    this.acc = Math.min(this.acc + dt, 0.1);
+    while (this.acc >= STEP) { this.acc -= STEP; this.world.step(); for (const f of this.onStep) f(); }
+  }
+  /** Distance to the first world or prop surface along a unit direction. */
+  ray(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number): number {
+    const h = this.world.castRay(new RAPIER.Ray(o, d), max, true, undefined, G_MOVE);
+    return h ? h.timeOfImpact : max;
+  }
+  dispose() { this.world.free(); }
+}

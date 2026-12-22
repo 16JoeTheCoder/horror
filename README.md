@@ -1,6 +1,13 @@
 # horror
 
-Co-op comedic-horror FPS (Three.js + Rapier3D + Colyseus). This first drop is the character foundation.
+Co-op comedic-horror FPS for 2 to 5 players: Three.js client, authoritative Rust server (axum + Rapier3D), P2P voice.
+
+```bash
+cd client && npm ci && npm run build && cd ..
+cargo run --release --manifest-path server/Cargo.toml     # http://localhost:2567
+```
+
+`HANDOFF.md` has the module map, deploy steps and v0.2 hooks. The table below covers the character foundation.
 
 | Path | What |
 |---|---|

@@ -1,0 +1,39 @@
+// Loads the merged rig, skins and weapons once and hands out skinned clones.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { SQUAD_ORDER, type SkinId } from '../../../shared/characters';
+import { CharacterAnimController, type Stance } from './CharacterAnimController';
+import { applySkin } from './CharacterSkins';
+
+const BASE = '/assets/characters/';
+export const WEAPON_KEYS = ['ar_rust', 'pistol_silenced', 'melee_pipe'] as const;
+export const STANCES: Stance[] = ['rifle', 'pistol', 'melee'];
+
+export class CharacterAssets {
+  private constructor(readonly rig: THREE.Object3D, readonly clips: THREE.AnimationClip[],
+    readonly skins: Record<string, THREE.Object3D>, readonly weapons: THREE.Object3D[]) {}
+
+  static async load(): Promise<CharacterAssets> {
+    const l = new GLTFLoader(), scene = (u: string) => l.loadAsync(BASE + u).then(g => g.scene as THREE.Object3D);
+    const [rig, skins, weapons] = await Promise.all([
+      l.loadAsync(BASE + 'master_rig.glb'),
+      Promise.all(SQUAD_ORDER.map(s => scene(`skins/${s}.glb`))),
+      Promise.all(WEAPON_KEYS.map(w => scene(`weapons/${w}.glb`))),
+    ]);
+    return new CharacterAssets(rig.scene, rig.animations, Object.fromEntries(SQUAD_ORDER.map((s, i) => [s, skins[i]])), weapons);
+  }
+
+  skinId(charId: number): SkinId { return SQUAD_ORDER[charId] ?? 'mallcop'; }
+  skin(root: THREE.Object3D, charId: number) { applySkin(root, this.skins, this.skinId(charId)); }
+  /** Debris stays off (no scene passed): severed limbs are Rapier bodies owned by RagdollSystem. */
+  spawn(charId: number): { root: THREE.Object3D; ctrl: CharacterAnimController } {
+    const root = SkeletonUtils.clone(this.rig); this.skin(root, charId);
+    root.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return { root, ctrl: new CharacterAnimController(root, this.clips) };
+  }
+  weapon(slot: number): THREE.Object3D {
+    const w = this.weapons[slot - 1].clone(true);
+    w.traverse(o => { o.castShadow = true; }); return w;
+  }
+}

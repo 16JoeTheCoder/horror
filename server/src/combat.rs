@@ -1,0 +1,354 @@
+//! Weapons, swept projectiles, friendly fire, downed / revive / respawn.
+use rapier3d::prelude::*;
+use serde::Serialize;
+
+use crate::characters;
+use crate::constants::*;
+use crate::noise::{NoiseEvent, NoiseKind};
+use crate::protocol::{GameEvent, InputFrame, ProjectileSnap};
+use crate::sim::Sim;
+use crate::world::{G_PLAYER, G_PROP, G_STATIC, groups};
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct WeaponDef {
+    pub slot: u8,
+    pub key: &'static str,
+    pub mag: u16,
+    pub reserve: u16,
+    pub dmg: f32,
+    /// Projectile speed; 0 for melee.
+    pub speed: f32,
+    pub interval: f32,
+    pub auto: bool,
+    /// Hip-fire cone half-angle in degrees.
+    pub spread: f32,
+    pub jam: f32,
+    pub noise: f32,
+    pub knock: f32,
+}
+
+pub const WEAPONS: [WeaponDef; 3] = [
+    WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 96, dmg: 28.0, speed: 95.0, interval: 0.1, auto: true, spread: 3.2, jam: 0.14, noise: 45.0, knock: 1.6 },
+    WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 60, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.0, noise: 8.0, knock: 0.6 },
+    WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0 },
+];
+/// The first three shots after a reload or a cleared jam never jam.
+pub const JAM_FREE_SHOTS: u32 = 3;
+/// ADS removes 70 % of the spread.
+pub const ADS_SPREAD_MULT: f32 = 0.30;
+pub const MELEE_RANGE: f32 = 2.4;
+pub const MELEE_CONE_DEG: f32 = 55.0;
+const PROJECTILE_GRAVITY: f32 = 9.81;
+const PROJECTILE_LIFE: f32 = 1.6;
+
+/// Bit order of `limb_mask`; matches CHOP_JOINTS in CharacterAnimController.ts.
+pub const LIMBS: [&str; 9] = ["neck", "upperArm_l", "upperArm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r"];
+/// Survivable limbs: never the head or the weapon arm.
+const SEVERABLE: [usize; 6] = [1, 3, 5, 6, 7, 8];
+
+#[derive(Debug, Clone)]
+pub struct Projectile {
+    pub id: u32,
+    pub owner: u32,
+    pub weapon: usize,
+    pub pos: Vector,
+    pub vel: Vector,
+    pub life: f32,
+}
+
+impl Projectile {
+    pub fn snap(&self) -> ProjectileSnap {
+        ProjectileSnap { id: self.id, owner: self.owner, weapon: self.weapon as u8 + 1, p: self.pos.into(), v: self.vel.into() }
+    }
+}
+
+pub fn aim_dir(yaw: f32, pitch: f32) -> Vector {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    Vector::new(sy * cp, sp, cy * cp)
+}
+
+pub fn spread_deg(weapon: usize, ads: bool) -> f32 {
+    WEAPONS[weapon].spread * if ads { ADS_SPREAD_MULT } else { 1.0 }
+}
+
+/// Uniform direction inside a cone.
+fn scatter(dir: Vector, half_deg: f32, u: f32, v: f32) -> Vector {
+    let right = dir.cross(Vector::Y).normalize_or_zero();
+    let up = right.cross(dir);
+    let (r, a) = (half_deg.to_radians().tan() * u.sqrt(), v * std::f32::consts::TAU);
+    (dir + right * (r * a.cos()) + up * (r * a.sin())).normalize()
+}
+
+/// Runs once per consumed InputFrame.
+pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFrame, dt: f32) {
+    let p = &mut sim.players[i];
+    p.fire_cd = (p.fire_cd - dt).max(0.0);
+    if !p.alive() {
+        return;
+    }
+    let slot = input.weapon_slot;
+    if (1..=3).contains(&slot) && slot as usize - 1 != p.weapon {
+        p.weapon = slot as usize - 1;
+        p.reload_t = 0.0;
+        p.clear_t = 0.0;
+        p.clear_commit = false;
+        p.fire_cd = 0.25;
+    }
+    let w = p.weapon;
+    let def = &WEAPONS[w];
+    let perks = characters::def(p.char_id);
+    let busy = p.m.roll_t > 0.0 || p.reviving;
+
+    if w == 0 && p.jammed {
+        p.clear_commit |= input.clear_jam;
+        if (input.reload || p.clear_commit) && !busy {
+            p.clear_t += dt * perks.jam_clear_speed;
+            if p.clear_t >= JAM_CLEAR_SEC {
+                p.jammed = false;
+                p.shots = 0;
+                p.clear_t = 0.0;
+                p.clear_commit = false;
+            }
+        } else if !p.clear_commit {
+            p.clear_t = 0.0;
+        }
+        if input.fire && !prev.fire {
+            sim.events.push(GameEvent::JamClick { by: sim.players[i].pid });
+        }
+        return;
+    }
+
+    if p.reload_t > 0.0 {
+        p.reload_t = (p.reload_t - dt).max(0.0);
+        if p.reload_t == 0.0 {
+            let n = (def.mag - p.mag[w]).min(p.reserve[w]);
+            p.mag[w] += n;
+            p.reserve[w] -= n;
+            p.shots = 0;
+        }
+        return;
+    }
+    let wants_reload = (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
+    if def.mag > 0 && wants_reload && p.mag[w] < def.mag && p.reserve[w] > 0 && !busy {
+        p.reload_t = RELOAD_SEC;
+        return;
+    }
+
+    let trigger = input.fire && (def.auto || !prev.fire);
+    if !trigger || busy || p.fire_cd > 0.0 {
+        return;
+    }
+    if def.speed == 0.0 {
+        p.fire_cd = def.interval / perks.melee_speed;
+        swing(sim, i);
+        return;
+    }
+    if p.mag[w] == 0 {
+        return;
+    }
+    p.fire_cd = def.interval - 1e-3;
+    if p.shots >= JAM_FREE_SHOTS && sim.rng.f() < def.jam {
+        p.jammed = true;
+        let by = p.pid;
+        sim.events.push(GameEvent::JamClick { by });
+        return;
+    }
+    p.shots += 1;
+    p.mag[w] -= 1;
+    let (pid, eye) = (p.pid, p.eye());
+    let dir = scatter(aim_dir(p.m.yaw, p.m.pitch), spread_deg(w, input.ads), sim.rng.f(), sim.rng.f());
+    let id = sim.next_projectile;
+    sim.next_projectile = sim.next_projectile.wrapping_add(1);
+    sim.projectiles.push(Projectile { id, owner: pid, weapon: w, pos: eye, vel: dir * def.speed, life: PROJECTILE_LIFE });
+    sim.events.push(GameEvent::ShotFx { by: pid, weapon: def.slot, p: eye.into(), dir: dir.into() });
+    make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise);
+}
+
+fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
+    sim.noise.push(NoiseEvent { tick: sim.tick, kind, source, pos: pos.into(), radius });
+}
+
+fn swing(sim: &mut Sim, i: usize) {
+    let me = &sim.players[i];
+    let def = &WEAPONS[2];
+    let (pid, eye, look) = (me.pid, me.eye(), aim_dir(me.m.yaw, me.m.pitch));
+    let knock = def.knock * characters::def(me.char_id).melee_knockback;
+    let flat = aim_dir(me.m.yaw, 0.0);
+    let cos_cone = (MELEE_CONE_DEG * 0.5).to_radians().cos();
+    sim.events.push(GameEvent::ShotFx { by: pid, weapon: def.slot, p: eye.into(), dir: look.into() });
+    make_noise(sim, NoiseKind::Melee, pid, eye, def.noise);
+
+    // Horizontal cone plus a height window, so looking slightly up or down still connects.
+    let in_cone = |to: Vector, pad: f32| {
+        let h = Vector::new(to.x, 0.0, to.z);
+        let d = h.length();
+        d <= MELEE_RANGE + pad && to.y.abs() < 1.7 && (d < 0.4 || h.dot(flat) / d >= cos_cone)
+    };
+    let sees = |sim: &Sim, to: Vector| {
+        let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC));
+        sim.phys.query_pipeline_with_filter(f).cast_ray(&Ray::new(eye, to), 1.0, true).is_none()
+    };
+    for t in 0..sim.players.len() {
+        let c = sim.players[t].center();
+        if t != i && sim.players[t].connected && !sim.players[t].dead && in_cone(c - eye, 0.0) && sees(sim, c - eye) {
+            damage(sim, t, pid, 3, def.dmg, c, flat, knock, 4.5);
+        }
+    }
+    for k in 0..sim.props.len() {
+        let h = sim.props[k];
+        let c = sim.phys.bodies[h].translation();
+        if in_cone(c - eye, 0.3) {
+            let b = &mut sim.phys.bodies[h];
+            let impulse = (flat * knock * 0.7 + Vector::Y * 3.0) * b.mass();
+            b.apply_impulse_at_point(impulse, c + Vector::Y * 0.15, true);
+            sim.events.push(GameEvent::Impact { p: c.into(), n: (-flat).into(), surface: "prop" });
+        }
+    }
+}
+
+/// Swept: each tick casts prev -> next, so nothing tunnels at 95 m/s (3.2 m per tick).
+pub fn step_projectiles(sim: &mut Sim, dt: f32) {
+    let mut live = std::mem::take(&mut sim.projectiles);
+    live.retain_mut(|b| {
+        b.life -= dt;
+        b.vel.y -= PROJECTILE_GRAVITY * dt;
+        let step = b.vel * dt;
+        let own = sim.players.iter().find(|p| p.pid == b.owner).map(|p| p.collider);
+        let ghosts: Vec<ColliderHandle> = sim.players.iter().filter(|p| !p.connected || p.dead).map(|p| p.collider).collect();
+        let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && !ghosts.contains(&h);
+        let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP | G_PLAYER)).predicate(&skip);
+        let hit = sim.phys.query_pipeline_with_filter(f).cast_ray_and_get_normal(&Ray::new(b.pos, step), 1.0, true);
+        let Some((h, hit)) = hit else {
+            b.pos += step;
+            return b.life > 0.0;
+        };
+        let at = b.pos + step * hit.time_of_impact;
+        let dir = step.normalize_or_zero();
+        let def = &WEAPONS[b.weapon];
+        let surface = if let Some(t) = sim.players.iter().position(|p| p.collider == h) {
+            damage(sim, t, b.owner, def.slot, def.dmg, at, dir, def.knock, 0.0);
+            "player"
+        } else if let Some(body) = sim.phys.colliders[h].parent() {
+            sim.phys.bodies[body].apply_impulse_at_point(dir * (def.dmg * 3.5), at, true);
+            "prop"
+        } else {
+            "world"
+        };
+        sim.events.push(GameEvent::Impact { p: at.into(), n: hit.normal.into(), surface });
+        false
+    });
+    sim.projectiles = live;
+}
+
+/// All damage enters here. Damage from a teammate is scaled by FRIENDLY_FIRE_SCALE; v0.2 enemies
+/// pass `by = 0`, which is never a player id.
+#[allow(clippy::too_many_arguments)]
+pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector, dir: Vector, knock: f32, lift: f32) {
+    let friendly = sim.players.iter().any(|p| p.pid == by);
+    let p = &mut sim.players[t];
+    if p.dead {
+        return;
+    }
+    let dmg = if p.downed { 0.0 } else { raw * if friendly { FRIENDLY_FIRE_SCALE } else { 1.0 } };
+    let impulse = Vector::new(dir.x, 0.0, dir.z).normalize_or_zero() * knock + Vector::Y * lift;
+    p.m.vel += impulse;
+    p.m.stagger = p.m.stagger.max(if lift > 0.0 { 0.5 } else { 0.12 });
+    p.hp = (p.hp - dmg).max(0.0);
+    let (target, lethal) = (p.pid, p.hp <= 0.0 && !p.downed);
+    sim.events.push(GameEvent::HitImpulse { target, by, weapon, dmg, p: at.into(), impulse: impulse.into(), ragdoll: false });
+    if lethal {
+        down(sim, t, by, impulse);
+        if sim.rng.f() < 0.5 {
+            sever_random(sim, t, impulse);
+        }
+    }
+}
+
+pub fn down(sim: &mut Sim, t: usize, by: u32, impulse: Vector) {
+    let p = &mut sim.players[t];
+    p.hp = 0.0;
+    p.downed = true;
+    p.revive = 0.0;
+    p.reviving = false;
+    p.reload_t = 0.0;
+    p.bleedout = BLEEDOUT_SEC * characters::def(p.char_id).bleedout_mult;
+    sim.events.push(GameEvent::PlayerDowned { target: p.pid, by, impulse: impulse.into() });
+}
+
+/// Severs one survivable limb, keeping at least one leg so the player can still hop.
+pub fn sever_random(sim: &mut Sim, t: usize, impulse: Vector) {
+    let mask = sim.players[t].limb_mask;
+    let has = |i: usize| mask & (1 << i) != 0;
+    let lost_leg = [5, 6, 7, 8].iter().any(|&i| has(i));
+    let pool: Vec<usize> = SEVERABLE
+        .into_iter()
+        .filter(|&i| !has(i) && !(i >= 5 && lost_leg) && !(i == 3 && has(1)))
+        .collect();
+    if pool.is_empty() {
+        return;
+    }
+    let limb = pool[(sim.rng.next_u64() % pool.len() as u64) as usize];
+    let p = &mut sim.players[t];
+    p.limb_mask |= 1 << limb;
+    sim.events.push(GameEvent::LimbSever { target: p.pid, limb: LIMBS[limb], impulse: impulse.into() });
+}
+
+/// Revive holds, bleedout and respawn timers. Server time, once per tick.
+pub fn step_life(sim: &mut Sim, dt: f32) {
+    let n = sim.players.len();
+    let mut helper: Vec<Option<(usize, f32)>> = vec![None; n];
+    for r in 0..n {
+        let p = &sim.players[r];
+        let mut target = None;
+        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 {
+            let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
+            target = (0..n)
+                .filter(|&t| t != r && sim.players[t].downed && dist(t) <= REVIVE_RANGE)
+                .min_by(|&a, &b| dist(a).total_cmp(&dist(b)));
+        }
+        if let Some(t) = target {
+            let speed = characters::def(p.char_id).revive_speed;
+            if helper[t].is_none_or(|(_, s)| speed > s) {
+                helper[t] = Some((r, speed));
+            }
+        }
+        sim.players[r].reviving = target.is_some();
+    }
+    for t in 0..n {
+        let p = &mut sim.players[t];
+        if p.dead {
+            p.respawn_t -= dt;
+            if p.respawn_t <= 0.0 {
+                let target = p.pid;
+                sim.respawn(t);
+                sim.events.push(GameEvent::PlayerRespawned { target });
+            }
+        } else if p.downed {
+            if let Some((r, speed)) = helper[t] {
+                // Bleedout pauses while someone is working on them.
+                p.revive += dt * speed;
+                if p.revive >= REVIVE_HOLD_SEC - 1e-4 {
+                    p.downed = false;
+                    p.hp = REVIVE_HP;
+                    p.revive = 0.0;
+                    p.bleedout = 0.0;
+                    let target = p.pid;
+                    sim.players[r].reviving = false;
+                    let by = sim.players[r].pid;
+                    sim.events.push(GameEvent::PlayerRevived { target, by });
+                }
+            } else {
+                p.revive = 0.0;
+                p.bleedout -= dt;
+                if p.bleedout <= 0.0 {
+                    p.bleedout = 0.0;
+                    p.downed = false;
+                    p.dead = true;
+                    p.respawn_t = RESPAWN_SEC;
+                    sim.events.push(GameEvent::PlayerDied { target: p.pid });
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,528 @@
+//! Authoritative simulation: player motion, crouch, rolls, props. Weapons live in `combat.rs`.
+//! `step_motion` is mirrored line for line by `client/src/fps/Prediction.ts`.
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
+use rapier3d::parry::query::ShapeCastOptions;
+use rapier3d::prelude::*;
+
+use crate::characters;
+use crate::combat::{self, Projectile, WEAPONS};
+use crate::constants::*;
+use crate::noise::NoiseEventBus;
+use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
+use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
+
+/// Predicted by the owning client, so every field is in the snapshot.
+#[derive(Debug, Clone)]
+pub struct Motion {
+    /// Feet.
+    pub pos: Vector,
+    pub vel: Vector,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub height: f32,
+    pub grounded: bool,
+    pub roll_dir: i8,
+    pub roll_t: f32,
+    pub roll_cd: f32,
+    pub roll_v: [f32; 2],
+    /// Seconds of reduced ground control after a knockback.
+    pub stagger: f32,
+}
+
+impl Motion {
+    pub fn at(pos: [f32; 3], yaw: f32) -> Self {
+        Motion {
+            pos: Vector::from(pos),
+            vel: Vector::ZERO,
+            yaw,
+            pitch: 0.0,
+            height: STAND_HEIGHT,
+            grounded: true,
+            roll_dir: 0,
+            roll_t: 0.0,
+            roll_cd: 0.0,
+            roll_v: [0.0; 2],
+            stagger: 0.0,
+        }
+    }
+    pub fn crouched(&self) -> bool {
+        self.height < STAND_HEIGHT - 0.01
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerState {
+    pub pid: u32,
+    pub auth_id: String,
+    pub name: String,
+    pub char_id: u8,
+    pub slot: u8,
+    pub ready: bool,
+    pub connected: bool,
+    pub disconnected_tick: u64,
+
+    pub queue: VecDeque<InputFrame>,
+    pub budget: u32,
+    pub starved: u32,
+    pub input: InputFrame,
+    pub ack: u32,
+
+    pub m: Motion,
+    pub hp: f32,
+    pub downed: bool,
+    pub dead: bool,
+    pub bleedout: f32,
+    pub respawn_t: f32,
+    pub revive: f32,
+    pub reviving: bool,
+
+    /// 0 rifle, 1 pistol, 2 pipe (wire slots are 1-based).
+    pub weapon: usize,
+    pub mag: [u16; 3],
+    pub reserve: [u16; 3],
+    pub jammed: bool,
+    pub shots: u32,
+    pub fire_cd: f32,
+    pub reload_t: f32,
+    pub clear_t: f32,
+    pub clear_commit: bool,
+
+    pub light: bool,
+    pub voice_level: u8,
+    pub limb_mask: u16,
+
+    pub body: RigidBodyHandle,
+    pub collider: ColliderHandle,
+}
+
+impl PlayerState {
+    pub fn alive(&self) -> bool {
+        !self.downed && !self.dead
+    }
+    pub fn eye(&self) -> Vector {
+        let h = if !self.alive() {
+            EYE_DOWNED
+        } else if self.m.crouched() {
+            EYE_CROUCH
+        } else {
+            EYE_STAND
+        };
+        self.m.pos + Vector::new(0.0, h, 0.0)
+    }
+    pub fn center(&self) -> Vector {
+        self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
+    }
+    pub fn refill(&mut self) {
+        for (i, w) in WEAPONS.iter().enumerate() {
+            self.mag[i] = w.mag;
+            self.reserve[i] = w.reserve;
+        }
+        self.jammed = false;
+        self.shots = 0;
+        self.reload_t = 0.0;
+        self.clear_t = 0.0;
+        self.clear_commit = false;
+    }
+    pub fn snap(&self) -> PlayerSnap {
+        let m = &self.m;
+        PlayerSnap {
+            id: self.pid,
+            name: self.name.clone(),
+            char_id: self.char_id,
+            slot: self.slot,
+            ready: self.ready,
+            connected: self.connected,
+            ack: self.ack,
+            p: [m.pos.x, m.pos.y, m.pos.z],
+            v: [m.vel.x, m.vel.y, m.vel.z],
+            yaw: m.yaw,
+            pitch: m.pitch,
+            height: m.height,
+            grounded: m.grounded,
+            crouch: m.crouched(),
+            sprint: self.input.sprint,
+            aiming: self.input.ads && self.alive() && m.roll_t <= 0.0,
+            roll_dir: if m.roll_t > 0.0 { m.roll_dir } else { 0 },
+            roll_t: m.roll_t,
+            roll_cd: m.roll_cd,
+            roll_v: m.roll_v,
+            stagger: m.stagger,
+            hp: self.hp,
+            downed: self.downed,
+            dead: self.dead,
+            bleedout: self.bleedout,
+            revive: (self.revive / REVIVE_HOLD_SEC).min(1.0),
+            reviving: self.reviving,
+            weapon: self.weapon as u8 + 1,
+            ammo: [self.mag[self.weapon], self.reserve[self.weapon]],
+            jammed: self.jammed && self.weapon == 0,
+            reload_t: self.reload_t,
+            clear_t: self.clear_t,
+            light: self.light,
+            voice: self.voice_level,
+            limbs: self.limb_mask,
+        }
+    }
+}
+
+pub struct Sim {
+    pub data: Arc<WorldData>,
+    pub phys: PhysicsWorld,
+    pub players: Vec<PlayerState>,
+    pub props: Vec<RigidBodyHandle>,
+    pub projectiles: Vec<Projectile>,
+    pub next_projectile: u32,
+    pub events: Vec<GameEvent>,
+    pub noise: NoiseEventBus,
+    pub rng: Rng,
+    pub tick: u64,
+}
+
+impl Sim {
+    pub fn new(data: Arc<WorldData>) -> Self {
+        let mut phys = PhysicsWorld::new();
+        phys.gravity = Vector::new(0.0, -9.81, 0.0);
+        phys.integration_parameters.dt = DT;
+        data.build_static(&mut phys);
+        let props = data.build_props(&mut phys);
+        phys.step();
+        let rng = Rng::new(data.seed.wrapping_add(0x5EED));
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), rng, tick: 0 }
+    }
+
+    pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
+        let m = Motion::at(pose.0, pose.1);
+        let g = groups(G_PLAYER, G_STATIC | G_PROP | G_PLAYER);
+        let (body, collider) = self.phys.insert(
+            RigidBodyBuilder::kinematic_position_based().translation(m.pos),
+            ColliderBuilder::capsule_y(m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS)
+                .translation(Vector::new(0.0, m.height * 0.5, 0.0))
+                .collision_groups(g),
+        );
+        let mut p = PlayerState {
+            pid,
+            auth_id,
+            name,
+            char_id,
+            slot,
+            ready: false,
+            connected: true,
+            disconnected_tick: 0,
+            queue: VecDeque::new(),
+            budget: 0,
+            starved: 0,
+            input: InputFrame::default(),
+            ack: 0,
+            m,
+            hp: MAX_HP,
+            downed: false,
+            dead: false,
+            bleedout: 0.0,
+            respawn_t: 0.0,
+            revive: 0.0,
+            reviving: false,
+            weapon: 0,
+            mag: [0; 3],
+            reserve: [0; 3],
+            jammed: false,
+            shots: 0,
+            fire_cd: 0.0,
+            reload_t: 0.0,
+            clear_t: 0.0,
+            clear_commit: false,
+            light: false,
+            voice_level: 0,
+            limb_mask: 0,
+            body,
+            collider,
+        };
+        p.refill();
+        self.players.push(p);
+    }
+
+    pub fn remove_player(&mut self, pid: u32) {
+        if let Some(i) = self.players.iter().position(|p| p.pid == pid) {
+            let p = self.players.remove(i);
+            self.phys.remove_body(p.body);
+        }
+    }
+
+    pub fn index(&self, pid: u32) -> Option<usize> {
+        self.players.iter().position(|p| p.pid == pid)
+    }
+
+    pub fn teleport(&mut self, i: usize, pose: ([f32; 3], f32)) {
+        let p = &mut self.players[i];
+        p.m = Motion::at(pose.0, pose.1);
+        p.queue.clear();
+        let pos = p.m.pos;
+        let body = p.body;
+        self.phys.bodies[body].set_translation(pos, true);
+        self.sync_capsule(i);
+    }
+
+    /// Full reset at a camp spawn point (match start, bleedout respawn).
+    pub fn respawn(&mut self, i: usize) {
+        let pose = world::spawn_slot(self.players[i].slot);
+        self.teleport(i, pose);
+        let p = &mut self.players[i];
+        p.hp = MAX_HP;
+        p.downed = false;
+        p.dead = false;
+        p.revive = 0.0;
+        p.bleedout = 0.0;
+        p.limb_mask = 0;
+        p.refill();
+    }
+
+    /// One 30 Hz step of the playing phase, up to but excluding enemies.
+    pub fn step(&mut self, dt: f32) {
+        self.tick += 1;
+        self.noise.expire(self.tick);
+        for i in 0..self.players.len() {
+            self.consume_inputs(i, dt);
+        }
+        combat::step_life(self, dt);
+        for p in &self.players {
+            self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
+        }
+        self.phys.step();
+        combat::step_projectiles(self, dt);
+    }
+
+    /// One InputFrame is one fixed step of movement, so client replay is exact. The budget
+    /// (one step earned per tick, small burst allowance) makes flooding inputs useless.
+    fn consume_inputs(&mut self, i: usize, dt: f32) {
+        let p = &mut self.players[i];
+        p.budget = (p.budget + 1).min(6);
+        while p.queue.len() > 12 {
+            p.queue.pop_front();
+        }
+        let n = if p.queue.len() > 2 { 2 } else { 1 };
+        for _ in 0..n {
+            let p = &mut self.players[i];
+            if p.budget == 0 {
+                break;
+            }
+            let Some(input) = p.queue.pop_front() else {
+                p.starved += 1;
+                if p.starved > 8 {
+                    // Stalled or disconnected: keep gravity running with released keys.
+                    let idle = InputFrame { seq: p.ack, yaw: p.m.yaw, pitch: p.m.pitch, crouch: p.input.crouch, flashlight: p.light, ..Default::default() };
+                    self.apply_input(i, idle, dt);
+                }
+                break;
+            };
+            p.budget -= 1;
+            p.starved = 0;
+            self.apply_input(i, input, dt);
+        }
+    }
+
+    pub fn apply_input(&mut self, i: usize, input: InputFrame, dt: f32) {
+        let p = &mut self.players[i];
+        p.ack = input.seq;
+        let prev = std::mem::replace(&mut p.input, input.clone());
+        if p.dead {
+            return;
+        }
+        p.light = input.flashlight;
+        let d = characters::def(p.char_id);
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let mut m = p.m.clone();
+        let mut pushes = Vec::new();
+        step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
+        if m.pos.y < -20.0 {
+            m = Motion::at(world::spawn_slot(self.players[i].slot).0, m.yaw);
+        }
+        let resized = m.height != self.players[i].m.height;
+        let vel = m.vel;
+        self.players[i].m = m;
+        if resized {
+            self.sync_capsule(i);
+        }
+        self.shove_props(&pushes, vel);
+        combat::step_weapon(self, i, &input, &prev, dt);
+    }
+
+    fn sync_capsule(&mut self, i: usize) {
+        let p = &self.players[i];
+        let c = &mut self.phys.colliders[p.collider];
+        c.set_shape(SharedShape::capsule_y(p.m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS));
+        c.set_translation_wrt_parent(Vector::new(0.0, p.m.height * 0.5, 0.0));
+    }
+
+    /// Walking into a crate nudges it; rolling into it sends it.
+    fn shove_props(&mut self, hits: &[ColliderHandle], vel: Vector) {
+        let flat = Vector::new(vel.x, 0.0, vel.z);
+        let speed = flat.length();
+        if speed < 0.5 {
+            return;
+        }
+        let dir = flat / speed;
+        for h in hits {
+            let Some(b) = self.phys.colliders.get(*h).and_then(|c| c.parent()) else { continue };
+            let body = &mut self.phys.bodies[b];
+            if body.is_dynamic() {
+                let want = speed * 0.45 - body.linvel().dot(dir);
+                if want > 0.0 {
+                    body.apply_impulse(dir * (want * body.mass() * 0.6), true);
+                }
+            }
+        }
+    }
+
+    pub fn prop_snaps(&self, all: bool) -> Vec<PropSnap> {
+        self.props
+            .iter()
+            .enumerate()
+            .filter_map(|(i, h)| {
+                let b = &self.phys.bodies[*h];
+                if !all && b.is_sleeping() {
+                    return None;
+                }
+                let (t, r, init) = (b.translation(), b.rotation(), &self.data.props[i]);
+                let kind = if init.kind == PropKind::Crate { "crate" } else { "barrel" };
+                Some(PropSnap { id: i as u8, kind, half: init.half, p: [t.x, t.y, t.z], q: [r.x, r.y, r.z, r.w] })
+            })
+            .collect()
+    }
+}
+
+pub struct MoveCtx {
+    pub downed: bool,
+    pub reviving: bool,
+    pub roll_distance: f32,
+    pub roll_cooldown: f32,
+}
+
+pub fn controller() -> KinematicCharacterController {
+    KinematicCharacterController {
+        up: Vector::Y,
+        offset: CharacterLength::Absolute(KCC_OFFSET),
+        slide: true,
+        autostep: Some(CharacterAutostep {
+            max_height: CharacterLength::Absolute(STEP_HEIGHT),
+            min_width: CharacterLength::Absolute(STEP_MIN_WIDTH),
+            include_dynamic_bodies: false,
+        }),
+        max_slope_climb_angle: MAX_SLOPE_DEG.to_radians(),
+        min_slope_slide_angle: MAX_SLOPE_DEG.to_radians(),
+        snap_to_ground: Some(CharacterLength::Absolute(SNAP_DISTANCE)),
+        ..Default::default()
+    }
+}
+
+/// Teammates never block each other; only the world and props do.
+fn move_filter<'a>() -> QueryFilter<'a> {
+    QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP))
+}
+
+/// Can a crouched capsule at `pos` grow to standing height? Sweeps it upward.
+pub fn has_headroom(phys: &PhysicsWorld, pos: Vector) -> bool {
+    // Slightly thinner than the body, so walls the player touches do not count as ceilings.
+    let r = CAPSULE_RADIUS - 0.03;
+    let shape = Capsule::new_y(CROUCH_HEIGHT * 0.5 - CAPSULE_RADIUS, r);
+    let from = Pose::from_translation(pos + Vector::new(0.0, CROUCH_HEIGHT * 0.5, 0.0));
+    let rise = STAND_HEIGHT - CROUCH_HEIGHT + CAPSULE_RADIUS - r;
+    let opts = ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: false, ..Default::default() };
+    phys.query_pipeline_with_filter(move_filter()).cast_shape(&from, Vector::new(0.0, rise, 0.0), &shape, opts).is_none()
+}
+
+pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx: &MoveCtx, dt: f32, mut on_hit: impl FnMut(ColliderHandle)) {
+    m.yaw = input.yaw;
+    m.pitch = input.pitch;
+    m.roll_cd = (m.roll_cd - dt).max(0.0);
+    m.stagger = (m.stagger - dt).max(0.0);
+    let (sin, cos) = m.yaw.sin_cos();
+
+    if input.roll_dir != 0 && m.roll_t <= 0.0 && m.roll_cd <= 0.0 && m.grounded && !ctx.downed && !ctx.reviving {
+        let s = input.roll_dir as f32 * ROLL_SPEED * ctx.roll_distance;
+        m.roll_dir = input.roll_dir;
+        m.roll_t = ROLL_DURATION;
+        m.roll_cd = ROLL_COOLDOWN * ctx.roll_cooldown;
+        m.roll_v = [-cos * s, sin * s];
+    }
+    if ctx.downed {
+        m.roll_t = 0.0;
+    }
+    let rolling = m.roll_t > 0.0;
+
+    if ctx.downed || rolling || input.crouch {
+        m.height = CROUCH_HEIGHT;
+    } else if m.crouched() && has_headroom(phys, m.pos) {
+        m.height = STAND_HEIGHT;
+    }
+
+    if rolling {
+        // The last step covers only the remaining time, so distance is exactly speed * duration.
+        let frac = (m.roll_t / dt).min(1.0);
+        m.vel.x = m.roll_v[0] * frac;
+        m.vel.z = m.roll_v[1] * frac;
+        m.roll_t = (m.roll_t - dt).max(0.0);
+    } else {
+        let (mut wx, mut wz) = (-cos * input.move_x + sin * input.move_z, sin * input.move_x + cos * input.move_z);
+        let len = wx.hypot(wz);
+        if len > 1.0 {
+            wx /= len;
+            wz /= len;
+        }
+        let mut speed = if ctx.downed {
+            DOWNED_SPEED
+        } else if m.crouched() {
+            CROUCH_SPEED
+        } else if input.sprint && input.move_z > 0.0 && !input.ads {
+            SPRINT_SPEED
+        } else {
+            WALK_SPEED
+        };
+        if input.ads && !ctx.downed {
+            speed *= ADS_SPEED_MULT;
+        }
+        if ctx.reviving {
+            speed = 0.0;
+        }
+        let accel = if m.grounded && m.stagger <= 0.0 { GROUND_ACCEL } else { AIR_ACCEL };
+        let (dx, dz) = (wx * speed - m.vel.x, wz * speed - m.vel.z);
+        let dl = dx.hypot(dz);
+        let k = if dl > accel * dt { accel * dt / dl } else { 1.0 };
+        m.vel.x += dx * k;
+        m.vel.z += dz * k;
+    }
+
+    if input.jump && m.grounded && !ctx.downed && !ctx.reviving && !rolling && !m.crouched() {
+        m.vel.y = JUMP_SPEED;
+    }
+    m.vel.y -= GRAVITY * dt;
+
+    let shape = Capsule::new_y(m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS);
+    let pose = Pose::from_translation(m.pos + Vector::new(0.0, m.height * 0.5, 0.0));
+    let want = m.vel * dt;
+    let qp = phys.query_pipeline_with_filter(move_filter());
+    let kcc = controller();
+    let mut hits = Vec::new();
+    let mut out = kcc.move_shape(dt, &qp, &shape, &pose, want, |c| hits.push(c.handle));
+    let go = want.x.hypot(want.z);
+    if go > 1e-3 && out.translation.x.hypot(out.translation.z) < go * SNAG_RATIO {
+        // Either a real obstacle or a one-tick snag on a terrain triangle edge. Retrying from
+        // slightly higher clears an edge completely. A retry that is still held back met a wall or
+        // a slope over the limit, and keeping its lift would ratchet players up it.
+        let lift = Vector::new(0.0, SNAG_LIFT, 0.0);
+        let mut again = Vec::new();
+        let retry = kcc.move_shape(dt, &qp, &shape, &(Pose::from_translation(lift) * pose), want, |c| again.push(c.handle));
+        if retry.translation.x.hypot(retry.translation.z) >= go * SNAG_RATIO {
+            out = retry;
+            out.translation += lift;
+            hits = again;
+        }
+    }
+    hits.into_iter().for_each(&mut on_hit);
+    m.pos += out.translation;
+    m.grounded = out.grounded && m.vel.y <= 0.0;
+    if m.grounded || (m.vel.y > 0.0 && out.translation.y < want.y * 0.5) {
+        m.vel.y = 0.0;
+    }
+}

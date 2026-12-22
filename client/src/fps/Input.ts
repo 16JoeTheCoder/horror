@@ -1,0 +1,76 @@
+// Keyboard and mouse to InputFrames. Uses physical key positions, so WASD works on any layout.
+import type { InputFrame, WeaponSlot } from '../../../shared/protocol';
+
+const DOUBLE_TAP = 260;
+export class Input {
+  yaw = 0; pitch = 0; ads = false; light = true; weapon: WeaponSlot = 1;
+  /** Extra aim offset from recoil; sent to the server so shots go where the crosshair is. */
+  punchY = 0; punchX = 0;
+  enabled = false;
+  onKey?: (code: string) => void;
+  private down = new Set<string>();
+  private pulse = new Set<string>();
+  private lastTap: Record<string, number> = {};
+  private roll: -1 | 0 | 1 = 0;
+  private clear = false;
+  private fire = false; private firePulse = false;
+  seq = 0;
+
+  constructor(private canvas: HTMLElement, private qa: boolean) {
+    addEventListener('keydown', e => {
+      if (!this.enabled || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (['Space', 'Tab', 'KeyF', 'KeyD', 'KeyS', 'KeyR'].includes(e.code) || e.code.startsWith('Arrow')) if (!e.metaKey && !(e.ctrlKey && e.code === 'KeyR')) e.preventDefault();
+      if (e.repeat || e.ctrlKey || e.metaKey) return;
+      this.press(e.code);
+    });
+    addEventListener('keyup', e => this.down.delete(e.code));
+    addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+    document.addEventListener('pointerlockchange', () => { if (!this.locked) this.release(); });
+    addEventListener('mousemove', e => {
+      if (!this.enabled || !this.locked) return;
+      // Some Chromium builds report one huge delta when the lock engages.
+      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      const k = 0.0021 * (this.ads ? 0.65 : 1);
+      this.yaw -= e.movementX * k; this.pitch = Math.min(1.45, Math.max(-1.45, this.pitch - e.movementY * k));
+    });
+    addEventListener('mousedown', e => {
+      if (!this.enabled || !this.locked) return;
+      if (e.button === 0) this.fire = this.firePulse = true;
+      if (e.button === 2) this.ads = true;
+    });
+    addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false; });
+    addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
+    addEventListener('wheel', e => { if (this.enabled && this.locked && e.deltaY) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : 2)) % 3 + 1) as WeaponSlot; }, { passive: true });
+  }
+
+  get locked() { return this.qa || document.pointerLockElement === this.canvas; }
+  lock() {
+    if (this.qa || this.locked) return;
+    try { const p = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* needs a click; the resume button covers it */ }
+  }
+  release() { this.down.clear(); this.fire = this.ads = false; }
+
+  private press(c: string) {
+    this.down.add(c); this.pulse.add(c);
+    const now = performance.now(), twice = now - (this.lastTap[c] ?? -1e9) < DOUBLE_TAP; this.lastTap[c] = twice ? -1e9 : now;
+    if (c === 'KeyQ' || (c === 'KeyA' && twice)) this.roll = -1;
+    if (c === 'KeyE' || (c === 'KeyD' && twice)) this.roll = 1;
+    if (c === 'KeyR' && twice) this.clear = true;
+    if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3') this.weapon = Number(c[5]) as WeaponSlot;
+    if (c === 'KeyT') this.light = !this.light;
+    this.onKey?.(c);
+  }
+
+  /** One fixed-tick sample. Presses shorter than a tick still register once. */
+  sample(): InputFrame {
+    const k = (c: string) => this.down.has(c) || this.pulse.has(c), axis = (p: string, n: string) => (k(p) ? 1 : 0) - (k(n) ? 1 : 0);
+    const f: InputFrame = {
+      seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
+      yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),
+      jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads, fire: this.fire || this.firePulse,
+      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, roll_dir: this.roll, weapon_slot: this.weapon,
+    };
+    this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = false; return f;
+  }
+}

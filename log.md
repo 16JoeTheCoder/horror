@@ -4,3 +4,16 @@
 - Rolls reworked to a shoulder roll (hand reach, eased spin, trailing-knee landing).
 - Open: crouch head ~1.25 m vs the spec's 1.15 m crouch capsule (recommend 1.30 m). Pistol reuses the rifle reload.
 - Next: game client (Vite + three) that loads these assets, Rapier capsule, Colyseus state for perks.
+- 2026-12-22: v0.1 playable. Rust server (`server/`), typed JSON protocol (`shared/protocol.ts`), campfire lobby, predicted FPS, ragdolls, P2P voice, Docker files.
+- Findings and fixes:
+  - Rapier's character controller stalls for one tick on some heightfield edges (101 of 7,312 steps). Both sims retry from 4 cm higher and keep the result only if the move then completes. An earlier version kept partial moves, which let players climb 56-degree slopes. Guarded by `bare_terrain_never_snags_movement` and `slopes_over_the_limit_cannot_be_climbed`.
+  - Capsule radius is 0.35 and crouch height 1.15 per the v0.1 brief; the crouched head still tops out near 1.25 m visually (see the open item above).
+  - Teammates do not block each other. Body-blocking cannot be predicted cleanly and lets players trap each other.
+  - Public player ids are separate from `auth_id`, which is only ever sent back to its owner; otherwise any teammate could hijack a slot.
+  - The two camp tents travel in `WorldInit.rocks` as kind `tent` and are solid on both sides.
+  - Double-tap R starts a hands-free jam clear that takes the same 0.85 s as holding R.
+  - Lethal hits sever a limb half the time; never the head, the weapon arm or both legs. Respawning restores limbs.
+  - `uuid` was not added to the server: ids are generated in the browser and the server only validates them.
+  - `CharacterAnimController` gained one field, `gaitRate`, so foot speed matches ground speed.
+- Measured on a laptop: about 6 % of one core and 2 MB per full room, 57 MB with 160 players, about 100 KB/s down per player.
+- Not verified: the Docker image build (no container engine on the dev machine; the Linux target type-checks and `npm ci` passes from a clean copy), and voice between two real networks.

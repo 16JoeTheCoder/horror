@@ -1,0 +1,58 @@
+//! Single source of truth for gameplay constants. `shared/protocol.ts` mirrors every value;
+//! `tests/constants_sync.rs` parses that file and fails when the two drift apart.
+
+macro_rules! constants {
+    ($($name:ident : $ty:ty = $val:expr;)*) => {
+        $(pub const $name: $ty = $val;)*
+        /// (name, value) of every shared constant, for the drift test.
+        pub const ALL: &[(&str, f64)] = &[$((stringify!($name), $name as f64)),*];
+    };
+}
+
+constants! {
+    MAX_PLAYERS: usize = 5;
+    TICK_HZ: u32 = 30;
+    MAP_SIZE: f32 = 100.0;
+    GRID_RES: usize = 65;
+    STAND_HEIGHT: f32 = 1.80;
+    CROUCH_HEIGHT: f32 = 1.15;
+    CAPSULE_RADIUS: f32 = 0.35;
+    WALK_SPEED: f32 = 4.6;
+    SPRINT_SPEED: f32 = 7.2;
+    CROUCH_SPEED: f32 = 2.6;
+    ADS_SPEED_MULT: f32 = 0.65;
+    ROLL_DURATION: f32 = 0.55;
+    ROLL_COOLDOWN: f32 = 0.95;
+    ROLL_SPEED: f32 = 8.5;
+    FRIENDLY_FIRE_SCALE: f32 = 0.25;
+    REVIVE_HOLD_SEC: f32 = 2.5;
+    REVIVE_RANGE: f32 = 2.5;
+    BLEEDOUT_SEC: f32 = 35.0;
+    REVIVE_HP: f32 = 40.0;
+    MAX_HP: f32 = 100.0;
+    RESPAWN_SEC: f32 = 4.0;
+    GRAVITY: f32 = 18.0;
+    JUMP_SPEED: f32 = 6.2;
+    GROUND_ACCEL: f32 = 60.0;
+    AIR_ACCEL: f32 = 14.0;
+    DOWNED_SPEED: f32 = 0.7;
+    KCC_OFFSET: f32 = 0.02;
+    STEP_HEIGHT: f32 = 0.35;
+    STEP_MIN_WIDTH: f32 = 0.2;
+    SNAP_DISTANCE: f32 = 0.35;
+    SNAG_RATIO: f32 = 0.85;
+    SNAG_LIFT: f32 = 0.04;
+    MAX_SLOPE_DEG: f32 = 50.0;
+    EYE_STAND: f32 = 1.62;
+    EYE_CROUCH: f32 = 1.02;
+    EYE_DOWNED: f32 = 0.45;
+    JAM_CLEAR_SEC: f32 = 0.85;
+    RELOAD_SEC: f32 = 1.35;
+    VOICE_NOISE_MIN: u8 = 40;
+    CAMP_RADIUS: f32 = 14.0;
+    CLIFF_RADIUS: f32 = 46.0;
+    FIRE_RADIUS: f32 = 0.7;
+    PROP_COUNT: usize = 10;
+}
+
+pub const DT: f32 = 1.0 / TICK_HZ as f32;

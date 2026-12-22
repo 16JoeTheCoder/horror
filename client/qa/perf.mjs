@@ -1,0 +1,7 @@
+// Client frame cost: one page in a full five-player match, uncapped.
+import { boot, create, sleep, start, look } from './lib.mjs';
+const q = await boot(), a = await q.page('Perf', { w: 1920, h: 1080 }), code = await create(a), url = q.url.replace('http', 'ws') + '/ws';
+await a.evaluate(async ([url, code]) => { for (let i = 0; i < 4; i++) { const ws = new WebSocket(url); let seq = 0; ws.onopen = () => ws.send(JSON.stringify({ type: 'JoinRoom', room_code: code, auth_id: `perf-bot-${i}-xx`, name: `Bot${i}` })); ws.onmessage = e => { if (e.data.startsWith('{"type":"Snap')) { seq++; ws.send(JSON.stringify({ type: 'InputFrame', seq, move_x: Math.sin(seq / 30 + i), yaw: 3 + i, flashlight: true, fire: seq % 30 < 3, weapon_slot: 1 })); } }; } }, [url, code]);
+await sleep(800); await start([a]); await look(a, 0.3); await sleep(1500);
+const r = await a.evaluate(async () => { const g = window.__game, gl = g.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), t = []; let last = performance.now(); g.renderer.info.autoReset = false; let calls = 0, tris = 0; for (let i = 0; i < 300; i++) { g.renderer.info.reset(); await new Promise(requestAnimationFrame); const n = performance.now(); t.push(n - last); last = n; calls = g.renderer.info.render.calls; tris = g.renderer.info.render.triangles; } t.sort((a, b) => a - b); return { gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), median: t[150], p95: t[285], calls, tris }; });
+console.log(r); await q.close();

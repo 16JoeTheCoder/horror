@@ -1,0 +1,79 @@
+// Title card and campfire lobby UI, over the live 3D scene.
+import * as THREE from 'three';
+import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
+import type { Snapshot } from '../../../shared/protocol';
+import type { MicState } from '../audio/VoiceChat';
+import { cls, h, show, text } from '../ui/dom';
+
+export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; ready(): void; start(): void; gesture(): void }
+const MIC_TEXT: Record<MicState, string> = { off: 'Check your mic before you join.', on: 'Say something. The bar should move.', muted: 'Muted.', denied: 'Mic blocked. You can still hear everyone.', missing: 'No mic found. You can still hear everyone.' };
+
+export class LobbyView {
+  readonly root = h('div');
+  private name = h('input', { type: 'text', maxlength: 16, autocomplete: 'nickname', placeholder: 'Your name', required: true, 'data-qa': 'name' });
+  private code = h('input', { type: 'text', class: 'code', maxlength: 5, autocomplete: 'off', placeholder: 'ABCDE', spellcheck: 'false', 'data-qa': 'code' });
+  private err = h('div', { class: 'err', role: 'alert' });
+  private micText = h('span', {}, MIC_TEXT.off); private micBar = h('i');
+  private createBtn = h('button', { class: 'main', type: 'button', 'data-qa': 'create' }, 'Create room');
+  private joinBtn = h('button', { type: 'submit', 'data-qa': 'join' }, 'Join room');
+  private card: HTMLElement; private bar: HTMLElement; private codeBox = h('div', { class: 'roomcode' }); private codeText = h('b', { 'data-qa': 'roomcode' });
+  private picks: { el: HTMLButtonElement; who: HTMLElement }[] = [];
+  private readyBtn = h('button', { type: 'button', 'data-qa': 'ready' }, 'Ready');
+  private copyBtn = h('button', { type: 'button' }, 'Copy room code');
+  private muteBtn = h('button', { type: 'button' }, 'Turn on mic');
+  private startBtn = h('button', { class: 'main', type: 'button', 'data-qa': 'start' }, 'Start match');
+  private wait = h('span', { class: 'perk' }); private busy = false; private room = '';
+  private t = 0; private look = new THREE.Vector3(0, 1, 0);
+
+  constructor(act: LobbyActions) {
+    this.name.value = localStorage.getItem('horror.name') ?? ''; this.code.value = /^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '';
+    const go = (code?: string) => {
+      act.gesture(); const n = this.name.value.trim(); if (!n) { this.error('Enter a display name.'); this.name.focus(); return; }
+      if (code !== undefined && !/^[A-Za-z]{5}$/.test(code)) { this.error('Room codes are five letters.'); this.code.focus(); return; }
+      localStorage.setItem('horror.name', n); this.error(''); this.setBusy(true); if (code === undefined) act.create(n); else act.join(n, code.toUpperCase());
+    };
+    this.createBtn.onclick = () => go();
+    const form = h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); go(this.code.value.trim()); } }, h('label', {}, 'Room code', this.code), this.joinBtn);
+    this.card = h('div', { class: 'card' }, h('h1', {}, 'horror'), h('p', {}, 'Five idiots, one campfire. Something in the trees can hear you.'),
+      h('label', {}, 'Display name', this.name), this.createBtn, form,
+      h('div', { class: 'micline' }, h('button', { type: 'button', onclick: () => act.mic() }, 'Mic check'), h('div', { class: 'track' }, this.micBar)), h('p', {}, this.micText), this.err);
+    const pick = h('div', { class: 'pick', role: 'group', 'aria-label': 'Character' });
+    SQUAD_ORDER.forEach((s, i) => { const who = h('span'), el = h('button', { type: 'button', 'data-qa': `char${i}`, onclick: () => act.pick(i) }, CHARACTERS[s].displayName, who); this.picks.push({ el, who }); pick.append(el); });
+    this.readyBtn.onclick = () => { act.gesture(); act.ready(); }; this.muteBtn.onclick = () => act.mute(); this.startBtn.onclick = () => { act.gesture(); act.start(); };
+    this.copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(this.room); text(this.copyBtn, 'Copied'); } catch { text(this.copyBtn, this.room); } setTimeout(() => text(this.copyBtn, 'Copy room code'), 1500); };
+    this.codeBox.append('Room code', this.codeText);
+    this.bar = h('div', { class: 'bar' }, this.wait, pick, h('div', { class: 'actions' }, this.readyBtn, this.copyBtn, this.muteBtn, this.startBtn));
+    this.root.append(this.card, this.codeBox, this.bar); this.mode('menu');
+  }
+
+  mode(m: 'menu' | 'lobby' | 'none') { show(this.card, m === 'menu'); show(this.bar, m === 'lobby'); show(this.codeBox, m === 'lobby'); show(this.root, m !== 'none'); if (m !== 'menu') this.setBusy(false); }
+  error(msg: string) { text(this.err, msg); this.setBusy(false); }
+  private setBusy(b: boolean) { this.busy = b; this.createBtn.disabled = this.joinBtn.disabled = b; }
+  setRoom(code: string) { this.room = code; text(this.codeText, code); history.replaceState(null, '', `${location.pathname}${location.search}#${code}`); }
+  setMic(s: MicState) { text(this.micText, MIC_TEXT[s]); text(this.muteBtn, s === 'on' ? 'Mute mic' : s === 'muted' ? 'Unmute mic' : 'Turn on mic'); }
+
+  update(s: Snapshot, me: number) {
+    const mine = s.players.find(p => p.id === me); if (!mine) return;
+    this.picks.forEach((p, i) => {
+      const owner = s.players.find(q => q.char_id === i); cls(p.el, 'mine', owner?.id === me); if (p.el.disabled !== (!!owner && owner.id !== me)) p.el.disabled = !!owner && owner.id !== me;
+      p.el.setAttribute('aria-pressed', String(owner?.id === me)); text(p.who, owner ? (owner.id === me ? 'You' : owner.name) : CHARACTERS[SQUAD_ORDER[i]].role);
+    });
+    text(this.readyBtn, mine.ready ? 'Ready!' : 'Ready'); cls(this.readyBtn, 'on', mine.ready);
+    const host = s.host_id === me, on = s.players.filter(p => p.connected), ready = on.filter(p => p.ready).length; show(this.startBtn, host);
+    const perk = CHARACTERS[SQUAD_ORDER[mine.char_id]].perkText, hostName = s.players.find(p => p.id === s.host_id)?.name ?? 'the host';
+    text(this.wait, `${perk}. ${ready} of ${on.length} ready.${host ? '' : ` ${hostName} starts the match.`}`);
+  }
+
+  /** Slow drift on the title screen, a steady frame of all five slots in the lobby. */
+  camera(cam: THREE.PerspectiveCamera, dt: number, level: number, lobby: boolean) {
+    this.t += dt; this.micBar.style.setProperty('--p', String(level / 255));
+    const wide = cam.aspect > 1.1, a = Math.sin(this.t * 0.12) * 0.16, fov = lobby ? 40 : 44;
+    // Keep about 7.5 m of semicircle inside any aspect ratio.
+    const dist = Math.max(7.2, 4.3 / (Math.tan(fov * Math.PI / 360) * cam.aspect)), shift = !lobby && wide ? -1.5 : 0;
+    const want = new THREE.Vector3(Math.sin(a) * dist + shift, 2.35 + Math.sin(this.t * 0.2) * 0.08, Math.cos(a) * dist - 0.6), look = new THREE.Vector3(shift, lobby ? 0.72 : 0.95, -1.2);
+    const k = this.t < 0.1 ? 1 : 1 - Math.exp(-2.6 * dt); cam.position.lerp(want, k); this.look.lerp(look, k);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * k; cam.updateProjectionMatrix(); }
+    cam.lookAt(this.look); cam.updateMatrixWorld(true);
+  }
+  get isBusy() { return this.busy; }
+}

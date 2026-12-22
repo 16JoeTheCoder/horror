@@ -1,0 +1,130 @@
+// Client-side prediction. `step` mirrors server/src/sim.rs step_motion line for line, on the same
+// Rapier character controller and colliders, so replaying unacknowledged inputs lands on the same spot.
+import * as THREE from 'three';
+import type { InputFrame, PlayerSnap } from '../../../shared/protocol';
+import {
+  ADS_SPEED_MULT, AIR_ACCEL, CAPSULE_RADIUS, CROUCH_HEIGHT, CROUCH_SPEED, DOWNED_SPEED, GRAVITY, GROUND_ACCEL, JUMP_SPEED, KCC_OFFSET,
+  MAX_SLOPE_DEG, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAND_HEIGHT, STEP_HEIGHT,
+  STEP_MIN_WIDTH, TICK_HZ, WALK_SPEED,
+} from '../../../shared/protocol';
+import { G_MOVE, RAPIER, type Physics } from '../physics/World';
+
+export const DT = 1 / TICK_HZ;
+export interface Motion {
+  x: number; y: number; z: number; vx: number; vy: number; vz: number; height: number; grounded: boolean;
+  rollDir: number; rollT: number; rollCd: number; rvx: number; rvz: number; stagger: number;
+}
+export interface MoveCtx { downed: boolean; dead: boolean; reviving: boolean; rollDistance: number; rollCooldown: number }
+
+const fromSnap = (s: PlayerSnap): Motion => ({
+  x: s.p[0], y: s.p[1], z: s.p[2], vx: s.v[0], vy: s.v[1], vz: s.v[2], height: s.height, grounded: s.grounded,
+  rollDir: s.roll_dir, rollT: s.roll_t, rollCd: s.roll_cd, rvx: s.roll_v[0], rvz: s.roll_v[1], stagger: s.stagger,
+});
+
+export class Predictor {
+  cur: Motion; prev: Motion;
+  /** Visual error left to blend out after a correction. */
+  readonly offset = new THREE.Vector3();
+  readonly stats = { corrections: 0, snaps: 0, worst: 0, snapshots: 0 };
+  private pending: { f: InputFrame; after: Motion }[] = [];
+  private col: RAPIER.Collider;
+  private kcc: RAPIER.KinematicCharacterController;
+  private probe = new RAPIER.Capsule(CROUCH_HEIGHT / 2 - CAPSULE_RADIUS, CAPSULE_RADIUS - 0.03);
+
+  constructor(private phys: Physics, s: PlayerSnap) {
+    this.cur = fromSnap(s); this.prev = { ...this.cur };
+    this.col = phys.playerCollider(STAND_HEIGHT / 2 - CAPSULE_RADIUS, CAPSULE_RADIUS);
+    const k = this.kcc = phys.world.createCharacterController(KCC_OFFSET);
+    k.enableAutostep(STEP_HEIGHT, STEP_MIN_WIDTH, false); k.enableSnapToGround(SNAP_DISTANCE);
+    k.setMaxSlopeClimbAngle(MAX_SLOPE_DEG * Math.PI / 180); k.setMinSlopeSlideAngle(MAX_SLOPE_DEG * Math.PI / 180);
+  }
+
+  /** Applies one input immediately. */
+  push(f: InputFrame, ctx: MoveCtx) {
+    this.prev = this.cur; this.cur = this.step(this.cur, f, ctx);
+    this.pending.push({ f, after: this.cur });
+    if (this.pending.length > 90) this.pending.shift();
+  }
+
+  reconcile(s: PlayerSnap, ctx: MoveCtx) {
+    this.stats.snapshots++;
+    let acked: Motion | null = null;
+    while (this.pending.length && this.pending[0].f.seq <= s.ack) acked = this.pending.shift()!.after;
+    const srv = fromSnap(s), a = acked ?? (this.pending.length ? null : this.cur);
+    if (a && Math.hypot(a.x - srv.x, a.y - srv.y, a.z - srv.z) < 0.006 && Math.hypot(a.vx - srv.vx, a.vy - srv.vy, a.vz - srv.vz) < 0.05
+      && a.height === srv.height && Math.abs(a.rollT - srv.rollT) < 0.005) return;
+    const old = this.cur;
+    let m = srv, p = srv;
+    for (const e of this.pending) { p = m; m = e.after = this.step(m, e.f, ctx); }
+    this.cur = m; if (this.pending.length) this.prev = p; else this.prev = m;
+    const ex = old.x - m.x, ey = old.y - m.y, ez = old.z - m.z, err = Math.hypot(ex, ey, ez);
+    if (err < 1e-4) return;
+    this.stats.corrections++; this.stats.worst = Math.max(this.stats.worst, err);
+    if (err > 0.8) { this.stats.snaps++; this.offset.set(0, 0, 0); this.prev = this.cur; }
+    else this.offset.add(new THREE.Vector3(ex, ey, ez)).clampLength(0, 0.8);
+  }
+
+  /** Feet position between the last two ticks, plus the decaying correction. */
+  view(alpha: number, dt: number, out: THREE.Vector3) {
+    this.offset.multiplyScalar(Math.exp(-14 * dt));
+    const a = this.prev, b = this.cur;
+    return out.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha).add(this.offset);
+  }
+
+  private headroom(m: Motion): boolean {
+    const rise = STAND_HEIGHT - CROUCH_HEIGHT + 0.03;
+    return !this.phys.world.castShape({ x: m.x, y: m.y + CROUCH_HEIGHT / 2, z: m.z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: rise, z: 0 },
+      this.probe, 0, 1, false, undefined, G_MOVE);
+  }
+
+  private move(m: Motion, lift: number, want: { x: number; y: number; z: number }) {
+    this.col.setTranslation({ x: m.x, y: m.y + lift + m.height / 2, z: m.z });
+    this.kcc.computeColliderMovement(this.col, want, undefined, G_MOVE);
+    const t = this.kcc.computedMovement();
+    return { x: t.x, y: t.y + lift, z: t.z, grounded: this.kcc.computedGrounded() };
+  }
+
+  step(from: Motion, i: InputFrame, ctx: MoveCtx): Motion {
+    const m = { ...from }, dt = DT;
+    if (ctx.dead) return m;
+    m.rollCd = Math.max(0, m.rollCd - dt); m.stagger = Math.max(0, m.stagger - dt);
+    const sin = Math.sin(i.yaw), cos = Math.cos(i.yaw);
+    if (i.roll_dir !== 0 && m.rollT <= 0 && m.rollCd <= 0 && m.grounded && !ctx.downed && !ctx.reviving) {
+      const s = i.roll_dir * ROLL_SPEED * ctx.rollDistance;
+      m.rollDir = i.roll_dir; m.rollT = ROLL_DURATION; m.rollCd = ROLL_COOLDOWN * ctx.rollCooldown; m.rvx = -cos * s; m.rvz = sin * s;
+    }
+    if (ctx.downed) m.rollT = 0;
+    const rolling = m.rollT > 0, low = () => m.height < STAND_HEIGHT - 0.01;
+    if (ctx.downed || rolling || i.crouch) m.height = CROUCH_HEIGHT;
+    else if (low() && this.headroom(m)) m.height = STAND_HEIGHT;
+
+    if (rolling) {
+      const frac = Math.min(1, m.rollT / dt);
+      m.vx = m.rvx * frac; m.vz = m.rvz * frac; m.rollT = Math.max(0, m.rollT - dt);
+    } else {
+      let wx = -cos * i.move_x + sin * i.move_z, wz = sin * i.move_x + cos * i.move_z;
+      const len = Math.hypot(wx, wz); if (len > 1) { wx /= len; wz /= len; }
+      let speed = ctx.downed ? DOWNED_SPEED : low() ? CROUCH_SPEED : i.sprint && i.move_z > 0 && !i.ads ? SPRINT_SPEED : WALK_SPEED;
+      if (i.ads && !ctx.downed) speed *= ADS_SPEED_MULT;
+      if (ctx.reviving) speed = 0;
+      const accel = m.grounded && m.stagger <= 0 ? GROUND_ACCEL : AIR_ACCEL;
+      const dx = wx * speed - m.vx, dz = wz * speed - m.vz, dl = Math.hypot(dx, dz), k = dl > accel * dt ? accel * dt / dl : 1;
+      m.vx += dx * k; m.vz += dz * k;
+    }
+    if (i.jump && m.grounded && !ctx.downed && !ctx.reviving && !rolling && !low()) m.vy = JUMP_SPEED;
+    m.vy -= GRAVITY * dt;
+
+    this.col.setHalfHeight(m.height / 2 - CAPSULE_RADIUS);
+    const want = { x: m.vx * dt, y: m.vy * dt, z: m.vz * dt };
+    let t = this.move(m, 0, want);
+    const go = Math.hypot(want.x, want.z);
+    if (go > 1e-3 && Math.hypot(t.x, t.z) < go * SNAG_RATIO) {
+      const r = this.move(m, SNAG_LIFT, want);
+      if (Math.hypot(r.x, r.z) >= go * SNAG_RATIO) t = r;
+    }
+    m.x += t.x; m.y += t.y; m.z += t.z;
+    m.grounded = t.grounded && m.vy <= 0;
+    if (m.grounded || (m.vy > 0 && t.y < want.y * 0.5)) m.vy = 0;
+    return m;
+  }
+}
