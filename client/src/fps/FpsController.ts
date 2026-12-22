@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
 import type { CharacterInit, InputFrame, PlayerSnap, WeaponInit } from '../../../shared/protocol';
-import { EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
+import { CARRY_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
 import type { CharacterAssets } from '../entities/Characters';
 import type { Physics } from '../physics/World';
 import { Input } from './Input';
@@ -19,6 +19,8 @@ export class FpsController {
   readonly vm: Viewmodel;
   pred: Predictor | null = null;
   readonly feet = new THREE.Vector3();
+  /** While somebody carries this player: where the carrier's back is drawn this frame. App sets it. */
+  readonly ride = new THREE.Vector3(); private riding = false;
   ads = 0; me: PlayerSnap | null = null;
   /** Current camera sway amplitude, radians. */
   sway = 0;
@@ -37,9 +39,10 @@ export class FpsController {
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving, held: m.carried_by !== 0, loaded: m.carrying !== 0, speedMult: m.carrying ? CARRY_SPEED_MULT : 1, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
+    if (me.carrying) this.input.weapon = 2; // one hand is full
     this.me = me; this.pred?.reconcile(me, this.ctx(chars[me.char_id]));
   }
   /** True when this shot's flash and sound already played locally. */
@@ -55,12 +58,13 @@ export class FpsController {
       this.acc -= DT; const f = I.sample(); this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c);
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
-    const m = p.cur; p.view(this.acc / DT, dt, this.feet); this.feet.y -= KCC_OFFSET;
+    const m = p.cur; if (this.riding && !me.carried_by) p.blendFrom(this.feet); this.riding = me.carried_by !== 0;
+    if (this.riding) this.feet.copy(this.ride); else { p.view(this.acc / DT, dt, this.feet); this.feet.y -= KCC_OFFSET; }
 
     // Eye height, then the roll: a dip and a gentle bank instead of a 360 degree flip.
     const speed = Math.hypot(m.vx, m.vz), low = m.height < STAND_HEIGHT - 0.01, rolling = m.rollT > 0;
     const rollLeft = Math.max(0, m.rollT + (rolling ? DT - this.acc : 0)), env = rolling ? Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - rollLeft / ROLL_DURATION))) ** 0.8 : 0;
-    const base = !this.alive ? EYE_DOWNED : low && !rolling ? EYE_CROUCH : EYE_STAND;
+    const base = !this.alive ? EYE_DOWNED : (low && !rolling) || this.riding ? EYE_CROUCH : EYE_STAND;
     this.eye += (base - this.eye) * (1 - Math.exp(-13 * dt));
     const landed = m.grounded && !this.wasGrounded; if (landed) this.land = 1; this.wasGrounded = m.grounded; this.land *= Math.exp(-9 * dt);
     this.bank += ((rolling ? -m.rollDir * ROLL_BANK * env : this.alive ? 0 : 0.16) - this.bank) * (1 - Math.exp(-22 * dt));

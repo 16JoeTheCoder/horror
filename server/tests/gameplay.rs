@@ -520,7 +520,7 @@ fn spawn_and_lobby_slots_are_clear_of_obstacles() {
         let room = Room::new("TESTA".into(), seed, true);
         let shape = Capsule::new_y(STAND_HEIGHT * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS);
         for s in 0..5u8 {
-            for (p, _) in [world::spawn_slot(s), world::lobby_slot(s)] {
+            for (p, _) in [room.sim.data.spawns[s as usize], world::lobby_slot(s)] {
                 let at = Pose::from_translation(Vector::from(p) + Vector::new(0.0, STAND_HEIGHT * 0.5 + 0.03, 0.0));
                 let n = room.sim.phys.query_pipeline().intersect_shape(at, &shape).count();
                 assert_eq!(n, 0, "seed {seed} slot {s} at {p:?}");
@@ -537,7 +537,7 @@ fn bare_terrain_never_snags_movement() {
     data.rocks.clear();
     data.props.clear();
     let sim = Sim::new(std::sync::Arc::new(data));
-    let ctx = MoveCtx { downed: false, reviving: false, roll_distance: 1.0, roll_cooldown: 1.0 };
+    let ctx = MoveCtx::default();
     let (mut snags, mut total) = (vec![], 0);
     for walk in 0..90 {
         let (yaw, r) = (walk as f32 * 0.7, 3.0 + (walk % 12) as f32 * 3.0);
@@ -603,7 +603,7 @@ fn slopes_over_the_limit_cannot_be_climbed() {
             .translation(Vector::new(0.0, a.sin() * 10.0 - 0.5 * a.cos(), 5.0 + a.cos() * 10.0 + 0.5 * a.sin()));
         sim.phys.insert_collider(ramp, None);
         sim.phys.step();
-        let ctx = MoveCtx { downed: false, reviving: false, roll_distance: 1.0, roll_cooldown: 1.0 };
+        let ctx = MoveCtx::default();
         let mut m = Motion::at([0.0, 0.05, 3.0], 0.0);
         for _ in 0..90 {
             step_motion(&sim.phys, &mut m, &InputFrame { move_z: 1.0, sprint: true, ..Default::default() }, &ctx, DT, |_| {});

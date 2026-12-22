@@ -1,4 +1,6 @@
 pub mod auth;
+pub mod breakables;
+pub mod carry;
 pub mod characters;
 pub mod combat;
 pub mod constants;
@@ -7,6 +9,8 @@ pub mod director;
 pub mod enemies;
 pub mod extra;
 pub mod fear;
+pub mod interact;
+pub mod maps;
 pub mod metrics;
 pub mod nav;
 pub mod net;

@@ -14,7 +14,14 @@ export interface Motion {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; height: number; grounded: boolean;
   rollDir: number; rollT: number; rollCd: number; rvx: number; rvz: number; stagger: number;
 }
-export interface MoveCtx { downed: boolean; dead: boolean; reviving: boolean; rollDistance: number; rollCooldown: number }
+export interface MoveCtx {
+  downed: boolean; dead: boolean; reviving: boolean;
+  /** On a teammate's back: they do the moving. */
+  held: boolean;
+  /** Somebody on their own back: no roll, no jump. */
+  loaded: boolean; speedMult: number;
+  rollDistance: number; rollCooldown: number;
+}
 
 const fromSnap = (s: PlayerSnap): Motion => ({
   x: s.p[0], y: s.p[1], z: s.p[2], vx: s.v[0], vy: s.v[1], vz: s.v[2], height: s.height, grounded: s.grounded,
@@ -39,6 +46,9 @@ export class Predictor {
     k.setMaxSlopeClimbAngle(MAX_SLOPE_DEG * Math.PI / 180); k.setMinSlopeSlideAngle(MAX_SLOPE_DEG * Math.PI / 180);
   }
 
+  /** Set down: carry on from where the eye was, and let the difference fade. */
+  blendFrom(at: THREE.Vector3) { this.offset.set(at.x - this.cur.x, at.y - this.cur.y, at.z - this.cur.z).clampLength(0, 1.6); }
+
   /** Applies one input immediately. */
   push(f: InputFrame, ctx: MoveCtx) {
     this.prev = this.cur; this.cur = this.step(this.cur, f, ctx);
@@ -48,6 +58,8 @@ export class Predictor {
 
   reconcile(s: PlayerSnap, ctx: MoveCtx) {
     this.stats.snapshots++;
+    // The carrier moves this body. There is nothing to predict, so nothing can be wrong.
+    if (ctx.held) { this.cur = this.prev = fromSnap(s); this.pending.length = 0; this.offset.set(0, 0, 0); return; }
     let acked: Motion | null = null;
     while (this.pending.length && this.pending[0].f.seq <= s.ack) acked = this.pending.shift()!.after;
     const srv = fromSnap(s), a = acked ?? (this.pending.length ? null : this.cur);
@@ -88,8 +100,9 @@ export class Predictor {
     const m = { ...from }, dt = DT;
     if (ctx.dead) return m;
     m.rollCd = Math.max(0, m.rollCd - dt); m.stagger = Math.max(0, m.stagger - dt);
+    if (ctx.held) return m;
     const sin = Math.sin(i.yaw), cos = Math.cos(i.yaw);
-    if (i.roll_dir !== 0 && m.rollT <= 0 && m.rollCd <= 0 && m.grounded && !ctx.downed && !ctx.reviving) {
+    if (i.roll_dir !== 0 && m.rollT <= 0 && m.rollCd <= 0 && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded) {
       const s = i.roll_dir * ROLL_SPEED * ctx.rollDistance;
       m.rollDir = i.roll_dir; m.rollT = ROLL_DURATION; m.rollCd = ROLL_COOLDOWN * ctx.rollCooldown; m.rvx = -cos * s; m.rvz = sin * s;
     }
@@ -106,12 +119,13 @@ export class Predictor {
       const len = Math.hypot(wx, wz); if (len > 1) { wx /= len; wz /= len; }
       let speed = ctx.downed ? DOWNED_SPEED : low() ? CROUCH_SPEED : i.sprint && i.move_z > 0 && !i.ads ? SPRINT_SPEED : WALK_SPEED;
       if (i.ads && !ctx.downed) speed *= ADS_SPEED_MULT;
+      speed *= ctx.speedMult;
       if (ctx.reviving) speed = 0;
       const accel = m.grounded && m.stagger <= 0 ? GROUND_ACCEL : AIR_ACCEL;
       const dx = wx * speed - m.vx, dz = wz * speed - m.vz, dl = Math.hypot(dx, dz), k = dl > accel * dt ? accel * dt / dl : 1;
       m.vx += dx * k; m.vz += dz * k;
     }
-    if (i.jump && m.grounded && !ctx.downed && !ctx.reviving && !rolling && !low()) m.vy = JUMP_SPEED;
+    if (i.jump && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded && !rolling && !low()) m.vy = JUMP_SPEED;
     m.vy -= GRAVITY * dt;
 
     this.col.setHalfHeight(m.height / 2 - CAPSULE_RADIUS);

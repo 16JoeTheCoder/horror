@@ -1,7 +1,6 @@
 // Client Rapier world: same static colliders as the server, kinematic props, ragdolls.
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { PropSnap } from '../../../shared/protocol';
-import { FIRE_RADIUS } from '../../../shared/protocol';
+import type { BreakableSnap, PropSnap } from '../../../shared/protocol';
 import type { WorldShape } from '../world/terrain';
 
 const STATIC = 1, PROP = 2, PLAYER = 4, RAGDOLL = 8;
@@ -19,6 +18,7 @@ export const initPhysics = () => RAPIER.init();
 export class Physics {
   readonly world = new RAPIER.World({ x: 0, y: -14, z: 0 });
   private props = new Map<number, RAPIER.RigidBody>();
+  private breakables = new Map<number, RAPIER.Collider>();
   private acc = 0;
   onStep: (() => void)[] = [];
 
@@ -28,7 +28,8 @@ export class Physics {
     for (let ix = 0; ix < n; ix++) for (let iz = 0; iz < n; iz++) cm[iz + ix * n] = shape.heights[iz * n + ix];
     const add = (d: RAPIER.ColliderDesc) => this.world.createCollider(d.setCollisionGroups(g).setFriction(0.9));
     add(RAPIER.ColliderDesc.heightfield(n - 1, n - 1, cm, { x: shape.map_size, y: 1, z: shape.map_size }));
-    add(RAPIER.ColliderDesc.cylinder(0.25, FIRE_RADIUS).setTranslation(0, 0.25, 0));
+    for (const s of shape.solids) add((s.shape === 'cylinder' ? RAPIER.ColliderDesc.cylinder(s.half[1], s.half[0]) : RAPIER.ColliderDesc.cuboid(...s.half)).setTranslation(...s.p).setRotation({ x: s.q[0], y: s.q[1], z: s.q[2], w: s.q[3] }));
+    for (const b of shape.breakables) this.setBreakable(b.id, true);
     for (const t of shape.trees) add(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]));
     for (const r of shape.rocks) {
       const [x, y, z] = r.half, d = r.kind === 'ball' ? RAPIER.ColliderDesc.ball(x) : r.kind === 'tent' ? RAPIER.ColliderDesc.convexHull(new Float32Array([-x, 0, z, x, 0, z, 0, y, z, -x, 0, -z, x, 0, -z, 0, y, -z]))! : RAPIER.ColliderDesc.cuboid(x, y, z);
@@ -36,6 +37,16 @@ export class Physics {
     }
     this.world.step();
   }
+
+  /** Closed doors block exactly what they block on the server. Windows count as props there: they stop bodies, not eyes. */
+  setBreakable(id: number, whole: boolean) {
+    const c = this.breakables.get(id); if (!!c === whole) return;
+    if (c) { this.world.removeCollider(c, false); this.breakables.delete(id); return; }
+    const b = this.shape.breakables.find(o => o.id === id); if (!b) return;
+    const d = RAPIER.ColliderDesc.cuboid(...b.half).setTranslation(b.p[0], b.p[1] + b.half[1], b.p[2]).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) });
+    this.breakables.set(id, this.world.createCollider(d.setFriction(0.9).setCollisionGroups(groups(b.kind === 'window' ? PROP : STATIC, 0xffff))));
+  }
+  syncBreakables(list: BreakableSnap[]) { for (const b of list) this.setBreakable(b.id, b.hp > 0); }
 
   playerCollider(halfHeight: number, radius: number) {
     return this.world.createCollider(RAPIER.ColliderDesc.capsule(halfHeight, radius).setCollisionGroups(G_PLAYER_BODY));

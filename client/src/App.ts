@@ -2,7 +2,7 @@
 // physics, audio and UI. MAIN owns this file; features live in their own folders.
 import * as THREE from 'three';
 import type { GameEvent, PickupSnap, PlayerSnap, Snapshot, Vec3, WorldInit } from '../../shared/protocol';
-import { REVIVE_RANGE } from '../../shared/protocol';
+import { CARRY_LIFT, REVIVE_RANGE } from '../../shared/protocol';
 import { perk } from '../../shared/characters';
 import { MimicVoice } from './audio/MimicVoice';
 import { MonsterSfx } from './audio/MonsterSfx';
@@ -52,7 +52,7 @@ const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGrade
 
 const NOTHING: readonly PickupSnap[] = [];
 const HOSTS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute'] as const;
-const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ['N / B', 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / G', 'dev: die / stage clear'], [', / .', 'dev: lightning / blackout']];
+const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ['N / B', 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / ;', 'dev: die / stage clear'], [', / .', 'dev: lightning / blackout'], ['[ / ]', 'dev: lose a leg / other map']];
 
 type Mode = 'menu' | 'lobby' | 'playing';
 let mode: Mode = 'menu', world: WorldInit | null = null, phys: Physics | null = null, dolls: RagdollSystem | null = null, me = 0;
@@ -94,7 +94,8 @@ async function boot() {
     if (c === 'KeyN') net.send({ type: 'DevAction', kind: `spawn_${HOSTS[nextHost++ % HOSTS.length]}` }); if (c === 'KeyB') net.send({ type: 'DevAction', kind: 'horde' });
     if (c === 'KeyO') net.send({ type: 'DevAction', kind: 'extra' }); if (c === 'KeyI') net.send({ type: 'DevAction', kind: 'feed_cut' });
     if (c === 'Comma') net.send({ type: 'DevAction', kind: 'strike' }); if (c === 'Period') net.send({ type: 'DevAction', kind: 'blackout' });
-    if (c === 'KeyY') net.send({ type: 'DevAction', kind: 'die' }); if (c === 'KeyG') net.send({ type: 'DevAction', kind: 'stage_clear' });
+    if (c === 'KeyY') net.send({ type: 'DevAction', kind: 'die' }); if (c === 'Semicolon') net.send({ type: 'DevAction', kind: 'stage_clear' });
+    if (c === 'BracketLeft') net.send({ type: 'DevAction', kind: 'legless' }); if (c === 'BracketRight') net.send({ type: 'DevAction', kind: world?.map_id === 'pinefall' ? 'map_camp' : 'map_pinefall' });
   };
   input.onButton = b => { if (b === 0 && fps.me?.dead) spectate.next(mates); };
   ui.append(lobby.root, banner); bindHud(hud); loading.remove();
@@ -114,7 +115,7 @@ async function boot() {
   function onWorld(w: WorldInit) {
     interp.reset(); fps.end(); spectate.reset(); me = w.player_id; lobby.setRoom(w.room_code);
     for (const id of [...avatars.keys()]) dropAvatar(id);
-    if (!world || world.seed !== w.seed || !phys) {
+    if (!world || world.seed !== w.seed || world.map_id !== w.map_id || !phys) {
       dolls?.dispose(); dolls = null; phys?.dispose(); forest.build(w); phys = new Physics(w);
     }
     dolls?.dispose(); dolls = new RagdollSystem(phys, scene); // no blood or limbs carried over from the last match
@@ -135,7 +136,7 @@ async function boot() {
 
   function onSnapshot(s: Snapshot) {
     if (!world || !phys) return;
-    interp.push(s, clock()); forest.setProps(s.props, false); phys.setProps(s.props); if (s.pickups) found = s.pickups;
+    interp.push(s, clock()); forest.setProps(s.props, false); phys.setProps(s.props); if (s.breakables) phys.syncBreakables(s.breakables); if (s.pickups) found = s.pickups;
     const mine = s.players.find(p => p.id === me); if (!mine) return; if (qaFear !== null) mine.fear = qaFear;
     if (s.phase === 'playing') {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); }
@@ -170,6 +171,7 @@ async function boot() {
       }
       case 'impact': { const flesh = e.surface === 'player' || e.surface === 'enemy', hard = e.surface === 'prop' || e.surface === 'metal';
         fx.impact(e.p, e.n, flesh ? 'player' : e.surface === 'world' ? 'world' : 'prop'); sfx.play(hard ? 'clang' : e.surface === 'enemy' ? 'flesh' : flesh ? 'hit' : 'dirt', new THREE.Vector3().fromArray(e.p)); break; }
+      case 'breakable_hit': if (e.broken) phys.setBreakable(e.id, false); break;
       case 'jam_click': sfx.play('jam', e.by === me ? null : avatars.get(e.by)?.holder.position.clone() ?? null); break;
       case 'hit_impulse':
         if (e.ragdoll) startDoll(e.target, e.impulse, 2.6, false);
@@ -229,7 +231,9 @@ async function boot() {
       for (const id of seen) { const p = s.players.find(p => p.id === id)!; labels.set(id, _a.copy(avatars.get(id)!.holder.position).setY(2.12), camera, { name: p.name, tag: p.ready ? 'READY' : p.id === s.host_id ? 'Host' : '', tone: p.ready ? 'ready' : '', talking: p.voice > 12, revive: 0, fade: 1 }); }
     } else if (mode === 'playing' && s && world && phys && dolls) {
       phys.update(dt);
-      fps.update(dt, world.characters, world.weapons, THREE.MathUtils.clamp(1 - Math.hypot(fps.feet.x, fps.feet.z) / 15, 0, 1), fx.flashLight.intensity);
+      const bearer = fps.me?.carried_by ? interp.sample(fps.me.carried_by, now) : null;
+      if (bearer) fps.ride.set(bearer.x - Math.sin(bearer.yaw) * 0.3, bearer.y + CARRY_LIFT, bearer.z - Math.cos(bearer.yaw) * 0.3);
+      fps.update(dt, world.characters, world.weapons, THREE.MathUtils.clamp(1 - fps.feet.distanceTo(forest.fireLight.position) / 15, 0, 1), fx.flashLight.intensity);
       // Final camera first: labels below are projected with it.
       for (const [id, r] of [...active]) {
         const sp = s.players.find(p => p.id === id);

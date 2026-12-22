@@ -14,6 +14,7 @@ use crate::combat::{self, WEAPONS};
 use crate::constants::*;
 use crate::director::{self, Director};
 use crate::enemies::EnemySystem;
+use crate::maps;
 use crate::protocol::*;
 use crate::storm::Storm;
 use crate::sim::Sim;
@@ -154,18 +155,18 @@ impl Room {
             auth_id: &auth_id,
             player_id: pid,
             seed: self.sim.data.seed,
-            map_id: MapId::Camp,
+            map_id: self.sim.data.map,
             mode: self.mode,
             heights: &self.sim.data.heights,
-            grid_res: GRID_RES,
-            map_size: MAP_SIZE,
+            grid_res: self.sim.data.grid,
+            map_size: self.sim.data.size,
             trees: &self.sim.data.trees,
             rocks: &self.sim.data.rocks,
-            solids: &[],
-            landmarks: &[],
-            breakables: &[],
-            interacts: &[],
-            indoors: &[],
+            solids: &self.sim.data.solids,
+            landmarks: &self.sim.data.landmarks,
+            breakables: &self.sim.data.breakables,
+            interacts: &self.sim.data.interacts,
+            indoors: &self.sim.data.indoors,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -319,6 +320,9 @@ impl Room {
                 let at = Vector::new(to.x, self.sim.data.height_at(to.x, to.z), to.z);
                 director::leave(&mut self.sim, at);
             }
+            "map_camp" => self.start_on(MapId::Camp),
+            "map_pinefall" => self.start_on(MapId::Pinefall),
+            "legless" => p.limb_mask |= 1 << 8,
             "strike" => self.storm.strike(&mut self.sim),
             "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
             "horde" => {
@@ -368,8 +372,17 @@ impl Room {
         self.phase = Phase::Lobby;
         self.fresh();
         self.down_t = 0.0;
+        self.load(MapId::Camp);
         self.sim.reset();
         self.send_world_to_all();
+    }
+
+    /// Swaps the map under the squad. The caller resets the sim and sends the new world.
+    fn load(&mut self, map: MapId) {
+        if self.sim.data.map != map {
+            self.sim.data = Arc::new(maps::build(map, self.sim.data.seed));
+            self.enemies.remap(&self.sim.data);
+        }
     }
 
     /// One frame per tick, however much happened: a full outbox drops the player.
@@ -381,7 +394,13 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
+        self.start_on(MapId::Camp);
+    }
+
+    /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
+    pub fn start_on(&mut self, map: MapId) {
         self.phase = Phase::Playing;
+        self.load(map);
         self.fresh();
         self.down_t = 0.0;
         self.sim.reset();
@@ -466,6 +485,8 @@ impl Room {
         self.flush_events();
         self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
         self.sim.drops_changed = false;
+        self.sim.breakables_changed = false;
+        self.sim.used_changed = false;
         true
     }
 
@@ -485,9 +506,9 @@ impl Room {
             // Stage, objective and timers join in CS06 and CS08.
             match_: MatchSnap { elapsed: if self.phase == Phase::Playing { self.sim.tick as f32 * DT } else { 0.0 }, ..Default::default() },
             structures: all_props.then(Vec::new),
-            breakables: all_props.then(Vec::new),
+            breakables: (all_props || self.sim.breakables_changed).then(|| self.sim.breakables.iter().map(|b| b.snap()).collect()),
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: PickupKind::Ammo, p: d.pos.into() }).collect()),
-            used: all_props.then(Vec::new),
+            used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
         }
     }
 

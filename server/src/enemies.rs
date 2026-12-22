@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use rapier3d::prelude::*;
 
+use crate::breakables;
 use crate::combat;
 use crate::constants::*;
 use crate::design::{DESIGN, EnemyDef};
@@ -181,6 +182,12 @@ impl EnemySystem {
         self.cuts.clear();
     }
 
+    /// Another map: other paths, no monsters left over.
+    pub fn remap(&mut self, world: &WorldData) {
+        self.reset();
+        self.nav = Nav::new(world);
+    }
+
     pub fn clear(&mut self) {
         self.list.clear();
     }
@@ -272,6 +279,7 @@ impl EnemySystem {
         self.ticks += 1;
         self.age += dt;
         self.nav.begin_tick();
+        self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none()));
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
             self.hit(sim, h);
@@ -478,8 +486,20 @@ impl EnemySystem {
         let mut p = flat(e.pos);
         self.nav.resolve(&mut p, e.def.radius);
         e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
-        // Pressed against something: step round it for a moment.
         let speed = go.length();
+        // Nobody opens a door for it.
+        if e.state == S::Chase
+            && speed > 0.0
+            && e.attack_cd <= 0.0
+            && let Some(id) = self.nav.door(p, e.def.radius)
+            && let Some(k) = sim.breakables.iter().position(|b| b.id == id && b.collider.is_some())
+        {
+            let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+            breakables::damage(sim, k, e.def.dmg, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
+            e.attack_cd = e.def.cooldown;
+            e.set(S::Attack);
+        }
+        // Pressed against something: step round it for a moment.
         e.sidestep *= 1.0 - 1.5 * dt;
         if speed > 0.5 && dist2(before, e.pos) < speed * dt * 0.25 {
             e.stuck_t += dt;
@@ -681,7 +701,7 @@ impl EnemySystem {
         for _ in 0..24 {
             let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), sim.rng.range(d.min_spawn_dist + 1.0, d.max_spawn_dist));
             let (x, z) = (prey.x + a.sin() * r, prey.z + a.cos() * r);
-            if x.hypot(z) > CLIFF_RADIUS - 1.0 {
+            if x.hypot(z) > sim.data.limit - 1.0 || sim.data.indoors_at(x, z) {
                 continue;
             }
             let at = Vector::new(x, sim.data.height_at(x, z) + 1.0, z);

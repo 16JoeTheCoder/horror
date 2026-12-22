@@ -64,3 +64,15 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Dev keys `,` and `.`** (lightning, blackout): `Z` and `X` are already reserved for throwables in CS10.
 - **Reduced flashes also switch camera faults off.** Their static changes 20 times a second.
 - **The rod warning says what to press.** One second is too short to work out why the screen turns blue.
+
+## CS05: carry, interact, destroy, maps
+- **Matches still start and end in camp.** Pinefall loads with a dev key until CS08 gives it a story, so earlier gates keep testing the map they were written for.
+- **The campfire became map data** (landmark plus solid). It was hard-coded at the origin in four files.
+- **Houses stand square to the grid with doorways on cell centres.** Monster paths use 1 m cells. A finer grid would cost four times as much per path.
+- **Monsters path through closed doors and beat them down.** Routing around them would make a cabin with one door perfectly safe.
+- **Door: 90 hit points, not my first 160.** That took nine swings of the pipe. Now five, or about nine seconds of a Crawler.
+- **Windows stop bodies and bullets, not eyes.** Otherwise a Lurker behind glass would not freeze while you stare at it.
+- **A carrier keeps the pistol and loses roll, jump and revive.** Carrying has to cost something, and one hand is busy.
+- **A rider with one leg can shoot.** Riders and carriers cannot hit each other.
+- **A carried player is not predicted at all.** The camera sits on the carrier's drawn position, so there is nothing to correct.
+- **`G` is carry again.** I had given it to a dev action; stage clear moved to `;`.

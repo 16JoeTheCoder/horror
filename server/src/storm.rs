@@ -131,7 +131,7 @@ impl Storm {
     fn flash(&mut self, sim: &mut Sim, at: Option<Vector>) {
         let p = at.unwrap_or_else(|| {
             // Beyond the cliff or deep in the woods, never on somebody by accident.
-            let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), sim.rng.range(CLIFF_RADIUS * 0.7, 150.0));
+            let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), sim.rng.range(sim.data.limit * 0.7, 150.0));
             Vector::new(a.sin() * r, 0.0, a.cos() * r)
         });
         let delay = if at.is_some() { 0.0 } else { p.length() / THUNDER_SPEED };

@@ -48,7 +48,7 @@ export interface InputFrame {
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
-  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'legless' | 'map_camp' | 'map_pinefall';
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -74,8 +74,9 @@ export type ClipReason = 'fear' | 'limb' | 'crash' | 'death';
 export interface TreeInit { p: Vec3; r: number; h: number }
 export interface RockInit { /** tent: solid prism, p = ground centre, half = [half width, full height, half length]. */ kind: 'ball' | 'box' | 'log' | 'tent'; p: Vec3; half: Vec3; yaw: number }
 /** Authoritative solid with no look of its own; landmarks and terrain dress it. p = centre. */
+/** Every box is drawn as a timber wall or roof; cylinders are never drawn. */
 export interface SolidInit { shape: 'box' | 'cylinder'; p: Vec3; half: Vec3; q: Quat }
-/** Visual only: /assets/world/{key}.glb with its origin at p. */
+/** Visual only: /assets/world/{key}.glb with its origin at p, except `campfire`, which the forest builds. */
 export interface LandmarkInit { key: string; p: Vec3; yaw: number }
 /** p = bottom centre of the closed leaf or post. */
 export interface BreakableInit { id: number; kind: BreakableKind; p: Vec3; half: Vec3; yaw: number }
@@ -159,6 +160,7 @@ export interface EnemySnap {
 /** p = bottom centre. hp 0..1. */
 export interface StructureSnap { id: number; kind: BuildKind; owner: number; p: Vec3; yaw: number; hp: number; tier: number }
 /** hp 0..1; 0 = broken and no longer solid. on = lit or powered. */
+/** hp = share of full health, 0 = broken. `on` = powered: floodlights and fuse boxes. */
 export interface BreakableSnap { id: number; hp: number; on: boolean }
 export interface PickupSnap { id: number; kind: PickupKind; p: Vec3 }
 /** p = chassis centre. seats[i] = player id or 0. */
