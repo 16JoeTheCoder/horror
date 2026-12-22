@@ -17,7 +17,7 @@ export const ATT = { suppressor: 1, extmag: 2, reddot: 4, torch: 8 } as const;
 /** Bits of Snapshot.modifiers and LobbySetModifiers.mask. */
 export const MOD = { allMimics: 1, butterfingers: 2, hyperRagdoll: 4, permaStorm: 8 } as const;
 export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination';
-export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'dead';
+export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'grab' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
@@ -139,6 +139,8 @@ export interface PlayerSnap {
   haunts: number;
   /** Player id, 0 = none. */
   carried_by: number; carrying: number;
+  /** Monster id that has this player in its hands, 0 = none. `p` is then where it holds them. */
+  grabbed_by: number;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -254,6 +256,9 @@ export type GameEvent =
   | { kind: 'structure_built'; id: number; by: number; p: Vec3 }
   | { kind: 'structure_hit'; id: number; p: Vec3; impulse: Vec3; destroyed: boolean; build: BuildKind }
   | { kind: 'carry'; by: number; target: number; on: boolean }
+  /** A monster lifts somebody (`seconds` until they are down) or drags them off into the woods. 60 damage frees them. */
+  | { kind: 'grab'; target: number; by: number; drag: boolean; seconds: number }
+  | { kind: 'grab_end'; target: number; by: number; saved: boolean }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

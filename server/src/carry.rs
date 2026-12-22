@@ -94,9 +94,14 @@ fn slide_over(sim: &mut Sim, i: usize) {
     }
 }
 
+/// Everything a body cannot stand in.
+pub fn solid<'a>() -> QueryFilter<'a> {
+    QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP))
+}
+
 /// Room for a standing body here?
 pub fn fits(sim: &Sim, feet: Vector) -> bool {
-    let q = sim.phys.query_pipeline_with_filter(QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP)));
+    let q = sim.phys.query_pipeline_with_filter(solid());
     let half = STAND_HEIGHT * 0.5;
     let body = Capsule::new_y(half - CAPSULE_RADIUS, CAPSULE_RADIUS - 0.04);
     q.intersect_shape(Pose::from_translation(feet + Vector::Y * (half + 0.05)), &body).next().is_none()

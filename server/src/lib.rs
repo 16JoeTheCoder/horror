@@ -11,6 +11,7 @@ pub mod dread;
 pub mod enemies;
 pub mod extra;
 pub mod fear;
+pub mod grab;
 pub mod interact;
 pub mod maps;
 pub mod metrics;

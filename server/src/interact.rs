@@ -35,7 +35,7 @@ pub enum Use {
 /// The one a player would use right now. The client runs the same rule for its prompt.
 pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
     let p = &sim.players[i];
-    if !p.alive() || !p.connected || p.carried_by != 0 || p.m.roll_t > 0.0 {
+    if !p.alive() || !p.connected || p.carried_by != 0 || p.grabbed_by != 0 || p.m.roll_t > 0.0 {
         return None;
     }
     // Aboard, only friends aboard are in reach.

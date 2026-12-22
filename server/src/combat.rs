@@ -381,7 +381,7 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
     for r in 0..n {
         let p = &sim.players[r];
         let mut target = None;
-        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.carrying == 0 {
+        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.grabbed_by == 0 && p.carrying == 0 {
             let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
             target = (0..n)
                 .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)

@@ -123,6 +123,9 @@ pub struct PlayerState {
     /// Cart id, 0 = on foot, and seat 0..4 with 0 at the wheel (CS07).
     pub vehicle: u32,
     pub seat: u8,
+    /// Monster that holds this player, and seconds until one may lift or drag them again. See `grab.rs`.
+    pub grabbed_by: u32,
+    pub grab_cd: [f32; 2],
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -137,9 +140,9 @@ impl PlayerState {
     pub fn alive(&self) -> bool {
         !self.downed && !self.dead
     }
-    /// On a back or on a seat: something else decides where this body is.
+    /// On a back, on a seat or in somebody's claws: something else decides where this body is.
     pub fn held(&self) -> bool {
-        self.carried_by != 0 || self.vehicle != 0
+        self.carried_by != 0 || self.vehicle != 0 || self.grabbed_by != 0
     }
     pub fn eye(&self) -> Vector {
         let h = if !self.alive() {
@@ -219,6 +222,7 @@ impl PlayerState {
             mag_check: self.mag_t > 0.0,
             haunts: self.haunts,
             carried_by: self.carried_by,
+            grabbed_by: self.grabbed_by,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
@@ -345,6 +349,8 @@ impl Sim {
             carrying: 0,
             vehicle: 0,
             seat: 0,
+            grabbed_by: 0,
+            grab_cd: [0.0; 2],
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -405,6 +411,7 @@ impl Sim {
         p.carrying = 0;
         p.vehicle = 0;
         p.seat = 0;
+        p.grabbed_by = 0;
         p.refill();
     }
 
@@ -494,8 +501,10 @@ impl Sim {
         }
     }
 
-    pub fn apply_input(&mut self, i: usize, input: InputFrame, dt: f32) {
+    pub fn apply_input(&mut self, i: usize, mut input: InputFrame, dt: f32) {
         let p = &mut self.players[i];
+        // Nobody aims down sights while hanging from a jaw.
+        input.ads &= p.grabbed_by == 0;
         p.ack = input.seq;
         let prev = std::mem::replace(&mut p.input, input.clone());
         if p.dead {

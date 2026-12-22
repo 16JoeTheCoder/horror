@@ -100,7 +100,7 @@ wire_enum! {
     Mode { Story1, Story2, Survival }
     MapId { Camp, Pinefall, Site09, Endless, Flat }
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
-    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Dead }
+    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door, Seat }
@@ -278,6 +278,7 @@ pub struct PlayerSnap {
     /// Dead Air: the monster a dead player speaks through, 0 = none.
     pub haunts: u32,
     pub carried_by: u32,
+    pub grabbed_by: u32,
     pub carrying: u32,
     pub vehicle: u32,
     pub seat: u8,
@@ -605,6 +606,14 @@ pub enum GameEvent {
         build: BuildKind,
     },
     Carry { by: u32, target: u32, on: bool },
+    Grab {
+        target: u32,
+        by: u32,
+        drag: bool,
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
+    GrabEnd { target: u32, by: u32, saved: bool },
     Explosion {
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],
