@@ -40,3 +40,8 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Voice loudness is repeated by the server three times a second.** Clients only report changes, so a steady scream used to fall silent for monsters after one event.
 - **Long simulation tests run side by side, with `opt-level = 1` for tests.** Same seeds and same simulated time.
 - **Flow-field goals snap to 2 m and one new field per tick.** With 35 monsters in each of 4 rooms the tick went from p99 6.75 ms to 5.0 ms, worst 10.9 to 6.2 ms. The seeded path tests still pass.
+- **A sixth gate, `monsters.mjs`:** five players and 35 monsters in a real browser. Worst whole frame under 120 draw calls, 60 fps, at most six simulated bodies, Wrong Camera, Dead Air, Echo Mimic, The Extra. First run with stubbed monsters failed exactly the monster checks; worst frame 43 calls, down from 437.
+- **The old "20 ragdolls" check became "20 thrown, at most 6 simulated".** The cap is the owner's, so the check follows it.
+- **During a camera fault you hear what the monster hears,** and the overlay shows another camera number. The ears belong to the recorder.
+- **A dead player's body stays until they come back** (it used to vanish after 60 s, the old respawn time). It is frozen after 6 s, so it costs nothing.
+- **The Extra has footsteps like any teammate.** A silent friend would be a giveaway from behind.
