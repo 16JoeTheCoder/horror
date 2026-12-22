@@ -1,14 +1,61 @@
 // Synthesised sound effects: no audio files to load.
 import * as THREE from 'three';
+import { Spot, Synth, master, noiseBuffer } from './Synth';
+
+export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal';
+export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal'];
+
+/** One sound, built from layers. out(volume, reach) opens its place in the world. */
+export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: number) => AudioNode) {
+  const r = Math.random;
+  switch (kind) {
+    case 'rifle': { // crack, body, chest, bolt, then the valley
+      const o = out(0.86, 14), f = 0.94 + r() * 0.12;
+      s.burst(o, 'highpass', 3600 * f, 1500, 0.03, 0.75); s.burst(o, 'lowpass', 5600 * f, 230, 0.3, 1.25, 0.8, { hold: 0.018 }); s.tone(o, 'sine', 150 * f, 36, 0.3, 1.05, { hold: 0.02 }); s.tone(o, 'square', 190 * f, 48, 0.07, 0.22);
+      s.burst(o, 'bandpass', 760, 210, 0.75, 0.3, 0.6, { delay: 0.03, attack: 0.03 }); s.burst(o, 'bandpass', 3900, 2700, 0.024, 0.16, 5, { delay: 0.058 }); s.burst(o, 'bandpass', 2500, 1900, 0.03, 0.12, 5, { delay: 0.086 });
+      s.burst(s.gain(0.42, s.echo), 'lowpass', 2400 * f, 180, 0.26, 1); break;
+    }
+    case 'pistol': { // suppressed: gas, a cough of low end and the slide; hardly any echo
+      const o = out(0.44, 3.5), f = 0.94 + r() * 0.12;
+      s.burst(o, 'bandpass', 2500 * f, 620, 0.085, 1, 1.2); s.burst(o, 'highpass', 5200, 3000, 0.05, 0.22, 0.7, { delay: 0.006 }); s.tone(o, 'sine', 210 * f, 62, 0.07, 0.6);
+      s.burst(o, 'bandpass', 3300, 2500, 0.018, 0.34, 6, { delay: 0.042 }); s.burst(o, 'bandpass', 2300, 1700, 0.024, 0.30, 6, { delay: 0.079 }); s.burst(s.gain(0.05, s.echo), 'lowpass', 1500, 300, 0.09, 1); break;
+    }
+    case 'swing': { const o = out(0.35); s.burst(o, 'bandpass', 380, 1500, 0.2, 0.8, 1.8, { attack: 0.06 }); s.burst(o, 'lowpass', 260, 500, 0.16, 0.3, 0.8, { attack: 0.05 }); break; }
+    case 'clang': { const o = out(0.35, 8), f = 0.95 + r() * 0.1; for (const [h, v] of [[523, 0.45], [1187, 0.32], [2093, 0.18], [3271, 0.08]]) s.tone(o, 'sine', h * f, h * f * 0.97, 0.5 - h / 9000, v); s.burst(o, 'highpass', 3000, 2000, 0.05, 0.5); break; }
+    case 'hit': { const o = out(0.4); s.tone(o, 'sine', 150, 55, 0.13, 1); s.burst(o, 'lowpass', 1200, 200, 0.08, 0.6); break; }
+    case 'flesh': { // something that is mostly water: a slap, the give behind it, a wet pull
+      const o = out(0.5, 7), f = 0.9 + r() * 0.2; s.burst(o, 'lowpass', 1100 * f, 150, 0.1, 0.95); s.tone(o, 'sine', 118 * f, 46, 0.13, 0.75);
+      s.burst(o, 'bandpass', 2300 * f, 800, 0.035, 0.4, 1.6, { delay: 0.004 }); s.burst(o, 'bandpass', 480 * f, 1500, 0.09, 0.34, 6, { delay: 0.035, attack: 0.02 }); break;
+    }
+    case 'jam': { const o = out(0.45); s.burst(o, 'highpass', 2500, 3500, 0.025, 1); s.tone(o, 'square', 950, 700, 0.03, 0.25, { delay: 0.03 }); break; }
+    case 'clear': { const o = out(0.45); s.burst(o, 'bandpass', 1500, 2400, 0.06, 1, 3); s.burst(o, 'bandpass', 2200, 1100, 0.07, 1, 3, { delay: 0.11 }); s.ticks(o, 3, 0.1, 2600, 4200, 0.3, 6, 0.14); break; }
+    case 'reload': { const o = out(0.35); s.burst(o, 'bandpass', 1200, 900, 0.05, 0.9, 3, { delay: 0.2 }); s.burst(o, 'lowpass', 500, 260, 0.12, 0.25, 0.8, { delay: 0.45, attack: 0.04 }); s.burst(o, 'bandpass', 1700, 1300, 0.05, 1, 3, { delay: 0.85 }); s.tone(o, 'sine', 170, 90, 0.06, 0.4, { delay: 0.85 }); s.burst(o, 'bandpass', 2300, 1500, 0.06, 0.9, 3, { delay: 1.1 }); break; }
+    case 'step': { const o = out(0.10 + r() * 0.04, 2); s.burst(o, 'bandpass', 380 + r() * 300, 160, 0.09, 1, 0.9); s.ticks(o, 2, 0.07, 1500, 3400, 0.22, 2, 0.015); break; }
+    case 'roll': { const o = out(0.28, 3); s.burst(o, 'lowpass', 300, 900, 0.42, 0.9); s.tone(o, 'sine', 95, 50, 0.12, 0.5, { delay: 0.12 }); break; }
+    case 'chop': { const o = out(0.55, 7); s.burst(o, 'lowpass', 900, 120, 0.16, 1); s.tone(o, 'sawtooth', 120, 40, 0.1, 0.4); s.burst(o, 'bandpass', 2600, 500, 0.12, 0.5, 2, { delay: 0.03 }); s.ticks(o, 4, 0.06, 900, 2200, 0.5, 5, 0.01); break; }
+    case 'down': { const o = out(0.4, 9); s.tone(o, 'triangle', 420, 95, 0.55, 0.7); s.burst(o, 'lowpass', 400, 80, 0.25, 0.8, 1, { delay: 0.3 }); break; }
+    case 'revive': { const o = out(0.3, 9); [392, 494, 587].forEach((f, i) => s.tone(o, 'triangle', f, f, 0.22, 0.6, { delay: i * 0.09 })); break; }
+    case 'glass': {
+      const o = out(0.42); s.burst(o, 'highpass', 5200, 3400, 0.045, 1); s.burst(o, 'bandpass', 3100, 1900, 0.16, 0.5, 2.2, { delay: 0.012 });
+      for (let i = 0; i < 7; i++) { const f = 2300 + r() * 4200; s.tone(o, 'sine', f, f * 0.985, 0.07 + r() * 0.2, 0.16, { delay: 0.015 + i * 0.028 + r() * 0.03 }); } break;
+    }
+    case 'dirt': { const o = out(0.18, 5); s.burst(o, 'bandpass', 900, 260, 0.08, 1, 0.9); s.ticks(o, 3, 0.12, 700, 2600, 0.3, 2, 0.04); break; }
+    case 'signal': { // the recorder loses its picture
+      const o = out(0.26); s.burst(o, 'highpass', 1400, 2600, 0.24, 0.8, 0.7, { hold: 0.09 }); s.tone(o, 'square', 118, 118, 0.16, 0.22, { hold: 0.08 }); s.tone(o, 'sine', 2900, 700, 0.12, 0.16, { delay: 0.05 }); s.ticks(o, 6, 0.22, 1800, 5200, 0.5, 5); break;
+    }
+  }
+}
 
 export class Sfx {
   readonly listener = new THREE.AudioListener();
   readonly ctx = this.listener.context as AudioContext;
+  /** Shared by every other sound module, so all of them use one noise bank, one valley and one limiter. */
+  readonly synth: Synth;
   private noise: AudioBuffer;
   private started = false;
   constructor() {
-    this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
-    const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput());
+    this.listener.gain.disconnect(); this.listener.gain.connect(master(this.ctx, this.ctx.destination));
   }
   /** Must run inside a user gesture. */
   unlock() { void this.ctx.resume().catch(() => undefined); if (!this.started) { this.started = true; this.ambience(); } }
@@ -16,46 +63,10 @@ export class Sfx {
 
   private out(at: THREE.Vector3 | null, vol: number, ref = 6): AudioNode {
     const g = this.ctx.createGain(); g.gain.value = vol;
-    if (at) {
-      const p = this.ctx.createPanner(); p.panningModel = 'equalpower'; p.refDistance = ref; p.rolloffFactor = 1.1; p.maxDistance = 120;
-      p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; g.connect(p); p.connect(this.listener.getInput());
-    } else g.connect(this.listener.getInput());
+    if (at) { const p = new Spot(this.ctx, this.listener.getInput(), ref); p.move(at.x, at.y, at.z); g.connect(p.panner); } else g.connect(this.listener.getInput());
     return g;
   }
-  private burst(dst: AudioNode, type: BiquadFilterType, f0: number, f1: number, dur: number, vol: number, q = 0.8, delay = 0) {
-    const t = this.ctx.currentTime + delay, s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); s.connect(f).connect(g).connect(dst); s.start(t, Math.random()); s.stop(t + dur + 0.02);
-  }
-  private tone(dst: AudioNode, type: OscillatorType, f0: number, f1: number, dur: number, vol: number, delay = 0) {
-    const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = type;
-    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-    o.connect(g).connect(dst); o.start(t); o.stop(t + dur + 0.02);
-  }
-
-  play(kind: 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass', at: THREE.Vector3 | null = null) {
-    if (!this.running) return;
-    switch (kind) {
-      case 'rifle': { const o = this.out(at, 0.5, 14); this.burst(o, 'lowpass', 5200, 260, 0.24, 1); this.tone(o, 'square', 170, 42, 0.12, 0.5); this.burst(o, 'bandpass', 900, 300, 0.7, 0.13, 0.6, 0.06); break; }
-      case 'pistol': { const o = this.out(at, 0.4, 3); this.burst(o, 'bandpass', 2600, 700, 0.09, 1, 1.4); this.tone(o, 'triangle', 320, 90, 0.05, 0.4); break; }
-      case 'swing': this.burst(this.out(at, 0.35), 'bandpass', 420, 1500, 0.2, 0.8, 1.8); break;
-      case 'clang': { const o = this.out(at, 0.35, 8); for (const [f, v] of [[523, 0.5], [1187, 0.35], [2093, 0.2]]) this.tone(o, 'sine', f, f * 0.97, 0.5, v); this.burst(o, 'highpass', 3000, 2000, 0.05, 0.6); break; }
-      case 'hit': { const o = this.out(at, 0.5); this.tone(o, 'sine', 150, 55, 0.13, 1); this.burst(o, 'lowpass', 1200, 200, 0.08, 0.6); break; }
-      case 'jam': { const o = this.out(at, 0.45); this.burst(o, 'highpass', 2500, 3500, 0.025, 1); this.tone(o, 'square', 950, 700, 0.03, 0.25, 0.03); break; }
-      case 'clear': { const o = this.out(at, 0.45); this.burst(o, 'bandpass', 1500, 2400, 0.06, 1, 3); this.burst(o, 'bandpass', 2200, 1100, 0.07, 1, 3, 0.11); break; }
-      case 'reload': { const o = this.out(at, 0.35); this.burst(o, 'bandpass', 1200, 900, 0.05, 0.9, 3, 0.2); this.burst(o, 'bandpass', 1700, 1300, 0.05, 1, 3, 0.85); this.burst(o, 'bandpass', 2300, 1500, 0.06, 0.9, 3, 1.1); break; }
-      case 'step': this.burst(this.out(at, 0.09 + Math.random() * 0.04, 2), 'bandpass', 380 + Math.random() * 300, 160, 0.09, 1, 0.9); break;
-      case 'roll': this.burst(this.out(at, 0.28, 3), 'lowpass', 300, 900, 0.42, 0.9); break;
-      case 'chop': { const o = this.out(at, 0.55, 7); this.burst(o, 'lowpass', 900, 120, 0.16, 1); this.tone(o, 'sawtooth', 120, 40, 0.1, 0.4); this.burst(o, 'bandpass', 2600, 500, 0.12, 0.5, 2, 0.03); break; }
-      case 'down': { const o = this.out(at, 0.4, 9); this.tone(o, 'triangle', 420, 95, 0.55, 0.7); this.burst(o, 'lowpass', 400, 80, 0.25, 0.8, 1, 0.3); break; }
-      case 'revive': { const o = this.out(at, 0.3, 9); [392, 494, 587].forEach((f, i) => this.tone(o, 'triangle', f, f, 0.22, 0.6, i * 0.09)); break; }
-      case 'glass': {
-        const o = this.out(at, 0.42); this.burst(o, 'highpass', 5200, 3400, 0.045, 1); this.burst(o, 'bandpass', 3100, 1900, 0.16, 0.5, 2.2, 0.012);
-        for (let i = 0; i < 7; i++) { const f = 2300 + Math.random() * 4200; this.tone(o, 'sine', f, f * 0.985, 0.07 + Math.random() * 0.2, 0.16, 0.015 + i * 0.028 + Math.random() * 0.03); } break;
-      }
-      case 'dirt': this.burst(this.out(at, 0.16, 5), 'bandpass', 900, 260, 0.08, 1, 0.9); break;
-    }
-  }
+  play(kind: SoundKind, at: THREE.Vector3 | null = null) { if (this.running) recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref)); }
 
   // Fear: two looping voices built once. A beat or a breath only schedules ramps on them.
   private body: { out: GainNode; beat: GainNode; osc: OscillatorNode; breath: GainNode; band: BiquadFilterNode } | null = null;
@@ -96,7 +107,7 @@ export class Sfx {
     wind.buffer = this.noise; wind.loop = true; f.type = 'lowpass'; f.frequency.value = 330; g.gain.value = 0.022; lfo.frequency.value = 0.09; lg.gain.value = 0.012;
     lfo.connect(lg).connect(g.gain); wind.connect(f).connect(g).connect(this.listener.getInput()); wind.start(); lfo.start();
     const at = new THREE.Vector3(0, 0.4, 0), tick = () => {
-      if (this.running && !document.hidden) this.burst(this.out(at, 0.05 + Math.random() * 0.13, 2.5), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
+      if (this.running && !document.hidden) this.synth.burst(this.out(at, 0.05 + Math.random() * 0.13, 2.5), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
       setTimeout(tick, 60 + Math.random() * 260);
     };
     tick();

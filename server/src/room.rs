@@ -13,7 +13,6 @@ use crate::characters::CHARACTERS;
 use crate::combat::{self, WEAPONS};
 use crate::constants::*;
 use crate::enemies::EnemySystem;
-use crate::noise::{NoiseEvent, NoiseKind};
 use crate::protocol::*;
 use crate::sim::Sim;
 use crate::world::{WorldData, lobby_slot};
@@ -72,24 +71,28 @@ pub struct Room {
     conns: HashMap<u32, Conn>,
     next_pid: u32,
     empty_since: Option<u64>,
+    /// Seconds nobody has been standing.
+    down_t: f32,
 }
 
 impl Room {
     pub fn new(code: String, seed: u32, dev_actions: bool) -> Self {
+        let data = Arc::new(WorldData::generate(seed));
         Room {
             code,
             phase: Phase::Lobby,
-            sim: Sim::new(Arc::new(WorldData::generate(seed))),
+            enemies: EnemySystem::new(&data),
+            sim: Sim::new(data),
             host: 0,
             mode: Mode::Story1,
             modifiers: 0,
             unlocked: 0,
-            enemies: EnemySystem::default(),
             dev_actions,
             clock: 0,
             conns: HashMap::new(),
             next_pid: 1,
             empty_since: Some(0),
+            down_t: 0.0,
         }
     }
 
@@ -233,7 +236,13 @@ impl Room {
                     self.modifiers = mask & self.unlocked;
                 }
             }
-            ClientMsg::MicState { on } => self.sim.players[i].mic = on,
+            ClientMsg::MicState { on } => {
+                let p = &mut self.sim.players[i];
+                p.mic = on;
+                if !on {
+                    p.voice_level = 0;
+                }
+            }
             // Contract reserved in CS01; building lands in CS06, clip telemetry in CS12.
             ClientMsg::Build { .. } | ClientMsg::Demolish { .. } | ClientMsg::ClipCaptured { .. } => {}
             ClientMsg::InputFrame(f) => {
@@ -244,11 +253,9 @@ impl Room {
                 }
             }
             ClientMsg::VoiceLevel { level } => {
-                let p = &mut self.sim.players[i];
-                p.voice_level = level;
-                if level > VOICE_NOISE_MIN && !lobby && !p.dead {
-                    let e = NoiseEvent { tick: self.sim.tick, kind: NoiseKind::Voice, source: pid, pos: p.eye().into(), radius: level as f32 / 255.0 * 30.0 };
-                    self.sim.noise.push(e);
+                self.sim.players[i].voice_level = level;
+                if !lobby {
+                    self.sim.voice_noise(i);
                 }
             }
             ClientMsg::RtcSignal { to_id, kind, payload } => {
@@ -257,7 +264,9 @@ impl Room {
                 }
             }
             ClientMsg::DevAction { kind } => {
-                if self.dev_actions && !lobby && self.sim.players[i].alive() {
+                // The dead may still ask for the things that end their wait.
+                let global = matches!(kind.as_str(), "stage_clear" | "dawn" | "end" | "clear_enemies" | "calm" | "horde");
+                if self.dev_actions && !lobby && (global || self.sim.players[i].alive()) {
                     self.dev_action(i, &kind);
                 }
             }
@@ -287,7 +296,37 @@ impl Room {
                 combat::damage(&mut self.sim, i, 0, 0, 25.0, at, back, 2.0, 0.0);
             }
             "end" => self.end_match(false),
-            _ => {}
+            "die" => {
+                combat::down(&mut self.sim, i, 0, back);
+                self.sim.players[i].bleedout = 0.0;
+            }
+            "stage_clear" => self.stage_clear(),
+            "dawn" => self.dawn(),
+            "calm" => self.enemies.auto = false,
+            "clear_enemies" => self.enemies.clear(),
+            "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
+            "horde" => {
+                use EnemyKind::*;
+                for n in 0..MAX_ENEMIES {
+                    let a = n as f32 * 2.399;
+                    let (kind, r) = ([Crawler, Shrieker, Lurker, Crawler, Mimic, Shrieker, Brute][n % 7], 14.0 + n as f32 * 0.7);
+                    let at = Vector::new(a.sin() * r, 0.0, a.cos() * r);
+                    if let Some(id) = self.enemies.spawn(&self.sim, kind, at) {
+                        self.enemies.hunt(&self.sim, id, pid, 20.0);
+                    }
+                }
+            }
+            "extra" => drop(self.enemies.spawn_extra(&self.sim, pid)),
+            "feed_cut" => {
+                self.enemies.rest_camera(pid);
+                self.enemies.force_cut(&mut self.sim, i);
+            }
+            _ => {
+                // spawn_<kind>: 12 m ahead of the caller.
+                let Some(kind) = kind.strip_prefix("spawn_").and_then(|k| serde_json::from_value(k.into()).ok()) else { return };
+                let at = self.sim.players[i].m.pos + combat::aim_dir(self.sim.players[i].m.yaw, 0.0) * 12.0;
+                self.enemies.spawn(&self.sim, kind, at);
+            }
         }
     }
 
@@ -311,7 +350,8 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: 0, awards: &[], totals: &totals });
         self.phase = Phase::Lobby;
-        self.enemies = EnemySystem::default();
+        self.enemies.reset();
+        self.down_t = 0.0;
         self.sim.reset();
         self.send_world_to_all();
     }
@@ -326,11 +366,55 @@ impl Room {
 
     pub fn start_match(&mut self) {
         self.phase = Phase::Playing;
+        self.enemies.reset();
+        self.down_t = 0.0;
         self.sim.reset();
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
         }
         self.send_world_to_all();
+    }
+
+    /// Puts everyone who is dead or down back on their feet at the camp: whole, and with starter ammo.
+    fn raise(&mut self, what: &'static str) {
+        self.sim.events.push(GameEvent::Stage { what });
+        for i in 0..self.sim.players.len() {
+            if !self.sim.players[i].alive() {
+                self.sim.respawn(i);
+                self.sim.events.push(GameEvent::PlayerRespawned { target: self.sim.players[i].pid });
+            }
+        }
+        self.down_t = 0.0;
+    }
+
+    /// Story: the only thing that brings the dead back. The stage machine calls it from CS08 on.
+    pub fn stage_clear(&mut self) {
+        self.raise("clear");
+    }
+
+    /// Survival: morning brings everyone back. The night cycle calls it from CS06 on.
+    pub fn dawn(&mut self) {
+        self.raise("dawn");
+    }
+
+    /// Nobody connected is standing. Story starts the stage again, survival ends the run.
+    fn check_wipe(&mut self) {
+        let mut here = self.sim.players.iter().filter(|p| p.connected).peekable();
+        if here.peek().is_none() || here.any(|p| p.alive()) {
+            self.down_t = 0.0;
+            return;
+        }
+        self.down_t += DT;
+        if self.down_t < WIPE_SEC {
+            return;
+        }
+        if self.mode == Mode::Survival {
+            return self.end_match(false);
+        }
+        self.enemies.reset();
+        self.sim.projectiles.clear();
+        self.sim.targets.clear();
+        self.raise("restart");
     }
 
     /// One 30 Hz step. Returns false when the room should close.
@@ -351,6 +435,7 @@ impl Room {
         if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
+            self.check_wipe();
         }
         self.flush_events();
         self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
@@ -367,9 +452,9 @@ impl Room {
             players: self.sim.players.iter().map(|p| p.snap()).collect(),
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
-            enemies: vec![],
+            enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
             vehicles: vec![],
-            env: EnvSnap::default(),
+            env: EnvSnap { masked: self.sim.mask_t > 0.0, ..Default::default() },
             // Stage, objective and timers join in CS06 and CS08.
             match_: MatchSnap { elapsed: if self.phase == Phase::Playing { self.sim.tick as f32 * DT } else { 0.0 }, ..Default::default() },
             structures: all_props.then(Vec::new),

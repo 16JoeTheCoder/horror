@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::characters;
 use crate::constants::*;
+use crate::enemies::{Hit, Target};
 use crate::fear;
 use crate::noise::{NoiseEvent, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, ProjectileSnap};
@@ -208,6 +209,16 @@ fn swing(sim: &mut Sim, i: usize) {
             damage(sim, t, pid, 3, def.dmg, c, flat, knock, 4.5);
         }
     }
+    for k in 0..sim.targets.len() {
+        let t = sim.targets[k];
+        // Swing at the part of the body level with the eyes, or at the top of a short one.
+        let c = t.pos + Vector::Y * (eye.y - 0.35 - t.pos.y).clamp(t.height * 0.3, t.height * 0.95);
+        if in_cone(c - eye, t.radius) && sees(sim, c - eye) {
+            let at = c - Vector::new(c.x - eye.x, 0.0, c.z - eye.z).normalize_or_zero() * t.radius;
+            sim.enemy_hits.push(Hit { id: t.id, by: pid, weapon: 3, dmg: def.dmg, at, dir: flat, knock });
+            sim.events.push(GameEvent::Impact { p: at.into(), n: (-flat).into(), surface: "enemy" });
+        }
+    }
     for k in 0..sim.props.len() {
         let h = sim.props[k];
         let c = sim.phys.bodies[h].translation();
@@ -218,6 +229,25 @@ fn swing(sim: &mut Sim, i: usize) {
             sim.events.push(GameEvent::Impact { p: c.into(), n: (-flat).into(), surface: "prop" });
         }
     }
+}
+
+/// Where along `step` (0..1) a ray enters an upright capsule standing at `t.pos`.
+pub fn ray_target(from: Vector, step: Vector, t: &Target) -> Option<f32> {
+    // Slightly generous, so a shot at a hanging arm counts.
+    let r = t.radius + 0.06;
+    let (lo, hi) = (t.pos.y + r, (t.pos.y + t.height - r).max(t.pos.y + r));
+    let root = |a: f32, b: f32, c: f32| {
+        // Entry root of a*k^2 + 2*b*k + c = 0; a start inside counts as 0.
+        let disc = b * b - a * c;
+        if c <= 0.0 { Some(0.0) } else if disc < 0.0 || a < 1e-9 { None } else { Some((-b - disc.sqrt()) / a) }
+    };
+    let (ox, oz) = (from.x - t.pos.x, from.z - t.pos.z);
+    let side = root(step.x * step.x + step.z * step.z, ox * step.x + oz * step.z, ox * ox + oz * oz - r * r).filter(|k| (lo..=hi).contains(&(from.y + step.y * k)));
+    let cap = |y: f32| {
+        let o = Vector::new(ox, from.y - y, oz);
+        root(step.length_squared(), o.dot(step), o.length_squared() - r * r)
+    };
+    [side, cap(lo), cap(hi)].into_iter().flatten().filter(|k| (0.0..=1.0).contains(k)).min_by(f32::total_cmp)
 }
 
 /// Swept: each tick casts prev -> next, so nothing tunnels at 95 m/s (3.2 m per tick).
@@ -232,6 +262,14 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && !ghosts.contains(&h);
         let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP | G_PLAYER)).predicate(&skip);
         let hit = sim.phys.query_pipeline_with_filter(f).cast_ray_and_get_normal(&Ray::new(b.pos, step), 1.0, true);
+        let wall = hit.as_ref().map_or(1.0, |(_, h)| h.time_of_impact);
+        let monster = sim.targets.iter().filter_map(|t| ray_target(b.pos, step, t).map(|k| (k, t.id))).filter(|m| m.0 < wall).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((k, id)) = monster {
+            let (at, dir, def) = (b.pos + step * k, step.normalize_or_zero(), &WEAPONS[b.weapon]);
+            sim.enemy_hits.push(Hit { id, by: b.owner, weapon: def.slot, dmg: def.dmg, at, dir, knock: def.knock });
+            sim.events.push(GameEvent::Impact { p: at.into(), n: (-dir).into(), surface: "enemy" });
+            return false;
+        }
         let Some((h, hit)) = hit else {
             b.pos += step;
             return b.life > 0.0;
@@ -309,7 +347,7 @@ pub fn sever_random(sim: &mut Sim, t: usize, impulse: Vector) {
     sim.events.push(GameEvent::LimbSever { target: p.pid, limb: LIMBS[limb], impulse: impulse.into() });
 }
 
-/// Revive holds, bleedout and respawn timers. Server time, once per tick.
+/// Revive holds and bleedout. Server time, once per tick.
 pub fn step_life(sim: &mut Sim, dt: f32) {
     let n = sim.players.len();
     let mut helper: Vec<Option<(usize, f32)>> = vec![None; n];
@@ -333,12 +371,8 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
     for t in 0..n {
         let p = &mut sim.players[t];
         if p.dead {
-            p.respawn_t -= dt;
-            if p.respawn_t <= 0.0 {
-                let target = p.pid;
-                sim.respawn(t);
-                sim.events.push(GameEvent::PlayerRespawned { target });
-            }
+            // No timer brings anyone back: see `Room::stage_clear`, `Room::dawn` and `Room::wipe`.
+            continue;
         } else if p.downed {
             if let Some((r, speed)) = helper[t] {
                 // Bleedout pauses while someone is working on them.
@@ -360,7 +394,6 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
                     p.bleedout = 0.0;
                     p.downed = false;
                     p.dead = true;
-                    p.respawn_t = RESPAWN_SEC;
                     sim.events.push(GameEvent::PlayerDied { target: p.pid });
                 }
             }

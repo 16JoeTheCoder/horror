@@ -274,6 +274,8 @@ pub struct PlayerSnap {
     #[serde(serialize_with = "r3")]
     pub lens: f32,
     pub mag_check: bool,
+    /// Dead Air: the monster a dead player speaks through, 0 = none.
+    pub haunts: u32,
     pub carried_by: u32,
     pub carrying: u32,
     pub vehicle: u32,
@@ -325,6 +327,7 @@ pub struct EnemySnap {
     pub hp: f32,
     pub limbs: u8,
     pub target: u32,
+    /// Boss phase. 1 on a mimic: The Extra, disguised as `target`.
     pub phase: u8,
 }
 
@@ -432,7 +435,8 @@ pub struct Snapshot {
     pub projectiles: Vec<ProjectileSnap>,
     /// Only props that moved; the full set is resent every second.
     pub props: Vec<PropSnap>,
-    pub enemies: Vec<EnemySnap>,
+    /// 15 Hz. None on odd ticks.
+    pub enemies: Option<Vec<EnemySnap>>,
     pub vehicles: Vec<VehicleSnap>,
     pub env: EnvSnap,
     #[serde(rename = "match")]
@@ -492,6 +496,14 @@ pub enum GameEvent {
     PlayerRevived { target: u32, by: u32 },
     PlayerDied { target: u32 },
     PlayerRespawned { target: u32 },
+    /// "clear", "restart" or "dawn".
+    Stage { what: &'static str },
+    FeedCut {
+        target: u32,
+        source: u32,
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
     LensCrack {
         target: u32,
         #[serde(serialize_with = "r3")]

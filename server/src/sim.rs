@@ -10,8 +10,10 @@ use rapier3d::prelude::*;
 use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
+use crate::design::DESIGN;
+use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
-use crate::noise::NoiseEventBus;
+use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
 use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
@@ -76,7 +78,6 @@ pub struct PlayerState {
     pub downed: bool,
     pub dead: bool,
     pub bleedout: f32,
-    pub respawn_t: f32,
     pub revive: f32,
     pub reviving: bool,
 
@@ -105,6 +106,8 @@ pub struct PlayerState {
     pub hurt_t: f32,
     /// Seconds left of a mag-check. It started with a key press and blocks the trigger.
     pub mag_t: f32,
+    /// Dead Air: monster id this dead player speaks through, 0 = none. Set by `enemies.rs`.
+    pub haunts: u32,
     /// Player id, 0 = none (CS05).
     pub carried_by: u32,
     /// Building material (CS06).
@@ -185,6 +188,7 @@ impl PlayerState {
             fear: self.fear,
             lens: self.lens,
             mag_check: self.mag_t > 0.0,
+            haunts: self.haunts,
             carried_by: self.carried_by,
             carrying: 0,
             vehicle: 0,
@@ -206,6 +210,12 @@ pub struct Sim {
     pub next_projectile: u32,
     pub events: Vec<GameEvent>,
     pub noise: NoiseEventBus,
+    /// Seconds of thunder left that swallow noise.
+    pub mask_t: f32,
+    /// Monsters as `enemies` left them last tick, what hit them since, and how frightening they are.
+    pub targets: Vec<Target>,
+    pub enemy_hits: Vec<Hit>,
+    pub threats: Vec<Threat>,
     pub rng: Rng,
     pub tick: u64,
 }
@@ -219,7 +229,7 @@ impl Sim {
         let props = data.build_props(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -250,7 +260,6 @@ impl Sim {
             downed: false,
             dead: false,
             bleedout: 0.0,
-            respawn_t: 0.0,
             revive: 0.0,
             reviving: false,
             weapon: 0,
@@ -270,6 +279,7 @@ impl Sim {
             lens: 0.0,
             hurt_t: 0.0,
             mag_t: 0.0,
+            haunts: 0,
             carried_by: 0,
             scrap: 0,
             body,
@@ -314,6 +324,7 @@ impl Sim {
         p.fear = 0.0;
         p.lens = 0.0;
         p.hurt_t = 0.0;
+        p.haunts = 0;
         p.refill();
     }
 
@@ -321,6 +332,11 @@ impl Sim {
     pub fn step(&mut self, dt: f32) {
         self.tick += 1;
         self.noise.expire(self.tick);
+        self.mask_t = (self.mask_t - dt).max(0.0);
+        self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
+        if self.tick.is_multiple_of(10) {
+            self.voices();
+        }
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }
@@ -331,6 +347,21 @@ impl Sim {
         self.phys.step();
         combat::step_projectiles(self, dt);
         fear::step(self, dt);
+    }
+
+    /// Clients report loudness only when it changes, so a steady scream has to be repeated here.
+    fn voices(&mut self) {
+        for i in 0..self.players.len() {
+            self.voice_noise(i);
+        }
+    }
+
+    pub fn voice_noise(&mut self, i: usize) {
+        let p = &self.players[i];
+        if p.connected && !p.dead && p.voice_level > VOICE_NOISE_MIN {
+            let e = NoiseEvent { tick: self.tick, kind: NoiseKind::Voice, source: p.pid, pos: p.eye().into(), radius: p.voice_level as f32 / 255.0 * 30.0 };
+            self.noise.push(e);
+        }
     }
 
     /// A clean world with the same people in it: props back in place, no bullets in the air.

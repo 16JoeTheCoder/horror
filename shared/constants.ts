@@ -21,7 +21,6 @@ export const REVIVE_RANGE = 2.5;
 export const BLEEDOUT_SEC = 35.0;
 export const REVIVE_HP = 40.0;
 export const MAX_HP = 100.0;
-export const RESPAWN_SEC = 4.0;
 export const GRAVITY = 18.0;
 export const JUMP_SPEED = 6.2;
 export const GROUND_ACCEL = 60.0;
@@ -54,6 +53,11 @@ export const MAG_CHECK_SEC = 1.2;
 // ---------- enemies (CS03) ----------
 export const MAX_ENEMIES = 35;
 export const MIMIC_VOICE_RANGE = 26.0;
+export const EXTRA_DELAY_SEC = 60.0;
+export const FEED_CUT_SEC = 2.0;
+export const FEED_CUT_COOLDOWN = 180.0;
+export const WIPE_SEC = 3.0;
+export const MAX_LIVE_DOLLS = 6;
 // ---------- storm (CS04) ----------
 export const THUNDER_MASK_SEC = 3.5;
 export const THUNDER_SPEED = 120.0;

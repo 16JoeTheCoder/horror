@@ -45,8 +45,10 @@ export interface InputFrame {
   roll_dir: -1 | 0 | 1; // -1 left (Q), 1 right (E)
   weapon_slot: WeaponSlot;
 }
-/** hit = 25 damage from nobody, end = finish the match. */
-export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end';
+/** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
+ *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
+export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -124,6 +126,8 @@ export interface PlayerSnap {
   /** 0 clean .. 1 shattered glass. */
   lens: number;
   mag_check: boolean;
+  /** Dead Air: the monster this dead player's live voice comes out of, 0 = none (then it stays at the body). */
+  haunts: number;
   /** Player id, 0 = none. */
   carried_by: number; carrying: number;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
@@ -148,7 +152,8 @@ export interface EnemySnap {
   limbs: number;
   /** Player id it hunts, 0 = none. */
   target: number;
-  /** Boss phase 1..3, 0 for others. */
+  /** Boss phase 1..3. A mimic with phase 1 is The Extra: draw it as the player in `target`, without label or torch.
+   *  0 for everything else, and for a mimic that has been unmasked. */
   phase: number;
 }
 /** p = bottom centre. hp 0..1. */
@@ -191,7 +196,9 @@ export interface Snapshot {
   players: PlayerSnap[]; projectiles: ProjectileSnap[];
   /** Moving props only; the full set arrives on join, match start and once a second. */
   props: PropSnap[];
-  enemies: EnemySnap[]; vehicles: VehicleSnap[];
+  /** 15 Hz: null on odd ticks = keep the last list. */
+  enemies: EnemySnap[] | null;
+  vehicles: VehicleSnap[];
   env: EnvSnap; match: MatchSnap;
   /** Full lists, sent only when something changed and once a second. null = keep the last one. */
   structures: StructureSnap[] | null; breakables: BreakableSnap[] | null; pickups: PickupSnap[] | null;
@@ -208,6 +215,10 @@ export type GameEvent =
   | { kind: 'player_revived'; target: number; by: number }
   | { kind: 'player_died'; target: number }
   | { kind: 'player_respawned'; target: number }
+  /** clear and dawn bring the dead back whole; restart follows a full wipe in story mode. */
+  | { kind: 'stage'; what: 'clear' | 'restart' | 'dawn' }
+  /** Wrong Camera: `target` sees through the monster `source` for at most 2 s. Input keeps working. */
+  | { kind: 'feed_cut'; target: number; source: number; seconds: number }
   | { kind: 'lens_crack'; target: number; amount: number }
   | { kind: 'enemy_hit'; id: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; weak: boolean }
   | { kind: 'enemy_sever'; id: number; limb: string; impulse: Vec3 }

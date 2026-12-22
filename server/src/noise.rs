@@ -23,13 +23,16 @@ pub struct NoiseEvent {
 #[derive(Debug, Default)]
 pub struct NoiseEventBus {
     events: std::collections::VecDeque<NoiseEvent>,
+    /// Share of every new noise's radius that thunder swallows right now, 0..1.
+    pub mask: f32,
 }
 
 impl NoiseEventBus {
     pub const TTL_TICKS: u64 = 30;
     pub const CAPACITY: usize = 256;
 
-    pub fn push(&mut self, e: NoiseEvent) {
+    pub fn push(&mut self, mut e: NoiseEvent) {
+        e.radius *= 1.0 - self.mask;
         if self.events.len() == Self::CAPACITY {
             self.events.pop_front();
         }

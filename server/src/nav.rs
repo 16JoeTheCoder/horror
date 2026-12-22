@@ -1,0 +1,358 @@
+//! Monster navigation: a 1 m walkable grid built once per map from the static solids, flow fields
+//! towards any goal cell, and exact circle-against-solid push-out. No physics engine involved.
+use crate::constants::*;
+use crate::world::WorldData;
+
+const CELL: f32 = 1.0;
+/// Room kept around a cell centre, for normal hosts and for the brute.
+const CLEARANCE: [f32; 2] = [0.45, 0.78];
+const FAR: u16 = u16::MAX;
+/// Fields are cached per goal cell. 14 fields of 10,000 cells are 280 KB per room.
+const MAX_FIELDS: usize = 14;
+/// New fields per tick. This bounds the spike when a whole squad changes direction.
+const FIELDS_PER_TICK: u32 = 1;
+/// Goals snap to this grid, so a sprinting player needs a new field three times a second, not six.
+/// The last metres are walked straight at the player anyway.
+const GOAL_GRID: f32 = 2.0;
+/// Until its own field is ready, a monster may follow one whose goal is this close.
+const NEAR_GOAL: f32 = 6.0;
+const DIRS: [(i32, i32, u16); 8] = [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
+
+pub type P2 = [f32; 2];
+
+/// Footprint of a static solid.
+#[derive(Debug, Clone, Copy)]
+enum Solid {
+    Circle { x: f32, z: f32, r: f32 },
+    Rect { x: f32, z: f32, hx: f32, hz: f32, sin: f32, cos: f32 },
+}
+
+impl Solid {
+    /// Signed distance from `p` to the footprint and the outward direction.
+    fn distance(&self, p: P2) -> (f32, P2) {
+        match *self {
+            Solid::Circle { x, z, r } => {
+                let (dx, dz) = (p[0] - x, p[1] - z);
+                let d = dx.hypot(dz);
+                if d < 1e-4 { (-r, [1.0, 0.0]) } else { (d - r, [dx / d, dz / d]) }
+            }
+            Solid::Rect { x, z, hx, hz, sin, cos } => {
+                let (dx, dz) = (p[0] - x, p[1] - z);
+                let (lx, lz) = (dx * cos - dz * sin, dx * sin + dz * cos);
+                let (qx, qz) = (lx.abs() - hx, lz.abs() - hz);
+                let (ox, oz) = (qx.max(0.0), qz.max(0.0));
+                let out = ox.hypot(oz);
+                let (d, nx, nz) = if out > 1e-5 {
+                    (out, ox / out * lx.signum(), oz / out * lz.signum())
+                } else if qx > qz {
+                    (qx, lx.signum(), 0.0)
+                } else {
+                    (qz, 0.0, lz.signum())
+                };
+                (d, [nx * cos + nz * sin, -nx * sin + nz * cos])
+            }
+        }
+    }
+}
+
+struct Field {
+    goal: usize,
+    size: usize,
+    dist: Vec<u16>,
+    used: u64,
+}
+
+pub struct Nav {
+    n: usize,
+    half: f32,
+    /// Walkable cells per clearance class.
+    walk: [Vec<bool>; 2],
+    solids: Vec<Solid>,
+    /// Solids that can touch a circle standing in each cell.
+    near: Vec<Vec<u16>>,
+    fields: Vec<Field>,
+    budget: u32,
+    now: u64,
+}
+
+impl Nav {
+    pub fn new(w: &WorldData) -> Self {
+        let n = (MAP_SIZE / CELL) as usize;
+        let half = MAP_SIZE * 0.5;
+        let mut solids = vec![Solid::Circle { x: 0.0, z: 0.0, r: FIRE_RADIUS }];
+        solids.extend(w.trees.iter().map(|t| Solid::Circle { x: t.p[0], z: t.p[2], r: t.r }));
+        solids.extend(w.rocks.iter().map(|r| {
+            if r.kind == "ball" {
+                return Solid::Circle { x: r.p[0], z: r.p[2], r: r.half[0] };
+            }
+            let (sin, cos) = r.yaw.sin_cos();
+            Solid::Rect { x: r.p[0], z: r.p[2], hx: r.half[0], hz: r.half[2], sin, cos }
+        }));
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, near: vec![], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
+        for i in 0..n * n {
+            let c = nav.centre(i);
+            // Half a cell diagonal, the largest monster, and a little slack.
+            let near = nav.solids.iter().enumerate().filter(|(_, s)| s.distance(c).0 < 0.71 + 0.8 + 0.3).map(|(k, _)| k as u16).collect();
+            nav.near.push(near);
+        }
+        let max_rise = MAX_SLOPE_DEG.to_radians().tan();
+        for (class, clear) in CLEARANCE.into_iter().enumerate() {
+            nav.walk[class] = (0..n * n)
+                .map(|i| {
+                    let [x, z] = nav.centre(i);
+                    let rise = |dx: f32, dz: f32| (w.height_at(x + dx, z + dz) - w.height_at(x - dx, z - dz)).abs();
+                    x.hypot(z) < CLIFF_RADIUS - 0.5
+                        && rise(0.5, 0.0).hypot(rise(0.0, 0.5)) < max_rise
+                        && nav.near[i].iter().all(|&s| nav.solids[s as usize].distance([x, z]).0 >= clear)
+                })
+                .collect();
+        }
+        nav
+    }
+
+    pub fn begin_tick(&mut self) {
+        self.now += 1;
+        self.budget = FIELDS_PER_TICK;
+    }
+
+    /// Clearance class for a body radius.
+    pub fn size_of(radius: f32) -> usize {
+        usize::from(radius > 0.45)
+    }
+
+    fn cell(&self, p: P2) -> usize {
+        let c = |v: f32| (((v + self.half) / CELL) as i32).clamp(0, self.n as i32 - 1) as usize;
+        c(p[1]) * self.n + c(p[0])
+    }
+
+    fn centre(&self, i: usize) -> P2 {
+        [(i % self.n) as f32 * CELL + CELL * 0.5 - self.half, (i / self.n) as f32 * CELL + CELL * 0.5 - self.half]
+    }
+
+    fn step(&self, i: usize, dx: i32, dz: i32) -> Option<usize> {
+        let (x, z) = ((i % self.n) as i32 + dx, (i / self.n) as i32 + dz);
+        let n = self.n as i32;
+        (x >= 0 && z >= 0 && x < n && z < n).then(|| (z * n + x) as usize)
+    }
+
+    pub fn walkable(&self, p: P2, size: usize) -> bool {
+        self.walk[size][self.cell(p)]
+    }
+
+    /// Centre of the nearest walkable cell, itself included.
+    pub fn nearest(&self, p: P2, size: usize) -> Option<P2> {
+        self.nearest_cell(self.cell(p), size).map(|i| self.centre(i))
+    }
+
+    fn nearest_cell(&self, i: usize, size: usize) -> Option<usize> {
+        if self.walk[size][i] {
+            return Some(i);
+        }
+        (1..=6i32).find_map(|r| {
+            let ring = (-r..=r).flat_map(|a| [(a, -r), (a, r), (-r, a), (r, a)]);
+            ring.filter_map(|(dx, dz)| self.step(i, dx, dz).filter(|&c| self.walk[size][c]).map(|c| (dx * dx + dz * dz, c))).min().map(|(_, c)| c)
+        })
+    }
+
+    /// Dijkstra with circular buckets: every step costs 10 or 14, so 15 buckets are enough.
+    fn flood(&self, goal: usize, size: usize, dist: &mut Vec<u16>) {
+        dist.clear();
+        dist.resize(self.n * self.n, FAR);
+        let walk = &self.walk[size];
+        let mut buckets: [Vec<u32>; 15] = Default::default();
+        dist[goal] = 0;
+        buckets[0].push(goal as u32);
+        let (mut d, mut empty) = (0u16, 0);
+        while empty < 15 {
+            let list = std::mem::take(&mut buckets[d as usize % 15]);
+            empty = if list.is_empty() { empty + 1 } else { 0 };
+            for i in list {
+                let i = i as usize;
+                if dist[i] != d {
+                    continue;
+                }
+                for (dx, dz, cost) in DIRS {
+                    let Some(j) = self.step(i, dx, dz) else { continue };
+                    // Never cut a corner diagonally.
+                    let corner = cost == 14 && !(self.step(i, dx, 0).is_some_and(|c| walk[c]) && self.step(i, 0, dz).is_some_and(|c| walk[c]));
+                    let nd = d + cost;
+                    if walk[j] && !corner && nd < dist[j] {
+                        dist[j] = nd;
+                        buckets[nd as usize % 15].push(j as u32);
+                    }
+                }
+            }
+            d += 1;
+        }
+    }
+
+    /// Index of a field that leads to `goal`, or close to it while this tick's budget is spent.
+    fn field(&mut self, goal: P2, size: usize) -> Option<usize> {
+        let snap = |v: f32| (v / GOAL_GRID).floor() * GOAL_GRID + GOAL_GRID * 0.5;
+        let cell = self.nearest_cell(self.cell([snap(goal[0]), snap(goal[1])]), size)?;
+        let now = self.now;
+        if let Some(k) = self.fields.iter().position(|f| f.goal == cell && f.size == size) {
+            self.fields[k].used = now;
+            return Some(k);
+        }
+        if self.budget == 0 {
+            let far = |f: &Field| {
+                let c = self.centre(f.goal);
+                (c[0] - goal[0]).hypot(c[1] - goal[1])
+            };
+            return (0..self.fields.len())
+                .filter(|&k| self.fields[k].size == size && far(&self.fields[k]) < NEAR_GOAL)
+                .min_by(|&a, &b| far(&self.fields[a]).total_cmp(&far(&self.fields[b])));
+        }
+        self.budget -= 1;
+        let k = if self.fields.len() < MAX_FIELDS {
+            self.fields.push(Field { goal: cell, size, dist: vec![], used: now });
+            self.fields.len() - 1
+        } else {
+            (0..MAX_FIELDS).min_by_key(|&k| self.fields[k].used).unwrap()
+        };
+        let mut dist = std::mem::take(&mut self.fields[k].dist);
+        self.flood(cell, size, &mut dist);
+        self.fields[k] = Field { goal: cell, size, dist, used: now };
+        Some(k)
+    }
+
+    /// Straight walk with room to spare on both sides?
+    pub fn clear_line(&self, a: P2, b: P2, size: usize) -> bool {
+        let d = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let steps = (d / 0.4).ceil().max(1.0) as i32;
+        (1..=steps).all(|i| {
+            let k = i as f32 / steps as f32;
+            self.walkable([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], size)
+        })
+    }
+
+    /// Unit direction to walk from `from` to reach `goal`, or None when there is no way or nothing left to walk.
+    pub fn steer(&mut self, from: P2, goal: P2, size: usize) -> Option<P2> {
+        let unit = |to: P2| {
+            let (dx, dz) = (to[0] - from[0], to[1] - from[1]);
+            let d = dx.hypot(dz);
+            (d > 1e-3).then(|| [dx / d, dz / d])
+        };
+        let gap = (goal[0] - from[0]).hypot(goal[1] - from[1]);
+        if gap < 12.0 && self.clear_line(from, goal, size) {
+            return unit(goal);
+        }
+        let k = self.field(goal, size)?;
+        let dist = &self.fields[k].dist;
+        let mut at = self.nearest_cell(self.cell(from), size)?;
+        if dist[at] == FAR {
+            return None;
+        }
+        // Follow the field a few cells and head for the farthest one in a straight walk.
+        let mut aim = at;
+        for i in 0..5 {
+            let best = DIRS
+                .into_iter()
+                .filter_map(|(dx, dz, cost)| {
+                    let j = self.step(at, dx, dz)?;
+                    (dist[j] != FAR && dist[j] + cost == dist[at]).then_some(j)
+                })
+                .min_by_key(|&j| dist[j]);
+            let Some(j) = best else { break };
+            if i > 0 && !self.clear_line(from, self.centre(j), size) {
+                break;
+            }
+            at = j;
+            aim = j;
+        }
+        // The last cell: the goal itself may stand off the grid, on a rock.
+        if dist[aim] == 0 && aim == self.cell(from) { unit(goal) } else { unit(self.centre(aim)) }
+    }
+
+    /// Moves a circle out of every solid and back inside the cliff. Two passes settle a corner.
+    pub fn resolve(&self, p: &mut P2, radius: f32) {
+        for _ in 0..3 {
+            let mut moved = false;
+            for &s in &self.near[self.cell(*p)] {
+                let (d, n) = self.solids[s as usize].distance(*p);
+                if d < radius {
+                    p[0] += n[0] * (radius - d + 1e-3);
+                    p[1] += n[1] * (radius - d + 1e-3);
+                    moved = true;
+                }
+            }
+            let r = p[0].hypot(p[1]);
+            if r > CLIFF_RADIUS {
+                p[0] *= CLIFF_RADIUS / r;
+                p[1] *= CLIFF_RADIUS / r;
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
+
+    /// Distance from a circle to the nearest solid; negative = overlapping. For tests and spawning.
+    pub fn gap(&self, p: P2, radius: f32) -> f32 {
+        self.near[self.cell(p)].iter().map(|&s| self.solids[s as usize].distance(p).0 - radius).fold(9.0, f32::min)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{G_PLAYER, G_STATIC, Rng, groups};
+    use rapier3d::prelude::*;
+
+    /// The 2D footprints must agree with the colliders players bump into.
+    #[test]
+    fn footprints_match_the_physics_colliders() {
+        let w = WorldData::generate(11);
+        let (nav, mut phys) = (Nav::new(&w), PhysicsWorld::new());
+        w.build_static(&mut phys);
+        phys.step();
+        let solid = |_: ColliderHandle, c: &Collider| c.shape().as_heightfield().is_none();
+        let qp = phys.query_pipeline_with_filter(QueryFilter::new().groups(groups(G_PLAYER, G_STATIC)).predicate(&solid));
+        let mut rng = Rng::new(3);
+        let mut inside = 0;
+        for r in &w.rocks {
+            for _ in 0..60 {
+                let (x, z) = (r.p[0] + rng.range(-2.2, 2.2), r.p[2] + rng.range(-2.2, 2.2));
+                let gap = nav.gap([x, z], 0.0);
+                if gap.abs() < 0.03 || r.kind == "tent" {
+                    continue;
+                }
+                let y = if r.kind == "ball" { r.p[1] } else { w.height_at(x, z).max(r.p[1]) };
+                let hit = qp.intersect_shape(Pose::from_translation(Vector::new(x, y, z)), &Ball::new(0.005)).next().is_some();
+                inside += u32::from(hit);
+                assert_eq!(hit, gap < 0.0, "{} at {x},{z}: gap {gap}", r.kind);
+            }
+        }
+        assert!(inside > 100, "only {inside} samples hit a rock");
+    }
+
+    #[test]
+    fn almost_every_cell_reaches_the_camp() {
+        for seed in 0..12 {
+            let mut nav = Nav::new(&WorldData::generate(seed));
+            for size in 0..2 {
+                nav.begin_tick();
+                let k = nav.field([0.0, 6.0], size).unwrap();
+                let open = nav.walk[size].iter().filter(|w| **w).count();
+                let reached = nav.fields[k].dist.iter().filter(|d| **d != FAR).count();
+                assert!(reached as f32 > open as f32 * 0.97, "seed {seed} size {size}: {reached} of {open}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_field_cache_is_bounded_and_reused() {
+        let mut nav = Nav::new(&WorldData::generate(5));
+        for i in 0..60 {
+            nav.begin_tick();
+            nav.steer([30.0, 0.0], [(i % 20) as f32 - 10.0, -30.0], 0);
+        }
+        assert!(nav.fields.len() <= MAX_FIELDS);
+        nav.begin_tick();
+        nav.field([1.0, -30.0], 0);
+        let left = nav.budget;
+        nav.field([1.0, -30.0], 0);
+        assert_eq!(nav.budget, left, "the same goal was flooded twice");
+    }
+}
