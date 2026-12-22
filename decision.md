@@ -49,3 +49,13 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **The browser gate now prefers `--use-angle=gl-egl`.** The Vulkan flags made headless Chromium composite in software and copy every frame back from the GPU (8 to 15 ms on the main thread). Same build, same horde: 13 to 34 slow frames of 180 before, 0 of 180 after. The 60 fps limit itself is unchanged.
 - **A Mimic must speak before it may lunge.** With the player looking away it used to attack in silence, which wastes the whole monster.
 - **The dev key for the Wrong Camera ignores the three-minute cooldown.** Real cuts still keep it, and a test checks that.
+
+
+# decision.md — CS04 (Horror Director, storm, stakes)
+
+- **Built in a second git worktree on `feat/cs04-director`, stacked on CS03,** so the CS03 workers' tree stays untouched.
+- **The director owns every spawn.** CS03's interim spawner is gone. A squad with someone down or almost no ammo gets its breather early.
+- **Straying weighs four times.** The plan asks for at least twice; two gave results too close to the line.
+- **Lightning looks for the pipe on 30% of flashes, then spares everyone for 150 s.** At a flash every 7 to 18 s, always striking would make the pipe unusable in a storm. The one-second hum always comes first.
+- **Mercy ammo is a drop, not a gift.** Below 18% of a full load, dead hosts leave one magazine per gun where they fell. You have to walk into the dark to get it.
+- **The simulated hour runs without physics steps.** Spawns and rhythm do not depend on them, and 50 hours take 10 s instead of half an hour.

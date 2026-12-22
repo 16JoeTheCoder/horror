@@ -48,7 +48,7 @@ export interface InputFrame {
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
-  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -229,6 +229,8 @@ export type GameEvent =
   | { kind: 'mimic_broadcast'; monster_id: number; victim_id: number; clip_seed: number }
   | { kind: 'boss_phase'; id: number; phase: number }
   | { kind: 'lightning'; p: Vec3; power: number; delay: number }
+  /** A strike is coming for this player's pipe. Putting it away in time cancels it. */
+  | { kind: 'rod_hum'; target: number; seconds: number }
   | { kind: 'blackout'; on: boolean }
   | { kind: 'breakable_hit'; id: number; p: Vec3; impulse: Vec3; broken: boolean }
   | { kind: 'structure_built'; id: number; by: number; p: Vec3 }

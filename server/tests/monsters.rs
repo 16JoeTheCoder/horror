@@ -36,7 +36,7 @@ impl Game {
             .collect();
         room.mode = mode;
         room.handle(c[0].pid, c[0].conn, ClientMsg::LobbyStartMatch);
-        room.enemies.auto = false;
+        (room.director.on, room.storm.on) = (false, false);
         let mut g = Game { room, c, events: vec![] };
         g.run(3, |_, _| idle());
         g
@@ -485,36 +485,6 @@ fn snapshots_carry_monsters_on_even_ticks_and_never_more_than_the_cap() {
         assert_eq!(s.enemies.is_some(), s.tick.is_multiple_of(2));
         assert!(g.room.enemies.list.iter().all(|e| e.pos.is_finite() && e.yaw.is_finite()));
     }
-}
-
-/// Four simulated minutes per seed, one test each, so they run side by side.
-macro_rules! spawner_seeds {
-    ($($name:ident: $seed:expr),*) => {$(
-        #[test]
-        fn $name() {
-            spawner_waits_and_stays_hidden($seed);
-        }
-    )*};
-}
-spawner_seeds!(spawner_seed_0: 0, spawner_seed_1: 1, spawner_seed_2: 2, spawner_seed_3: 3, spawner_seed_4: 4, spawner_seed_5: 5);
-
-fn spawner_waits_and_stays_hidden(seed: u32) {
-    let mut g = Game::new(3, seed, Mode::Survival);
-    g.room.enemies.auto = true;
-    let mut known = 0;
-    for t in 0..30 * 240 {
-        g.step(|_| idle());
-        for p in &mut g.room.sim.players {
-            p.hp = MAX_HP;
-        }
-        for e in g.room.enemies.list.iter().filter(|e| e.id > known) {
-            assert!(t > 30 * 35, "seed {seed}: a monster after {} s", t / 30);
-            let near = g.room.sim.players.iter().map(|p| flat(p.m.pos, e.pos)).fold(f32::MAX, f32::min);
-            assert!(e.disguised || near > DESIGN.director.min_spawn_dist - 1.5, "seed {seed}: spawned {near} m away");
-        }
-        known = g.room.enemies.list.iter().map(|e| e.id).max().unwrap_or(known).max(known);
-    }
-    assert!(known > 0, "seed {seed}: nothing ever came");
 }
 
 /// A camera inside a Brute shows nothing but the inside of a Brute.

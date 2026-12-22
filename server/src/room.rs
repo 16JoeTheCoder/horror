@@ -12,8 +12,10 @@ use crate::auth::Identity;
 use crate::characters::CHARACTERS;
 use crate::combat::{self, WEAPONS};
 use crate::constants::*;
+use crate::director::{self, Director};
 use crate::enemies::EnemySystem;
 use crate::protocol::*;
+use crate::storm::Storm;
 use crate::sim::Sim;
 use crate::world::{WorldData, lobby_slot};
 
@@ -65,6 +67,8 @@ pub struct Room {
     /// Modifier bits the host may switch on; filled from the profile store in CS12.
     pub unlocked: u8,
     pub enemies: EnemySystem,
+    pub director: Director,
+    pub storm: Storm,
     pub dev_actions: bool,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
@@ -82,6 +86,8 @@ impl Room {
             code,
             phase: Phase::Lobby,
             enemies: EnemySystem::new(&data),
+            director: Director::default(),
+            storm: Storm::default(),
             sim: Sim::new(data),
             host: 0,
             mode: Mode::Story1,
@@ -302,8 +308,10 @@ impl Room {
             }
             "stage_clear" => self.stage_clear(),
             "dawn" => self.dawn(),
-            "calm" => self.enemies.auto = false,
+            "calm" => (self.director.on, self.storm.on) = (false, false),
             "clear_enemies" => self.enemies.clear(),
+            "blackout" => self.director.blackout(&mut self.sim),
+            "strike" => self.storm.strike(&mut self.sim),
             "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
             "horde" => {
                 use EnemyKind::*;
@@ -350,7 +358,7 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: 0, awards: &[], totals: &totals });
         self.phase = Phase::Lobby;
-        self.enemies.reset();
+        self.fresh();
         self.down_t = 0.0;
         self.sim.reset();
         self.send_world_to_all();
@@ -366,13 +374,20 @@ impl Room {
 
     pub fn start_match(&mut self) {
         self.phase = Phase::Playing;
-        self.enemies.reset();
+        self.fresh();
         self.down_t = 0.0;
         self.sim.reset();
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
         }
         self.send_world_to_all();
+    }
+
+    /// New stage or match: no monsters, a rested director, and the weather from the start.
+    fn fresh(&mut self) {
+        self.enemies.reset();
+        self.director.reset();
+        self.storm.reset();
     }
 
     /// Puts everyone who is dead or down back on their feet at the camp: whole, and with starter ammo.
@@ -411,7 +426,7 @@ impl Room {
         if self.mode == Mode::Survival {
             return self.end_match(false);
         }
-        self.enemies.reset();
+        self.fresh();
         self.sim.projectiles.clear();
         self.sim.targets.clear();
         self.raise("restart");
@@ -435,10 +450,14 @@ impl Room {
         if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
+            self.director.tick(&mut self.sim, &mut self.enemies, 1.0, DT);
+            self.storm.tick(&mut self.sim, &mut self.enemies, DT);
+            director::drops(&mut self.sim, DT);
             self.check_wipe();
         }
         self.flush_events();
         self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
+        self.sim.drops_changed = false;
         true
     }
 
@@ -454,12 +473,12 @@ impl Room {
             props: self.sim.prop_snaps(all_props),
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
             vehicles: vec![],
-            env: EnvSnap { masked: self.sim.mask_t > 0.0, ..Default::default() },
+            env: self.storm.snap(&self.sim, self.director.tension, self.director.blackout_t > 0.0),
             // Stage, objective and timers join in CS06 and CS08.
             match_: MatchSnap { elapsed: if self.phase == Phase::Playing { self.sim.tick as f32 * DT } else { 0.0 }, ..Default::default() },
             structures: all_props.then(Vec::new),
             breakables: all_props.then(Vec::new),
-            pickups: all_props.then(Vec::new),
+            pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: PickupKind::Ammo, p: d.pos.into() }).collect()),
             used: all_props.then(Vec::new),
         }
     }

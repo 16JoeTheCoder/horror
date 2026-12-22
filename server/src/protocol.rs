@@ -559,6 +559,12 @@ pub enum GameEvent {
         #[serde(serialize_with = "r3")]
         delay: f32,
     },
+    /// A strike is coming for this player's pipe. Putting it away in time cancels it.
+    RodHum {
+        target: u32,
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
     Blackout { on: bool },
     BreakableHit {
         id: u32,

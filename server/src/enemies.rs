@@ -1,5 +1,4 @@
-//! Monsters: senses, states, attacks, limb health, The Extra, Dead Air, Wrong Camera and a small budget
-//! spawner. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
+//! Monsters: senses, states, attacks, limb health, The Extra, Dead Air and Wrong Camera. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
 use std::collections::HashMap;
 
@@ -27,8 +26,6 @@ const CORPSE_TICKS: f32 = 0.34;
 const LURK_DIST: f32 = 8.5;
 const MIMIC_DIST: f32 = 12.0;
 const STALK_MAX: f32 = 28.0;
-/// Nobody meets a monster in the first seconds of a stage.
-const GRACE: f32 = 40.0;
 
 /// What bullets and the pipe can hit. Written here every tick, read by `combat` in the next one.
 #[derive(Debug, Clone, Copy)]
@@ -139,13 +136,13 @@ impl Enemy {
 fn flat(v: Vector) -> P2 {
     [v.x, v.z]
 }
-fn dist2(a: Vector, b: Vector) -> f32 {
+pub fn dist2(a: Vector, b: Vector) -> f32 {
     (a.x - b.x).hypot(a.z - b.z)
 }
 fn heading(from: Vector, to: Vector) -> f32 {
     (to.x - from.x).atan2(to.z - from.z)
 }
-fn huntable(p: &PlayerState) -> bool {
+pub fn huntable(p: &PlayerState) -> bool {
     p.connected && p.alive()
 }
 /// Nothing but terrain and scenery blocks a look.
@@ -163,12 +160,9 @@ fn watched_by(p: &PlayerState, at: Vector, cos: f32) -> bool {
 pub struct EnemySystem {
     pub ticks: u64,
     pub list: Vec<Enemy>,
-    /// Budget spawner on or off.
-    pub auto: bool,
     nav: Nav,
     trails: Trails,
     next_id: u32,
-    spawn_t: f32,
     age: f32,
     /// Seconds until each player may see through a monster again.
     cuts: HashMap<u32, f32>,
@@ -176,14 +170,13 @@ pub struct EnemySystem {
 
 impl EnemySystem {
     pub fn new(world: &WorldData) -> Self {
-        EnemySystem { ticks: 0, list: vec![], auto: true, nav: Nav::new(world), trails: Trails::default(), next_id: 1, spawn_t: GRACE, age: 0.0, cuts: HashMap::new() }
+        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new() }
     }
 
     /// A new stage or match on the same map. Ids keep counting, so clients never confuse two monsters.
     pub fn reset(&mut self) {
         self.list.clear();
         self.trails = Trails::default();
-        self.spawn_t = GRACE;
         self.age = 0.0;
         self.cuts.clear();
     }
@@ -282,9 +275,6 @@ impl EnemySystem {
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
             self.hit(sim, h);
-        }
-        if self.auto {
-            self.spawner(sim, dt);
         }
         let mut list = std::mem::take(&mut self.list);
         let mut shrieks = vec![];
@@ -649,56 +639,55 @@ impl EnemySystem {
         near.is_some_and(|id| self.cut(sim, i, id))
     }
 
-    // ---------- spawning ----------
+    // ---------- for the director ----------
 
-    /// Keeps the living monsters' cost under the director's calm budget, later its build budget.
-    /// The Horror Director replaces this in CS04.
-    fn spawner(&mut self, sim: &mut Sim, dt: f32) {
-        self.spawn_t -= dt;
-        if self.spawn_t > 0.0 {
-            return;
-        }
-        self.spawn_t = sim.rng.range(9.0, 18.0);
-        let squad = sim.players.iter().filter(|p| huntable(p)).count();
-        if squad == 0 {
-            return;
-        }
-        let d = &DESIGN.director;
-        let budget = if self.age < 150.0 { d.budget_calm } else { d.budget_build } * DESIGN.scaling.count[squad.min(5) - 1];
-        let spent: f32 = self.list.iter().filter(|e| e.state != S::Dead).map(|e| e.def.cost).sum();
-        if squad >= 3 && self.age > 90.0 && sim.rng.f() < 0.12 {
-            let who = sim.players.iter().filter(|p| huntable(p)).nth((sim.rng.next_u64() % squad as u64) as usize).map(|p| p.pid);
-            // Only where nobody is looking: the act fails if it appears out of thin air.
-            let hidden = |at: Vector| sim.players.iter().filter(|p| huntable(p)).all(|p| dist2(p.m.pos, at) > 14.0 && !(watched_by(p, at, 0.5) && sees(sim, p.eye(), at + Vector::Y)));
-            if who.and_then(|w| self.trails.replay(w, sim.tick)).is_some_and(|(at, _)| hidden(at)) && self.spawn_extra(sim, who.unwrap()).is_some() {
-                return;
-            }
-        }
-        let pool: &[EnemyKind] = if self.age < 150.0 {
-            &[EnemyKind::Crawler, EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker]
-        } else {
-            &[EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic]
-        };
-        let kind = pool[(sim.rng.next_u64() % pool.len() as u64) as usize];
-        // One is always allowed, so a small squad's budget still buys the expensive ones.
-        if spent > 0.0 && spent + DESIGN.enemies[&kind].cost > budget {
-            return;
-        }
-        if let Some(at) = self.hidden_spot(sim) {
-            self.spawn(sim, kind, at);
+    /// Budget points walking around right now.
+    pub fn spent(&self) -> f32 {
+        self.list.iter().filter(|e| e.state != S::Dead).map(|e| e.def.cost).sum()
+    }
+
+    /// Tells a stalker or scout where somebody is, without making it charge.
+    pub fn scent(&mut self, sim: &Sim, id: u32, pid: u32) {
+        let Some(p) = sim.players.iter().find(|p| p.pid == pid) else { return };
+        if let Some(e) = self.list.iter_mut().find(|e| e.id == id) {
+            e.hunt(pid, p.m.pos, 12.0);
+            e.set(if matches!(e.kind, EnemyKind::Lurker | EnemyKind::Mimic) { S::Stalk } else { S::Chase });
         }
     }
 
-    /// Ground between the director's distances from every player, and out of everyone's sight.
-    fn hidden_spot(&self, sim: &mut Sim) -> Option<Vector> {
+    /// The Extra steps onto somebody's old path, but only where nobody is looking: the act fails if it
+    /// appears out of thin air.
+    pub fn sneak_extra(&mut self, sim: &mut Sim) -> bool {
+        let who: Vec<u32> = sim.players.iter().filter(|p| huntable(p)).map(|p| p.pid).collect();
+        if who.len() < 3 {
+            return false;
+        }
+        let pid = who[(sim.rng.next_u64() % who.len() as u64) as usize];
+        let hidden = |at: Vector| sim.players.iter().filter(|p| huntable(p)).all(|p| dist2(p.m.pos, at) > 14.0 && !(watched_by(p, at, 0.5) && sees(sim, p.eye(), at + Vector::Y)));
+        self.trails.replay(pid, sim.tick).is_some_and(|(at, _)| hidden(at)) && self.spawn_extra(sim, pid).is_some()
+    }
+
+    /// Lightning beside them: every monster in reach forgets what it was doing.
+    pub fn stun(&mut self, at: Vector, radius: f32) {
+        for e in self.list.iter_mut().filter(|e| e.state != S::Dead && !e.disguised && dist2(e.pos, at) < radius) {
+            e.set(S::Stagger);
+            e.state_t = -2.0;
+        }
+    }
+
+    /// Ground between the director's distances from the prey, never nearer to anyone else, and out of everyone's sight.
+    pub fn hidden_spot(&self, sim: &mut Sim, prey: Vector) -> Option<Vector> {
         let d = &DESIGN.director;
         for _ in 0..24 {
-            let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), sim.rng.range(0.0, CLIFF_RADIUS - 2.0));
-            let (x, z) = (a.sin() * r, a.cos() * r);
+            let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), sim.rng.range(d.min_spawn_dist + 1.0, d.max_spawn_dist));
+            let (x, z) = (prey.x + a.sin() * r, prey.z + a.cos() * r);
+            if x.hypot(z) > CLIFF_RADIUS - 1.0 {
+                continue;
+            }
             let at = Vector::new(x, sim.data.height_at(x, z) + 1.0, z);
             let near = sim.players.iter().filter(|p| huntable(p)).map(|p| dist2(p.m.pos, at)).fold(f32::MAX, f32::min);
             let seen = || sim.players.iter().any(|p| huntable(p) && watched_by(p, at, 0.5) && sees(sim, p.eye(), at));
-            if self.nav.walkable([x, z], 1) && near >= d.min_spawn_dist && near <= d.max_spawn_dist && !seen() {
+            if self.nav.walkable([x, z], 1) && near >= d.min_spawn_dist + 1.0 && !seen() {
                 return Some(at);
             }
         }

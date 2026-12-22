@@ -11,6 +11,7 @@ use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
 use crate::design::DESIGN;
+use crate::director::AmmoDrop;
 use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
@@ -212,6 +213,12 @@ pub struct Sim {
     pub noise: NoiseEventBus,
     /// Seconds of thunder left that swallow noise.
     pub mask_t: f32,
+    /// Seconds a lightning flash keeps scaring people outside.
+    pub flash_t: f32,
+    pub drops: Vec<AmmoDrop>,
+    /// Counts up over the life of the room, so clients never confuse two drops.
+    pub next_drop: u32,
+    pub drops_changed: bool,
     /// Monsters as `enemies` left them last tick, what hit them since, and how frightening they are.
     pub targets: Vec<Target>,
     pub enemy_hits: Vec<Hit>,
@@ -229,7 +236,7 @@ impl Sim {
         let props = data.build_props(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -368,9 +375,9 @@ impl Sim {
     /// Everyone keeps their identity and connection and stands at their campfire slot.
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.players);
-        let rng = self.rng.clone();
+        let (rng, next_drop) = (self.rng.clone(), self.next_drop);
         *self = Sim::new(self.data.clone());
-        self.rng = rng;
+        (self.rng, self.next_drop) = (rng, next_drop);
         for p in old {
             self.add_player(p.pid, p.auth_id, p.name, p.char_id, p.slot, world::lobby_slot(p.slot));
             let n = self.players.last_mut().unwrap();
