@@ -242,7 +242,7 @@ Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted mov
 - Weapon arrays become length 4 everywhere. `STANCES[3]` is the rifle stance, since the rig is read-only.
 - Voice is spatial under 18 m, blends to radio by 45 m. Radio is band-passed with clicks and static.
 - Flares use a fixed pool of 3 lights.
-- **Open Channel:** a voice reaching a living listener beyond 18 m also makes a noise at that listener, at 40% of its radius and at most once per half second. B switches your own walkie off (`ClientMsg::Radio { on }`, `PlayerSnap.radio`): then you hear nobody by radio and give nothing away. The dead are never on the radio.
+- **Open Channel:** a voice reaching a living listener beyond 18 m also makes a noise at that listener, at 40% of its radius and at most once per half second. N switches your own walkie off (`ClientMsg::Radio { on }`, `PlayerSnap.radio`): then you hear nobody by radio and give nothing away. The dead are never on the radio.
 
 **Accept**
 - A shotgun sends 8 pellets in one `Events` frame; at 2 m it severs, at 20 m it does not kill a Shrieker.
