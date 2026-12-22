@@ -31,7 +31,7 @@ try {
   for (const kind of KINDS) {
     await dev('clear_enemies'); await until(() => game(() => window.__game.interp.enemies.length === 0)); await dev(`spawn_${kind}`);
     const ok = await until(() => game(kind => { const g = window.__game, m = g.interp.enemies[0]; return m && m.kind === kind && !!g.monsters.anchor(m.id); }, kind)); check(`${kind} is on screen`, ok);
-    if (ok) { await until(() => game(() => { const g = window.__game, f = g.fps.feet, m = g.interp.enemies[0]; g.input.yaw = Math.atan2(m.p[0] - f.x, m.p[2] - f.z); return Math.hypot(m.p[0] - f.x, m.p[2] - f.z) < 7; }), 5000); await face(); await sleep(120); await a.screenshot({ path: shot(kind) }); }
+    if (ok) { await until(() => game(() => { const g = window.__game, f = g.fps.feet, m = g.interp.enemies[0]; g.input.yaw = Math.atan2(m.p[0] - f.x, m.p[2] - f.z); return Math.hypot(m.p[0] - f.x, m.p[2] - f.z) < 9; }), 9000); await face(); await sleep(120); await a.screenshot({ path: shot(kind) }); }
     await dev('heal');
   }
   await dev('clear_enemies'); await dev('stage_clear'); await until(async () => (await me(a)).hp > 90 && !(await me(a)).downed);

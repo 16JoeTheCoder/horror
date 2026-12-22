@@ -516,3 +516,28 @@ fn spawner_waits_and_stays_hidden(seed: u32) {
     }
     assert!(known > 0, "seed {seed}: nothing ever came");
 }
+
+/// A camera inside a Brute shows nothing but the inside of a Brute.
+#[test]
+fn monsters_never_stand_inside_a_living_player() {
+    let mut g = Game::new(3, 7, Mode::Survival);
+    g.place(0, 0.0, 6.0, 0.0);
+    g.place(1, 1.5, 6.0, 0.0);
+    g.place(2, -1.5, 6.0, 0.0);
+    g.dev(0, "horde");
+    let mut worst = 9.0f32;
+    for t in 0..600 {
+        for p in &mut g.room.sim.players {
+            p.hp = MAX_HP;
+        }
+        g.step(|_| idle());
+        for e in g.room.enemies.list.iter().filter(|e| t > 30 && !e.disguised && e.state != EnemyState::Dead) {
+            for p in g.room.sim.players.iter().filter(|p| p.alive()) {
+                let above = p.m.pos.y - e.pos.y > DESIGN.enemies[&e.kind].height;
+                worst = worst.min(if above { 9.0 } else { flat(e.pos, p.m.pos) - DESIGN.enemies[&e.kind].radius - CAPSULE_RADIUS });
+            }
+        }
+        assert!(g.room.enemies.list.iter().all(|e| g.room.enemies.gap(e.id) > -0.05), "pushed into a solid");
+    }
+    assert!(worst > -0.12, "a monster stood {} m deep in a player", -worst);
+}

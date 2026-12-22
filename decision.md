@@ -45,3 +45,4 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **During a camera fault you hear what the monster hears,** and the overlay shows another camera number. The ears belong to the recorder.
 - **A dead player's body stays until they come back** (it used to vanish after 60 s, the old respawn time). It is frozen after 6 s, so it costs nothing.
 - **The Extra has footsteps like any teammate.** A silent friend would be a giveaway from behind.
+- **Monsters are pushed out of living players, never the other way round.** In a crowd they could stand 0.66 m inside someone, which filled the camera with the inside of a Brute. Pushing players would fight client prediction.

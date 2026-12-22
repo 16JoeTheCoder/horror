@@ -312,6 +312,15 @@ impl EnemySystem {
         separate(&mut list);
         for e in list.iter_mut().filter(|e| !e.disguised && e.state != S::Dead) {
             let mut p = flat(e.pos);
+            // Players are not pushed: prediction would fight it. The monster goes round, or stops.
+            for q in sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height) {
+                let (dx, dz, min) = (p[0] - q.m.pos.x, p[1] - q.m.pos.z, e.def.radius + CAPSULE_RADIUS);
+                let d = dx.hypot(dz);
+                if d < min {
+                    let (nx, nz) = if d > 1e-3 { (dx / d, dz / d) } else { ((e.id as f32).sin(), (e.id as f32).cos()) };
+                    p = [q.m.pos.x + nx * min, q.m.pos.z + nz * min];
+                }
+            }
             self.nav.resolve(&mut p, e.def.radius);
             e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
         }
