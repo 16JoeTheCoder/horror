@@ -44,6 +44,7 @@ export class CharacterAnimController {
   locomotion = 'idle';
   aimPitch = 0;                 // radians, + = look up, clamped to +-70 deg
   ikWeight = 1;
+  gaitRate = 1;                 // playback rate of the lower-body gait (ground speed / clip speed, negative = backwards)
   weapon: THREE.Object3D | null = null;
   readonly severed = new Set<string>();
   readonly debris: Debris[] = [];
@@ -181,6 +182,7 @@ export class CharacterAnimController {
       e.action.setEffectiveWeight(ew);
       e.action.enabled = ew > 1e-4 || e.target > 0;
     }
+    for (const n of ['walk', 'run', 'crouch_walk', 'limp_hop_l', 'limp_hop_r']) for (const p of ['lower:', 'full:']) this.ent(p + n).action.timeScale = this.gaitRate;
     this.additive.setEffectiveWeight(1 - fullW);
     this.mixer.update(dt);                                           // Step A
     this.procSaved = this.proc.map(n => this.bones[n].quaternion.clone());

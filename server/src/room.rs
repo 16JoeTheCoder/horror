@@ -1,0 +1,401 @@
+//! Rooms: membership, lobby, reconnection, signalling, and the 30 Hz task that drives `Sim`.
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::ws::Utf8Bytes;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::MissedTickBehavior;
+
+use crate::auth::Identity;
+use crate::characters::CHARACTERS;
+use crate::combat::{self, WEAPONS};
+use crate::constants::*;
+use crate::enemies::EnemySystem;
+use crate::noise::{NoiseEvent, NoiseKind};
+use crate::protocol::*;
+use crate::sim::Sim;
+use crate::world::{WorldData, lobby_slot};
+
+pub type Outbox = mpsc::Sender<Utf8Bytes>;
+pub const OUTBOX_CAP: usize = 256;
+const RETAIN_TICKS: u64 = 10 * 60 * TICK_HZ as u64;
+const EMPTY_TICKS: u64 = 60 * TICK_HZ as u64;
+/// A full, busy room costs about 6 % of a laptop core and 2 MB (client/qa/load.mjs), so CPU, not
+/// memory, is the limit in a 1-CPU container. Override with MAX_ROOMS.
+pub const DEFAULT_MAX_ROOMS: usize = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinError {
+    NotFound,
+    Full,
+    ServerFull,
+}
+
+impl JoinError {
+    pub fn code(self) -> &'static str {
+        match self {
+            JoinError::NotFound => "room_not_found",
+            JoinError::Full => "room_full",
+            JoinError::ServerFull => "server_full",
+        }
+    }
+    pub fn message(self) -> &'static str {
+        match self {
+            JoinError::NotFound => "No room with that code.",
+            JoinError::Full => "That room already has five players.",
+            JoinError::ServerFull => "The server is full. Try again in a minute.",
+        }
+    }
+}
+
+struct Conn {
+    conn_id: u64,
+    tx: Outbox,
+}
+
+pub struct Room {
+    pub code: String,
+    pub phase: Phase,
+    pub sim: Sim,
+    pub host: u32,
+    pub enemies: EnemySystem,
+    pub dev_actions: bool,
+    /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
+    pub clock: u64,
+    conns: HashMap<u32, Conn>,
+    next_pid: u32,
+    empty_since: Option<u64>,
+}
+
+impl Room {
+    pub fn new(code: String, seed: u32, dev_actions: bool) -> Self {
+        Room {
+            code,
+            phase: Phase::Lobby,
+            sim: Sim::new(Arc::new(WorldData::generate(seed))),
+            host: 0,
+            enemies: EnemySystem::default(),
+            dev_actions,
+            clock: 0,
+            conns: HashMap::new(),
+            next_pid: 1,
+            empty_since: Some(0),
+        }
+    }
+
+    pub fn connected(&self) -> usize {
+        self.conns.len()
+    }
+
+    /// Joins, or silently rebinds a known `auth_id` to its retained PlayerState.
+    pub fn join(&mut self, id: Identity, conn_id: u64, tx: Outbox) -> Result<u32, JoinError> {
+        let pid = if let Some(p) = self.sim.players.iter_mut().find(|p| p.auth_id == id.auth_id) {
+            p.connected = true;
+            p.name = id.name;
+            // A reloaded page restarts its sequence numbers.
+            p.queue.clear();
+            p.ack = 0;
+            p.starved = 0;
+            p.pid
+        } else {
+            if self.sim.players.len() >= MAX_PLAYERS {
+                return Err(JoinError::Full);
+            }
+            let players = &self.sim.players;
+            let char_id = (0..MAX_PLAYERS as u8).find(|c| !players.iter().any(|p| p.char_id == *c)).unwrap_or(0);
+            // Centre of the campfire semicircle first, so small squads stay in frame.
+            let slot = [2, 1, 3, 0, 4].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
+            let pid = self.next_pid;
+            self.next_pid += 1;
+            self.sim.add_player(pid, id.auth_id, id.name, char_id, slot, lobby_slot(slot));
+            if self.phase == Phase::Playing {
+                let i = self.sim.players.len() - 1;
+                self.sim.respawn(i);
+            }
+            pid
+        };
+        if let Some(old) = self.conns.remove(&pid) {
+            let _ = old.tx.try_send(ServerMsg::Error { code: "replaced", message: "You joined from another tab." }.json().into());
+        }
+        let auth_id = self.sim.players[self.sim.index(pid).unwrap()].auth_id.clone();
+        let init = ServerMsg::WorldInit(WorldInit {
+            room_code: &self.code,
+            auth_id: &auth_id,
+            player_id: pid,
+            seed: self.sim.data.seed,
+            heights: &self.sim.data.heights,
+            grid_res: GRID_RES,
+            map_size: MAP_SIZE,
+            trees: &self.sim.data.trees,
+            rocks: &self.sim.data.rocks,
+            weapons: &WEAPONS,
+            characters: &CHARACTERS,
+            dev_actions: self.dev_actions,
+        });
+        let _ = tx.try_send(init.json().into());
+        self.conns.insert(pid, Conn { conn_id, tx });
+        // Late joiners need sleeping props too.
+        self.send_to(pid, &ServerMsg::Snapshot(&self.snapshot(true)));
+        self.empty_since = None;
+        self.pick_host();
+        Ok(pid)
+    }
+
+    /// Ignores sockets that were already replaced by a newer connection.
+    pub fn disconnect(&mut self, pid: u32, conn_id: u64) {
+        if self.conns.get(&pid).is_none_or(|c| c.conn_id != conn_id) {
+            return;
+        }
+        self.drop_conn(pid);
+    }
+
+    fn drop_conn(&mut self, pid: u32) {
+        self.conns.remove(&pid);
+        let now = self.clock;
+        if let Some(i) = self.sim.index(pid) {
+            let p = &mut self.sim.players[i];
+            p.connected = false;
+            p.disconnected_tick = now;
+            p.ready = false;
+            p.voice_level = 0;
+            p.queue.clear();
+        }
+        if self.conns.is_empty() {
+            self.empty_since = Some(now);
+        }
+        self.pick_host();
+    }
+
+    fn pick_host(&mut self) {
+        if !self.conns.contains_key(&self.host) {
+            self.host = self.sim.players.iter().filter(|p| p.connected).map(|p| p.pid).min().unwrap_or(0);
+        }
+    }
+
+    pub fn handle(&mut self, pid: u32, conn_id: u64, msg: ClientMsg) {
+        if self.conns.get(&pid).is_none_or(|c| c.conn_id != conn_id) {
+            return;
+        }
+        let Some(i) = self.sim.index(pid) else { return };
+        let lobby = self.phase == Phase::Lobby;
+        match msg {
+            ClientMsg::JoinRoom { .. } => {}
+            ClientMsg::LobbySelectChar { char_id } => {
+                let valid = (char_id as usize) < CHARACTERS.len();
+                if lobby && valid && !self.sim.players.iter().any(|p| p.char_id == char_id) {
+                    self.sim.players[i].char_id = char_id;
+                }
+            }
+            ClientMsg::LobbyToggleReady => {
+                if lobby {
+                    self.sim.players[i].ready ^= true;
+                }
+            }
+            ClientMsg::LobbyStartMatch => {
+                if lobby && pid == self.host {
+                    self.start_match();
+                }
+            }
+            ClientMsg::InputFrame(f) => {
+                let p = &mut self.sim.players[i];
+                let newest = p.queue.back().map_or(p.ack, |q| q.seq);
+                if !lobby && f.seq > newest {
+                    p.queue.push_back(f.sanitize());
+                }
+            }
+            ClientMsg::VoiceLevel { level } => {
+                let p = &mut self.sim.players[i];
+                p.voice_level = level;
+                if level > VOICE_NOISE_MIN && !lobby && !p.dead {
+                    let e = NoiseEvent { tick: self.sim.tick, kind: NoiseKind::Voice, source: pid, pos: p.eye().into(), radius: level as f32 / 255.0 * 30.0 };
+                    self.sim.noise.push(e);
+                }
+            }
+            ClientMsg::RtcSignal { to_id, kind, payload } => {
+                if to_id != pid && kind.len() <= 32 {
+                    self.send_to(to_id, &ServerMsg::RtcSignal { from_id: pid, kind: &kind, payload: &payload });
+                }
+            }
+            ClientMsg::DevAction { kind } => {
+                if self.dev_actions && !lobby && self.sim.players[i].alive() {
+                    self.dev_action(i, &kind);
+                }
+            }
+        }
+    }
+
+    fn dev_action(&mut self, i: usize, kind: &str) {
+        use rapier3d::prelude::Vector;
+        let p = &mut self.sim.players[i];
+        let pid = p.pid;
+        let back = combat::aim_dir(p.m.yaw, 0.0) * -5.0 + Vector::Y * 4.0;
+        match kind {
+            "ammo" => p.refill(),
+            "ragdoll" => {
+                let at = p.center();
+                self.sim.events.push(GameEvent::HitImpulse { target: pid, by: pid, weapon: 0, dmg: 0.0, p: at.into(), impulse: back.into(), ragdoll: true });
+                combat::sever_random(&mut self.sim, i, back);
+            }
+            "down" => combat::down(&mut self.sim, i, pid, back),
+            "heal" => {
+                p.hp = MAX_HP;
+                p.limb_mask = 0;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn start_match(&mut self) {
+        self.phase = Phase::Playing;
+        for i in 0..self.sim.players.len() {
+            self.sim.respawn(i);
+            self.sim.players[i].ack = 0;
+        }
+        self.broadcast(&ServerMsg::Snapshot(&self.snapshot(true)));
+    }
+
+    /// One 30 Hz step. Returns false when the room should close.
+    pub fn tick(&mut self) -> bool {
+        self.clock += 1;
+        let now = self.clock;
+        let expired: Vec<u32> =
+            self.sim.players.iter().filter(|p| !p.connected && now - p.disconnected_tick > RETAIN_TICKS).map(|p| p.pid).collect();
+        for pid in expired {
+            self.sim.remove_player(pid);
+        }
+        if self.empty_since.is_some_and(|t| now - t > EMPTY_TICKS) {
+            return false;
+        }
+        if self.conns.is_empty() {
+            return true;
+        }
+        if self.phase == Phase::Playing {
+            self.sim.step(DT);
+            self.enemies.tick(&mut self.sim, DT);
+        }
+        for e in std::mem::take(&mut self.sim.events) {
+            self.broadcast(&ServerMsg::GameEvent(&e));
+        }
+        self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
+        true
+    }
+
+    pub fn snapshot(&self, all_props: bool) -> Snapshot {
+        Snapshot {
+            tick: self.clock,
+            phase: self.phase,
+            host_id: self.host,
+            players: self.sim.players.iter().map(|p| p.snap()).collect(),
+            projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
+            props: self.sim.prop_snaps(all_props),
+        }
+    }
+
+    fn send_to(&mut self, pid: u32, msg: &ServerMsg) {
+        if self.conns.get(&pid).is_some_and(|c| c.tx.try_send(msg.json().into()).is_err()) {
+            self.drop_conn(pid);
+        }
+    }
+
+    /// Serialises once. A client whose outbox is full (about 8 s behind) is disconnected.
+    fn broadcast(&mut self, msg: &ServerMsg) {
+        let text: Utf8Bytes = msg.json().into();
+        let dead: Vec<u32> = self.conns.iter().filter(|(_, c)| c.tx.try_send(text.clone()).is_err()).map(|(p, _)| *p).collect();
+        for pid in dead {
+            self.drop_conn(pid);
+        }
+    }
+}
+
+pub enum RoomCmd {
+    Join { id: Identity, conn_id: u64, tx: Outbox, reply: oneshot::Sender<Result<u32, JoinError>> },
+    Msg { pid: u32, conn_id: u64, msg: ClientMsg },
+    Leave { pid: u32, conn_id: u64 },
+}
+
+#[derive(Clone)]
+pub struct RoomHandle {
+    pub code: String,
+    pub tx: mpsc::Sender<RoomCmd>,
+    players: Arc<AtomicUsize>,
+}
+
+pub struct RoomManager {
+    rooms: Mutex<HashMap<String, RoomHandle>>,
+    dev_actions: bool,
+    max_rooms: usize,
+}
+
+impl RoomManager {
+    pub fn new(dev_actions: bool, max_rooms: usize) -> Arc<Self> {
+        Arc::new(RoomManager { rooms: Mutex::new(HashMap::new()), dev_actions, max_rooms })
+    }
+
+    pub fn stats(&self) -> (usize, usize) {
+        let rooms = self.rooms.lock().unwrap();
+        (rooms.len(), rooms.values().map(|r| r.players.load(Ordering::Relaxed)).sum())
+    }
+
+    pub fn find(&self, code: &str) -> Option<RoomHandle> {
+        self.rooms.lock().unwrap().get(&code.trim().to_ascii_uppercase()).cloned()
+    }
+
+    pub fn create(self: &Arc<Self>) -> Result<RoomHandle, JoinError> {
+        // No I or O: they read as digits when a code is spoken or copied by hand.
+        const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+        let (tx, rx) = mpsc::channel(1024);
+        let handle = {
+            let mut rooms = self.rooms.lock().unwrap();
+            if rooms.len() >= self.max_rooms {
+                return Err(JoinError::ServerFull);
+            }
+            let code = loop {
+                let c: String = (0..5).map(|_| LETTERS[rand::random_range(0..LETTERS.len())] as char).collect();
+                if !rooms.contains_key(&c) {
+                    break c;
+                }
+            };
+            let h = RoomHandle { code: code.clone(), tx, players: Arc::new(AtomicUsize::new(0)) };
+            rooms.insert(code, h.clone());
+            h
+        };
+        tokio::spawn(run_room(self.clone(), handle.clone(), rx));
+        Ok(handle)
+    }
+}
+
+/// Removes the room from the registry even if its task panics.
+struct Registered(Arc<RoomManager>, String);
+impl Drop for Registered {
+    fn drop(&mut self) {
+        self.0.rooms.lock().unwrap().remove(&self.1);
+        tracing::info!(room = %self.1, "room closed");
+    }
+}
+
+async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Receiver<RoomCmd>) {
+    let dev = mgr.dev_actions;
+    let _registered = Registered(mgr, handle.code.clone());
+    let mut room = Room::new(handle.code.clone(), rand::random(), dev);
+    tracing::info!(room = %handle.code, seed = room.sim.data.seed, "room open");
+    let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / TICK_HZ as f64));
+    interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                if !room.tick() {
+                    break;
+                }
+            }
+            cmd = rx.recv() => match cmd {
+                Some(RoomCmd::Join { id, conn_id, tx, reply }) => { let _ = reply.send(room.join(id, conn_id, tx)); }
+                Some(RoomCmd::Msg { pid, conn_id, msg }) => room.handle(pid, conn_id, msg),
+                Some(RoomCmd::Leave { pid, conn_id }) => room.disconnect(pid, conn_id),
+                None => break,
+            }
+        }
+        handle.players.store(room.connected(), Ordering::Relaxed);
+    }
+}

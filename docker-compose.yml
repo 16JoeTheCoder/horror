@@ -1,0 +1,23 @@
+services:
+  horror:
+    build: .
+    image: horror-server:0.1
+    restart: unless-stopped
+    # Loopback only: the HTTPS reverse proxy for horror.josefyang.com forwards here (see HANDOFF.md).
+    # Set BIND=0.0.0.0 if the proxy runs on another machine.
+    ports: ["${BIND:-127.0.0.1}:2567:2567"]
+    environment:
+      RUST_LOG: info
+      # 1 enables the K / G dev keys for everyone in a room.
+      DEV_ACTIONS: ${DEV_ACTIONS:-1}
+      MAX_ROOMS: ${MAX_ROOMS:-10}
+    mem_limit: 256m
+    cpus: 1.0
+    init: true
+    healthcheck:
+      # debian-slim has no curl, so the binary probes http://localhost:2567/health itself.
+      test: ["CMD", "./horror-server", "healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

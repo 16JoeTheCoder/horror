@@ -1,0 +1,81 @@
+import type { PlayerSnap } from '../../../shared/protocol';
+import { BLEEDOUT_SEC, JAM_CLEAR_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
+import type { MicState } from '../audio/VoiceChat';
+import { cls, h, show, text } from './dom';
+
+const KEYS: [string, string][] = [
+  ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
+  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['F', 'hold to revive'], ['T', 'flashlight'], ['M', 'mute'], ['H', 'hide this list'],
+];
+const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe'];
+
+export class Hud {
+  readonly root = h('div', { class: 'hud', hidden: true });
+  readonly resume = h('button', { class: 'resume', type: 'button', hidden: true }, h('b', {}, 'Click to play'), h('span', {}, 'Esc frees the mouse'));
+  private cross = h('div', { class: 'cross' }, h('i'), h('i'), h('i'), h('i'));
+  private marker = h('div', { class: 'marker' });
+  private hp = h('b'); private hpBar = h('i');
+  private mag = h('b'); private reserve = h('span'); private wname = h('span', { class: 'wname' });
+  private slots = [1, 2, 3].map(n => h('span', { class: 'slot' }, String(n)));
+  private mic = h('i'); private micBox = h('div', { class: 'mic' }, h('span', {}, 'Mic'), h('div', { class: 'track' }, this.mic)); private micText = this.micBox.firstChild as HTMLElement;
+  private roll = h('i'); private rollBox = h('div', { class: 'roll' }, h('span', {}, 'Roll'), h('div', { class: 'track' }, this.roll));
+  private prompt = h('div', { class: 'prompt', role: 'status', hidden: true }); private promptText = h('span'); private promptBar = h('i');
+  private hurt = h('div', { class: 'hurt' });
+  private downBox = h('div', { class: 'downed', hidden: true }); private downTitle = h('b'); private downSub = h('span'); private downBar = h('i');
+  private squad = h('div', { class: 'squad' });
+  private squadRows = new Map<number, { el: HTMLElement; name: HTMLElement; bar: HTMLElement; st: HTMLElement }>();
+  private feed = h('div', { class: 'feed', role: 'log' });
+  private help = h('dl', { class: 'help' }, ...KEYS.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+  private hurtV = 0; private markV = 0;
+
+  constructor(dev: boolean) {
+    if (dev) this.help.append(h('dt', {}, 'K / G'), h('dd', {}, 'dev: ammo / ragdoll'));
+    this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
+    this.downBox.append(this.downTitle, this.downSub, h('div', { class: 'track' }, this.downBar));
+    this.root.append(this.hurt, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
+      h('div', { class: 'vitals' }, h('div', { class: 'hp' }, this.hp, h('div', { class: 'track' }, this.hpBar)), this.rollBox, this.micBox),
+      h('div', { class: 'arms' }, h('div', { class: 'ammo' }, this.mag, this.reserve), this.wname, h('div', { class: 'slots' }, ...this.slots)), this.resume);
+  }
+  /** Shown for the first 25 s of a match, then on demand. */
+  private helpTimer = setTimeout(() => { this.help.hidden = true; }, 25000);
+  toggleHelp() { clearTimeout(this.helpTimer); this.help.hidden = !this.help.hidden; }
+  hit() { this.markV = 1; }
+  damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); }
+  say(msg: string) { const e = h('div', {}, msg); this.feed.append(e); while (this.feed.childElementCount > 5) this.feed.firstChild!.remove(); setTimeout(() => e.remove(), 6000); }
+
+  update(dt: number, me: PlayerSnap, others: PlayerSnap[], v: { ads: number; spread: number; mic: MicState; level: number; canRevive: PlayerSnap | null; mag: number; rollCd: number; rollMult: number }) {
+    const alive = !me.downed && !me.dead;
+    text(this.hp, String(Math.ceil(me.hp))); this.hpBar.style.setProperty('--p', String(me.hp / MAX_HP)); cls(this.root, 'low', alive && me.hp <= 30);
+    const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.mag, 'empty', !melee && v.mag <= 5); text(this.wname, NAMES[me.weapon - 1]);
+    this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1));
+    this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult))));
+    this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');
+    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive ? 1 - v.ads * 0.92 : 0);
+    this.markV = Math.max(0, this.markV - dt * 5); this.marker.style.opacity = String(this.markV);
+    this.hurtV = Math.max(0, this.hurtV - dt * 1.6); this.hurt.style.opacity = String(Math.max(this.hurtV, alive ? (me.hp <= 30 ? 0.35 : 0) : 0.6));
+
+    let msg = '', p = -1;
+    if (alive) {
+      if (me.jammed) { msg = me.clear_t > 0 ? 'Clearing the jam' : 'Jammed. Hold R'; p = me.clear_t / JAM_CLEAR_SEC; }
+      else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
+      else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold F to revive ${v.canRevive.name}`; p = v.canRevive.revive; }
+      else if (!melee && v.mag === 0 && me.ammo[1] === 0) msg = 'Out of ammo';
+      else if (!melee && v.mag === 0) msg = 'Press R to reload';
+    }
+    show(this.prompt, !!msg); if (msg) { text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
+    show(this.downBox, !alive);
+    if (!alive) {
+      text(this.downTitle, me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
+      text(this.downSub, me.dead ? 'Back at the campfire in a moment' : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. Yell for help`);
+      this.downBar.style.setProperty('--p', String(me.dead ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / BLEEDOUT_SEC)));
+    }
+
+    const seen = new Set<number>();
+    for (const o of others) {
+      seen.add(o.id); let r = this.squadRows.get(o.id);
+      if (!r) { const name = h('b'), st = h('span'), bar = h('i'); r = { el: h('div', {}, name, st, h('div', { class: 'track' }, bar)), name, bar, st }; this.squadRows.set(o.id, r); this.squad.append(r.el); }
+      text(r.name, o.name); text(r.st, !o.connected ? 'reconnecting' : o.dead ? 'dead' : o.downed ? 'down' : ''); r.bar.style.setProperty('--p', String(o.hp / MAX_HP)); cls(r.el, 'talking', o.voice > 12); cls(r.el, 'bad', o.downed || o.dead); cls(r.el, 'gone', !o.connected);
+    }
+    for (const [id, r] of this.squadRows) if (!seen.has(id)) { r.el.remove(); this.squadRows.delete(id); }
+  }
+}
