@@ -29,7 +29,7 @@ export class Hud {
   private hurtV = 0; private markV = 0;
 
   constructor(dev: boolean) {
-    if (dev) this.help.append(h('dt', {}, 'K / G'), h('dd', {}, 'dev: ammo / ragdoll'));
+    if (dev) this.help.append(h('dt', {}, 'K / J'), h('dd', {}, 'dev: ammo / ragdoll'));
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
     this.downBox.append(this.downTitle, this.downSub, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,

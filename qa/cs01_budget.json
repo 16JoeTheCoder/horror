@@ -1,0 +1,14 @@
+{
+  "tag": "cs01",
+  "rooms": 4,
+  "players": 20,
+  "seconds": 20,
+  "rss_mb": 12.6,
+  "tick_p50_ms": 0.75,
+  "tick_p99_ms": 1.5,
+  "tick_max_ms": 5.881,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 126,
+  "max_snapshot_kb": 6,
+  "bad_frames": 0
+}

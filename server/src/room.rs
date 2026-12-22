@@ -60,6 +60,11 @@ pub struct Room {
     pub phase: Phase,
     pub sim: Sim,
     pub host: u32,
+    pub mode: Mode,
+    /// Active `MOD` bits.
+    pub modifiers: u8,
+    /// Modifier bits the host may switch on; filled from the profile store in CS12.
+    pub unlocked: u8,
     pub enemies: EnemySystem,
     pub dev_actions: bool,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
@@ -76,6 +81,9 @@ impl Room {
             phase: Phase::Lobby,
             sim: Sim::new(Arc::new(WorldData::generate(seed))),
             host: 0,
+            mode: Mode::Story1,
+            modifiers: 0,
+            unlocked: 0,
             enemies: EnemySystem::default(),
             dev_actions,
             clock: 0,
@@ -125,11 +133,18 @@ impl Room {
             auth_id: &auth_id,
             player_id: pid,
             seed: self.sim.data.seed,
+            map_id: MapId::Camp,
+            mode: self.mode,
             heights: &self.sim.data.heights,
             grid_res: GRID_RES,
             map_size: MAP_SIZE,
             trees: &self.sim.data.trees,
             rocks: &self.sim.data.rocks,
+            solids: &[],
+            landmarks: &[],
+            breakables: &[],
+            interacts: &[],
+            indoors: &[],
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -160,6 +175,7 @@ impl Room {
             p.disconnected_tick = now;
             p.ready = false;
             p.voice_level = 0;
+            p.mic = false;
             p.queue.clear();
         }
         if self.conns.is_empty() {
@@ -198,6 +214,19 @@ impl Room {
                     self.start_match();
                 }
             }
+            ClientMsg::LobbySetMode { mode } => {
+                if lobby && pid == self.host {
+                    self.mode = mode;
+                }
+            }
+            ClientMsg::LobbySetModifiers { mask } => {
+                if lobby && pid == self.host {
+                    self.modifiers = mask & self.unlocked;
+                }
+            }
+            ClientMsg::MicState { on } => self.sim.players[i].mic = on,
+            // Contract reserved in CS01; building lands in CS06, clip telemetry in CS12.
+            ClientMsg::Build { .. } | ClientMsg::Demolish { .. } | ClientMsg::ClipCaptured { .. } => {}
             ClientMsg::InputFrame(f) => {
                 let p = &mut self.sim.players[i];
                 let newest = p.queue.back().map_or(p.ack, |q| q.seq);
@@ -287,9 +316,19 @@ impl Room {
             tick: self.clock,
             phase: self.phase,
             host_id: self.host,
+            mode: self.mode,
+            modifiers: self.modifiers,
             players: self.sim.players.iter().map(|p| p.snap()).collect(),
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
+            enemies: vec![],
+            vehicles: vec![],
+            env: EnvSnap::default(),
+            match_: MatchSnap::default(),
+            structures: all_props.then(Vec::new),
+            breakables: all_props.then(Vec::new),
+            pickups: all_props.then(Vec::new),
+            used: all_props.then(Vec::new),
         }
     }
 
@@ -385,7 +424,13 @@ async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Recei
     loop {
         tokio::select! {
             _ = interval.tick() => {
-                if !room.tick() {
+                let t = std::time::Instant::now();
+                let open = room.tick();
+                // Idle lobbies would flatter the percentiles.
+                if room.phase == Phase::Playing && room.connected() > 0 {
+                    crate::metrics::TICKS.record(t.elapsed());
+                }
+                if !open {
                     break;
                 }
             }

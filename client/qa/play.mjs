@@ -57,7 +57,7 @@ for (let i = 0; i < 12; i++) { await look(b, i * 0.9); const c = ['KeyW', 'KeyA'
 const st = await b.evaluate(() => ({ ...window.__game.fps.pred.stats })); check('prediction matches the server', st.snaps === 0 && st.worst < 0.25 && st.corrections < st.snapshots * 0.15, `${st.corrections} corrections in ${st.snapshots} snapshots, worst ${r(st.worst)} m, ${st.snaps} snaps`);
 
 // Ragdoll sanity: finite, speed-limited, above ground, and it ends.
-await k.press('KeyG'); await sleep(300);
+await k.press('KeyJ'); await sleep(300);
 let maxV = 0, maxW = 0, low = 9, spread = 0, n = 0; for (let i = 0; i < 20; i++) { const v = await a.evaluate(() => { const g = window.__game, d = [...g.active.values()][0]?.d; if (!d || !d.limbs.length) return null; const h = d.limbs[0].body.translation(); return d.limbs.map(l => { const t = l.body.translation(), v = l.body.linvel(), w = l.body.angvel(); return [Math.hypot(v.x, v.y, v.z), Math.hypot(w.x, w.y, w.z), t.y, Math.hypot(t.x - h.x, t.y - h.y, t.z - h.z)]; }); }); if (v) { n++; for (const l of v) { maxV = Math.max(maxV, l[0]); maxW = Math.max(maxW, l[1]); low = Math.min(low, l[2]); spread = Math.max(spread, l[3]); } } await sleep(80); }
 check('ragdoll stays together and speed-limited', n > 5 && maxV <= 14.1 && maxW <= 12.1 && low > -0.3 && spread < 1.5, `v ${r(maxV)} w ${r(maxW)} low ${r(low)} reach ${r(spread)}`);
 await sleep(1500); check('avatar returns after the ragdoll', await a.evaluate(i => window.__game.avatars.get(i).root.visible, id)); await b.evaluate(() => window.__game.net.send({ type: 'DevAction', kind: 'heal' })); await sleep(300);

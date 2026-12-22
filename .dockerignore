@@ -3,5 +3,9 @@
 **/dist
 **/target
 client/qa
+qa
+checkstones
+scripts
+.claude
 tools
 *.md

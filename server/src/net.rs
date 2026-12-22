@@ -15,6 +15,7 @@ use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::auth::{AuthAdapter, AuthError};
+use crate::metrics;
 use crate::protocol::{ClientMsg, ServerMsg};
 use crate::room::{JoinError, OUTBOX_CAP, Outbox, RoomCmd, RoomHandle, RoomManager};
 
@@ -45,7 +46,12 @@ pub fn router(app: App, static_dir: PathBuf) -> Router {
 
 async fn health(State(app): State<App>) -> impl IntoResponse {
     let (rooms, players) = app.rooms.stats();
-    Json(serde_json::json!({ "status": "ok", "rooms": rooms, "players": players }))
+    let t = &metrics::TICKS;
+    Json(serde_json::json!({
+        "status": "ok", "rooms": rooms, "players": players,
+        "rss_mb": metrics::rss_mb(), "ticks": t.count(),
+        "tick_p50_ms": t.quantile_ms(0.5), "tick_p99_ms": t.quantile_ms(0.99), "tick_max_ms": t.max_ms(),
+    }))
 }
 
 async fn ws(State(app): State<App>, up: WebSocketUpgrade) -> impl IntoResponse {

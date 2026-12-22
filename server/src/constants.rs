@@ -1,4 +1,4 @@
-//! Single source of truth for gameplay constants. `shared/protocol.ts` mirrors every value;
+//! Single source of truth for gameplay constants. `shared/constants.ts` mirrors every value;
 //! `tests/constants_sync.rs` parses that file and fails when the two drift apart.
 
 macro_rules! constants {
@@ -53,6 +53,35 @@ constants! {
     CLIFF_RADIUS: f32 = 46.0;
     FIRE_RADIUS: f32 = 0.7;
     PROP_COUNT: usize = 10;
+    // bodycam / fear (CS02)
+    LENS_CRACK_DMG: f32 = 14.0;
+    LENS_HEAL_PER_SEC: f32 = 0.02;
+    FEAR_RISE_PER_SEC: f32 = 0.9;
+    FEAR_FALL_PER_SEC: f32 = 0.12;
+    FEAR_CLIP_THRESHOLD: f32 = 0.85;
+    MAG_CHECK_SEC: f32 = 1.2;
+    // enemies (CS03)
+    MAX_ENEMIES: usize = 35;
+    MIMIC_VOICE_RANGE: f32 = 26.0;
+    // storm (CS04)
+    THUNDER_MASK_SEC: f32 = 3.5;
+    THUNDER_SPEED: f32 = 120.0;
+    // carry (CS05)
+    CARRY_RANGE: f32 = 2.2;
+    CARRY_SPEED_MULT: f32 = 0.75;
+    INTERACT_RANGE: f32 = 2.6;
+    // building (CS06)
+    BUILD_RANGE: f32 = 5.0;
+    BUILD_GRID: f32 = 0.5;
+    MAX_STRUCTURES: usize = 80;
+    // vehicle (CS07)
+    CART_SEATS: usize = 5;
+    CART_MAX_SPEED: f32 = 11.0;
+    CART_EJECT_DV: f32 = 6.5;
+    HORN_NOISE: f32 = 60.0;
+    // voice (CS10)
+    RADIO_NEAR: f32 = 18.0;
+    RADIO_FAR: f32 = 45.0;
 }
 
 pub const DT: f32 = 1.0 / TICK_HZ as f32;

@@ -18,7 +18,7 @@ async fn main() {
     if !dir.join("index.html").exists() {
         tracing::warn!(dir = %dir.display(), "no index.html; build the client or set STATIC_DIR");
     }
-    // K / G dev keys. Set DEV_ACTIONS=0 for a public playtest.
+    // K / J dev keys. Set DEV_ACTIONS=0 for a public playtest.
     let dev = std::env::var("DEV_ACTIONS").map_or(true, |v| v != "0");
     let max_rooms = std::env::var("MAX_ROOMS").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_MAX_ROOMS);
     let app = App { rooms: RoomManager::new(dev, max_rooms), auth: Arc::new(DevAuth) };

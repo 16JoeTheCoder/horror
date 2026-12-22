@@ -99,7 +99,10 @@ async fn two_clients_lobby_match_move_crouch_roll_reconnect() {
     let w2 = b.join(Some(&code.to_lowercase()), "auth-bob-1").await;
     assert_eq!((w2["room_code"].as_str().unwrap(), &w2["seed"], &w2["heights"]), (code.as_str(), &w["seed"], &w["heights"]));
     tokio::time::sleep(Duration::from_millis(80)).await;
-    assert_eq!(health(&addr).await, json!({ "status": "ok", "rooms": 1, "players": 2 }));
+    let h = health(&addr).await;
+    assert_eq!((&h["status"], &h["rooms"], &h["players"]), (&json!("ok"), &json!(1), &json!(2)));
+    // Budget metrics: memory is live, and an idle lobby is not counted as simulation time.
+    assert!(h["ticks"] == 0 && h["tick_p99_ms"] == 0.0 && (cfg!(not(target_os = "linux")) || h["rss_mb"].as_f64().unwrap() > 1.0), "{h}");
 
     // Lobby: unique characters, ready, no auth ids on the wire.
     b.send(json!({ "type": "LobbySelectChar", "char_id": 0 })).await;
