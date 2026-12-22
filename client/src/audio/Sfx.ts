@@ -33,7 +33,7 @@ export class Sfx {
     o.connect(g).connect(dst); o.start(t); o.stop(t + dur + 0.02);
   }
 
-  play(kind: 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt', at: THREE.Vector3 | null = null) {
+  play(kind: 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass', at: THREE.Vector3 | null = null) {
     if (!this.running) return;
     switch (kind) {
       case 'rifle': { const o = this.out(at, 0.5, 14); this.burst(o, 'lowpass', 5200, 260, 0.24, 1); this.tone(o, 'square', 170, 42, 0.12, 0.5); this.burst(o, 'bandpass', 900, 300, 0.7, 0.13, 0.6, 0.06); break; }
@@ -49,8 +49,45 @@ export class Sfx {
       case 'chop': { const o = this.out(at, 0.55, 7); this.burst(o, 'lowpass', 900, 120, 0.16, 1); this.tone(o, 'sawtooth', 120, 40, 0.1, 0.4); this.burst(o, 'bandpass', 2600, 500, 0.12, 0.5, 2, 0.03); break; }
       case 'down': { const o = this.out(at, 0.4, 9); this.tone(o, 'triangle', 420, 95, 0.55, 0.7); this.burst(o, 'lowpass', 400, 80, 0.25, 0.8, 1, 0.3); break; }
       case 'revive': { const o = this.out(at, 0.3, 9); [392, 494, 587].forEach((f, i) => this.tone(o, 'triangle', f, f, 0.22, 0.6, i * 0.09)); break; }
+      case 'glass': {
+        const o = this.out(at, 0.42); this.burst(o, 'highpass', 5200, 3400, 0.045, 1); this.burst(o, 'bandpass', 3100, 1900, 0.16, 0.5, 2.2, 0.012);
+        for (let i = 0; i < 7; i++) { const f = 2300 + Math.random() * 4200; this.tone(o, 'sine', f, f * 0.985, 0.07 + Math.random() * 0.2, 0.16, 0.015 + i * 0.028 + Math.random() * 0.03); } break;
+      }
       case 'dirt': this.burst(this.out(at, 0.16, 5), 'bandpass', 900, 260, 0.08, 1, 0.9); break;
     }
+  }
+
+  // Fear: two looping voices built once. A beat or a breath only schedules ramps on them.
+  private body: { out: GainNode; beat: GainNode; osc: OscillatorNode; breath: GainNode; band: BiquadFilterNode } | null = null;
+  private beatT = 0; private breathT = 0; private inhale = false; private fearOut = 0;
+  /** Heartbeat and breath in the player's own chest. level 0..1; silent at 0. Call every frame. */
+  fear(level: number, dt: number) {
+    if (!this.running) return;
+    const x = level > 0.04 ? Math.min(1, (level - 0.04) / 0.96) : 0; if (!this.body) { if (!x) return; this.body = this.makeBody(); }
+    const b = this.body, t = this.ctx.currentTime;
+    if (Math.abs(x - this.fearOut) > 0.02 || (x === 0) !== (this.fearOut === 0)) { this.fearOut = x; const g = b.out.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(x === 0 ? 0 : 0.08 + 0.5 * x, t + 0.25); }
+    if (!x) { this.beatT = this.breathT = 0; return; }
+    if ((this.beatT -= dt) <= 0) {
+      this.beatT = 60 / (58 + 88 * x); const gap = Math.min(0.24, this.beatT * 0.32);
+      this.thump(t, 0.95); this.thump(t + gap, 0.6);
+    }
+    if ((this.breathT -= dt) <= 0) {
+      this.inhale = !this.inhale; const half = (this.inhale ? 0.85 : 1.15) * (1.75 - 1.15 * x); this.breathT = half;
+      const v = Math.max(0, x - 0.12) * (this.inhale ? 0.20 : 0.27), g = b.breath.gain, f = b.band.frequency;
+      g.setTargetAtTime(v, t, half * 0.16); g.setTargetAtTime(0, t + half * 0.5, half * 0.13);
+      f.setTargetAtTime(this.inhale ? 1500 + 500 * x : 620, t, half * 0.3);
+    }
+  }
+  private thump(t: number, v: number) {
+    const b = this.body!; b.osc.frequency.setValueAtTime(92, t); b.osc.frequency.exponentialRampToValueAtTime(44, t + 0.09);
+    b.beat.gain.setTargetAtTime(v, t, 0.006); b.beat.gain.setTargetAtTime(0, t + 0.045, 0.035);
+  }
+  private makeBody() {
+    const c = this.ctx, out = c.createGain(), beat = c.createGain(), osc = c.createOscillator(), low = c.createBiquadFilter(), breath = c.createGain(), band = c.createBiquadFilter(), air = c.createBufferSource();
+    out.gain.value = beat.gain.value = breath.gain.value = 0; osc.type = 'triangle'; osc.frequency.value = 50; low.type = 'lowpass'; low.frequency.value = 210;
+    air.buffer = this.noise; air.loop = true; band.type = 'bandpass'; band.frequency.value = 900; band.Q.value = 0.9;
+    osc.connect(beat).connect(low).connect(out); air.connect(band).connect(breath).connect(out); out.connect(this.listener.getInput()); osc.start(); air.start();
+    return { out, beat, osc, breath, band };
   }
 
   /** Wind bed plus fire crackle at the camp. */

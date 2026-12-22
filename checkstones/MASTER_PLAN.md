@@ -9,7 +9,9 @@ Ideas 1 to 5 there are **approved** and built into CS03, CS04 and CS10 below.
 ### Works today, proven by the gate
 Rooms, lobby, reconnect into the same slot, host-only mode choice. Predicted movement (worst error 0.02 m, no snaps), crouch, side roll, RMB aim. Rifle with jams, pistol, pipe. Friendly fire, limb loss, downed, revive, bleedout, respawn. Client ragdolls inside their speed limits. WebRTC voice mesh with reconnect. Loudness reaches the server. Typed design file, drift-tested protocol, tick and memory metrics, a Docker image that runs under the 256 MB cap.
 
-**Does not exist yet:** any monster, a win, loss or return to the lobby, a second map, interactables, building, vehicles, storms, fear, saving, textures. Their wire fields exist and carry neutral values.
+Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, spectating.
+
+**Does not exist yet:** any monster, a win or loss rule, a second map, interactables, building, vehicles, storms, saving. Their wire fields exist and carry neutral values.
 
 ### Measured baselines
 | What | Now | Consequence |

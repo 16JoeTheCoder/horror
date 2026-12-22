@@ -1,0 +1,14 @@
+{
+  "tag": "cs02",
+  "rooms": 4,
+  "players": 20,
+  "seconds": 20.1,
+  "rss_mb": 13.4,
+  "tick_p50_ms": 1.875,
+  "tick_p99_ms": 7.375,
+  "tick_max_ms": 8.464,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 125,
+  "max_snapshot_kb": 6.1,
+  "bad_frames": 0
+}

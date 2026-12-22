@@ -370,7 +370,8 @@ impl Room {
             enemies: vec![],
             vehicles: vec![],
             env: EnvSnap::default(),
-            match_: MatchSnap::default(),
+            // Stage, objective and timers join in CS06 and CS08.
+            match_: MatchSnap { elapsed: if self.phase == Phase::Playing { self.sim.tick as f32 * DT } else { 0.0 }, ..Default::default() },
             structures: all_props.then(Vec::new),
             breakables: all_props.then(Vec::new),
             pickups: all_props.then(Vec::new),

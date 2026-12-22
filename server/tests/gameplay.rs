@@ -718,6 +718,8 @@ fn a_match_ends_in_the_lobby_and_the_room_can_play_again() {
     hurt(&mut room, 0, 60.0);
     combat::down(&mut room.sim, 1, 0, Vector::ZERO);
     run(&mut room, &mut c, 30, |_| InputFrame { fire: true, ..Default::default() });
+    let elapsed = room.snapshot(false).match_.elapsed;
+    assert!((elapsed - 35.0 * DT).abs() < 1e-3, "clock says {elapsed}");
     c[0].msgs();
     room.end_match(true);
     assert_eq!(room.phase, Phase::Lobby);

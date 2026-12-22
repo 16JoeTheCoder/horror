@@ -8,6 +8,8 @@ export class Input {
   punchY = 0; punchX = 0;
   enabled = false;
   onKey?: (code: string) => void;
+  /** Mouse button pressed while the game has the mouse: 0 left, 2 right. */
+  onButton?: (button: number) => void;
   private down = new Set<string>();
   private pulse = new Set<string>();
   private lastTap: Record<string, number> = {};
@@ -38,6 +40,7 @@ export class Input {
       if (!this.enabled || !this.locked) return;
       if (e.button === 0) this.fire = this.firePulse = true;
       if (e.button === 2) this.ads = true;
+      this.onButton?.(e.button);
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false; });
     addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
