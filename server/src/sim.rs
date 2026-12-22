@@ -109,6 +109,9 @@ pub struct PlayerState {
     pub lens: f32,
     /// Seconds a recent hit keeps scaring.
     pub hurt_t: f32,
+    /// What the silence adds to fear, and the fear a silence pocket holds it at. Written by `dread.rs`.
+    pub dread: f32,
+    pub hush: f32,
     /// Seconds left of a mag-check. It started with a key press and blocks the trigger.
     pub mag_t: f32,
     /// Dead Air: monster id this dead player speaks through, 0 = none. Set by `enemies.rs`.
@@ -319,6 +322,8 @@ impl Sim {
             fear: 0.0,
             lens: 0.0,
             hurt_t: 0.0,
+            dread: 0.0,
+            hush: 0.0,
             mag_t: 0.0,
             haunts: 0,
             carried_by: 0,

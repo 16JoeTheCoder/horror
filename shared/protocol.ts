@@ -50,7 +50,8 @@ export interface InputFrame {
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
-  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall';
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall'
+  | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps';
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -108,6 +109,8 @@ export interface WorldInit {
   grid_res: number; map_size: number;
   trees: TreeInit[]; rocks: RockInit[]; solids: SolidInit[]; landmarks: LandmarkInit[];
   breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
+  /** Branches a monster can wait on. */
+  perches: Vec3[];
   weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
@@ -156,7 +159,8 @@ export interface EnemySnap {
   /** Player id it hunts, 0 = none. */
   target: number;
   /** Boss phase 1..3. A mimic with phase 1 is The Extra: draw it as the player in `target`, without label or torch.
-   *  0 for everything else, and for a mimic that has been unmasked. */
+   *  0 for everything else, and for a mimic that has been unmasked.
+   *  2 / 3 = half behind a trunk, leaning out to its left / right. 4 = on a perch, 5 = falling from it. */
   phase: number;
 }
 /** p = bottom centre. hp 0..1. */
@@ -225,6 +229,12 @@ export type GameEvent =
   /** Wrong Camera: `target` sees through the monster `source` for at most 2 s. Input keeps working. */
   | { kind: 'feed_cut'; target: number; source: number; seconds: number }
   | { kind: 'lens_crack'; target: number; amount: number }
+  /** One small scare for one player. side: -1 left, 1 right. The client decides how it sounds. */
+  | { kind: 'scare'; target: number; what: 'twig' | 'breath' | 'knock' | 'whisper' | 'steps'; side: number }
+  /** Wind, rain and crickets fall silent for this player. A `scare` ends it; 0 seconds = something real did. */
+  | { kind: 'silence'; target: number; seconds: number }
+  /** Bark falls from p; the monster `id` follows about a second later. */
+  | { kind: 'perch_drop'; id: number; p: Vec3 }
   | { kind: 'enemy_hit'; id: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; weak: boolean }
   | { kind: 'enemy_sever'; id: number; limb: string; impulse: Vec3 }
   | { kind: 'enemy_died'; id: number; enemy: EnemyKind; by: number; p: Vec3; impulse: Vec3 }

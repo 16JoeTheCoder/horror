@@ -171,6 +171,7 @@ impl Room {
             breakables: &self.sim.data.breakables,
             interacts: &self.sim.data.interacts,
             indoors: &self.sim.data.indoors,
+            perches: &self.sim.data.perches,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -316,6 +317,11 @@ impl Room {
         (self.sim.players[i].m.pos, self.sim.players[i].scrap) = (pos, scrap);
     }
 
+    fn scare(&mut self, target: u32, what: &'static str) {
+        let side = if self.sim.tick.is_multiple_of(2) { 1 } else { -1 };
+        self.sim.events.push(GameEvent::Scare { target, what, side });
+    }
+
     fn dev_action(&mut self, i: usize, kind: &str) {
         use rapier3d::prelude::Vector;
         let p = &mut self.sim.players[i];
@@ -376,6 +382,19 @@ impl Room {
                 }
             }
             "extra" => drop(self.enemies.spawn_extra(&self.sim, pid)),
+            "hush" => self.director.dread.force(&mut self.sim, pid, 6.0),
+            "perch" => drop(self.enemies.perch_near(&self.sim, EnemyKind::Lurker, self.sim.players[i].m.pos)),
+            "peek" => {
+                let at = self.sim.players[i].m.pos + combat::aim_dir(self.sim.players[i].m.yaw, 0.0) * 14.0;
+                if let Some(id) = self.enemies.spawn(&self.sim, EnemyKind::Lurker, at) {
+                    self.enemies.scent(&self.sim, id, pid);
+                }
+            }
+            "scare_twig" => self.scare(pid, "twig"),
+            "scare_breath" => self.scare(pid, "breath"),
+            "scare_knock" => self.scare(pid, "knock"),
+            "scare_whisper" => self.scare(pid, "whisper"),
+            "scare_steps" => self.scare(pid, "steps"),
             "feed_cut" => {
                 self.enemies.rest_camera(pid);
                 self.enemies.force_cut(&mut self.sim, i);
@@ -521,7 +540,7 @@ impl Room {
             self.enemies.tick(&mut self.sim, DT);
             build::step(&mut self.sim, DT);
             if self.mode == Mode::Survival {
-                self.director.score(&mut self.sim, self.survival.mood(), DT);
+                self.director.score(&mut self.sim, &self.enemies, self.survival.mood(), self.survival.dark, DT);
                 match self.survival.tick(&mut self.sim, &mut self.enemies, DT) {
                     Some(Turn::Dawn) => self.dawn(),
                     Some(Turn::Won) => {

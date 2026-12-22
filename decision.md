@@ -105,3 +105,12 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **The rule for monsters inside players is now 3 cm in 16 worlds, except for 0.1 s after a throw nearby.** It was 12 cm in one world, which passed by luck. A thrown body can land anywhere, so that moment is judged by how long it lasts.
 - **Five big wrecks and piles became solid.** They were drawn at the edge of the camp but could be walked through.
 - **Browser checks refuse an old build.** I once measured the previous version and nearly drew the wrong conclusion.
+
+## CS06 part 2: Scarify I
+- **Silence itself raises fear.** Fear came only from monsters and wounds, so a lone player in the quiet could never have passed the 0.45 the owner asked for.
+- **The campfire switches dread off.** There has to be one place to breathe, and a reason to go back to it.
+- **A pocket that something real interrupts ends without a scare.** The monster is the scare.
+- **Phantom steps answer 3 stops in 10.** Answering every one made them two thirds of all scares.
+- **A drop is aimed when the bark falls, not when it lands.** The tell is only worth something if moving helps.
+- **Looking at a peeking stalker still protects you.** It runs when you look away, not while you stare, so the Lurker's old rule holds.
+- **Something on a branch does not raise fear.** The heartbeat would give it away.
