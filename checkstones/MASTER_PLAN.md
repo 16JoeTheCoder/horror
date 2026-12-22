@@ -65,6 +65,22 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 
 ---
 
+## 2b. Scarify amendment (owner, 2026-12-22)
+Full text: `SCARIFY_AMENDMENT.md`. The owner moved all of it to CS06 and later; CS05 stays as it was. Amendment 2 (CS07 to CS11) is folded in once CS06 is committed.
+
+**Guardrails for every Scarify item.** 90% of it runs on the client and starts from a tiny server cue. p99 under 8.0 ms, under 256 MB, under 120 draw calls, 60 FPS at 720p with `REQUIRE_GPU=1`, no console errors. These limits replace looser ones below. No 2D jumpscare pictures. Lights and shaders exist from load.
+**Photosensitivity.** The torch strobe (3 to 6 Hz), the grab strobe and lens static obey the Reduced flashes setting: one slow dim instead.
+**Not built:** the 180 ms peripheral shadow darts and the random 10 to 15% panic fails. Amendment 2 replaces both with physical events, so building them first would be thrown away.
+
+| Item | Checkstone |
+|---|---|
+| Darkness, torch, chest-cam grade, diegetic HUD, arcs on the pipe, left arm pose | CS06 part 2 |
+| Scare tokens, silence pockets, whispers, phantom steps, Dead Air behind the neck | CS06 part 2 |
+| Stalkers peek and freeze, The Extra's locked head, canopy perches in camp and Camp Endless | CS06 part 2 |
+| Tree-line Yoink, base death-grab, Shrieker and Lurker signatures | CS07 |
+| Mimic, Extra and boss signatures, Pinefall perches, window and door peeks | CS08 |
+| Ceiling perches in Site-09 | CS09 |
+
 ## 3. Checkstones
 
 ### CS02 Bodycam, materials, ragdolls, match loop
@@ -159,7 +175,7 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 - A test map with its own size, solids and spawn loads after `camp` in the same room; a player cannot walk through a solid.
 - Two players grabbing one pickup in the same tick: exactly one gets it.
 
-### CS06 Building, Camp Endless, playtest gate 1, first deploy
+### CS06 part 1: Building, Camp Endless, playtest gate 1, first deploy
 | Owner | Scope and files |
 |---|---|
 | MAIN | `build.rs`, `survival.rs`, `maps/endless.rs` (new), `nav.rs` (structures cost instead of block) |
@@ -175,12 +191,40 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 **Accept**
 - Scripted bots build, survive night 1 and reach day 2 with no human help, for squads of 2 and of 5.
 - A fully walled camp is breached, never ignored: some structure loses health within 60 s of nightfall.
-- 80 structures and 35 monsters: p99 under 10 ms, client budget holds.
+- 80 structures and 35 monsters: p99 under 8 ms, client budget holds.
 - A simulated run to night 12 lasts 45 to 65 minutes.
 - **Deploy a staging build** and make a real voice call between two homes. If either pairing fails, add TURN before CS08 (seam 13). This needs people.
 - Zero open P0 or P1 tickets.
 
-### CS07 Camp Mule
+### CS06 part 2: Scarify I, darkness and quiet dread
+| Owner | Scope and files |
+|---|---|
+| MAIN | `dread.rs` (new, owned by the director): scare tokens, silence pockets, cues. `extra.rs`, `enemies.rs`: peeking stalkers, perches. `maps/*`: `perches`. App wiring |
+| Worker A | `world/{Forest,Sky,Storm}.ts`: darkness, fog, torch hotspot. `world/Perches.ts` (new): bark dust. `entities/{Monsters,MonsterAnim,Disguise}.ts`: peek and perch poses, locked head |
+| Worker B | `fps/{BodycamPass,Viewmodel}.ts`: grade, grain, bloom, left elbow. `fx/PipeArcs.ts`, `audio/Dread.ts` (new). `ui/{Hud,styles}`: keys behind H, quiet metadata |
+
+**Freeze**
+- Cues are events: `scare { target, what: 'twig' | 'breath' | 'knock' | 'whisper' | 'steps', side }`, `silence { target, seconds }`, `perch_drop { id, p }`. The server decides when and for whom; the client decides how it sounds.
+- A micro-scare needs 18 s of quiet and fear above 0.45, then locks that player for 90 to 150 s. A silence pocket lasts 15 to 25 s and ends in exactly one cue.
+- `WorldInit.perches: Vec3[]` is static. The server flips Perched to Dropping; there is no 3D pathfinding.
+- A whisper sits 0.4 m behind one ear and stops at once when the player turns more than 90 degrees towards it. Borrowed voice stays in memory and respects the clip audio switch.
+- The Extra looks at the nearest player whatever way it walks.
+- Darkness never hides what the torch points at: faces, weapons and monsters read inside the beam.
+
+**Accept**
+- 200 simulated hours: no scare inside its cooldown, none below fear 0.45, every pocket ends in one cue, and a dropper always gives its tell first.
+- Before and after pictures from the same spots: mean brightness of the outer woods down by at least 60%, a monster at 12 m in the beam at least as bright as before.
+- The keys are off by default and H shows them. Health and ammo cover under 2% of the picture. No DOM border on the rod warning.
+- Lightning gives a 120 ms backlit silhouette. Reduced flashes removes strobe, silhouette and static.
+- An offline render of a whisper measures at least 6 dB between the ears and ends within 30 ms of the turn.
+- 60 FPS, under 120 draw calls and p99 under 8.0 ms with storm, horde and 80 structures.
+
+### CS07 Camp Mule, Yoink and the death-grab
+**Scarify, added to the cart below.** MAIN: `grab.rs` (new) on `carry.rs`. Worker A: `entities/Grab.ts` (new), grab sockets and poses. Worker B: `fps/GrabView.ts` (new), grab audio, doppler on the voice.
+- **Yoink:** a Stalker or Brute takes an isolated player and runs backward into the woods at 12 to 14 m/s while their voice fades. Teammates have 6 s to shoot it and force the drop. It never ends inside a solid or beyond the cliff.
+- **Death-grab:** a lethal hit locks the bodycam to the monster's socket, then ragdoll, corpse camera, Dead Air. Shrieker: the head is spun into the jaw. Lurker: a pale hand over the lens, opening on the jaw.
+- **Accept:** the victim always ends in exactly one of saved, downed or dead; a disconnect during a grab leaves nobody stuck; both grabs hold 60 FPS.
+
 | Owner | Scope and files |
 |---|---|
 | MAIN | `vehicle.rs` (new) on Rapier's `DynamicRayCastVehicleController`: seats, crash, eject, horn, repair |
@@ -199,6 +243,8 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 - With 100 ms added latency the driver finishes a slalom. Playtested; if it feels bad, cut speed before adding prediction.
 
 ### CS08 Chapter 1: Pinefall Quarantine
+**Scarify, added:** Mimic and Extra grab (a teammate's warped face and a glitched clip), boss slam-lift into the mud, perches in the pines, eyes at a door crack or window once in twelve chances (MAIN decides, Worker A draws, Worker B sounds).
+
 | Owner | Scope and files |
 |---|---|
 | MAIN | `story.rs`, `maps/pinefall.rs` (new): stage machine, fuses, holds, Matriarch phases, checkpoints |
@@ -219,6 +265,8 @@ Since CS02: return to the lobby, fear, lens damage, textures, the bodycam pass, 
 - Look: one screenshot per zone, each recognisable without its label.
 
 ### CS09 Chapter 2: Site-09 Blackwater Compound
+**Scarify, added:** ceiling perches in pipes and vents, plaster dust and wet breathing overhead before every drop.
+
 | Owner | Scope and files |
 |---|---|
 | MAIN | `maps/site09.rs` (new), `story.rs`: keycard, code, lockdown cycle, flood, Abomination |

@@ -62,14 +62,15 @@ Ending card: "CLAIM DENIED. See clause 9."
 The insurer's own training loop: same camp, every night, tapes labelled by night number. Dawn is warm and short, scrap is scarce, and the fort is always one wall too small. Every third night brings something with a name.
 
 ## Look
-- **Night must be readable.** Indigo moonlight, navy fog, orange fire, white torch cones. Black is for the treeline, never for faces, weapons or the ground at your feet.
+- **The torch is the only safe place.** Outside the beam and the fire the woods are near-black silhouettes. Inside the beam everything reads: faces, weapons, monsters, the ground at your feet. (Owner's change, 2026-12-22: this replaces "night must be readable" from CS06 part 2 on.)
+- The picture is evidence from a chest camera: cold, grainy, a little too wide. Nothing on it that a camera would not record.
 - Low-poly with real materials: weathered timber, rusted corrugate, mossy rock, grimy concrete, caution stripes, worn metal. No flat plastic.
 - Palette: night `#0b1230`, moon `#8b98f0`, fire `#ff8a3a`, torch `#fff0d0`, rust `#8a4a2a`, moss `#4d5f3a`, blood `#8a0f14`, camp red `#c8402f`, hazard `#f2b632`, Site-09 teal `#3fb8ae` (Chapter 2 only).
 - Dawn is the single warm, clean light in the game. It should feel like relief.
 - Gore is slapstick: chunky, dark red, quickly gone. Never lingering, never on a face.
 
 ## Sound
-Quiet is the default and the threat. One sound at a time carries the scene. Guns are obscenely loud and echo off the cliffs. Fear is in the player's own body: heartbeat, breath, cloth. Music only in boss fights and at dawn.
+Quiet is the default and the threat. Sometimes even the wind stops, and then something is right behind you. One sound at a time carries the scene. Guns are obscenely loud and echo off the cliffs. Fear is in the player's own body: heartbeat, breath, cloth. Music only in boss fights and at dawn.
 
 ## Interface voice
 Plain sentences from a tired adjuster. Say what happened and what to do. "Jammed. Hold R", never "Oh no!". Signs and memos may be cheerful, because they were written before.
