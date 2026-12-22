@@ -1,0 +1,124 @@
+// Triplanar MeshStandardMaterials and their cache. Texture space is the mesh's own space scaled to metres, so
+// textures stick to moving props, instances of any scale keep the same texel size, and no UVs are needed.
+// Do not clone() these materials: three.js drops onBeforeCompile on copy. Ask for another variant instead.
+import * as THREE from 'three';
+import { generate, type PbrKind, type TextureSet } from './generate';
+
+/** Metres covered by one tile, and metalness (kept low: there is no environment map to reflect). */
+const KIND: Record<PbrKind, { tile: number; metal: number }> = {
+  timber: { tile: 0.9, metal: 0 }, corrugate: { tile: 0.8, metal: 0.25 }, rock: { tile: 1.7, metal: 0 }, concrete: { tile: 1.6, metal: 0 }, caution: { tile: 0.7, metal: 0.1 },
+  blood: { tile: 0.8, metal: 0 }, metal: { tile: 0.8, metal: 0.3 }, bark: { tile: 0.7, metal: 0 }, ground: { tile: 1.5, metal: 0 }, canvas: { tile: 0.7, metal: 0 },
+};
+export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean }
+
+const sets = new Map<PbrKind, TextureSet>(), materials = new Map<string, THREE.MeshStandardMaterial>();
+
+function textures(kind: PbrKind): TextureSet {
+  let s = sets.get(kind);
+  if (!s) { const t = performance.now(); sets.set(kind, s = generate(kind)); performance.measure(`pbr:${kind}`, { start: t }); }
+  return s;
+}
+
+const VERT_PARS = /* glsl */`
+varying vec3 vTriP; varying vec3 vTriN; flat varying mat3 vTriR;
+#ifdef TRI_TERRAIN
+attribute vec2 aMix; varying vec2 vMix;
+#endif
+`;
+const VERT = /* glsl */`
+{
+  mat3 triM = mat3( modelMatrix );
+  #ifdef USE_BATCHING
+    triM = triM * mat3( batchingMatrix );
+  #endif
+  #ifdef USE_INSTANCING
+    triM = triM * mat3( instanceMatrix );
+  #endif
+  vec3 triS = max( vec3( length( triM[0] ), length( triM[1] ), length( triM[2] ) ), vec3( 1e-6 ) );
+  vTriP = position * triS; vTriN = normal / triS;
+  vTriR = mat3( viewMatrix ) * mat3( triM[0] / triS.x, triM[1] / triS.y, triM[2] / triS.z );
+  #ifdef TRI_TERRAIN
+    vMix = aMix;
+  #endif
+}
+`;
+const FRAG_PARS = /* glsl */`
+varying vec3 vTriP; varying vec3 vTriN; flat varying mat3 vTriR;
+uniform sampler2D triAlbedo, triNormal, triRough; uniform vec2 triRepeat;
+struct Tri { vec3 albedo; vec3 bump; vec2 hr; };
+vec3 triWeights( vec3 n ) { vec3 w = n * n; w *= w; return w / ( w.x + w.y + w.z ); }
+Tri triSample( sampler2D a, sampler2D n, sampler2D r, vec2 rep, vec3 w ) {
+  vec2 x = vTriP.zy * rep, y = vTriP.xz * rep, z = vTriP.xy * rep;
+  vec2 bx = texture2D( n, x ).xy * 2.0 - 1.0, by = texture2D( n, y ).xy * 2.0 - 1.0, bz = texture2D( n, z ).xy * 2.0 - 1.0;
+  Tri t;
+  t.albedo = texture2D( a, x ).rgb * w.x + texture2D( a, y ).rgb * w.y + texture2D( a, z ).rgb * w.z;
+  t.hr = texture2D( r, x ).rg * w.x + texture2D( r, y ).rg * w.y + texture2D( r, z ).rg * w.z;
+  t.bump = vec3( 0.0, bx.y, bx.x ) * w.x + vec3( by.x, 0.0, by.y ) * w.y + vec3( bz.x, bz.y, 0.0 ) * w.z;
+  return t;
+}
+#ifdef TRI_TERRAIN
+varying vec2 vMix;
+uniform sampler2D rockAlbedo, rockNormal, rockRough; uniform vec2 rockRepeat; uniform vec3 mossColor;
+/** Dirt and moss from above (one projection), stone on slopes. Height decides the borders, so they stay crisp. */
+Tri triTerrain( vec3 w ) {
+  vec2 p = vTriP.xz * triRepeat, q = p.yx * 0.23 + 0.37;
+  vec3 dirt = texture2D( triAlbedo, p ).rgb; vec2 hr = texture2D( triRough, p ).rg, wide = texture2D( triRough, q ).rg;
+  vec2 b = texture2D( triNormal, p ).xy * 2.0 - 1.0;
+  vec2 fineUv = p * 2.3; float tuft = texture2D( triRough, fineUv ).r; vec2 mb = texture2D( triNormal, fineUv ).xy * 2.0 - 1.0;
+  float moss = smoothstep( 0.40, 0.56, vMix.x + ( wide.r - 0.38 ) * 1.1 + ( hr.r - 0.38 ) * 0.5 );
+  Tri t; t.albedo = mix( dirt, mossColor * ( 0.35 + 1.6 * tuft ), moss ) * ( 0.7 + 0.65 * wide.r );
+  b = mix( b, mb * 0.65, moss ); t.bump = vec3( b.x, 0.0, b.y ); t.hr = vec2( hr.r, mix( hr.g, 1.0, moss ) );
+  Tri s = triSample( rockAlbedo, rockNormal, rockRough, rockRepeat, w );
+  float k = smoothstep( 0.4, 0.6, vMix.y + ( s.hr.r - 0.5 ) * 0.5 );
+  t.albedo = mix( t.albedo, s.albedo, k ); t.bump = mix( t.bump, s.bump, k ); t.hr = mix( t.hr, s.hr, k );
+  return t;
+}
+#endif
+`;
+const FRAG_SAMPLE = /* glsl */`
+vec3 triN = normalize( vTriN );
+#ifdef TRI_TERRAIN
+  Tri tri = triTerrain( triWeights( triN ) );
+#else
+  Tri tri = triSample( triAlbedo, triNormal, triRough, triRepeat, triWeights( triN ) );
+#endif
+diffuseColor.rgb *= tri.albedo;
+`;
+
+function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandardMaterial {
+  const t = textures(kind), k = KIND[kind], [ru, rv] = o.repeat ?? [1, 1];
+  const uniforms: Record<string, THREE.IUniform> = {
+    triAlbedo: { value: t.albedo }, triNormal: { value: t.normal }, triRough: { value: t.rough }, triRepeat: { value: new THREE.Vector2(ru / k.tile, rv / k.tile) },
+  };
+  if (terrain) {
+    const r = textures('rock'), s = 0.55 / KIND.rock.tile;
+    Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x4d5f3a) } });
+  }
+  const m = new THREE.MeshStandardMaterial({ color: o.tint ?? 0xffffff, roughness: 1, metalness: k.metal, vertexColors: !!o.vertexColors, side: o.doubleSided ? THREE.DoubleSide : THREE.FrontSide });
+  m.name = kind; if (terrain) m.defines = { ...m.defines, TRI_TERRAIN: '' };
+  m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+      .replace('#include <map_fragment>', FRAG_SAMPLE)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * tri.hr.g;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize( normal + vTriR * ( normalize( triN + tri.bump ) - triN ) * faceDirection );');
+  };
+  // Every kind runs the same GLSL; three.js adds its own defines (instancing, vertex colours, sides) to this key.
+  m.customProgramCacheKey = () => 'triplanar';
+  return m;
+}
+
+export function triMaterial(kind: PbrKind, o: TriOptions = {}): THREE.MeshStandardMaterial {
+  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}`;
+  let m = materials.get(key); if (!m) materials.set(key, m = make(kind, o, false)); return m;
+}
+/** Terrain needs a colour attribute (large-scale tint) and aMix = (moss, rock), both 0..1. */
+export function terrainMaterial(): THREE.MeshStandardMaterial {
+  let m = materials.get('terrain'); if (!m) materials.set('terrain', m = make('ground', { vertexColors: true }, true)); return m;
+}
+export function disposeAll() {
+  for (const m of materials.values()) m.dispose();
+  for (const s of sets.values()) { s.albedo.dispose(); s.normal.dispose(); s.rough.dispose(); }
+  materials.clear(); sets.clear();
+}

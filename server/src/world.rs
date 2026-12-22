@@ -15,6 +15,7 @@ pub fn groups(member: Group, filter: Group) -> InteractionGroups {
 }
 
 /// SplitMix64: tiny, seedable, identical on every platform.
+#[derive(Clone)]
 pub struct Rng(u64);
 impl Rng {
     pub fn new(seed: u32) -> Self {

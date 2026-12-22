@@ -5,7 +5,7 @@ import { cls, h, show, text } from './dom';
 
 const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['F', 'hold to revive'], ['T', 'flashlight'], ['M', 'mute'], ['H', 'hide this list'],
+  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['F', 'hold to revive'], ['T', 'flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'hide this list'],
 ];
 const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe'];
 
@@ -26,10 +26,10 @@ export class Hud {
   private squadRows = new Map<number, { el: HTMLElement; name: HTMLElement; bar: HTMLElement; st: HTMLElement }>();
   private feed = h('div', { class: 'feed', role: 'log' });
   private help = h('dl', { class: 'help' }, ...KEYS.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
-  private hurtV = 0; private markV = 0;
+  private hurtV = 0; private markV = 0; private bloodV = 0;
 
   constructor(dev: boolean) {
-    if (dev) this.help.append(h('dt', {}, 'K / J'), h('dd', {}, 'dev: ammo / ragdoll'));
+    if (dev) this.help.append(h('dt', {}, 'K / J'), h('dd', {}, 'dev: ammo / ragdoll'), h('dt', {}, 'U / L'), h('dd', {}, 'dev: take a hit / end the match'));
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
     this.downBox.append(this.downTitle, this.downSub, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
@@ -40,33 +40,40 @@ export class Hud {
   private helpTimer = setTimeout(() => { this.help.hidden = true; }, 25000);
   toggleHelp() { clearTimeout(this.helpTimer); this.help.hidden = !this.help.hidden; }
   hit() { this.markV = 1; }
-  damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); }
+  damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); this.bloodV = Math.min(1, this.bloodV + 0.15 + n / 50); }
+  /** Blood on the lens, 0..1, for BodycamPass. Fades over about ten seconds. */
+  get blood() { return this.bloodV; }
   say(msg: string) { const e = h('div', {}, msg); this.feed.append(e); while (this.feed.childElementCount > 5) this.feed.firstChild!.remove(); setTimeout(() => e.remove(), 6000); }
 
-  update(dt: number, me: PlayerSnap, others: PlayerSnap[], v: { ads: number; spread: number; mic: MicState; level: number; canRevive: PlayerSnap | null; mag: number; rollCd: number; rollMult: number }) {
+  update(dt: number, me: PlayerSnap, others: PlayerSnap[], v: { ads: number; spread: number; mic: MicState; level: number; canRevive: PlayerSnap | null; mag: number; rollCd: number; rollMult: number;
+    /** Muzzle position on screen in NDC. */ aim?: { x: number; y: number };
+    /** Living teammates whose camera a dead player can switch to, and the one on screen ('' = own body). */ cams?: number; watching?: string }) {
     const alive = !me.downed && !me.dead;
     text(this.hp, String(Math.ceil(me.hp))); this.hpBar.style.setProperty('--p', String(me.hp / MAX_HP)); cls(this.root, 'low', alive && me.hp <= 30);
     const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.mag, 'empty', !melee && v.mag <= 5); text(this.wname, NAMES[me.weapon - 1]);
     this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1));
     this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult))));
     this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');
-    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive ? 1 - v.ads * 0.92 : 0);
+    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check ? 1 - v.ads * 0.92 : 0);
+    if (v.aim) this.cross.style.translate = this.marker.style.translate = `${(v.aim.x * innerWidth / 2).toFixed(1)}px ${(-v.aim.y * innerHeight / 2).toFixed(1)}px`;
+    this.bloodV = Math.max(0, this.bloodV - dt * 0.09);
     this.markV = Math.max(0, this.markV - dt * 5); this.marker.style.opacity = String(this.markV);
-    this.hurtV = Math.max(0, this.hurtV - dt * 1.6); this.hurt.style.opacity = String(Math.max(this.hurtV, alive ? (me.hp <= 30 ? 0.35 : 0) : 0.6));
+    this.hurtV = Math.max(0, this.hurtV - dt * 1.6); this.hurt.style.opacity = String(Math.max(this.hurtV, alive ? (me.hp <= 30 ? 0.35 : 0) : me.dead ? 0.22 : 0.6));
 
     let msg = '', p = -1;
     if (alive) {
       if (me.jammed) { msg = me.clear_t > 0 ? 'Clearing the jam' : 'Jammed. Hold R'; p = me.clear_t / JAM_CLEAR_SEC; }
       else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
+      else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
       else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold F to revive ${v.canRevive.name}`; p = v.canRevive.revive; }
       else if (!melee && v.mag === 0 && me.ammo[1] === 0) msg = 'Out of ammo';
       else if (!melee && v.mag === 0) msg = 'Press R to reload';
     }
     show(this.prompt, !!msg); if (msg) { text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
-    show(this.downBox, !alive);
+    show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
     if (!alive) {
       text(this.downTitle, me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
-      text(this.downSub, me.dead ? 'Back at the campfire in a moment' : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. Yell for help`);
+      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your camera is still recording. Click to change camera' : 'Back at the campfire in a moment') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. Yell for help`);
       this.downBar.style.setProperty('--p', String(me.dead ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / BLEEDOUT_SEC)));
     }
 

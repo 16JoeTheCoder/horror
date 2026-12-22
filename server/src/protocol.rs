@@ -647,7 +647,8 @@ pub struct Lifetime {
 pub enum ServerMsg<'a> {
     WorldInit(WorldInit<'a>),
     Snapshot(&'a Snapshot),
-    GameEvent(&'a GameEvent),
+    /// Everything that happened in one tick, in order.
+    Events { list: &'a [GameEvent] },
     MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals] },
     Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },
     RtcSignal { from_id: u32, kind: &'a str, payload: &'a serde_json::Value },
@@ -677,7 +678,7 @@ mod tests {
 
     #[test]
     fn events_carry_type_and_kind() {
-        let s = ServerMsg::GameEvent(&GameEvent::JamClick { by: 2 }).json();
-        assert_eq!(s, r#"{"type":"GameEvent","kind":"jam_click","by":2}"#);
+        let s = ServerMsg::Events { list: &[GameEvent::JamClick { by: 2 }] }.json();
+        assert_eq!(s, r#"{"type":"Events","list":[{"kind":"jam_click","by":2}]}"#);
     }
 }

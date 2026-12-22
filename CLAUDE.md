@@ -4,7 +4,7 @@
 
 ## Commands
 ```bash
-scripts/verify_checkstone.sh CS02     # the gate: rust, typescript, assets, live browser, VPS budget
+scripts/verify_checkstone.sh CS03     # the gate: rust, typescript, assets, live browser, VPS budget
 cd server && cargo test               # or: cargo run --release (serves client/dist on :2567)
 cd client && npm run build            # or: npm run dev (:5173)
 node scripts/verify/runtime.mjs dev   # live browser gate only; REQUIRE_GPU=1 refuses software, HEADED=1 shows it

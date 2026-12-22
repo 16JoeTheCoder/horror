@@ -10,6 +10,7 @@ use rapier3d::prelude::*;
 use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
+use crate::fear;
 use crate::noise::NoiseEventBus;
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
 use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
@@ -96,6 +97,19 @@ pub struct PlayerState {
     pub mic: bool,
     pub limb_mask: u16,
 
+    /// 0..1, see `fear.rs`.
+    pub fear: f32,
+    /// 0 clean .. 1 shattered.
+    pub lens: f32,
+    /// Seconds a recent hit keeps scaring.
+    pub hurt_t: f32,
+    /// Seconds left of a mag-check. It started with a key press and blocks the trigger.
+    pub mag_t: f32,
+    /// Player id, 0 = none (CS05).
+    pub carried_by: u32,
+    /// Building material (CS06).
+    pub scrap: u16,
+
     pub body: RigidBodyHandle,
     pub collider: ColliderHandle,
 }
@@ -127,6 +141,7 @@ impl PlayerState {
         self.reload_t = 0.0;
         self.clear_t = 0.0;
         self.clear_commit = false;
+        self.mag_t = 0.0;
     }
     pub fn snap(&self) -> PlayerSnap {
         let m = &self.m;
@@ -167,14 +182,14 @@ impl PlayerState {
             voice: self.voice_level,
             mic: self.mic,
             limbs: self.limb_mask,
-            fear: 0.0,
-            lens: 0.0,
-            mag_check: self.input.mag_check && self.alive(),
-            carried_by: 0,
+            fear: self.fear,
+            lens: self.lens,
+            mag_check: self.mag_t > 0.0,
+            carried_by: self.carried_by,
             carrying: 0,
             vehicle: 0,
             seat: 0,
-            scrap: 0,
+            scrap: self.scrap,
             nades: [0, 0],
             atts: 0,
             has_shotgun: false,
@@ -251,6 +266,12 @@ impl Sim {
             voice_level: 0,
             mic: false,
             limb_mask: 0,
+            fear: 0.0,
+            lens: 0.0,
+            hurt_t: 0.0,
+            mag_t: 0.0,
+            carried_by: 0,
+            scrap: 0,
             body,
             collider,
         };
@@ -290,6 +311,9 @@ impl Sim {
         p.revive = 0.0;
         p.bleedout = 0.0;
         p.limb_mask = 0;
+        p.fear = 0.0;
+        p.lens = 0.0;
+        p.hurt_t = 0.0;
         p.refill();
     }
 
@@ -306,6 +330,24 @@ impl Sim {
         }
         self.phys.step();
         combat::step_projectiles(self, dt);
+        fear::step(self, dt);
+    }
+
+    /// A clean world with the same people in it: props back in place, no bullets in the air.
+    /// Everyone keeps their identity and connection and stands at their campfire slot.
+    pub fn reset(&mut self) {
+        let old = std::mem::take(&mut self.players);
+        let rng = self.rng.clone();
+        *self = Sim::new(self.data.clone());
+        self.rng = rng;
+        for p in old {
+            self.add_player(p.pid, p.auth_id, p.name, p.char_id, p.slot, world::lobby_slot(p.slot));
+            let n = self.players.last_mut().unwrap();
+            n.connected = p.connected;
+            n.disconnected_tick = p.disconnected_tick;
+            n.voice_level = p.voice_level;
+            n.mic = p.mic;
+        }
     }
 
     /// One InputFrame is one fixed step of movement, so client replay is exact. The budget

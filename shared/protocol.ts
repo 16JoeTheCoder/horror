@@ -45,7 +45,8 @@ export interface InputFrame {
   roll_dir: -1 | 0 | 1; // -1 left (Q), 1 right (E)
   weapon_slot: WeaponSlot;
 }
-export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal';
+/** hit = 25 damage from nobody, end = finish the match. */
+export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end';
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -242,7 +243,8 @@ export interface Lifetime {
 export type ServerMsg =
   | ({ type: 'WorldInit' } & WorldInit)
   | ({ type: 'Snapshot' } & Snapshot)
-  | ({ type: 'GameEvent' } & GameEvent)
+  /** Everything that happened in one tick, in order. Never empty. */
+  | { type: 'Events'; list: GameEvent[] }
   /** Match over; a lobby WorldInit follows. */
   | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[] }
   /** Private to its owner, after join and after each match. */

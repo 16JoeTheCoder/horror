@@ -88,6 +88,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .prompt .track { color: var(--ember); }
 .downed { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); width: 320px; text-align: center; display: grid; gap: 6px; }
 .downed b { font-size: 46px; line-height: 1; color: var(--bad); } .downed .track { height: 8px; color: var(--bad); }
+.downed.dead { top: 7%; width: 440px; gap: 2px; } .downed.dead b { font-size: 30px; } .downed.dead .track { display: none; }
 .resume { pointer-events: auto; position: absolute; inset: 0; width: 100%; border: 0; border-radius: 0; background: rgb(6 9 26 / .5); display: grid; place-content: center; gap: 4px; }
 .resume b { font-size: 44px; } .resume span { color: var(--dim); font-weight: 500; }
 .banner { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: var(--bad); color: #240300; font-weight: 700; padding: 8px 16px; border-radius: 6px; }

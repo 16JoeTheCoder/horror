@@ -127,7 +127,19 @@ impl Room {
         if let Some(old) = self.conns.remove(&pid) {
             let _ = old.tx.try_send(ServerMsg::Error { code: "replaced", message: "You joined from another tab." }.json().into());
         }
-        let auth_id = self.sim.players[self.sim.index(pid).unwrap()].auth_id.clone();
+        self.conns.insert(pid, Conn { conn_id, tx });
+        self.send_world(pid);
+        // Late joiners need sleeping props too.
+        self.send_to(pid, &ServerMsg::Snapshot(&self.snapshot(true)));
+        self.empty_since = None;
+        self.pick_host();
+        Ok(pid)
+    }
+
+    /// The whole world, to one client. Private: it carries that player's `auth_id`.
+    fn send_world(&mut self, pid: u32) {
+        let Some(i) = self.sim.index(pid) else { return };
+        let auth_id = self.sim.players[i].auth_id.clone();
         let init = ServerMsg::WorldInit(WorldInit {
             room_code: &self.code,
             auth_id: &auth_id,
@@ -149,13 +161,10 @@ impl Room {
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
         });
-        let _ = tx.try_send(init.json().into());
-        self.conns.insert(pid, Conn { conn_id, tx });
-        // Late joiners need sleeping props too.
-        self.send_to(pid, &ServerMsg::Snapshot(&self.snapshot(true)));
-        self.empty_since = None;
-        self.pick_host();
-        Ok(pid)
+        let text = init.json();
+        if self.conns.get(&pid).is_some_and(|c| c.tx.try_send(text.into()).is_err()) {
+            self.drop_conn(pid);
+        }
     }
 
     /// Ignores sockets that were already replaced by a newer connection.
@@ -271,18 +280,57 @@ impl Room {
             "heal" => {
                 p.hp = MAX_HP;
                 p.limb_mask = 0;
+                p.lens = 0.0;
             }
+            "hit" => {
+                let at = p.center();
+                combat::damage(&mut self.sim, i, 0, 0, 25.0, at, back, 2.0, 0.0);
+            }
+            "end" => self.end_match(false),
             _ => {}
+        }
+    }
+
+    /// Everyone gets the world again: it may be another map, and its props are back in place.
+    fn send_world_to_all(&mut self) {
+        let pids: Vec<u32> = self.conns.keys().copied().collect();
+        for pid in pids {
+            self.send_world(pid);
+        }
+        self.broadcast(&ServerMsg::Snapshot(&self.snapshot(true)));
+    }
+
+    /// The only way out of a match. The room, its people and its code stay; everything else resets.
+    pub fn end_match(&mut self, won: bool) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        self.flush_events();
+        // Tallies and awards are filled in CS12.
+        let totals: Vec<PlayerTotals> = self.sim.players.iter().map(|p| PlayerTotals { player_id: p.pid, ..Default::default() }).collect();
+        let elapsed = self.sim.tick as f32 * DT;
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: 0, awards: &[], totals: &totals });
+        self.phase = Phase::Lobby;
+        self.enemies = EnemySystem::default();
+        self.sim.reset();
+        self.send_world_to_all();
+    }
+
+    /// One frame per tick, however much happened: a full outbox drops the player.
+    fn flush_events(&mut self) {
+        let list = std::mem::take(&mut self.sim.events);
+        if !list.is_empty() {
+            self.broadcast(&ServerMsg::Events { list: &list });
         }
     }
 
     pub fn start_match(&mut self) {
         self.phase = Phase::Playing;
+        self.sim.reset();
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
-            self.sim.players[i].ack = 0;
         }
-        self.broadcast(&ServerMsg::Snapshot(&self.snapshot(true)));
+        self.send_world_to_all();
     }
 
     /// One 30 Hz step. Returns false when the room should close.
@@ -304,9 +352,7 @@ impl Room {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
         }
-        for e in std::mem::take(&mut self.sim.events) {
-            self.broadcast(&ServerMsg::GameEvent(&e));
-        }
+        self.flush_events();
         self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
         true
     }
@@ -324,7 +370,8 @@ impl Room {
             enemies: vec![],
             vehicles: vec![],
             env: EnvSnap::default(),
-            match_: MatchSnap::default(),
+            // Stage, objective and timers join in CS06 and CS08.
+            match_: MatchSnap { elapsed: if self.phase == Phase::Playing { self.sim.tick as f32 * DT } else { 0.0 }, ..Default::default() },
             structures: all_props.then(Vec::new),
             breakables: all_props.then(Vec::new),
             pickups: all_props.then(Vec::new),
@@ -417,7 +464,9 @@ impl Drop for Registered {
 async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Receiver<RoomCmd>) {
     let dev = mgr.dev_actions;
     let _registered = Registered(mgr, handle.code.clone());
-    let mut room = Room::new(handle.code.clone(), rand::random(), dev);
+    // ROOM_SEED pins the world for QA checks that measure distances; unset, every room is different.
+    let seed = std::env::var("ROOM_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or_else(rand::random);
+    let mut room = Room::new(handle.code.clone(), seed, dev);
     tracing::info!(room = %handle.code, seed = room.sim.data.seed, "room open");
     let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / TICK_HZ as f64));
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);

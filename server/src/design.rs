@@ -119,6 +119,9 @@ pub struct FearDef {
     pub scream_voice: u8,
     pub scream_add: f32,
     pub alone_add: f32,
+    /// Added for `hurt_sec` after any hit that cost health.
+    pub hurt_add: f32,
+    pub hurt_sec: f32,
 }
 
 #[derive(Debug, Deserialize)]

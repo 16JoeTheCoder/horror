@@ -1,7 +1,8 @@
 // Measured gameplay checks through real key presses: directions, prediction, collisions, animation health.
 import { boot, create, join, look, me, sleep, start } from './lib.mjs';
 
-const q = await boot(); let failed = false;
+// Pinned to a world whose spawn lanes are clear: elsewhere a crate beside the spawn shortens the measured rolls.
+const q = await boot({ seed: 7 }); let failed = false;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info !== '' ? `  (${info})` : ''}`); if (!ok) failed = true; };
 const a = await q.page('Watcher', { w: 640, h: 400 }), b = await q.page('Actor', { w: 640, h: 400 }), k = b.keyboard;
 await join(b, await create(a)); await start([a, b]); await look(b, 0); await sleep(500);

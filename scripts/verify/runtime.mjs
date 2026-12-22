@@ -67,12 +67,46 @@ try {
   check('ragdoll limbs stay finite and at or below 14 m/s', doll.n > 0 && doll.v <= 14.1, `${r2(doll.v)} m/s over ${doll.n} samples`);
   check('  and the player gets back up', await until(() => a.evaluate(() => window.__game.active.size === 0), 12000));
   const st = await a.evaluate(() => ({ ...window.__game.fps.pred.stats })); check('prediction agrees with the server', st.snaps === 0 && st.worst < 0.5, `${st.corrections} corrections in ${st.snapshots} snapshots, worst ${r2(st.worst)} m`);
-  // --- picture and health ---
+  // --- picture and pacing: right after ordinary play. The read-backs and screenshots below stall the page by themselves,
+  // which would make the game lower its resolution and blame the GPU for it. ---
   await a.evaluate(() => { document.querySelector('.help').hidden = true; const g = window.__game, m = g.fps.feet; g.input.yaw = Math.atan2(-m.x, -m.z); g.input.pitch = -0.04; });
   await a.setViewportSize({ width: 1280, height: 720 }); await sleep(1800); await frame(a, 'play');
   const f = await pacing(a), pace = `${Math.round(f.fps)} fps median, p95 ${r2(f.p95)} ms, ${f.full ? 'full' : 'reduced'} resolution`;
   // Software rendering says nothing about players, so there it is only reported.
   if (q.gpu.hardware) check('60 fps at 1280x720 and full resolution', f.fps >= 55 && f.p95 <= 25 && f.full, pace); else console.log(`      pacing not asserted in software: ${pace}`);
+  await a.setViewportSize({ width: 640, height: 360 });
+  // --- CS02: bodycam, fear, free aim, ragdolls ---
+  const calm = await me(a); check('unhurt: clean lens, no fear next to a friend', calm.lens === 0 && calm.fear < 0.05, `lens ${calm.lens}, fear ${calm.fear}`);
+  // The mouse turns the weapon first and the camera follows. Read in the page, frame by frame: over the wire it would be too late.
+  const aim = await a.evaluate(async () => { const g = window.__game, rest = 3 * Math.PI / 180, cam = () => { const v = g.camera.getWorldDirection(new g.THREE.Vector3()); return Math.atan2(v.x, v.z); }, turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const next = () => new Promise(requestAnimationFrame); for (let i = 0; i < 40; i++) await next(); const c0 = cam(), y0 = g.input.yaw; g.input.yaw += rest; await next(); await next(); const first = turn(cam(), c0), lag = Math.abs(g.fps.lag.yaw); return { first: first * 57.3, lag: lag * 57.3, sent: turn(g.input.yaw, y0) * 57.3 }; });
+  check('a 3 degree mouse move turns the weapon before the camera', aim.sent > 2.9 && aim.lag > 1.5 && aim.first < 1.5, `muzzle ${r2(aim.sent)}, camera ${r2(aim.first)}, lead ${r2(aim.lag)} degrees`);
+  const sway = f => a.evaluate(async f => { const g = window.__game; g.qaFear = f; let m = 0; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); if (i > 30) m = Math.max(m, g.fps.sway); } g.qaFear = null; return m; }, f);
+  const sw0 = await sway(0), sw1 = await sway(1); check('fear at least doubles the weapon sway', sw0 > 0 && sw1 >= 2 * sw0, `${(sw0 * 57.3).toFixed(3)} to ${(sw1 * 57.3).toFixed(3)} degrees`);
+  await k.press('KeyK', { delay: 60 }); await sleep(300); const full = (await me(a)).ammo[0]; bot.events.length = 0; await k.press('KeyV', { delay: 60 }); await until(async () => (await me(a)).mag_check);
+  await a.mouse.down(); await sleep(600); const held = await me(a), shots = bot.events.filter(e => e.kind === 'shot_fx' && e.by !== bot.id).length; await a.mouse.up();
+  check('holding fire during a mag-check spends no ammo', held.mag_check && held.ammo[0] === full && shots === 0, `${full} to ${held.ammo[0]}, ${shots} shots`); await until(async () => !(await me(a)).mag_check);
+  await k.press('KeyU', { delay: 60 }); const hurt = await until(async () => { const m = await me(a); return m.lens > 0 && m.fear > 0.2 && m; }); check('a 25 damage hit cracks the lens and scares', hurt, `lens ${hurt?.lens}, fear ${hurt?.fear}`);
+  await a.setViewportSize({ width: 1280, height: 720 }); await sleep(700);
+  // The same frozen frame drawn with other inputs, so the fire and the grain cannot move between the two pictures.
+  const diff = (x, y) => a.evaluate(([x, y]) => { const g = window.__game, p = g.still(x), q = g.still(y); let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 24) n++; return n / (p.length / 4) * 100; }, [x, y]);
+  const base = { lens: 0, hurt: 0, fear: 0 }, same = await diff(base, base), crack = await diff(base, { ...base, lens: hurt?.lens ?? 0 }); check('the cracked lens changes at least 3% of the picture', same < 0.01 && crack >= 3, `${r2(crack)}%, control ${r2(same)}%`);
+  await frame(a, 'lens'); const on = await a.evaluate(() => window.__game.pass.enabled); await k.press('KeyP', { delay: 60 }); const off = await until(() => a.evaluate(() => !window.__game.pass.enabled)); await sleep(200); await frame(a, 'direct'); await k.press('KeyP', { delay: 60 }); check('P switches the bodycam off and on', on && off && await until(() => a.evaluate(() => window.__game.pass.enabled)));
+  await a.setViewportSize({ width: 640, height: 360 }); const scared = (await me(a)).fear; check('fear falls again', await until(async () => (await me(a)).fear < 0.1, 14000), `from ${scared}`);
+  await a.evaluate(() => window.__game.net.send({ type: 'DevAction', kind: 'heal' }));
+  // Last: twenty bodies at once is four squads' worth, and rightly costs resolution.
+  await a.setViewportSize({ width: 640, height: 360 });
+  const pile = await a.evaluate(async () => { const g = window.__game, V = g.THREE.Vector3, src = [...g.avatars.values()].find(v => v.root.visible), rock = g.phys.shape.rocks.filter(r => r.kind === 'ball').sort((a, b) => b.half[0] - a.half[0])[0], home = src.holder.position.clone(), n0 = g.dolls.count?.() ?? 0, ds = [];
+    // Thrown from 3 m in a ring, all straight at the biggest rock.
+    for (let i = 0; i < 20; i++) { const t = i / 20 * Math.PI * 2; src.holder.position.set(rock.p[0] + Math.cos(t) * (rock.half[0] + 3), rock.p[1] + 0.6 + (i % 3) * 0.8, rock.p[2] + Math.sin(t) * (rock.half[2] + 3)); src.holder.updateMatrixWorld(true); ds.push(g.dolls.spawn(src.root, new V(-Math.cos(t) * 10, 0, -Math.sin(t) * 10), [-Math.cos(t) * 8, 3, -Math.sin(t) * 8], new Set())); }
+    src.holder.position.copy(home); let v = 0, reach = 0, bad = 0, n = 0; const t0 = performance.now();
+    while (performance.now() - t0 < 5900) { for (const d of ds) { const h = d.limbs[0]?.body.translation(); for (const l of d.limbs) { const p = l.body.translation(), s = l.body.linvel(), sp = Math.hypot(s.x, s.y, s.z); if (!Number.isFinite(p.x + p.y + p.z + sp)) bad++; v = Math.max(v, sp); reach = Math.max(reach, Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z)); n++; } } await new Promise(r => setTimeout(r, 50)); }
+    await new Promise(r => setTimeout(r, 500)); let late = 0; for (const d of ds) for (const l of d.limbs) { const b = l.body; if (b.isValid?.() !== false && b.isDynamic?.() && !b.isSleeping()) { const s = b.linvel(); late = Math.max(late, Math.hypot(s.x, s.y, s.z)); } } for (const d of ds) g.dolls.remove(d); return { v, reach, bad, n, late }; });
+  check('20 ragdolls thrown at a rock hold together', pile.n > 1000 && pile.bad === 0 && pile.v <= 14.1 && pile.reach < 1.5, `${r2(pile.v)} m/s, reach ${r2(pile.reach)} m, ${pile.bad} non-finite in ${pile.n} samples`); check('  and are frozen after 6 s', pile.late < 0.01, `${r2(pile.late)} m/s`);
+  // --- the match ends, everyone is back at the fire, and the same room plays again ---
+  await k.press('KeyL', { delay: 60 }); check('ending the match returns everyone to the lobby', await until(async () => bot.snap.phase === 'lobby' && bot.msgs.some(m => m.type === 'MatchEnd') && await a.evaluate(() => window.__game.mode === 'lobby'))); await a.setViewportSize({ width: 1280, height: 720 }); await sleep(1200); await frame(a, 'lobby_again'); await a.setViewportSize({ width: 640, height: 360 });
+  await a.click('[data-qa=start]'); check('a second match starts in the same room', await until(async () => bot.snap.phase === 'playing' && await a.evaluate(() => window.__game.mode === 'playing'), 15000));
+  await look(a, 0); await sleep(400); const s2 = await me(a); await k.down('KeyW'); check('  and the player can move in it', await until(async () => { const m = await me(a); return Math.hypot(m.p[0] - s2.p[0], m.p[2] - s2.p[2]) > 1; })); await k.up('KeyW');
   const bad = await nans(a); check('no NaN in any transform', bad.length === 0, bad.slice(0, 4).join(', ')); check('no NaN on the wire', bot.bad === 0);
 } catch (e) { failed++; console.log(`FAIL  scenario threw: ${e.stack}`); }
 check('zero console errors and page errors', q.errors.length === 0, q.errors.slice(0, 5).join(' | '));

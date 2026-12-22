@@ -10,6 +10,9 @@ import { DT, Predictor, type MoveCtx } from './Prediction';
 import { Viewmodel } from './Viewmodel';
 
 const HIP_FOV = 75, ADS_FOV = 52, ROLL_DIP = 0.52, ROLL_BANK = 15 * Math.PI / 180;
+/** Free aim: the muzzle may lead the camera by this many radians from the hip. */
+const DEADZONE = 3.8 * Math.PI / 180;
+const _d = new THREE.Vector3(), _iq = new THREE.Quaternion();
 export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void }
 
 export class FpsController {
@@ -17,20 +20,26 @@ export class FpsController {
   pred: Predictor | null = null;
   readonly feet = new THREE.Vector3();
   ads = 0; me: PlayerSnap | null = null;
+  /** Current camera sway amplitude, radians. */
+  sway = 0;
+  /** Muzzle minus camera, radians. The camera is the one that lags: input.yaw/pitch is always the muzzle. */
+  readonly lag = { yaw: 0, pitch: 0 };
+  /** Muzzle direction in the world, and where it sits on screen in NDC before the lens curve. */
+  readonly aimDir = new THREE.Vector3(0, 0, 1); readonly aim = new THREE.Vector2();
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
-  private lastYaw = 0; private lastPitch = 0; private bank = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
+  private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); }
 
   begin(phys: Physics, me: PlayerSnap) {
     this.pred = new Predictor(phys, me); this.me = me; this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true;
-    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0;
+    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0;
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
   private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
-    if (this.me?.dead && !me.dead) this.input.yaw = me.yaw;
+    if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     this.me = me; this.pred?.reconcile(me, this.ctx(chars[me.char_id]));
   }
   /** True when this shot's flash and sound already played locally. */
@@ -53,29 +62,49 @@ export class FpsController {
     const rollLeft = Math.max(0, m.rollT + (rolling ? DT - this.acc : 0)), env = rolling ? Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - rollLeft / ROLL_DURATION))) ** 0.8 : 0;
     const base = !this.alive ? EYE_DOWNED : low && !rolling ? EYE_CROUCH : EYE_STAND;
     this.eye += (base - this.eye) * (1 - Math.exp(-13 * dt));
-    if (m.grounded && !this.wasGrounded) this.land = 1; this.wasGrounded = m.grounded; this.land *= Math.exp(-9 * dt);
+    const landed = m.grounded && !this.wasGrounded; if (landed) this.land = 1; this.wasGrounded = m.grounded; this.land *= Math.exp(-9 * dt);
     this.bank += ((rolling ? -m.rollDir * ROLL_BANK * env : this.alive ? 0 : 0.16) - this.bank) * (1 - Math.exp(-22 * dt));
 
-    const aim = this.alive && I.ads && !rolling && me.weapon !== 3 && me.reload_t <= 0 && !me.jammed ? 1 : 0;
+    const aim = this.alive && I.ads && !rolling && me.weapon !== 3 && me.reload_t <= 0 && !me.jammed && !me.mag_check ? 1 : 0;
     this.ads += (aim - this.ads) * (1 - Math.exp(-15 * dt)); if (Math.abs(aim - this.ads) < 0.002) this.ads = aim;
     I.punchX *= Math.exp(-7 * dt); I.punchY *= Math.exp(-7 * dt);
 
     this.stride += m.grounded && !rolling && this.alive ? speed * dt : 0; if (this.stride > (low ? 1.5 : 2.1)) { this.stride = 0; this.hooks.step(); }
     const bob = m.grounded && this.alive ? Math.sin(this.stride / 2.1 * Math.PI) * 0.028 * Math.min(1, speed / 5) * (1 - this.ads * 0.8) : 0;
     this.camera.position.set(this.feet.x, this.feet.y + this.eye - env * ROLL_DIP + bob - this.land * 0.07, this.feet.z);
-    this.camera.rotation.set(I.pitch + I.punchX, I.yaw + I.punchY + Math.PI, this.bank, 'YXZ');
+    // Free aim. Mouse movement goes to the muzzle first; the camera is dragged at the edge of the deadzone and
+    // catches up once the hand rests. Recoil lifts the muzzle the same way.
+    const aimYaw = I.yaw + I.punchY, aimPitch = THREE.MathUtils.clamp(I.pitch + I.punchX, -1.5, 1.5), dYaw = I.yaw - this.lastYaw, dPitch = I.pitch - this.lastPitch; this.lastYaw = I.yaw; this.lastPitch = I.pitch;
+    this.still = Math.abs(dYaw) + Math.abs(dPitch) > 2e-4 ? 0 : this.still + dt;
+    const zone = this.alive ? DEADZONE * (1 - this.ads) : 0, follow = Math.exp(-(1.5 + 7 * THREE.MathUtils.smoothstep(this.still, 0.05, 0.25) + this.ads * 20) * dt);
+    this.leadYaw = (this.leadYaw + dYaw) * follow; this.leadPitch = (this.leadPitch + dPitch) * follow;
+    const lead = Math.hypot(this.leadYaw, this.leadPitch), k = lead > zone ? zone / lead : 1; this.leadYaw *= k; this.leadPitch *= k;
+    // Sway: breathing, plus a fast quiver that grows with fear.
+    this.fear += (me.fear - this.fear) * (1 - Math.exp(-6 * dt));
+    this.sway = (0.0021 + 0.0012 * Math.min(1, speed / 5)) * (1 - this.ads * 0.45) * (1 + 2.6 * this.fear);
+    const t = this.t, f = this.fear, still = 1 - 0.45 * f, sx = this.sway * (still * Math.sin(t * 0.83) + 0.45 * f * Math.sin(t * 31) * Math.sin(t * 2.3)), sy = this.sway * (still * Math.sin(t * (1.6 + f * 2.6)) + 0.45 * f * Math.sin(t * 37 + 1));
+    const camYaw = aimYaw - this.leadYaw - I.punchY * 0.35 * (1 - this.ads) + sx, camPitch = THREE.MathUtils.clamp(aimPitch - this.leadPitch - I.punchX * 0.35 * (1 - this.ads) + sy, -1.55, 1.55);
+    this.lag.yaw = aimYaw - camYaw; this.lag.pitch = aimPitch - camPitch;
+    this.camera.rotation.set(camPitch, camYaw + Math.PI, this.bank, 'YXZ');
     const fov = HIP_FOV + (ADS_FOV - HIP_FOV) * this.ads; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld(true);
 
-    this.vm.look((I.yaw - this.lastYaw) * 0.12, (this.lastPitch - I.pitch) * 0.12); this.lastYaw = I.yaw; this.lastPitch = I.pitch;
-    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, limbs: me.limbs, fire: fireLight, light: me.light, flash });
+    // The weapon and the crosshair both follow the muzzle direction, whatever the camera does.
+    this.aimDir.set(Math.sin(aimYaw) * Math.cos(aimPitch), Math.sin(aimPitch), Math.cos(aimYaw) * Math.cos(aimPitch));
+    _d.copy(this.aimDir).applyQuaternion(_iq.copy(this.camera.quaternion).invert()); const h = Math.tan(this.camera.fov * Math.PI / 360) * Math.max(0.05, -_d.z);
+    this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
+    const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
+    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light, flash });
+    this.vm.aim(this.camera, _d);
   }
 
   /** Immediate muzzle feedback; ammo, hits and jams stay with the server. */
   private tryFire(f: InputFrame, weapons: WeaponInit[], c: CharacterInit) {
     const me = this.me!, w = weapons[me.weapon - 1]; this.fireCd = Math.max(0, this.fireCd - DT);
+    // The server refuses to fire while the magazine is out. Hold back from the key press on, not only from its answer.
+    this.checking = f.mag_check && !this.prevCheck && w.slot !== 3 ? 0.35 : Math.max(0, this.checking - DT); this.prevCheck = f.mag_check;
     const pull = f.fire && (w.auto || !this.prevFire); this.prevFire = f.fire;
-    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.reload_t > 0 || me.jammed || (w.mag > 0 && me.ammo[0] === 0)) return;
+    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
     this.fireCd = w.slot === 3 ? w.interval / c.melee_speed : w.interval - 1e-3;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);
     if (w.slot === 3) return;

@@ -1,0 +1,188 @@
+// The body camera: one full-screen pass over an HDR picture of the scene.
+// three.js skips tone mapping, sRGB and MSAA when it draws to a target, so this file does all three.
+import * as THREE from 'three';
+
+/** Barrel strength. The corners stay put and the centre magnifies by 1 + CURVE, so no black edge ever shows. */
+const CURVE = 0.085;
+const TEXT_W = 250, TEXT_H = 36, TEXT_BOTTOM = 14;
+export interface BodycamState {
+  /** 0..1 */ fear: number; /** 0..1 */ lens: number; /** Muzzle flash or lightning, 0..1. */ flash: number;
+  /** Clock on the overlay. */ seconds: number; /** Camera number on the overlay, 0 hides it. */ cam: number; /** Blood on the glass, 0..1. */ hurt: number;
+}
+
+const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+/** Runs once. R = distance to the nearest crack / 0.02, GB = tilt of the shard, A = lens damage at which it appears. */
+const BAKE = /* glsl */`
+varying vec2 vUv;
+float h1(float n) { return fract(sin(n * 127.1 + 3.7) * 43758.5453); }
+float n1(float x) { float i = floor(x), f = fract(x); return mix(h1(i), h1(i + 1.0), f); }
+const float N = 13.0, STEP = 6.2831853 / N;
+void main() {
+  vec2 p = (vUv - 0.5) * vec2(16.0 / 9.0, 1.0);
+  vec2 c = vec2(0.44, 0.19); float born = 0.02, id = 1.0, r = distance(p, c);
+  float r2 = distance(p, vec2(-0.58, -0.14)), r3 = distance(p, vec2(-0.12, 0.40));
+  if (r2 < r) { r = r2; c = vec2(-0.58, -0.14); born = 0.34; id = 2.0; }
+  if (r3 < r) { r = r3; c = vec2(-0.12, 0.40); born = 0.62; id = 3.0; }
+  float a = atan(p.y - c.y, p.x - c.x), k = floor(a / STEP), d = 1.0, lo = -99.0, hi = 99.0, sector = 0.0;
+  for (float j = -2.0; j <= 3.0; j++) {
+    float n = mod(k + j, N) + id * 31.0, s = (k + j + 0.8 * (h1(n) - 0.5)) * STEP + (n1(r * 7.0 + n * 17.0) - 0.5) * 0.24;
+    d = min(d, r * abs(sin(clamp(a - s, -1.57, 1.57))) + max(0.0, r - 0.14 - 1.2 * h1(n + 5.0) * h1(n + 6.0)) * 3.0);
+    float fork = s + STEP * (h1(n + 8.0) > 0.5 ? 0.9 : -0.9) * (r - 0.10 - 0.25 * h1(n + 9.0)); // a branch that peels off its spoke
+    if (h1(n + 10.0) > 0.35) d = min(d, r * abs(sin(clamp(a - fork, -1.57, 1.57))) + max(0.0, 0.10 + 0.25 * h1(n + 9.0) - r) * 9.0 + max(0.0, r - 0.32 - 0.3 * h1(n + 7.0)) * 3.0);
+    if (s <= a && s > lo) { lo = s; sector = n; } if (s > a && s < hi) hi = s;
+  }
+  float along = r * cos(a - (lo + hi) * 0.5), ring = 0.0, R = 0.030;
+  for (float j = 0.0; j < 7.0; j++) {
+    float n = sector * 3.0 + j * 57.0, at = R * (0.6 + 0.9 * h1(n)); R *= 1.72;
+    if (h1(n + 11.0) > mix(0.42, 0.90, smoothstep(0.04, 0.16, r))) { d = min(d, abs(along - at) + max(0.0, r - 0.75) * 0.2); if (along > at) ring = j + 1.0; }
+  }
+  d = min(d, max(0.0, r - 0.006));
+  float shard = sector * 13.0 + ring * 71.0;
+  gl_FragColor = vec4(min(1.0, d / 0.02), h1(shard), h1(shard + 2.0), min(1.0, born + r / 1.75));
+}`;
+
+const FRAG = /* glsl */`
+#include <tonemapping_pars_fragment>
+uniform sampler2D tScene, tCrack, tText; uniform vec2 size, crackFit; uniform vec4 textRect;
+uniform float aspect, fear, lens, hurt, expo, time;
+varying vec2 vUv;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
+/** B-spline from four bilinear taps: hides the blocks of the small mip levels. */
+vec3 soft(vec2 uv, float lod) {
+  vec2 s = floor(size / exp2(lod)), t = uv * s - 0.5, f = fract(t); t -= f;
+  vec2 f2 = f * f, f3 = f2 * f, w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3;
+  vec2 g0 = w0 + w1, g1 = w2 + w3, a = (t - 0.5 + w1 / g0) / s, b = (t + 1.5 + w3 / g1) / s;
+  return (safe(textureLod(tScene, a, lod).rgb) * g0.x + safe(textureLod(tScene, vec2(b.x, a.y), lod).rgb) * g1.x) * g0.y
+       + (safe(textureLod(tScene, vec2(a.x, b.y), lod).rgb) * g0.x + safe(textureLod(tScene, b, lod).rgb) * g1.x) * g1.y;
+}
+/** One layer of drops, never crossing a cell edge. xy = refraction, z = coverage. */
+vec3 drops(vec2 p, float n, float edge, float seed) {
+  vec2 c = floor(p * n), f = fract(p * n) - 0.5; float a = hash(c + seed), b = hash(c + seed + 19.0), e = hash(c + seed + 41.0);
+  if (e > hurt * edge) return vec3(0.0);
+  float R = 0.07 + 0.15 * a * a; vec2 d = f - (vec2(a, b) - 0.5) * 0.45;
+  if (d.y > 0.0) d.y *= mix(0.9, 0.42, b); d.x += sin(d.y * 14.0 + a * 6.0) * 0.012;
+  return vec3(d / R, 1.0) * smoothstep(R, R * 0.82, length(d));
+}
+void main() {
+  vec2 c = vUv * 2.0 - 1.0; float r2 = dot(c * vec2(aspect, 1.0), c * vec2(aspect, 1.0)) / (aspect * aspect + 1.0);
+  vec2 q = c * (1.0 + ${CURVE} * r2) / (1.0 + ${CURVE}); float line = 0.0, tint = 1.0, glint = 0.0;
+  if (lens > 0.001) {
+    vec4 g = texture2D(tCrack, 0.5 + 0.5 * c * crackFit); float on = smoothstep(0.0, 0.05, lens - g.a), px = 1.0 / size.y, d = g.r * 0.02;
+    vec2 tilt = g.gb - 0.5; q += tilt * on * 0.030; tint = 1.0 + (g.g - 0.5) * 0.30 * on;
+    float w = mix(0.0, 0.0008, smoothstep(0.0, 0.45, lens - g.a)); line = on * (1.0 - smoothstep(w, w + px * 1.2, d)); tint *= 1.0 - 0.45 * on * (1.0 - smoothstep(w, w + px * 4.0, d)); glint = on * (1.0 - smoothstep(0.0, 0.010, d)) * g.b;
+  }
+  vec3 blood = vec3(0.0);
+  if (hurt > 0.001) {
+    vec2 p = c * vec2(aspect, 1.0) * 0.5; float edge = smoothstep(0.06, 0.85, r2);
+    blood = drops(p + vec2(0.0, time * 0.006), 7.0, edge, 3.0); vec3 fine = drops(p, 19.0, edge * 0.9, 8.0); if (fine.z > blood.z) blood = fine; q -= blood.xy * 0.05;
+  }
+  vec2 uv = 0.5 + 0.5 * q, ca = c * r2 * (0.0011 + 0.0022 * fear);
+  vec3 col = safe(vec3(texture2D(tScene, uv + ca).r, texture2D(tScene, uv).g, texture2D(tScene, uv - ca).b));
+  vec3 glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22;
+  col += max(vec3(0.0), glow - 0.12) * 0.16;
+  float around = dot(glow, vec3(0.3, 0.6, 0.1));
+  col = mix(col, vec3(0.20, 0.006, 0.010) * (around * 1.6 + 0.05) + col * vec3(0.30, 0.02, 0.02), blood.z * 0.90);
+  col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
+  float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
+  col = ACESFilmicToneMapping(col);
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, vec3(l) * vec3(0.94, 1.0, 1.04), 0.26 * fear);
+  col = sRGBTransferOETF(vec4(col, 1.0)).rgb;
+  col += (hash(gl_FragCoord.xy + fract(time * 7.13) * 911.0) - 0.5) * (0.030 + 0.045 * fear) * (1.0 - 0.6 * l);
+  vec2 t = (gl_FragCoord.xy - textRect.xy) / textRect.zw;
+  if (textRect.z > 0.0 && t.x > 0.0 && t.x < 1.0 && t.y > 0.0 && t.y < 1.0) { vec4 s = texture2D(tText, t); col = mix(col, s.rgb, s.a); }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+export class BodycamPass {
+  enabled = true;
+  /** Scene whose plain background colour needs care: on the canvas three.js leaves it out of tone mapping, here it cannot. */
+  backdrop: THREE.Scene | null = null;
+  private sky = new THREE.Color(); private skyFrom = new THREE.Color(-1, -1, -1);
+  private target: THREE.WebGLRenderTarget; private cracks: THREE.WebGLRenderTarget; private baked = false;
+  private geo = new THREE.BufferGeometry(); private scene = new THREE.Scene(); private cam = new THREE.Camera(); private quad: THREE.Mesh;
+  private bake: THREE.ShaderMaterial; private mat: THREE.ShaderMaterial;
+  private canvas = document.createElement('canvas'); private ink = this.canvas.getContext('2d'); private text = new THREE.CanvasTexture(this.canvas);
+  private shown = -1; private shownCam = -1; private time = 0; private after = 0;
+  private buf = new THREE.Vector2();
+
+  constructor(private renderer: THREE.WebGLRenderer) {
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    this.cracks = new THREE.WebGLRenderTarget(1280, 720, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    const flat = { vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending };
+    this.bake = new THREE.ShaderMaterial({ ...flat, fragmentShader: BAKE });
+    this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
+    this.mat = new THREE.ShaderMaterial({ ...flat, fragmentShader: FRAG, uniforms: {
+      tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
+      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+    } });
+    this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
+  }
+
+  /** CSS pixels. Call after every change of size or pixel ratio; nothing is reallocated when the result is the same. */
+  setSize(w: number, h: number) {
+    const r = this.renderer.getPixelRatio(); this.resize(Math.max(1, Math.floor(w * r)), Math.max(1, Math.floor(h * r)), r);
+  }
+  private resize(pw: number, ph: number, r: number) {
+    if (pw === this.target.width && ph === this.target.height) return;
+    this.target.setSize(pw, ph);
+    const u = this.mat.uniforms, aspect = pw / ph, wide = aspect / (16 / 9); u.size.value.set(pw, ph); u.aspect.value = aspect; u.crackFit.value.set(Math.min(1, wide), Math.min(1, 1 / wide));
+    const tw = Math.ceil(TEXT_W * r), th = Math.ceil(TEXT_H * r);
+    if (tw !== this.canvas.width || th !== this.canvas.height) { this.canvas.width = tw; this.canvas.height = th; this.text.dispose(); }
+    u.textRect.value.set(Math.round((pw - tw) / 2), Math.round(TEXT_BOTTOM * r), tw, th); this.shown = -1;
+  }
+
+  /** Compiles a scene's shaders for this target, so the first frame and the P key do not hitch. */
+  warm(scene: THREE.Object3D, camera: THREE.Camera) {
+    const was = this.renderer.getRenderTarget(); this.renderer.setRenderTarget(this.target); this.renderer.compile(scene, camera); this.renderer.setRenderTarget(was);
+  }
+
+  /** Where a point of the undistorted picture lands on screen, in NDC. DOM overlays use it to stay on target. */
+  warp(v: THREE.Vector2): THREE.Vector2 {
+    if (!this.enabled) return v;
+    const a = this.target.width / this.target.height, s = Math.hypot(v.x * a, v.y) / Math.hypot(a, 1); if (s < 1e-6) return v;
+    let p = s; for (let i = 0; i < 5; i++) p -= (p + CURVE * p * p * p - s * (1 + CURVE)) / (1 + 3 * CURVE * p * p);
+    return v.multiplyScalar(p / s);
+  }
+
+  render(draw: () => void, s: BodycamState, dt: number) {
+    const R = this.renderer;
+    if (!this.enabled) { draw(); return; }
+    R.getDrawingBufferSize(this.buf); this.resize(this.buf.x, this.buf.y, R.getPixelRatio()); // costs nothing unless the canvas changed
+    const was = R.getRenderTarget();
+    if (!this.baked) { this.baked = true; this.quad.material = this.bake; R.setRenderTarget(this.cracks); R.render(this.scene, this.cam); this.quad.material = this.mat; }
+    // dt 0 repeats the last frame's grain and exposure exactly, so two states can be compared pixel by pixel.
+    const flash = THREE.MathUtils.clamp(s.flash || 0, 0, 1); this.time = (this.time + dt) % 3600;
+    this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
+    const u = this.mat.uniforms, c01 = (v: number) => THREE.MathUtils.clamp(v || 0, 0, 1);
+    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
+    u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
+    this.stamp(s.seconds, s.cam);
+    const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);
+    R.setRenderTarget(this.target); draw(); if (bg) this.backdrop!.background = bg;
+    R.setRenderTarget(was); R.render(this.scene, this.cam);
+  }
+
+  /** The scene colour that ACES turns into c. Solved once per colour, by bisection. */
+  private unmap(c: THREE.Color, exposure: number): THREE.Color {
+    if (this.skyFrom.equals(c)) return this.sky; this.skyFrom.copy(c);
+    const curve = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081), inv = (y: number) => { let a = 0, b = 60; for (let i = 0; i < 50; i++) { const m = (a + b) / 2; if (curve(m) < y) a = m; else b = m; } return a; };
+    const o = new THREE.Matrix3().set(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602).invert(), i = new THREE.Matrix3().set(0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777).invert();
+    const v = new THREE.Vector3(c.r, c.g, c.b).applyMatrix3(o); v.set(inv(v.x), inv(v.y), inv(v.z)).applyMatrix3(i).multiplyScalar(0.6 / exposure);
+    return this.sky.setRGB(Math.max(0, v.x), Math.max(0, v.y), Math.max(0, v.z), THREE.LinearSRGBColorSpace);
+  }
+
+  /** Redraws the clock once a second. */
+  private stamp(seconds: number, cam: number) {
+    const t = Math.max(0, Math.floor(seconds || 0)); this.mat.uniforms.textRect.value.z = cam > 0 ? this.canvas.width : 0;
+    if (cam <= 0 || !this.ink || (t === this.shown && cam === this.shownCam)) return; this.shown = t; this.shownCam = cam;
+    const g = this.ink, k = this.canvas.height / TEXT_H, two = (n: number) => String(n).padStart(2, '0'), line = `CAMERA ${cam}    ${two(Math.floor(t / 3600))}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
+    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, TEXT_W, TEXT_H); g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgb(0 0 0 / .9)'; g.shadowBlur = 3 * k;
+    g.fillStyle = 'rgb(236 238 255 / .92)'; g.font = "700 17px 'Barlow Condensed', sans-serif"; g.fillText(line, TEXT_W / 2, 10);
+    g.fillStyle = 'rgb(190 196 232 / .85)'; g.font = "500 13px 'Barlow Condensed', sans-serif"; g.fillText('Property of Pinefall Adventure Retreat', TEXT_W / 2, 27);
+    this.text.needsUpdate = true;
+  }
+  dispose() { this.target.dispose(); this.cracks.dispose(); this.bake.dispose(); this.mat.dispose(); this.geo.dispose(); this.text.dispose(); }
+}
