@@ -9,8 +9,11 @@ const CLEARANCE: [f32; 2] = [0.45, 0.78];
 const FAR: u16 = u16::MAX;
 /// Fields are cached per goal cell. 14 fields of 10,000 cells are 280 KB per room.
 const MAX_FIELDS: usize = 14;
-/// New fields per tick. One costs about 0.2 ms, so this bounds the spike.
-const FIELDS_PER_TICK: u32 = 2;
+/// New fields per tick. This bounds the spike when a whole squad changes direction.
+const FIELDS_PER_TICK: u32 = 1;
+/// Goals snap to this grid, so a sprinting player needs a new field three times a second, not six.
+/// The last metres are walked straight at the player anyway.
+const GOAL_GRID: f32 = 2.0;
 /// Until its own field is ready, a monster may follow one whose goal is this close.
 const NEAR_GOAL: f32 = 6.0;
 const DIRS: [(i32, i32, u16); 8] = [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
@@ -185,7 +188,8 @@ impl Nav {
 
     /// Index of a field that leads to `goal`, or close to it while this tick's budget is spent.
     fn field(&mut self, goal: P2, size: usize) -> Option<usize> {
-        let cell = self.nearest_cell(self.cell(goal), size)?;
+        let snap = |v: f32| (v / GOAL_GRID).floor() * GOAL_GRID + GOAL_GRID * 0.5;
+        let cell = self.nearest_cell(self.cell([snap(goal[0]), snap(goal[1])]), size)?;
         let now = self.now;
         if let Some(k) = self.fields.iter().position(|f| f.goal == cell && f.size == size) {
             self.fields[k].used = now;

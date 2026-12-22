@@ -1,0 +1,15 @@
+{
+  "tag": "cs03",
+  "rooms": 4,
+  "players": 20,
+  "monsters_per_room": 34.9,
+  "seconds": 20.1,
+  "rss_mb": 16.5,
+  "tick_p50_ms": 1.875,
+  "tick_p99_ms": 5,
+  "tick_max_ms": 6.208,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 201,
+  "max_snapshot_kb": 10.4,
+  "bad_frames": 0
+}
