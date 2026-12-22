@@ -121,3 +121,9 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Weapons leave the read-only character pack.** New detailed weapons and sockets are Worker A's `tools/sculta/weapons/**` to `client/public/assets/weapons/**`; the rig keeps arm and grip sockets. This avoids editing the read-only rig generator.
 - **The horror is uncertainty.** The owner wants the eerie "where is it?" feeling. Tones and plan point at physical threats and environmental uncertainty, not scripted pops.
 - **The plan continues after release.** Backlog and post-release CS15 to CS20 added so every completed checkstone feeds the next brainstorm rather than ending at CS14.
+
+## Consolidated 13-checkstone plan and 2026-12-23 owner amendment
+- **Roadmap compressed to CS01–CS13; CS13 is the final numbered checkstone.** Similar work bundled into larger checkstones: CS06 merges parts 1–2, CS07 merges big-map systems + Oakhaven, CS08 merges Blackwater + monster terror/light, CS09 merges bosses + NPCs/corpse horror + Gallows Hill, CS10 merges arsenal/radio + voice paranoia/HUD, CS11 merges adaptive AI + found footage, CS12 merges saving + hardening/playtest, CS13 merges in-engine cold opens + release.
+- **Horror Overhaul Amendment (owner, 2026-12-23)** is folded into CS08–CS13; full text in `checkstones/HORROR_OVERHAUL_AMENDMENT_2026-12-23.md`. CS13 is last; anything later stays backlog only.
+- **Lightweight seeded environment variation (`world/Variation.ts`)** added to CS07: varied tree heights/silhouettes (4+ families) and rock shapes (4+ families), seed-synced across clients, load-time only, zero extra frame cost, colliders match visible rocks.
+- **Post-CS13 CS15–CS20 drafts became backlog themes**, not numbered checkstones.
