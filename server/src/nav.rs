@@ -95,6 +95,8 @@ pub struct Nav {
     /// Solids that can touch a circle standing in each cell.
     near: Vec<Vec<u16>>,
     fields: Vec<Field>,
+    /// Working space of `flood`, kept so a flood allocates nothing.
+    buckets: Vec<Vec<u32>>,
     budget: u32,
     now: u64,
 }
@@ -128,7 +130,7 @@ impl Nav {
             doors.push((b.id, solids.len() as u16, solid));
             solids.push(solid);
         }
-        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], buckets: vec![vec![]; BUCKETS], budget: FIELDS_PER_TICK, now: 0 };
         for (k, s) in nav.solids.iter().enumerate() {
             let (x, z, r) = s.bounds();
             // Half a cell diagonal, the largest monster, and a little slack.
@@ -255,35 +257,38 @@ impl Nav {
     }
 
     /// Dijkstra with circular buckets: a step costs 14 at most, plus the toll of the cell it enters.
-    fn flood(&self, goal: usize, size: usize, dist: &mut Vec<u16>) {
+    fn flood(&self, goal: usize, size: usize, dist: &mut Vec<u16>, buckets: &mut [Vec<u32>]) {
         dist.clear();
         dist.resize(self.n * self.n, FAR);
         let walk = &self.walk[size];
         let toll = &self.toll[size];
-        let mut buckets: Vec<Vec<u32>> = vec![vec![]; BUCKETS];
+        // The cliff keeps every walkable cell off the rim, so a neighbour's index never leaves the grid.
+        let n = self.n as i32;
         dist[goal] = 0;
         buckets[0].push(goal as u32);
         let (mut d, mut empty) = (0u16, 0);
         while empty < BUCKETS {
-            let list = std::mem::take(&mut buckets[d as usize % BUCKETS]);
+            // Nothing is ever pushed into the bucket being read: every step costs more than 0 and less than BUCKETS.
+            let mut list = std::mem::take(&mut buckets[d as usize % BUCKETS]);
             empty = if list.is_empty() { empty + 1 } else { 0 };
-            for i in list {
+            for i in list.drain(..) {
                 let i = i as usize;
                 if dist[i] != d {
                     continue;
                 }
+                // Walked from the goal outwards, so the toll is paid on leaving a covered cell.
+                let leave = d + toll[i] as u16;
                 for (dx, dz, cost) in DIRS {
-                    let Some(j) = self.step(i, dx, dz) else { continue };
+                    let to = |dx: i32, dz: i32| (i as i32 + dz * n + dx) as usize;
+                    let (j, nd) = (to(dx, dz), leave + cost);
                     // Never cut a corner diagonally.
-                    let corner = cost == 14 && !(self.step(i, dx, 0).is_some_and(|c| walk[c]) && self.step(i, 0, dz).is_some_and(|c| walk[c]));
-                    // Walked from the goal outwards, so the toll is paid on leaving a covered cell.
-                    let nd = d + cost + toll[i] as u16;
-                    if walk[j] && !corner && nd < dist[j] {
+                    if nd < dist[j] && walk[j] && (cost == 10 || walk[to(dx, 0)] && walk[to(0, dz)]) {
                         dist[j] = nd;
                         buckets[nd as usize % BUCKETS].push(j as u32);
                     }
                 }
             }
+            buckets[d as usize % BUCKETS] = list;
             d += 1;
         }
     }
@@ -318,7 +323,9 @@ impl Nav {
             (0..MAX_FIELDS).min_by_key(|&k| self.fields[k].used).unwrap()
         };
         let mut dist = std::mem::take(&mut self.fields[k].dist);
-        self.flood(cell, size, &mut dist);
+        let mut buckets = std::mem::take(&mut self.buckets);
+        self.flood(cell, size, &mut dist, &mut buckets);
+        self.buckets = buckets;
         self.fields[k] = Field { goal: cell, size, dist, used: now, layout: self.layout };
         Some(k)
     }

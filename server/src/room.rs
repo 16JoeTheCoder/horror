@@ -294,6 +294,28 @@ impl Room {
         }
     }
 
+    /// Dev action: rings of everything there is to build, up to the limit. Called again, it fills the gaps.
+    fn fort(&mut self, i: usize) {
+        use BuildKind::*;
+        if self.mode != Mode::Survival {
+            return;
+        }
+        let (pos, scrap) = (self.sim.players[i].m.pos, self.sim.players[i].scrap);
+        for (ring, r) in [6.5f32, 9.5, 12.5, 15.5].into_iter().enumerate() {
+            let n = (std::f32::consts::TAU * r / 2.9) as usize;
+            for k in 0..n {
+                let a = k as f32 / n as f32 * std::f32::consts::TAU;
+                let kind = [[Barricade, Bench, Barricade, Platform], [Barricade, Barricade, Spikes, Barricade], [Barricade, Floodlight, Barricade, Spikes], [Barricade, Barricade, Barricade, Spikes]][ring][k % 4];
+                let at = [a.sin() * r, 0.0, a.cos() * r];
+                // Inside the ring, in reach, and out of the way.
+                self.sim.players[i].m.pos = rapier3d::prelude::Vector::new(a.sin() * (r - 3.4), 0.0, a.cos() * (r - 3.4));
+                self.sim.players[i].scrap = 99;
+                let _ = build::place(&mut self.sim, i, kind, at, a);
+            }
+        }
+        (self.sim.players[i].m.pos, self.sim.players[i].scrap) = (pos, scrap);
+    }
+
     fn dev_action(&mut self, i: usize, kind: &str) {
         use rapier3d::prelude::Vector;
         let p = &mut self.sim.players[i];
@@ -339,6 +361,7 @@ impl Room {
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
             "skip" => self.survival.left = 0.0,
+            "fort" => self.fort(i),
             "strike" => self.storm.strike(&mut self.sim),
             "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
             "horde" => {

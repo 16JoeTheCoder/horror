@@ -96,6 +96,11 @@ export class Predictor {
       this.probe, 0, 1, false, undefined, G_MOVE);
   }
 
+  /** Did the last move touch nothing but terrain? */
+  private onlyGround(): boolean {
+    for (let i = this.kcc.numComputedCollisions(); i-- > 0;) { const c = this.kcc.computedCollision(i)?.collider; if (c && c.shapeType() !== RAPIER.ShapeType.HeightField) return false; }
+    return true;
+  }
   private move(m: Motion, lift: number, want: { x: number; y: number; z: number }) {
     this.col.setTranslation({ x: m.x, y: m.y + lift + m.height / 2, z: m.z });
     this.kcc.computeColliderMovement(this.col, want, undefined, G_MOVE);
@@ -139,7 +144,7 @@ export class Predictor {
     const want = { x: m.vx * dt, y: m.vy * dt, z: m.vz * dt };
     let t = this.move(m, 0, want);
     const go = Math.hypot(want.x, want.z);
-    if (go > 1e-3 && Math.hypot(t.x, t.z) < go * SNAG_RATIO) {
+    if (go > 1e-3 && Math.hypot(t.x, t.z) < go * SNAG_RATIO && this.onlyGround()) {
       const r = this.move(m, SNAG_LIFT, want);
       if (Math.hypot(r.x, r.z) >= go * SNAG_RATIO) t = r;
     }

@@ -96,3 +96,6 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Boss nights bring more Brutes for now.** The Matriarch and the Abomination have numbers but no models until CS08 and CS09.
 - **Refused building gets no answer.** The ghost runs the same rules, so an honest client never asks.
 - **Tightened my own limit:** 80 structures with 35 monsters must stay under 8 ms, not the 10 ms first planned. The owner's guardrail is 8.
+- **The load test now has two rooms with full forts.** Its first run failed: p99 14.4 ms and 243 KB/s. Nothing before had put five people inside 80 walls.
+- **Players skip the "try again from slightly higher" move against walls.** It clears snags on terrain; against walls it helped 9 times in 1,943 and doubled the price. Client and server follow the same rule, or prediction would drift.
+- **Scratches on walls are sent about four times a second.** The hit event still goes out at once. Building and collapsing still send the list immediately.

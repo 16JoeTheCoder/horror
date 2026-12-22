@@ -240,6 +240,8 @@ pub struct Sim {
     pub structures: Vec<Structure>,
     pub next_structure: u32,
     pub structures_changed: bool,
+    /// Only health changed since the last full list. That can wait a moment, see `build::step`.
+    pub structures_worn: bool,
     /// Goes up whenever a structure appears or falls, so paths know they are stale.
     pub layout: u32,
     /// Campfire tier, and the scrap already given towards the next one.
@@ -268,7 +270,7 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], next_structure: 0, structures_changed: true, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -354,6 +356,7 @@ impl Sim {
 
     pub fn built(&mut self) {
         self.structures_changed = true;
+        self.structures_worn = false;
         self.layout = self.layout.wrapping_add(1);
     }
 
@@ -667,10 +670,12 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
     let mut hits = Vec::new();
     let mut out = kcc.move_shape(dt, &qp, &shape, &pose, want, |c| hits.push(c.handle));
     let go = want.x.hypot(want.z);
-    if go > 1e-3 && out.translation.x.hypot(out.translation.z) < go * SNAG_RATIO {
+    let ground = |h: &ColliderHandle| phys.colliders[*h].shape().as_heightfield().is_some();
+    if go > 1e-3 && out.translation.x.hypot(out.translation.z) < go * SNAG_RATIO && hits.iter().all(ground) {
         // Either a real obstacle or a one-tick snag on a terrain triangle edge. Retrying from
         // slightly higher clears an edge completely. A retry that is still held back met a wall or
-        // a slope over the limit, and keeping its lift would ratchet players up it.
+        // a slope over the limit, and keeping its lift would ratchet players up it. Against anything but terrain
+        // it hardly ever helps (9 times in 1,943) and doubles the price, so five people in a fort skip it.
         let lift = Vector::new(0.0, SNAG_LIFT, 0.0);
         let mut again = Vec::new();
         let retry = kcc.move_shape(dt, &qp, &shape, &(Pose::from_translation(lift) * pose), want, |c| again.push(c.handle));

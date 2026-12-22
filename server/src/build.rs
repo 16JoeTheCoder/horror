@@ -17,6 +17,8 @@ const BENCH_REACH: f32 = 2.4;
 const BENCH_AMMO_SEC: f32 = 12.0;
 const BENCH_MEND_RADIUS: f32 = 8.0;
 const BENCH_MEND: f32 = 3.0;
+/// Lists with nothing but new scratches go out this rarely.
+const WORN_TICKS: u64 = 8;
 const SPIKE_TICK: f32 = 0.5;
 
 #[derive(Debug, Clone)]
@@ -167,13 +169,19 @@ pub fn damage(sim: &mut Sim, id: u32, dmg: f32, impulse: Vector) {
             sim.phys.remove_collider(c);
         }
         sim.built();
+    } else {
+        sim.structures_worn = true;
     }
-    sim.structures_changed = true;
     sim.events.push(GameEvent::StructureHit { id, p: at.into(), impulse: impulse.into(), destroyed, build });
 }
 
 /// Spikes bite, benches mend and hand out magazines.
 pub fn step(sim: &mut Sim, dt: f32) {
+    // Thirty-five monsters scratch at a fort all the time. The event tells at once, the list follows.
+    if sim.structures_worn && sim.tick.is_multiple_of(WORN_TICKS) {
+        sim.structures_changed = true;
+        sim.structures_worn = false;
+    }
     // Backwards: a trap that wears out is removed on the way.
     for k in (0..sim.structures.len()).rev() {
         let s = &mut sim.structures[k];
