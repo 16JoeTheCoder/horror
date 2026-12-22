@@ -86,7 +86,7 @@ export interface SolidInit { shape: 'box' | 'cylinder'; p: Vec3; half: Vec3; q: 
 export interface LandmarkInit { key: string; p: Vec3; yaw: number }
 /** p = bottom centre of the closed leaf or post. */
 export interface BreakableInit { id: number; kind: BreakableKind; p: Vec3; half: Vec3; yaw: number }
-export interface InteractInit { id: number; kind: Exclude<InteractKind, 'door'>; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
+export interface InteractInit { id: number; kind: Exclude<InteractKind, 'door' | 'seat'>; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
 /** Walled volume that uses indoor reverb and no rain. */
 export interface IndoorInit { p: Vec3; half: Vec3; yaw: number }
 export interface WeaponInit {
