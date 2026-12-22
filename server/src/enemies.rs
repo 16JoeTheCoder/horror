@@ -85,6 +85,8 @@ pub struct Enemy {
     attack_cd: f32,
     shriek_cd: f32,
     voice_cd: f32,
+    /// A Mimic has to be heard before it may lunge.
+    spoke: bool,
     wander_t: f32,
     flee_from: Vector,
     /// Newest noise already reacted to.
@@ -236,7 +238,8 @@ impl EnemySystem {
             sees: 0,
             attack_cd: 0.0,
             shriek_cd: 0.0,
-            voice_cd: 3.0,
+            voice_cd: 1.0,
+            spoke: false,
             wander_t: 1.0,
             flee_from: pos,
             heard: sim.tick,
@@ -393,11 +396,11 @@ impl EnemySystem {
                     if e.lost_t > GIVE_UP {
                         e.target = 0;
                         e.set(S::Idle);
-                    } else if d < 3.0 || (d < lunge && !watched) || e.state_t > STALK_MAX {
+                    } else if (e.kind != EnemyKind::Mimic || e.spoke) && (d < 3.0 || (d < lunge && !watched) || e.state_t > STALK_MAX) {
                         e.set(S::Chase);
                     } else if e.kind == EnemyKind::Lurker && watched {
                         // Caught in the light: it stands still and stares back.
-                    } else if d > ring || !watched {
+                    } else if d > ring || !watched && (e.kind != EnemyKind::Mimic || e.spoke) {
                         want = Some((e.lead, e.def.stalk_speed));
                     }
                     if e.kind == EnemyKind::Mimic && e.voice_cd <= 0.0 && d < MIMIC_VOICE_RANGE {
@@ -634,7 +637,12 @@ impl EnemySystem {
         true
     }
 
-    /// Dev action: cut to the nearest monster now, under the same rules.
+    /// Dev action: the next forced cut does not wait for the cooldown.
+    pub fn rest_camera(&mut self, pid: u32) {
+        self.cuts.remove(&pid);
+    }
+
+    /// Cut to the nearest monster now, under the same rules.
     pub fn force_cut(&mut self, sim: &mut Sim, i: usize) -> bool {
         let at = sim.players[i].m.pos;
         let near = self.list.iter().filter(|e| e.state != S::Dead && !e.disguised).min_by(|a, b| dist2(a.pos, at).total_cmp(&dist2(b.pos, at))).map(|e| e.id);
@@ -786,6 +794,7 @@ fn alert(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
 fn speak(sim: &mut Sim, e: &mut Enemy) {
     let c = DESIGN.director.mimic_cooldown;
     e.voice_cd = sim.rng.range(c[0], c[1]);
+    e.spoke = true;
     let (prey, all) = (e.target, &sim.players);
     let pick = |want_mic: bool, other: bool| all.iter().filter(|p| p.connected && (!want_mic || p.mic) && (!other || p.pid != prey)).map(|p| p.pid).collect::<Vec<_>>();
     let pool = [pick(true, true), pick(true, false), pick(false, true), pick(false, false)].into_iter().find(|v| !v.is_empty());

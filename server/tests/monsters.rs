@@ -541,3 +541,24 @@ fn monsters_never_stand_inside_a_living_player() {
     }
     assert!(worst > -0.12, "a monster stood {} m deep in a player", -worst);
 }
+
+/// The voice is the whole point of it: nobody gets hit by a Mimic that never said a word.
+#[test]
+fn a_mimic_always_speaks_before_it_strikes() {
+    for (k, away) in [(0, false), (1, true), (2, false), (3, true)] {
+        let mut g = Game::new(2, 7, Mode::Story1);
+        clear_props(&mut g.room.sim);
+        g.place(0, 0.0, 6.0, 0.0);
+        g.place(1, 1.5, 6.0, 0.0);
+        g.spawn(EnemyKind::Mimic, 0.0, 12.0 + k as f32);
+        let yaw = if away { std::f32::consts::PI } else { 0.0 };
+        for _ in 0..30 * 45 {
+            g.step(|_| InputFrame { yaw, ..idle() });
+            if g.count("enemy_attack") > 0 {
+                break;
+            }
+        }
+        assert!(g.count("enemy_attack") > 0, "case {k}: it never came");
+        assert!(g.count("mimic_broadcast") > 0, "case {k}, looking away {away}: it struck without a word");
+    }
+}

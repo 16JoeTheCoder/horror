@@ -8,6 +8,7 @@ const TEXT_W = 250, TEXT_H = 36, TEXT_BOTTOM = 14;
 export interface BodycamState {
   /** 0..1 */ fear: number; /** 0..1 */ lens: number; /** Muzzle flash or lightning, 0..1. */ flash: number;
   /** Clock on the overlay. */ seconds: number; /** Camera number on the overlay, 0 hides it. */ cam: number; /** Blood on the glass, 0..1. */ hurt: number;
+  /** Signal loss, 0..1 (FeedCut.amount). */ cut?: number;
 }
 
 const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -45,7 +46,7 @@ void main() {
 const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
 uniform sampler2D tScene, tCrack, tText; uniform vec2 size, crackFit; uniform vec4 textRect;
-uniform float aspect, fear, lens, hurt, expo, time;
+uniform float aspect, fear, lens, hurt, expo, time, cut;
 varying vec2 vUv;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
@@ -73,6 +74,14 @@ void main() {
     vec2 tilt = g.gb - 0.5; q += tilt * on * 0.030; tint = 1.0 + (g.g - 0.5) * 0.30 * on;
     float w = mix(0.0, 0.0008, smoothstep(0.0, 0.45, lens - g.a)); line = on * (1.0 - smoothstep(w, w + px * 1.2, d)); tint *= 1.0 - 0.45 * on * (1.0 - smoothstep(w, w + px * 4.0, d)); glint = on * (1.0 - smoothstep(0.0, 0.010, d)) * g.b;
   }
+  // Signal loss: torn bands, a picture that will not hold still, then snow. 20 steps a second, all from the clock.
+  float beat = floor(time * 20.0), snow = 0.0;
+  if (cut > 0.001) {
+    float band = floor(vUv.y * (4.0 + 10.0 * hash(vec2(beat, 3.0))) + beat * 0.37), row = floor(vUv.y * 120.0);
+    q.x += (hash(vec2(band, beat)) - 0.5) * 0.7 * cut * step(1.0 - 0.8 * cut, hash(vec2(band, beat + 7.0))) + (hash(vec2(row, beat)) - 0.5) * 0.05 * cut * cut;
+    q.y += (hash(vec2(beat, 11.0)) - 0.5) * 0.5 * smoothstep(0.6, 1.0, cut);
+    snow = clamp(smoothstep(0.35, 1.0, cut) * 0.92 + step(1.0 - 0.22 * cut, hash(vec2(band, beat + 13.0))) * 0.45 + step(0.985 - 0.03 * cut, hash(vec2(row, beat + 5.0))) * 0.6, 0.0, 0.95);
+  }
   vec3 blood = vec3(0.0);
   if (hurt > 0.001) {
     vec2 p = c * vec2(aspect, 1.0) * 0.5; float edge = smoothstep(0.06, 0.85, r2);
@@ -85,11 +94,16 @@ void main() {
   float around = dot(glow, vec3(0.3, 0.6, 0.1));
   col = mix(col, vec3(0.20, 0.006, 0.010) * (around * 1.6 + 0.05) + col * vec3(0.30, 0.02, 0.02), blood.z * 0.90);
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
-  float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
+  float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
   col = ACESFilmicToneMapping(col);
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, vec3(l) * vec3(0.94, 1.0, 1.04), 0.26 * fear);
   col = sRGBTransferOETF(vec4(col, 1.0)).rgb;
   col += (hash(gl_FragCoord.xy + fract(time * 7.13) * 911.0) - 0.5) * (0.030 + 0.045 * fear) * (1.0 - 0.6 * l);
+  if (cut > 0.001) {
+    vec2 g = floor(gl_FragCoord.xy / max(1.0, size.y / 420.0)); float n = hash(g * vec2(0.37, 1.0) + fract(beat * 0.173) * 517.0);
+    col = mix(col, vec3(l) * vec3(0.90, 1.02, 1.0), min(1.0, cut * 1.6)) * (1.0 - 0.16 * min(1.0, cut * 2.0) * step(0.5, fract(vUv.y * 210.0)));
+    col = mix(col, vec3(0.05 + 0.42 * n * n) * vec3(0.90, 0.97, 1.10), snow);
+  }
   vec2 t = (gl_FragCoord.xy - textRect.xy) / textRect.zw;
   if (textRect.z > 0.0 && t.x > 0.0 && t.x < 1.0 && t.y > 0.0 && t.y < 1.0) { vec4 s = texture2D(tText, t); col = mix(col, s.rgb, s.a); }
   gl_FragColor = vec4(col, 1.0);
@@ -116,7 +130,7 @@ export class BodycamPass {
     this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
     this.mat = new THREE.ShaderMaterial({ ...flat, fragmentShader: FRAG, uniforms: {
       tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -157,7 +171,7 @@ export class BodycamPass {
     const flash = THREE.MathUtils.clamp(s.flash || 0, 0, 1); this.time = (this.time + dt) % 3600;
     this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
     const u = this.mat.uniforms, c01 = (v: number) => THREE.MathUtils.clamp(v || 0, 0, 1);
-    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
+    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = c01(s.cut ?? 0); u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
     u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
     this.stamp(s.seconds, s.cam);
     const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);

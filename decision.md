@@ -46,3 +46,6 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **A dead player's body stays until they come back** (it used to vanish after 60 s, the old respawn time). It is frozen after 6 s, so it costs nothing.
 - **The Extra has footsteps like any teammate.** A silent friend would be a giveaway from behind.
 - **Monsters are pushed out of living players, never the other way round.** In a crowd they could stand 0.66 m inside someone, which filled the camera with the inside of a Brute. Pushing players would fight client prediction.
+- **The browser gate now prefers `--use-angle=gl-egl`.** The Vulkan flags made headless Chromium composite in software and copy every frame back from the GPU (8 to 15 ms on the main thread). Same build, same horde: 13 to 34 slow frames of 180 before, 0 of 180 after. The 60 fps limit itself is unchanged.
+- **A Mimic must speak before it may lunge.** With the player looking away it used to attack in silence, which wastes the whole monster.
+- **The dev key for the Wrong Camera ignores the three-minute cooldown.** Real cuts still keep it, and a test checks that.

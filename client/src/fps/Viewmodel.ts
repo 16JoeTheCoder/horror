@@ -1,9 +1,11 @@
 // First-person arms and weapon: the player's own skinned rig, arms only, in a depth-cleared pass.
+// Arms and weapon are one batched draw call, the muzzle flash is the other.
 // The same CharacterAnimController plays recoil, reload, jam and swing, so both views always agree.
 import * as THREE from 'three';
 import type { CharacterAnimController } from '../entities/CharacterAnimController';
 import { CHOP_JOINTS } from '../entities/CharacterAnimController';
 import { STANCES, type CharacterAssets } from '../entities/Characters';
+import { PartBatch } from '../entities/PartBatch';
 import { flashGeo } from '../fx/Effects';
 
 const ARM = /^(upperArm|forearm|hand)_[lr]$/;
@@ -28,16 +30,17 @@ export class Viewmodel {
   private pos = [0, 0, 0]; private vel = [0, 0, 0]; private check = 0; private kick = 0; private flash: THREE.Mesh; private flashT = 0;
   private key = new THREE.DirectionalLight(0xffb27a, 1.2); private hemi = new THREE.HemisphereLight(0x8b98f0, 0x2a2233, 1.25); private torch = new THREE.PointLight(0xfff0d0, 0, 3, 1.5);
   private reloading = false; private jammed = false; private t = 0; private sleeve: THREE.Object3D[] = [];
+  private batch = new PartBatch(this.scene);
 
   constructor(private assets: CharacterAssets) {
     this.scene.add(this.camera, this.hemi, this.key, this.torch); this.camera.add(this.pivot); this.pivot.rotation.order = 'YXZ'; this.pivot.add(this.holder); this.holder.rotation.y = Math.PI; this.holder.add(this.align);
     this.align.matrixAutoUpdate = false; this.torch.position.set(0.1, 0.05, -0.9);
-    this.flash = new THREE.Mesh(flashGeo(), new THREE.MeshBasicMaterial({ color: 0xffcf80, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); this.flash.visible = false;
+    this.flash = new THREE.Mesh(flashGeo(), new THREE.MeshBasicMaterial({ color: 0xffcf80, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })); this.flash.visible = false;
   }
 
   setCharacter(id: number) {
     if (id === this.charId) return; this.charId = id;
-    this.root?.removeFromParent();
+    if (this.root) { this.batch.release(this.root); this.root.removeFromParent(); }
     const c = this.assets.spawn(id); this.root = c.root; this.ctrl = c.ctrl;
     this.weapons = [1, 2, 3].map(s => this.assets.weapon(s)); this.rest = [];
     // Measure where each hold pose puts the weapon, then cancel it: the camera decides placement,
@@ -56,13 +59,16 @@ export class Viewmodel {
     this.sleeve = [];
     for (const o of [...this.ctrl.bones['upperArm_l'].children]) if (o.userData.skinPart) for (const k of [1, 2]) { const more = o.clone(true); more.position.y += 0.27 * k; this.ctrl.bones['upperArm_l'].add(more); this.sleeve.push(more); }
     this.align.add(this.root); this.slot = 0; this.check = 0; this.reloading = this.jammed = false;
+    // Only the arms and what they hold belong in this picture. The rest of the body is a clone nobody else uses: take it out.
+    const spare: THREE.Object3D[] = [];
     this.root.traverse(o => {
       if (!(o as THREE.Mesh).isMesh) return;
       let b: THREE.Object3D | null = o; while (b && !(b.name in this.ctrl.bones && !/^(seg|stump)_/.test(b.name) && (b as THREE.Bone).isBone)) b = b.parent;
       let inWeapon = false; for (let k: THREE.Object3D | null = o; k; k = k.parent) if (this.weapons.includes(k)) inWeapon = true;
-      if (!inWeapon && !(b && ARM.test(b.name))) (o as THREE.Mesh).layers.disableAll();
-      o.frustumCulled = false; o.castShadow = o.receiveShadow = false;
+      if (!inWeapon && !(b && ARM.test(b.name))) spare.push(o); o.frustumCulled = false; o.castShadow = o.receiveShadow = false;
     });
+    for (const o of spare) o.removeFromParent();
+    this.batch.adopt(this.root);
     for (const w of this.weapons) w.traverse(o => { o.frustumCulled = false; });
   }
 
@@ -113,6 +119,7 @@ export class Viewmodel {
     this.holder.rotation.set(-this.raise * 0.7 + this.kick * -0.035 * calm + m * this.magPose[3] + tap * 0.03, Math.PI + m * this.magPose[4], s.roll * s.rollDir * 0.35 + cl(this.pos[2], -0.22, 0.22) * calm + m * this.magPose[5]);
     this.camera.fov = 52 - ads * 12;
     if (this.flashT > 0 && (this.flashT -= dt) <= 0) this.flash.visible = false;
+    this.batch.update();
     // Borrow the world's light: warm near the fire, brighter with the torch or a muzzle flash.
     this.key.intensity = 0.25 + s.fire * 2.4; this.key.position.set(0.4, 0.8, 0.6); this.torch.intensity = (s.light ? 0.7 : 0) + s.flash * 0.12;
   }

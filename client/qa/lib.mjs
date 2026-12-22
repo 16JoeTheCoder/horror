@@ -15,7 +15,9 @@ const freePort = () => new Promise(res => { const s = createServer().listen(0, '
 const SOFTWARE = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render/i;
 /** Launch flags per platform, best first. The first set whose WebGL renderer is real hardware wins. */
 const BACKENDS = {
-  linux: [['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ['--use-angle=gl-egl'], ['--use-angle=gl']],
+  // Vulkan last: headless Chromium then composites in software and copies every frame back from the GPU, 8 to 15 ms
+  // on the main thread that no player pays. chrome://gpu shows it as "Compositing: Software only".
+  linux: [['--use-angle=gl-egl'], ['--use-angle=gl'], ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']],
   win32: [['--use-angle=d3d11']], darwin: [['--use-angle=metal']],
 }[process.platform] ?? [];
 const hasGpu = process.platform !== 'linux' || ['/dev/nvidia0', '/dev/dri/renderD128', '/dev/dxg'].some(p => existsSync(p));

@@ -1,0 +1,146 @@
+// The one material behind every character, weapon, monster and gib. Nothing here has UVs, so all detail is
+// procedural in the part's own space, in metres: it sticks to the limb and is the same size on every scale.
+// `finish` = kind + roughness (0.01..0.99) picks the surface; the kind comes from the source material's name.
+import * as THREE from 'three';
+
+export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss'] as const;
+export type PartKind = (typeof KINDS)[number];
+
+/** Longest match first where names overlap. Works on `<skin>_shirt`, on tool parts and on pbr() kinds. */
+const BY_NAME: [RegExp, PartKind][] = [
+  [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
+  [/rust|corrugate/, 'rust'], [/gun|steel|metal|mag$|gold|caution/, 'metal'], [/bark|timber|root|wood/, 'wood'], [/bone|teeth|claw|tooth/, 'bone'], [/stump|blood|gore|wound|maw/, 'gore'], [/moss|ground/, 'moss'],
+  [/shirt|pants|canvas|jacket|tape|cloth|torso|limb|pelvis|k_/, 'cloth'],
+];
+export function kindOf(name: string): PartKind { for (const [r, k] of BY_NAME) if (r.test(name)) return k; return 'plain'; }
+
+/** Packs a source material into (colour, finish). Emissive parts take their emissive colour. */
+export function paintOf(m: THREE.Material, meshName: string, color: THREE.Color): number {
+  const s = m as THREE.MeshStandardMaterial, lit = s.emissive && s.emissive.r + s.emissive.g + s.emissive.b > 0.05;
+  // Eye whites, teeth and buttons share the names of hats and shirts: keep them clean, or faces turn to noise.
+  let kind: PartKind = lit ? 'glow' : kindOf(m.name);
+  if (/^k_/.test(m.name) && kind === 'cloth') kind = /_hat_|shirt|torso|spine|pants|hips/.test(meshName) ? 'cloth' : 'plain';
+  color.copy(lit ? s.emissive : s.color ?? color.setScalar(0.6));
+  const rough = THREE.MathUtils.clamp(s.roughness ?? 0.8, 0.02, 0.98);
+  return KINDS.indexOf(kind) + rough;
+}
+
+/** 32 cubed, seamless: gradient in rgb, height in alpha, so one fetch gives tone and bump. */
+function noise3(): THREE.Data3DTexture {
+  const N = 32, M = N - 1, h = new Float32Array(N * N * N), at = (x: number, y: number, z: number) => ((z & M) * N + (y & M)) * N + (x & M);
+  let seed = 11; const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (const [cells, amp] of [[4, 0.5], [8, 0.32], [16, 0.18]]) {
+    const g = new Float32Array(cells ** 3); for (let i = 0; i < g.length; i++) g[i] = rnd();
+    const step = N / cells, pick = (x: number, y: number, z: number) => g[((z % cells) * cells + (y % cells)) * cells + (x % cells)], e = (t: number) => t * t * (3 - 2 * t);
+    for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const ix = Math.floor(x / step), iy = Math.floor(y / step), iz = Math.floor(z / step), fx = e(x / step - ix), fy = e(y / step - iy), fz = e(z / step - iz);
+      let v = 0; for (let k = 0; k < 8; k++) v += pick(ix + (k & 1), iy + (k >> 1 & 1), iz + (k >> 2)) * (k & 1 ? fx : 1 - fx) * (k & 2 ? fy : 1 - fy) * (k & 4 ? fz : 1 - fz);
+      h[at(x, y, z)] += v * amp;
+    }
+  }
+  const d = new Uint8Array(N * N * N * 4), c = (v: number) => Math.max(0, Math.min(255, Math.round(127.5 + v * 127.5 * 4)));
+  for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const o = at(x, y, z) * 4; d[o] = c(h[at(x + 1, y, z)] - h[at(x - 1, y, z)]); d[o + 1] = c(h[at(x, y + 1, z)] - h[at(x, y - 1, z)]); d[o + 2] = c(h[at(x, y, z + 1)] - h[at(x, y, z - 1)]);
+    d[o + 3] = Math.max(0, Math.min(255, (h[at(x, y, z)] - 0.5) * 1.7 * 255 + 127.5));
+  }
+  const t = new THREE.Data3DTexture(d, N, N, N); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+}
+
+const VERT_PARS = /* glsl */`
+attribute vec4 aPaint;
+varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR;
+`;
+const VERT = /* glsl */`
+{
+  mat3 pm = mat3( batchingMatrix );
+  vec3 ps = max( vec3( length( pm[0] ), length( pm[1] ), length( pm[2] ) ), vec3( 1e-6 ) );
+  vPartP = position * ps; vPartN = normal / ps;
+  vPartR = mat3( viewMatrix ) * mat3( pm[0] / ps.x, pm[1] / ps.y, pm[2] / ps.z );
+  int pi = int( getIndirectIndex( gl_DrawID ) ), pw = textureSize( batchingColorTexture, 0 ).x;
+  float pf = texelFetch( batchingColorTexture, ivec2( pi % pw, pi / pw ), 0 ).a;
+  vFinish = pf > 0.0 ? pf : aPaint.a; vColor.rgb *= aPaint.rgb;
+}
+`;
+const FRAG_PARS = /* glsl */`
+varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR;
+uniform highp sampler3D partNoise;
+struct Part { vec3 color; vec3 bump; float rough; float metal; float glow; };
+/** Two noise octaves plus one pattern per surface. Fine patterns fade out before they can shimmer. */
+Part partSurface( vec3 base, vec3 n ) {
+  float kind = floor( vFinish ); Part s; s.color = base; s.bump = vec3( 0.0 ); s.rough = fract( vFinish ); s.metal = 0.0; s.glow = 0.0;
+  int k = int( kind + 0.5 );
+  if ( k == 7 ) { s.glow = 1.0; return s; }
+  vec3 p = vPartP, sa = vec3( 5.0 ), sb = vec3( 22.0 );
+  if ( k == 4 ) { sa = vec3( 9.0, 2.0, 9.0 ); sb = vec3( 46.0, 5.0, 46.0 ); }
+  else if ( k == 5 || k == 6 ) { sa = vec3( 7.0 ); sb = vec3( 12.0, 60.0, 12.0 ); }
+  else if ( k == 10 ) { sa = vec3( 6.0, 0.9, 6.0 ); sb = vec3( 26.0, 3.2, 26.0 ); }
+  else if ( k == 9 || k == 12 ) { sa = vec3( 3.2 ); sb = vec3( 14.0, 9.0, 14.0 ); }
+  vec4 a = texture( partNoise, p * sa ), b = texture( partNoise, p * sb );
+  vec3 ga = ( a.rgb * 2.0 - 1.0 ), gb = ( b.rgb * 2.0 - 1.0 );
+  float px = max( length( dFdx( p ) ), length( dFdy( p ) ) );
+  vec3 an = abs( n ); vec2 uv = an.y > max( an.x, an.z ) ? p.xz : an.x > an.z ? p.zy : p.xy;
+  if ( k == 1 ) {
+    // Coarse weave, creases and damp patches.
+    vec2 t = uv * 1050.0; float fade = 1.0 - smoothstep( 0.0012, 0.0040, px ), weave = sin( t.x ) * sin( t.y ) * fade;
+    float damp = smoothstep( 0.52, 0.80, a.a );
+    s.color *= ( 0.62 + 0.42 * a.a ) * ( 0.86 + 0.24 * b.a ) * ( 1.0 + 0.16 * weave ) * ( 1.0 - 0.22 * damp );
+    s.bump = ga * 0.26 + gb * 0.20; s.rough = 0.93 - 0.25 * damp;
+  } else if ( k == 2 ) {
+    // Blood under the skin: warmer, darker and blotchy, so a torch at arm's length does not bleach a face.
+    s.color = base * vec3( 0.56, 0.42, 0.35 ) * mix( vec3( 1.10, 0.86, 0.80 ), vec3( 1.0, 1.0, 0.98 ), smoothstep( 0.25, 0.7, a.a ) ) * ( 0.93 + 0.14 * b.a );
+    s.bump = gb * 0.07; s.rough = 0.60 + 0.16 * b.a;
+  } else if ( k == 3 ) {
+    float scuff = smoothstep( 0.58, 0.82, b.a * 0.6 + a.a * 0.45 );
+    s.color = base * ( 0.75 + 0.4 * a.a ) + vec3( 0.050, 0.043, 0.036 ) * scuff; s.bump = gb * 0.16; s.rough = 0.42 + 0.42 * scuff;
+  } else if ( k == 4 ) {
+    s.color *= 0.62 + 0.75 * b.a; s.bump = gb * vec3( 0.55, 0.1, 0.55 ); s.rough = 0.62;
+  } else if ( k == 5 ) {
+    // Bare edges and scratches are brighter and shinier than the finish; oily dirt sits in between.
+    float wear = smoothstep( 0.60, 0.78, a.a * 0.55 + b.a * 0.5 ), dirt = smoothstep( 0.55, 0.25, a.a );
+    s.color = mix( base * ( 0.85 + 0.35 * b.a ), base * 0.5 + vec3( 0.20, 0.21, 0.22 ), wear ); s.color = mix( s.color, vec3( 0.045, 0.036, 0.028 ), dirt * 0.55 );
+    s.bump = gb * 0.08; s.rough = mix( fract( vFinish ) + 0.12 * a.a, 0.27, wear ) + 0.35 * dirt; s.metal = 0.38;
+  } else if ( k == 6 ) {
+    float flake = smoothstep( 0.42, 0.60, a.a );
+    s.color = mix( base * vec3( 0.52, 0.44, 0.42 ), base * vec3( 1.35, 1.12, 0.92 ), flake ) * ( 0.7 + 0.6 * b.a ); s.bump = ga * 0.5 + gb * 0.22; s.rough = 0.95 - 0.2 * ( 1.0 - flake ); s.metal = 0.12;
+  } else if ( k == 8 ) { s.rough = 0.12;
+  } else if ( k == 9 ) {
+    // Drowned meat: bruises, and dark veins where the noise crosses its middle.
+    float vein = 1.0 - smoothstep( 0.0, 0.07, abs( a.a - 0.5 ) ), bruise = smoothstep( 0.55, 0.85, b.a * 0.5 + a.a * 0.55 );
+    s.color = base * ( 0.72 + 0.5 * b.a ); s.color = mix( s.color, base * vec3( 0.42, 0.22, 0.34 ), bruise * 0.65 ); s.color = mix( s.color, base * vec3( 0.30, 0.20, 0.26 ), vein * 0.55 );
+    s.bump = ga * 0.22 + gb * 0.42 - ga * vein * 0.3; s.rough = 0.40 + 0.35 * b.a;
+  } else if ( k == 10 ) {
+    float crack = smoothstep( 0.46, 0.30, b.a );
+    s.color = base * ( 0.55 + 0.9 * b.a ) * ( 0.75 + 0.5 * a.a ); s.color = mix( s.color, base * 0.16, crack * 0.8 ); s.bump = gb * vec3( 1.1, 0.35, 1.1 ) + ga * vec3( 0.4, 0.1, 0.4 ); s.rough = 0.92;
+  } else if ( k == 11 ) {
+    s.color = base * mix( vec3( 0.62, 0.46, 0.30 ), vec3( 1.0 ), smoothstep( 0.2, 0.65, a.a ) ); s.bump = gb * 0.12; s.rough = 0.42;
+  } else if ( k == 12 ) {
+    s.color = base * ( 0.45 + 1.0 * b.a ); s.bump = gb * 0.7; s.rough = 0.22 + 0.25 * a.a;
+  } else if ( k == 13 ) {
+    s.color = base * ( 0.45 + 1.1 * b.a ); s.bump = gb * 0.9; s.rough = 1.0;
+  } else { s.color *= 0.90 + 0.16 * a.a; s.bump = gb * 0.03; }
+  return s;
+}
+`;
+
+let shared: THREE.MeshStandardMaterial | null = null, noise: THREE.Data3DTexture | null = null;
+/** One instance and one program for every batch, so a second batch never compiles anything new. */
+export function partMaterial(): THREE.MeshStandardMaterial {
+  if (shared) return shared;
+  noise = noise3(); const uniforms = { partNoise: { value: noise } };
+  // Double sided with the true normal on both faces: mirrored parts flip their winding and must not turn black.
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.name = 'parts';
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+      .replace('#include <map_fragment>', 'vec3 partN = normalize( vPartN ); Part part = partSurface( vColor.rgb, partN );')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = part.color;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( part.rough, 0.05, 1.0 );')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = part.metal;')
+      .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize( normal - vPartR * ( part.bump - dot( part.bump, partN ) * partN ) );')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += part.color * part.glow * 1.6;');
+  };
+  m.customProgramCacheKey = () => 'parts'; return shared = m;
+}

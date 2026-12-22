@@ -1,6 +1,29 @@
 # CHECKSTONE 03: monsters, the Echo Mimic, Dead Air, Wrong Camera
 
-**Status: IN PROGRESS.** Branch `feat/cs03-monsters`. This file is the frozen contract while workers run.
+**Status: DONE.** Branch `feat/cs03-monsters`. Every decision and its reason: `decision.md`.
+
+## What is in it
+- **Server:** `nav.rs` (1 m grid, cached flow fields, exact push-out), `enemies.rs` (five hosts: senses, states, attacks, limb health), `extra.rs` (The Extra's minute-old path), Dead Air, Wrong Camera, wipe / stage clear / dawn rules, noise under thunder, steady voice noise. An interim spawner that CS04 replaces.
+- **Client:** five sculta hosts with procedural animation, everything rigid drawn in batches, live voices out of monsters, the Echo Mimic's voice bank (memory only), monster sounds, Wrong Camera with a settings switch, six-ragdoll cap.
+- **Gate:** new `monsters.mjs`; `budget.mjs` with 35 monsters per room; whole-frame draw calls; 60 fps measured in a browser mode that composites on the GPU.
+
+## Measured (RTX 3060, 1280x720)
+| | Before CS03 | Now | Limit |
+|---|---|---|---|
+| Worst whole frame, draw calls | 437 (no monsters) | about 55 (35 monsters) | 120 |
+| Frame time p95 with the horde | - | 16.7 ms | 25 ms |
+| Server tick p99, 4 rooms | 3.5 ms (no monsters) | 5.0 to 5.8 ms (35 per room) | 8 ms |
+| Traffic per player | 127 KB/s | about 200 KB/s | 230 KB/s |
+
+## Known gaps
+- **Nobody has listened to it.** Sound was judged by levels and structure only.
+- Matriarch and Abomination have stats and sounds but no model (CS08, CS09).
+- `MonsterSfx.update` showed a single spike of about 25 ms twice in worker tests. Not reproduced in the gate, cause unknown.
+- 28 loose limbs at once cost up to 14 extra draw calls, not broken down further.
+- The corpse camera often lies on its side. Kept: it is a body camera on a body.
+
+## Dev keys
+`N` next monster, `B` horde, `O` The Extra (needs three players and a minute of walking), `I` wrong camera, `Y` die, `G` stage clear.
 
 ## Owner's decisions (they replace MASTER_PLAN where they differ)
 - **Death.** Story: no timer. The dead spectate until the stage is cleared, then stand up whole with starter ammo. Everyone down restarts the stage. Survival: back at dawn; everyone down ends the run. `RESPAWN_SEC` is gone.

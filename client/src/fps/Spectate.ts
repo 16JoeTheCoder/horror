@@ -10,13 +10,15 @@ export interface SpectateMate { id: number; x: number; y: number; z: number; yaw
 /** Points on the body that must not fill the picture, and the turns tried to see past them. */
 const BODY = ['hips', 'spine_02', 'upperArm_l', 'upperArm_r', 'forearm_l', 'forearm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'shin_l', 'shin_r', 'foot_l', 'foot_r'];
 const TURNS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1, 2.8], AHEAD = 0.2;
+/** Rays across the picture: turn from its centre and weight. A view needs OPEN metres ahead, else the camera is propped up higher. */
+const FAN = [[0, 0.36], [0.3, 0.2], [-0.3, 0.2], [0.62, 0.12], [-0.62, 0.12]] as const, OPEN = 2.6, LIFTS = [0, 0.45, 0.95, 1.5], PICK_SEC = 0.15;
 const UP = new THREE.Vector3(0, 1, 0), CLEAR = 0.16, FOV = 82;
 const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3(), _o = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
 
 export class Spectate {
   /** Whose camera is on screen: 0 = your own body, otherwise a player id. */
   watching = 0;
-  private turn = 0; private bones: THREE.Object3D[] = []; private bonesOf: THREE.Object3D | null = null; private readonly spots = BODY.map(() => new THREE.Vector3());
+  private turn = 0; private lift = 0; private pickT = 0; private bones: THREE.Object3D[] = []; private bonesOf: THREE.Object3D | null = null; private readonly spots = BODY.map(() => new THREE.Vector3());
   private fresh = true; private eye = EYE_STAND;
   private readonly at = new THREE.Vector3(); private readonly rot = new THREE.Quaternion();
 
@@ -49,25 +51,34 @@ export class Spectate {
     if (Math.hypot(_f.x, _f.z) < 0.25) { // face up or face down: look along the body instead, past the feet
       const hips = corpse.getObjectByName('hips'); if (hips) { hips.getWorldPosition(_r); _f.x += _r.x - _p.x; _f.z += _r.z - _p.z; } if (Math.hypot(_f.x, _f.z) < 0.05) _f.x = 1;
     }
-    const flat = Math.hypot(_f.x, _f.z), lift = THREE.MathUtils.clamp(_f.y / flat, 0.02, 0.45); _f.y = 0; _f.normalize(); this.pick(phys, corpse); _f.applyAxisAngle(UP, TURNS[this.turn]); _f.y = lift; _f.normalize();
+    const flat = Math.hypot(_f.x, _f.z), pitch = THREE.MathUtils.clamp(_f.y / flat, 0.02, 0.45); _f.y = 0; _f.normalize();
+    if (this.bonesOf !== corpse || this.fresh || (this.pickT -= dt) <= 0) { this.pickT = PICK_SEC; this.pick(phys, corpse); }
+    _f.applyAxisAngle(UP, TURNS[this.turn]); _f.y = this.lift ? Math.min(pitch, 0.1) - this.lift * 0.22 : pitch; _f.normalize(); _p.y += this.lift;
     if (_u.y < 0.12) _u.y = 0.12; _u.addScaledVector(_f, -_u.dot(_f)); if (_u.lengthSq() < 0.01) _u.copy(UP); _u.normalize();
     _p.addScaledVector(_f, AHEAD).y += 0.04;
     _r.crossVectors(_u, _f).negate(); _m.makeBasis(_r, _u, _f.negate()); _q.setFromRotationMatrix(_m);
     const k = this.fresh ? 1 : 1 - Math.exp(-14 * dt); this.at.lerp(_p, k); this.rot.slerp(_q, k);
   }
 
-  /** Smallest turn from the face direction (_f, flat) whose view is not blocked by the player's own limbs or a nearby wall. */
+  /**
+   * Smallest turn from the face direction (_f, flat) whose view is not blocked by the player's own limbs or a wall.
+   * A corpse wedged against a rock has no such turn at ground level, so the camera then rises, as if propped on it.
+   */
   private pick(phys: Physics, corpse: THREE.Object3D) {
-    if (this.bonesOf !== corpse) { this.bonesOf = corpse; this.turn = 0; this.bones = BODY.map(n => corpse.getObjectByName(n)).filter(b => !!b) as THREE.Object3D[]; }
+    if (this.bonesOf !== corpse) { this.bonesOf = corpse; this.turn = this.lift = 0; this.bones = BODY.map(n => corpse.getObjectByName(n)).filter(b => !!b) as THREE.Object3D[]; }
     this.bones.forEach((b, i) => { const e = b.matrixWorld.elements; this.spots[i].set(e[12], e[13], e[14]); });
-    let best = this.turn, low = Infinity;
-    for (let i = 0; i < TURNS.length; i++) {
-      const c = Math.cos(TURNS[i]), s = Math.sin(TURNS[i]), fx = _f.x * c + _f.z * s, fz = _f.z * c - _f.x * s, x = _p.x + fx * AHEAD, z = _p.z + fz * AHEAD; let cost = Math.abs(TURNS[i]) * 0.3 - (i === this.turn ? 0.35 : 0);
-      for (let k = 0; k < this.bones.length; k++) { const b = this.spots[k], dx = b.x - x, dy = b.y - _p.y, dz = b.z - z, d = Math.hypot(dx, dy, dz) || 1e-3, facing = (dx * fx + dz * fz) / d; if (d < 0.24) cost += 2; if (facing > 0.45 && d < 1) cost += (1 - d) * facing * 2; }
-      cost += Math.max(0, 1.8 - phys.ray(_p, _r.set(fx, 0.1, fz).normalize(), 1.8)) * 0.8;
-      if (cost < low) { low = cost; best = i; }
+    const y = _p.y, head = Math.max(0, phys.ray(_p, UP, 2) - CLEAR); let best = this.turn, lift = 0, low = Infinity;
+    for (const up of LIFTS) {
+      if (up > head) break; _p.y = y + up; let open = 0;
+      for (let i = 0; i < TURNS.length; i++) {
+        const c = Math.cos(TURNS[i]), s = Math.sin(TURNS[i]), fx = _f.x * c + _f.z * s, fz = _f.z * c - _f.x * s, x = _p.x + fx * AHEAD, z = _p.z + fz * AHEAD; let cost = Math.abs(TURNS[i]) * 0.3 + up * 0.8 - (i === this.turn && up === this.lift ? 0.35 : 0);
+        for (let k = 0; k < this.bones.length; k++) { const b = this.spots[k], dx = b.x - x, dy = b.y - _p.y, dz = b.z - z, d = Math.hypot(dx, dy, dz) || 1e-3, facing = (dx * fx + dz * fz) / d; if (d < 0.24) cost += 2; if (facing > 0.45 && d < 1) cost += (1 - d) * facing * 2; }
+        let clear = 0; for (const [a, w] of FAN) { const ca = Math.cos(a), sa = Math.sin(a), d = phys.ray(_p, _r.set(fx * ca + fz * sa, up ? 0 : 0.1, fz * ca - fx * sa).normalize(), OPEN); clear += w * d / OPEN; if (a === 0 && d < 1.2) cost += 1.5; }
+        cost += (1 - clear) * 4; if (cost < low) { low = cost; best = i; lift = up; open = clear; }
+      }
+      if (open > 0.72) break; // good enough from here: no reason to leave the ground
     }
-    this.turn = best;
+    _p.y = y; this.turn = best; this.lift = lift;
   }
 
   /** The bodycam sits on the chest, just ahead of it, so the teammate's own hands and weapon stay in frame. */

@@ -317,7 +317,10 @@ impl Room {
                 }
             }
             "extra" => drop(self.enemies.spawn_extra(&self.sim, pid)),
-            "feed_cut" => drop(self.enemies.force_cut(&mut self.sim, i)),
+            "feed_cut" => {
+                self.enemies.rest_camera(pid);
+                self.enemies.force_cut(&mut self.sim, i);
+            }
             _ => {
                 // spawn_<kind>: 12 m ahead of the caller.
                 let Some(kind) = kind.strip_prefix("spawn_").and_then(|k| serde_json::from_value(k.into()).ok()) else { return };

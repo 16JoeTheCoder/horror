@@ -4,6 +4,7 @@ import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
 import type { Snapshot } from '../../../shared/protocol';
 import type { MicState } from '../audio/VoiceChat';
 import { cls, h, show, text } from '../ui/dom';
+import { settings } from '../ui/Settings';
 
 export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; ready(): void; start(): void; gesture(): void }
 const MIC_TEXT: Record<MicState, string> = { off: 'Check your mic before you join.', on: 'Say something. The bar should move.', muted: 'Muted.', denied: 'Mic blocked. You can still hear everyone.', missing: 'No mic found. You can still hear everyone.' };
@@ -25,6 +26,8 @@ export class LobbyView {
   private wait = h('span', { class: 'perk' }); private busy = false; private room = '';
   private t = 0; private look = new THREE.Vector3(0, 1, 0);
 
+  private gear = () => h('button', { type: 'button', 'data-qa': 'settings-open', onclick: () => settings.open() }, 'Settings');
+
   constructor(act: LobbyActions) {
     this.name.value = localStorage.getItem('horror.name') ?? ''; this.code.value = /^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '';
     const go = (code?: string) => {
@@ -36,13 +39,13 @@ export class LobbyView {
     const form = h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); go(this.code.value.trim()); } }, h('label', {}, 'Room code', this.code), this.joinBtn);
     this.card = h('div', { class: 'card' }, h('h1', {}, 'horror'), h('p', {}, 'Five idiots, one campfire. Something in the trees can hear you.'),
       h('label', {}, 'Display name', this.name), this.createBtn, form,
-      h('div', { class: 'micline' }, h('button', { type: 'button', onclick: () => act.mic() }, 'Mic check'), h('div', { class: 'track' }, this.micBar)), h('p', {}, this.micText), this.err);
+      h('div', { class: 'micline' }, h('button', { type: 'button', onclick: () => act.mic() }, 'Mic check'), h('div', { class: 'track' }, this.micBar), this.gear()), h('p', {}, this.micText), this.err);
     const pick = h('div', { class: 'pick', role: 'group', 'aria-label': 'Character' });
     SQUAD_ORDER.forEach((s, i) => { const who = h('span'), el = h('button', { type: 'button', 'data-qa': `char${i}`, onclick: () => act.pick(i) }, CHARACTERS[s].displayName, who); this.picks.push({ el, who }); pick.append(el); });
     this.readyBtn.onclick = () => { act.gesture(); act.ready(); }; this.muteBtn.onclick = () => act.mute(); this.startBtn.onclick = () => { act.gesture(); act.start(); };
     this.copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(this.room); text(this.copyBtn, 'Copied'); } catch { text(this.copyBtn, this.room); } setTimeout(() => text(this.copyBtn, 'Copy room code'), 1500); };
     this.codeBox.append('Room code', this.codeText);
-    this.bar = h('div', { class: 'bar' }, this.wait, pick, h('div', { class: 'actions' }, this.readyBtn, this.copyBtn, this.muteBtn, this.startBtn));
+    this.bar = h('div', { class: 'bar' }, this.wait, pick, h('div', { class: 'actions' }, this.readyBtn, this.copyBtn, this.muteBtn, this.gear(), this.startBtn));
     this.root.append(this.card, this.codeBox, this.bar); this.mode('menu');
   }
 

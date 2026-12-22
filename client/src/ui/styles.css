@@ -66,6 +66,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .cross i:nth-child(1) { bottom: var(--gap); } .cross i:nth-child(2) { top: var(--gap); }
 .cross i:nth-child(3) { right: var(--gap); } .cross i:nth-child(4) { left: var(--gap); }
 .marker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; opacity: 0; background: linear-gradient(45deg, transparent 47%, #fff 47% 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, #fff 47% 53%, transparent 53%); mask: radial-gradient(circle, transparent 5px, #000 6px); }
+.marker.weak { width: 40px; height: 40px; margin: -20px; background: linear-gradient(45deg, transparent 45%, var(--ember) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--ember) 45% 55%, transparent 55%); mask: radial-gradient(circle, transparent 8px, #000 9px); }
 .hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgb(150 8 14 / .75)); }
 .vitals { position: absolute; left: 28px; bottom: 24px; width: 220px; display: grid; gap: 8px; }
 .hp b { font-size: 52px; line-height: .9; } .hp .track { height: 8px; margin-top: 6px; }
@@ -82,15 +83,28 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .squad > div { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; } .squad .track { grid-column: 1 / -1; }
 .squad .talking b { color: var(--go); } .squad .bad { color: var(--bad); } .squad .gone { opacity: .5; }
 .feed { position: absolute; right: 28px; top: 24px; text-align: right; display: grid; gap: 3px; }
-.help { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); margin: 0; display: grid; grid-template-columns: auto auto; gap: 3px 12px; font-size: 16px; color: var(--dim); }
+.help { position: absolute; right: 28px; top: 128px; margin: 0; display: grid; grid-template-columns: auto auto; gap: 1px 12px; font-size: 15px; line-height: 1.25; color: var(--dim); }
 .help dt { text-align: right; font-weight: 700; color: var(--text); } .help dd { margin: 0; }
 .prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); text-align: center; font-weight: 700; font-size: 22px; display: grid; gap: 6px; min-width: 180px; }
 .prompt .track { color: var(--ember); }
 .downed { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); width: 320px; text-align: center; display: grid; gap: 6px; }
 .downed b { font-size: 46px; line-height: 1; color: var(--bad); } .downed .track { height: 8px; color: var(--bad); }
 .downed.dead { top: 7%; width: 440px; gap: 2px; } .downed.dead b { font-size: 30px; } .downed.dead .track { display: none; }
+.downed.dead span { color: var(--dim); } .downed .air.on { color: var(--ember); font-weight: 700; }
 .resume { pointer-events: auto; position: absolute; inset: 0; width: 100%; border: 0; border-radius: 0; background: rgb(6 9 26 / .5); display: grid; place-content: center; gap: 4px; }
 .resume b { font-size: 44px; } .resume span { color: var(--dim); font-weight: 500; }
+.gear { display: none; pointer-events: auto; position: absolute; left: 50%; top: calc(50% + 72px); transform: translateX(-50%); background: rgb(6 9 26 / .72); }
+.resume:not([hidden]) ~ .gear { display: block; }
+
+/* settings */
+.settings { width: min(440px, calc(100vw - 32px)); padding: 24px 28px; color: var(--text); background: rgb(11 16 40 / .96); border: 1px solid var(--line); border-radius: 10px; }
+.settings::backdrop { background: rgb(6 9 26 / .6); }
+.settings h2 { margin: 0 0 14px; font-size: 34px; line-height: 1; font-weight: 700; }
+.settings label { display: grid; grid-template-columns: 1fr auto; gap: 2px 18px; align-items: center; min-height: 44px; cursor: pointer; }
+.settings label b { font-size: 21px; } .settings label span { color: var(--dim); line-height: 1.25; }
+.settings input { grid-column: 2; grid-row: 1 / span 2; appearance: none; width: 52px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 13px 50%, var(--dim) 9px, transparent 10px) rgb(4 7 22 / .6); cursor: pointer; }
+.settings input:checked { background: radial-gradient(circle at 37px 50%, #04210f 9px, transparent 10px) var(--go); border-color: var(--go); }
+.settings button { margin-top: 20px; width: 100%; }
 .banner { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: var(--bad); color: #240300; font-weight: 700; padding: 8px 16px; border-radius: 6px; }
 .load { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); font-size: 22px; background: var(--night); }
 @media (max-height: 640px) { .help { display: none; } }

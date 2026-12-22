@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PropSnap, RockInit } from '../../../shared/protocol';
 import { CAMP_RADIUS, MAX_PLAYERS } from '../../../shared/protocol';
+import type { PbrKind } from '../textures/generate';
 import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
 import { heightAt, rng, type WorldShape } from './terrain';
@@ -12,7 +13,7 @@ const NIGHT = 0x0b1230;
 // neither burns out bark at arm's length nor dies before the treeline.
 const TORCH = new THREE.Color(0xfff0d0).multiplyScalar(0.088);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere();
 
 function tint(g: THREE.BufferGeometry, f: (x: number, y: number, z: number, out: THREE.Color) => void) {
   const p = g.attributes.position, a = new Float32Array(p.count * 3);
@@ -52,6 +53,9 @@ const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
 grass.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;'); };
 grass.customProgramCacheKey = () => 'grass';
 
+// An InstancedMesh or BatchedMesh with a count of 0 issues no draw call: that is how parts sit out a pass below.
+interface Prop { kind: 0 | 1; at: THREE.Vector3; rot: THREE.Quaternion; size: THREE.Vector3; p: THREE.Vector3; q: THREE.Quaternion }
+
 export class Forest {
   readonly group = new THREE.Group();
   readonly flashlights: THREE.SpotLight[] = [];
@@ -60,9 +64,11 @@ export class Forest {
   readonly lobbyKey = new THREE.DirectionalLight(0xcdd6ff, 0);
   heights: number[] = [];
   private world = new THREE.Group();
-  private flames: THREE.Mesh[] = [];
+  private flames!: THREE.Mesh; private flameBase!: Float32Array;
   private embers!: THREE.Points;
-  private props = new Map<number, { mesh: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion }>();
+  private props = new Map<number, Prop>(); private propList: Prop[] = []; private propMesh: THREE.InstancedMesh[] = []; private propsMoved = false;
+  /** Solids that never move, gathered for the shadow passes. Sorted by distance from the fire. */
+  private casters: { g: THREE.BufferGeometry; d: number }[] = [];
   private t = 0; private frame = 0;
 
   constructor(readonly scene: THREE.Scene) {
@@ -92,10 +98,10 @@ export class Forest {
 
   build(w: WorldShape) {
     // Every material in here is shared and outlives the world: free only geometry and instance buffers.
-    this.world.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); } });
-    this.world.clear(); this.props.clear();
+    this.world.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose(); } });
+    this.world.clear(); this.props.clear(); this.propList.length = 0; this.propMesh = [this.propPool(crate(), 8), this.propPool(barrel(), 8)];
     this.heights = w.heights;
-    this.buildTerrain(w); this.buildTrees(w); this.buildRocks(w); this.buildGrass(w);
+    this.buildTerrain(w); this.buildTrees(w); this.buildRocks(w); this.buildCasters(); this.buildGrass(w);
   }
 
   private buildTerrain(w: WorldShape) {
@@ -126,28 +132,32 @@ export class Forest {
 
   private buildTrees(w: WorldShape) {
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 1, 1, 10, 1, true), pbr('bark'), w.trees.length);
-    const kinds = [pineParts(1), pineParts(2), pineParts(3)], r = rng(9);
-    const crowns = kinds.map(g => new THREE.InstancedMesh(g, needles, Math.ceil(w.trees.length / 3)));
+    const kinds = [pineParts(1), pineParts(2), pineParts(3)], r = rng(9), verts = kinds.reduce((n, g) => n + g.attributes.position.count, 0);
+    // Three crown shapes, one call, culled tree by tree.
+    const crowns = new THREE.BatchedMesh(w.trees.length, verts, 0, needles); crowns.sortObjects = false; crowns.frustumCulled = false;
+    const ids = kinds.map(g => { const id = crowns.addGeometry(g); g.dispose(); return id; });
     w.trees.forEach((t, i) => {
       _q.setFromAxisAngle(UP, r() * 6.28);
       trunks.setMatrixAt(i, _m.compose(_p.set(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]), _q, _s.set(t.r, t.h, t.r)));
-      const wide = t.h * (0.85 + r() * 0.35);
-      crowns[i % 3].setMatrixAt(Math.floor(i / 3), _m.compose(_p.set(t.p[0], t.p[1] - 0.3, t.p[2]), _q, _s.set(wide, t.h * 1.12, wide)));
-      crowns[i % 3].setColorAt(Math.floor(i / 3), _c.setScalar(0.75 + r() * 0.5));
+      const wide = t.h * (0.85 + r() * 0.35), id = crowns.addInstance(ids[i % 3]);
+      crowns.setMatrixAt(id, _m.compose(_p.set(t.p[0], t.p[1] - 0.3, t.p[2]), _q, _s.set(wide, t.h * 1.12, wide)));
+      crowns.setColorAt(id, _c.setScalar(0.75 + r() * 0.5));
     });
-    crowns.forEach((c, k) => { c.count = Math.ceil((w.trees.length - k) / 3); });
-    for (const m of [trunks, ...crowns]) { m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m); }
+    // The woods start where the fire's shadow map ends, so only torches cast them.
+    const count = trunks.count, cull = crowns.onBeforeShadow;
+    trunks.onBeforeShadow = (_r, _o, _cam, light) => { trunks.count = this.isFire(light) ? 0 : count; }; trunks.onAfterShadow = () => { trunks.count = count; };
+    crowns.onBeforeShadow = (...a) => { if (this.isFire(a[3])) (crowns as unknown as { _multiDrawCount: number })._multiDrawCount = 0; else cull.apply(crowns, a); };
+    trunks.computeBoundingSphere();
+    for (const m of [trunks, crowns]) { m.castShadow = true; m.receiveShadow = true; this.world.add(m); }
   }
+  private isFire(c: THREE.Camera) { return c === this.fireLight.shadow.camera; }
 
   private buildRocks(w: WorldShape) {
     // Stones and logs never move, so each kind is baked into one mesh. Logs keep their own space for the bark grain.
-    const stones: THREE.BufferGeometry[] = [], bark = pbr('bark');
+    const stones: THREE.BufferGeometry[] = [], logs = w.rocks.filter(o => o.kind === 'log'), tents = w.rocks.filter(o => o.kind === 'tent'); this.casters = [];
+    this.buildLogs(logs); this.buildTents(tents);
     w.rocks.forEach((o, i) => {
-      if (o.kind === 'tent') { this.buildTent(o); return; }
-      if (o.kind === 'log') {
-        const m = new THREE.Mesh(new THREE.CylinderGeometry(o.half[1], o.half[1] * 1.05, o.half[0] * 2, 12), bark);
-        m.position.fromArray(o.p); m.rotation.set(0, o.yaw, Math.PI / 2); m.castShadow = m.receiveShadow = true; this.world.add(m); return;
-      }
+      if (o.kind === 'log' || o.kind === 'tent') return;
       const r = rng(i * 31 + 7), ball = o.kind === 'ball', g: THREE.BufferGeometry = ball ? new THREE.IcosahedronGeometry(o.half[0], 3) : new THREE.BoxGeometry(o.half[0] * 2, o.half[1] * 2, o.half[2] * 2, 2, 2, 2);
       const p = g.attributes.position;
       if (ball) {
@@ -164,9 +174,35 @@ export class Forest {
       }
       const tone = 0.8 + r() * 0.3, h = o.half[1] || o.half[0];
       const shaded = tint(flat(g), (_x, y, _z, c) => c.setScalar(tone * (0.72 + 0.28 * THREE.MathUtils.clamp(y / h + 0.8, 0, 1))));
-      stones.push(place(shaded, _m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1))));
+      stones.push(this.caster(place(shaded, _m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
     });
-    if (stones.length) this.addMerged(this.world, stones, triMaterial('rock', { vertexColors: true }));
+    if (stones.length) this.addMerged(this.world, stones, triMaterial('rock', { vertexColors: true })).castShadow = false;
+  }
+
+  /** Remembers a placed solid for buildCasters. */
+  private caster(g: THREE.BufferGeometry) {
+    const c = new THREE.BufferGeometry(); c.setAttribute('position', (g.index ? g.toNonIndexed() : g).attributes.position.clone()); c.computeBoundingSphere();
+    this.casters.push({ g: c, d: c.boundingSphere!.center.length() - c.boundingSphere!.radius }); return g;
+  }
+  /** Stones, logs and tents as one shadow caster that no camera draws. The fire only takes the ones in its reach. */
+  private buildCasters() {
+    if (!this.casters.length) return; this.casters.sort((a, b) => a.d - b.d);
+    let near = 0; for (const c of this.casters) if (c.d < this.fireLight.shadow.camera.far) near += c.g.attributes.position.count;
+    const g = mergeGeometries(this.casters.map(c => c.g))!, m = new THREE.InstancedMesh(g, pbr('bark'), 1); for (const c of this.casters) c.g.dispose(); this.casters = [];
+    g.setAttribute('normal', g.attributes.position); m.setMatrixAt(0, _m.identity()); m.castShadow = true; m.frustumCulled = false;
+    m.onBeforeRender = () => { m.count = 0; };
+    m.onBeforeShadow = (_r, _o, _c, light) => { const fire = this.isFire(light); g.setDrawRange(0, fire ? near : Infinity); m.count = fire && !near ? 0 : 1; };
+    this.world.add(m);
+  }
+
+  /** One unit log, stretched per instance: the triplanar bark keeps its size and its grain on any scale. */
+  private buildLogs(list: RockInit[]) {
+    if (!list.length) return; const g = new THREE.CylinderGeometry(1, 1.05, 1, 12), m = new THREE.InstancedMesh(g, pbr('bark'), list.length), e = new THREE.Euler();
+    list.forEach((o, i) => {
+      m.setMatrixAt(i, _m.compose(_p.fromArray(o.p), _q.setFromEuler(e.set(0, o.yaw, Math.PI / 2)), _s.set(o.half[1], o.half[0] * 2, o.half[1])));
+      const c = g.clone().applyMatrix4(_m); this.caster(c); c.dispose();
+    });
+    m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m);
   }
 
   private addMerged(parent: THREE.Object3D, parts: THREE.BufferGeometry[], mat: THREE.Material) {
@@ -186,13 +222,17 @@ export class Forest {
     m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m);
   }
 
-  private buildTent(o: RockInit) {
-    const [w, h, l] = o.half, g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([-w, 0, l, -w, 0, -l, 0, h, -l, -w, 0, l, 0, h, -l, 0, h, l, w, 0, -l, w, 0, l, 0, h, l, w, 0, -l, 0, h, l, 0, h, -l, w, 0, -l, 0, h, -l, -w, 0, -l, -w, 0, l, 0, h, l, w, 0, l], 3));
-    g.computeVertexNormals();
+  private buildTents(list: RockInit[]) {
+    if (!list.length) return; const g = new THREE.BufferGeometry(), l = 1;
     // Both ends are closed flaps, because the collider is solid.
-    const t = new THREE.Mesh(g, triMaterial('canvas', { tint: o.p[0] < 0 ? 0xb8604a : 0x7d9ca3, doubleSided: true }));
-    t.position.fromArray(o.p); t.rotation.y = o.yaw; t.castShadow = t.receiveShadow = true; this.world.add(t);
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, l, -1, 0, -l, 0, 1, -l, -1, 0, l, 0, 1, -l, 0, 1, l, 1, 0, -l, 1, 0, l, 0, 1, l, 1, 0, -l, 0, 1, l, 0, 1, -l, 1, 0, -l, 0, 1, -l, -1, 0, -l, -1, 0, l, 0, 1, l, 1, 0, l], 3));
+    g.computeVertexNormals();
+    const m = new THREE.InstancedMesh(g, triMaterial('canvas', { doubleSided: true }), list.length);
+    list.forEach((o, i) => {
+      m.setMatrixAt(i, _m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.fromArray(o.half))); m.setColorAt(i, _c.setHex(o.p[0] < 0 ? 0xb8604a : 0x7d9ca3));
+      const c = g.clone().applyMatrix4(_m); this.caster(c); c.dispose();
+    });
+    m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m);
   }
 
   private buildSky() {
@@ -219,11 +259,11 @@ export class Forest {
     // The fire's own light sits inside the ring, so neither part may cast into it.
     this.addMerged(this.group, logs, triMaterial('bark', { vertexColors: true })).castShadow = false;
     this.addMerged(this.group, stones, triMaterial('rock', { vertexColors: true })).castShadow = false;
-    [[0.30, 0.85, 0xff5a14], [0.21, 0.66, 0xff9a26], [0.11, 0.42, 0xffe08a]].forEach(([r, h, c]) => {
-      const g = new THREE.ConeGeometry(r, h, 7, 4, true); g.translate(0, h / 2, 0);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-      m.userData.base = (g.attributes.position.array as Float32Array).slice(); m.position.y = 0.12; this.flames.push(m); this.group.add(m);
-    });
+    // Three nested cones in one mesh; `update` twists each about its own axis.
+    const cones = [[0.30, 0.85, 0xff5a14], [0.21, 0.66, 0xff9a26], [0.11, 0.42, 0xffe08a]].map(([r, h, c]) => { const g = new THREE.ConeGeometry(r, h, 7, 4, true); g.translate(0, h / 2, 0); return tint(g, (_x, _y, _z, o) => o.setHex(c)); });
+    const fg = mergeGeometries(cones)!; for (const g of cones) g.dispose(); this.flameBase = (fg.attributes.position.array as Float32Array).slice();
+    this.flames = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    this.flames.position.y = 0.12; this.flames.frustumCulled = false; this.group.add(this.flames);
     const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(36 * 3), 3));
     this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ color: 0xffa040, size: 0.035, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.embers.frustumCulled = false; this.group.add(this.embers);
@@ -234,14 +274,34 @@ export class Forest {
 
   setProps(list: PropSnap[], snap: boolean) {
     for (const s of list) {
-      let e = this.props.get(s.id);
+      let e = this.props.get(s.id), fresh = snap;
       if (!e) {
-        const mesh = s.kind === 'crate' ? crate(s.half[0]) : barrel(s.half[0], s.half[1]);
-        this.world.add(mesh); this.props.set(s.id, e = { mesh, p: new THREE.Vector3(), q: new THREE.Quaternion() }); snap = true;
+        const kind = s.kind === 'crate' ? 0 : 1, size = kind ? new THREE.Vector3(s.half[0], s.half[1], s.half[0]) : new THREE.Vector3().setScalar(s.half[0]);
+        this.props.set(s.id, e = { kind, size, at: new THREE.Vector3(), rot: new THREE.Quaternion(), p: new THREE.Vector3(), q: new THREE.Quaternion() }); this.propList.push(e); fresh = true;
+        const old = this.propMesh[kind], n = this.propList.reduce((k, x) => k + +(x.kind === kind), 0);
+        if (n > old.instanceMatrix.count) { this.propMesh[kind] = this.propPool(old.geometry, n * 2); old.removeFromParent(); old.dispose(); }
+        this.propMesh[kind].userData.live = n;
       }
-      e.p.fromArray(s.p); e.q.fromArray(s.q);
-      if (snap) { e.mesh.position.copy(e.p); e.mesh.quaternion.copy(e.q); }
+      e.p.fromArray(s.p); e.q.fromArray(s.q); this.propsMoved = true;
+      if (fresh) { e.at.copy(e.p); e.rot.copy(e.q); }
     }
+  }
+  /** One call for all crates, one for all barrels, and none on fire shadow faces that see neither. */
+  private propPool(g: THREE.BufferGeometry, n: number) {
+    const m = new THREE.InstancedMesh(g, triMaterial(g.userData.kind, { vertexColors: true }), n); m.count = 0; m.userData.live = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+    const seen = (c: THREE.Camera) => {
+      _f.setFromProjectionMatrix(_m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); m.count = 0;
+      for (const e of this.propList) if (this.propMesh[e.kind] === m) { _ball.center.copy(e.at); _ball.radius = e.size.length(); if (_f.intersectsSphere(_ball)) { m.count = m.userData.live; return; } }
+    };
+    m.onBeforeRender = (_r, _s2, c) => seen(c); m.onBeforeShadow = (_r, _o, _c2, c) => seen(c); this.world.add(m); return m;
+  }
+  private moveProps(dt: number) {
+    if (!this.propsMoved) return; this.propsMoved = false; const k = 1 - Math.exp(-18 * dt); let crates = 0, barrels = 0;
+    for (const e of this.propList) {
+      e.at.lerp(e.p, k); e.rot.slerp(e.q, k); if (e.at.distanceToSquared(e.p) > 1e-7 || e.rot.angleTo(e.q) > 1e-3) this.propsMoved = true;
+      this.propMesh[e.kind].setMatrixAt(e.kind ? barrels++ : crates++, _m.compose(e.at, e.rot, e.size));
+    }
+    for (const m of this.propMesh) m.instanceMatrix.needsUpdate = true;
   }
 
   update(dt: number, cam: THREE.Vector3) {
@@ -249,19 +309,15 @@ export class Forest {
     // Six shadow faces are the priciest pass in the frame: refresh them every third one, near camp only.
     this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.frame++ % 3 === 0 && cam.lengthSq() < 34 * 34;
     this.sky.position.copy(cam);
-    const k = 1 - Math.exp(-18 * dt);
-    for (const e of this.props.values()) { e.mesh.position.lerp(e.p, k); e.mesh.quaternion.slerp(e.q, k); }
+    this.moveProps(dt);
     const f = 0.86 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3 + 1) * 0.045 + Math.sin(t * 29.7) * 0.035;
     this.fireLight.intensity = 36 * f; this.fireLight.position.x = Math.sin(t * 9) * 0.03; this.fireLight.position.z = Math.cos(t * 7.3) * 0.03;
-    this.flames.forEach((m, i) => {
-      const p = m.geometry.attributes.position as THREE.BufferAttribute, b = m.userData.base as Float32Array;
-      for (let v = 0; v < p.count; v++) {
-        const y = b[v * 3 + 1], w = y * y * 0.55;
-        p.setX(v, b[v * 3] + Math.sin(t * 9 + y * 7 + i * 2) * w * 0.35); p.setZ(v, b[v * 3 + 2] + Math.cos(t * 8 + y * 6 + i) * w * 0.35);
-        p.setY(v, y * (0.9 + 0.16 * Math.sin(t * 13 + i * 1.7)));
-      }
-      p.needsUpdate = true; m.rotation.y = t * (0.6 + i * 0.4);
-    });
+    const fp = this.flames.geometry.attributes.position as THREE.BufferAttribute, b = this.flameBase, per = fp.count / 3;
+    for (let v = 0; v < fp.count; v++) {
+      const i = Math.floor(v / per), y = b[v * 3 + 1], w = y * y * 0.55, x = b[v * 3] + Math.sin(t * 9 + y * 7 + i * 2) * w * 0.35, z = b[v * 3 + 2] + Math.cos(t * 8 + y * 6 + i) * w * 0.35, a = t * (0.6 + i * 0.4), c = Math.cos(a), n = Math.sin(a);
+      fp.setXYZ(v, x * c + z * n, y * (0.9 + 0.16 * Math.sin(t * 13 + i * 1.7)), z * c - x * n);
+    }
+    fp.needsUpdate = true;
     const e = this.embers.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < e.count; i++) {
       const l = (t * (0.28 + (i % 5) * 0.05) + i * 0.37) % 1, a = i * 2.4 + l * 2;
@@ -271,20 +327,18 @@ export class Forest {
   }
 }
 
-// One mesh and one material per prop. Trim and hoops are told apart by vertex colour.
-function solid(parts: THREE.BufferGeometry[], mat: THREE.Material): THREE.Object3D {
-  const m = new THREE.Mesh(mergeGeometries(parts)!, mat); parts.forEach(g => g.dispose()); m.castShadow = m.receiveShadow = true; return m;
-}
-function crate(h: number): THREE.Object3D {
+// Unit props, scaled per instance. Trim and hoops are told apart by vertex colour.
+function solid(parts: THREE.BufferGeometry[], kind: PbrKind) { const g = mergeGeometries(parts)!; parts.forEach(p => p.dispose()); g.userData.kind = kind; return g; }
+function crate() {
   const parts: THREE.BufferGeometry[] = [], add = (x: number, y: number, z: number, px: number, py: number, pz: number, shade: number) => parts.push(place(new THREE.BoxGeometry(x, y, z), _m.makeTranslation(px, py, pz), shade));
-  add(h * 1.88, h * 1.88, h * 1.88, 0, 0, 0, 1);
-  const e = h - h * 0.09, w = h * 0.18;
-  for (const a of [-1, 1]) for (const b of [-1, 1]) { add(h * 2, w, w, 0, a * e, b * e, 0.42); add(w, h * 2, w, a * e, 0, b * e, 0.42); add(w, w, h * 2, a * e, b * e, 0, 0.42); }
-  return solid(parts, triMaterial('timber', { vertexColors: true }));
+  add(1.88, 1.88, 1.88, 0, 0, 0, 1);
+  const e = 0.91, w = 0.18;
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { add(2, w, w, 0, a * e, b * e, 0.42); add(w, 2, w, a * e, 0, b * e, 0.42); add(w, w, 2, a * e, b * e, 0, 0.42); }
+  return solid(parts, 'timber');
 }
-function barrel(r: number, hh: number): THREE.Object3D {
+function barrel() {
   const paint = (g: THREE.BufferGeometry, y: number, hex: number) => place(tint(g, (_x, _y, _z, c) => c.setHex(hex)), _m.makeTranslation(0, y, 0));
-  const parts = [paint(new THREE.CylinderGeometry(r * 0.96, r * 0.96, hh * 2, 18), 0, 0x9a5a3c)];
-  for (const y of [-0.92, -0.33, 0.33, 0.92]) parts.push(paint(new THREE.CylinderGeometry(r, r, hh * 0.09, 18), y * hh, 0x6d747c));
-  return solid(parts, triMaterial('metal', { vertexColors: true }));
+  const parts = [paint(new THREE.CylinderGeometry(0.96, 0.96, 2, 18), 0, 0x9a5a3c)];
+  for (const y of [-0.92, -0.33, 0.33, 0.92]) parts.push(paint(new THREE.CylinderGeometry(1, 1, 0.09, 18), y, 0x6d747c));
+  return solid(parts, 'metal');
 }
