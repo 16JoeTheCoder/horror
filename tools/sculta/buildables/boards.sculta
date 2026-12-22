@@ -1,0 +1,36 @@
+# Door boards, 1.2 x 2.1 m, 0.16 deep: whatever was at hand, nailed across a doorway from outside.
+# The server hangs them 0.16 m in front of the door, so their back (+Y) reaches into the 1.1 m wide opening while the
+# planks lie on the casing: planks keep to y < 0, only the two battens behind them go further back.
+# House rules (box, grain, stages): see barricade.sculta. No stakes: a doorway is always flat.
+def stage(m,k)=m | move(1.7*k,0,0) | group("stage"+k, pivot=(1.7*k,0,0))
+def pale(m)=m | flat() | mat("timber_x_pale", (0.84,0.66,0.43), roughness=0.9)
+def grey(m)=m | flat() | mat("timber_x_grey", (0.55,0.49,0.43), roughness=0.9)
+def blue(m)=m | flat() | mat("timber_x_blue", (0.17,0.30,0.38), roughness=0.9)
+def bat(m)=m | flat() | mat("timber_batten", (0.45,0.33,0.22), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.95,0.76,0.50), roughness=0.95)
+def iron(m)=m | flat() | mat("steel_nail", (0.50,0.52,0.54), metallic=0.5, roughness=0.4)
+def slab(pts,a,b)=extrude2d(pts, a, b) | rot(90,0,0)
+def b(z,h,a,l=1.18,x=0,y=-0.030)=box(l,0.030,h,rot=(0,a,0),at=(x,y,z))
+N4 = [(-1,-1),(1,-1),(-1,1),(1,1)]
+def nails(z,a,y=-0.047)=[cyl(0.014,0.012,6,axis="y",at=(s*0.52,y,z-s*0.52*tan(a*pi/180)+0.035*t)) for (s,t) in N4]
+def snap(x1,z,h,y=-0.030)=slab([(-0.59,z),(x1,z),(x1-0.09,z+h*0.22),(x1+0.06,z+h*0.40),(x1-0.12,z+h*0.62),(x1+0.03,z+h*0.80),(x1-0.05,z+h),(-0.59,z+h)], -y-0.015, -y+0.015)
+def thorn(x,z,a)=cone(0.016,0.002,0.15,4,rot=(0,a,0),at=(x,-0.030,z))
+
+p0 = stage(pale([box(1.20,0.030,0.21,at=(0,-0.030,0.105)),b(0.96,0.20,-3),b(1.62,0.19,2),box(1.20,0.030,0.18,at=(0,-0.030,2.01))]), 0)
+g0 = stage(grey([b(0.42,0.22,3),b(1.30,0.21,4)]), 0)
+d0 = stage(blue([b(0.70,0.17,24,1.08,0,-0.0625),b(1.52,0.15,-19,1.06,0,-0.0625)]), 0)
+b0 = stage(bat([box(0.10,0.095,2.06,at=(x,0.0325,1.05)) for x in [-0.44,0.44]]), 0)
+n0 = stage(iron(nails(0.105,0)+nails(0.96,-3)+nails(1.62,2)+nails(2.01,0)+nails(0.42,3)+nails(1.30,4)), 0)
+
+p1 = stage(pale([box(1.20,0.030,0.21,at=(0,-0.030,0.105)),b(0.93,0.20,-9),box(1.20,0.030,0.18,at=(0,-0.030,2.01))]), 1)
+g1 = stage(grey([b(0.42,0.22,3),snap(0.12,1.20,0.21)]), 1)
+d1 = stage(blue([b(1.52,0.15,-19,1.06,0,-0.0625)]), 1)
+b1 = stage(bat([box(0.10,0.095,2.06,at=(x,0.0325,1.05)) for x in [-0.44,0.44]]), 1)
+n1 = stage(iron(nails(0.105,0)+nails(2.01,0)+nails(0.42,3)), 1)
+w1 = stage(raw([thorn(0.17,1.33,86),thorn(0.15,1.25,97),thorn(0.13,1.37,78)]), 1)
+
+p2 = stage(pale([b(0.34,0.21,-19,1.10),snap(-0.10,0.92,0.20),snap(0.05,1.84,0.18) | mirror(x)]), 2)
+g2 = stage(grey([snap(0.06,1.26,0.21)]), 2)
+d2 = stage(blue([b(1.10,0.15,46,1.00,0.05,-0.0625)]), 2)
+b2 = stage(bat([box(0.10,0.095,2.06,at=(-0.44,0.0325,1.05)),box(0.10,0.095,1.10,at=(0.44,0.0325,0.57))]), 2)
+w2 = stage(raw([thorn(0.11,1.39,86),thorn(0.09,1.31,99),thorn(-0.06,1.03,82),thorn(-0.09,1.95,-88),thorn(-0.06,1.88,-100),cone(0.045,0.005,0.18,4,at=(0.44,0.0325,1.20))]), 2)

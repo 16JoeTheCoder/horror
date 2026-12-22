@@ -17,6 +17,15 @@ export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'
   return d + (1 - fx) * (at(ix, iz + 1) - d) + (1 - fz) * (at(ix + 1, iz) - d);
 }
 
+/** Half sizes of the big things in Camp Endless, as modelled in tools/sculta/world/yard.sculta. The server decides where
+ *  they stand: any box solid of exactly this size is drawn as that thing instead of a timber wall. The numbers are odd
+ *  enough that no wall ever has them. */
+export const BIG = { wreck: [0.86, 0.66, 2.05], digger: [1.3, 1.45, 1.95], block: [0.9, 0.5, 0.6], tyres: [0.36, 0.42, 0.35], woodpile: [1.1, 0.56, 0.41] } as const;
+export type BigKind = keyof typeof BIG;
+export function bigOf(s: SolidInit): BigKind | null {
+  if (s.shape === 'box') for (const k in BIG) if (BIG[k as BigKind].every((v, i) => Math.abs(v - s.half[i]) < 2e-3)) return k as BigKind; return null;
+}
+
 /** Metres from the inner walls of a house, negative inside. Same turn as `House::place` on the server. */
 export function outside(r: IndoorInit, x: number, z: number): number {
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw), dx = x - r.p[0], dz = z - r.p[2];

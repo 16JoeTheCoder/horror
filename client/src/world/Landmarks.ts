@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakableInit, IndoorInit, InteractInit, SolidInit } from '../../../shared/protocol';
 import { roofedLights, triMaterial } from '../textures/triplanar';
-import { heightAt, outside, rng, type WorldShape } from './terrain';
+import { bigOf, heightAt, outside, rng, type WorldShape } from './terrain';
 
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0), WALL = 0.24;
@@ -60,6 +60,7 @@ export class Landmarks {
     const fire = w.landmarks.find(l => l.key === 'campfire');
     const home = (x: number, z: number) => { let best = -1, d = 1.2; w.indoors.forEach((h, i) => { const o = outside(h, x, z); if (o < d) { d = o; best = i; } }); return best; };
     for (const s of w.solids) {
+      if (bigOf(s)) continue; // a wreck or a stone, drawn by Endless.ts
       if (s.shape !== 'box') {
         if (fire && Math.hypot(s.p[0] - fire.p[0], s.p[2] - fire.p[2]) < 0.1) continue; // the fire ring, drawn by Forest.ts
         out.push(paint(new THREE.CylinderGeometry(s.half[0], s.half[0], s.half[1] * 2, 14, 1).applyMatrix4(pose(s)), w, PAINT[0][0], PAINT[0][1])); continue;

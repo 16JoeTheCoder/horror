@@ -1,0 +1,63 @@
+# Barricade wall, 2.5 x 2.2 m, 0.3 deep: pallet, tin sheet, floorboards and a painted sign plank lashed to four posts.
+# HOUSE RULES for tools/sculta/buildables (client/src/world/Structures.ts reads these files):
+# - stage0 fills exactly twice `half` from shared/game_design.json, origin at the bottom centre, front -Y (+Z in game),
+#   because the server collides with that box. stage1 and stage2 (below 2/3 and 1/3 of the hit points) stay inside it.
+# - `stakes` is the one part outside: legs driven 0.6 m into the ground. Flat ground hides them, a slope shows them
+#   instead of daylight. They belong to every stage.
+# - Boards carry their grain in the name: timber_x_*, timber_z_* (game axes), any other timber_* stands upright.
+# - The stages stand side by side here; each group's pivot is its own foot, so in the game they all share one place.
+def stage(m,k)=m | move(3.0*k,0,0) | group("stage"+k, pivot=(3.0*k,0,0))
+def slab(pts,a,b)=extrude2d(pts, a, b) | rot(90,0,0)
+def pale(m)=m | flat() | mat("timber_x_pale", (0.80,0.62,0.40), roughness=0.9)
+def grey(m)=m | flat() | mat("timber_x_grey", (0.52,0.47,0.42), roughness=0.9)
+def red(m)=m | flat() | mat("timber_x_red", (0.40,0.12,0.085), roughness=0.9)
+def post(m)=m | flat() | mat("timber_post", (0.42,0.29,0.19), roughness=0.9)
+def batten(m)=m | flat() | mat("timber_batten", (0.72,0.55,0.35), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.90,0.72,0.47), roughness=0.95)
+def tin(m)=m | flat() | mat("steel_tin", (0.46,0.52,0.55), metallic=0.4, roughness=0.55)
+def rope(m)=m | flat() | mat("rope_cloth", (0.62,0.50,0.30), roughness=0.95)
+# A board across the front: middle x, height of its lower edge, length, width, front face, crookedness in degrees.
+def b(x,z,l,h,y,a)=box(l,0.030,h,rot=(0,a,0),at=(x,y+0.015,z+h/2))
+# The same, snapped off at its right end; mirror(x) gives the other half.
+def snap(x0,x1,z,h,y)=slab([(x0,z),(x1,z),(x1-0.09,z+h*0.22),(x1+0.06,z+h*0.40),(x1-0.12,z+h*0.62),(x1+0.03,z+h*0.80),(x1-0.05,z+h),(x0,z+h)], -y-0.030, -y)
+def leg(x,h,w=0.13)=box(w,0.11,h,at=(x,0.045,h/2))
+def tip(x)=cone(0.075,0.012,0.20,4,rot=(0,0,45),at=(x,0.045,2.10))
+def lash(x,z)=[box(0.17,0.150,0.030,at=(x,0.040,z+0.042*k)) for k in range(3)]
+# Corrugated sheet, ridges upright: a zigzag 0.86 wide seen from above, pulled up.
+def wave(n,w,d,t)=[(-w/2+w*i/n, d*(i%2)) for i in range(n+1)]+[(w/2-w*i/n, d*((n-i)%2)+t) for i in range(n+1)]
+def tinsheet(h)=extrude2d(wave(14,0.98,0.035,0.008), 0, h)
+def back(z,x=0,l=2.44,a=0)=box(l,0.050,0.11,rot=(0,a,0),at=(x,0.125,z))
+
+s0a = stage(post([leg(-1.16,2.0),leg(1.16,2.0),leg(-0.38,2.0),leg(0.42,2.0)]), 0)
+s0b = stage(raw([tip(-1.16),tip(1.16),tip(-0.38),tip(0.42)]), 0)
+s0c = stage(pale([b(-0.62,0.0,1.26,0.15,-0.10,0),b(-0.62,0.21,1.26,0.14,-0.10,0),b(-0.62,0.41,1.26,0.15,-0.10,0),b(-0.62,0.62,1.26,0.14,-0.10,0),b(-0.62,0.82,1.26,0.15,-0.10,0),b(0,1.62,2.50,0.20,-0.10,0)]), 0)
+s0d = stage(batten([box(0.09,0.045,0.98,at=(x,-0.1275,0.49)) for x in [-1.18,-0.62,-0.06]]), 0)
+s0e = stage(grey([b(-0.02,1.03,2.42,0.22,-0.125,1.5),b(0.05,1.33,2.38,0.21,-0.10,-1.2),b(0.10,1.86,2.26,0.18,-0.125,-2.0)]), 0)
+s0f = stage(red(b(0.62,0.70,1.16,0.23,-0.145,-9)), 0)
+s0g = stage(tin(tinsheet(1.22) | move(0.70,-0.075,0.02)), 0)
+s0h = stage(grey([back(0.35),back(1.45),box(2.30,0.045,0.10,rot=(0,-26,0),at=(0,0.1275,0.92))]), 0)
+s0i = stage(rope(lash(-1.16,1.66)+lash(0.42,1.66)+lash(-0.38,1.10)+lash(1.16,1.06)), 0)
+
+# Two boards gone, one snapped, the sheet peeling off its nails.
+s1a = stage(post([leg(-1.16,2.0),leg(1.12,1.95) | rot(0,2,0) | move(0,0,0.045),leg(-0.38,2.0),leg(0.42,1.72)]), 1)
+s1b = stage(raw([tip(-1.16),tip(-0.38),cone(0.075,0.012,0.12,4,rot=(0,0,45),at=(0.42,0.045,1.78)),cone(0.02,0.002,0.16,4,rot=(0,80,0),at=(0.34,-0.11,1.42)),cone(0.02,0.002,0.14,4,rot=(0,100,0),at=(0.36,-0.11,1.36))]), 1)
+s1c = stage(pale([b(-0.62,0.0,1.26,0.15,-0.10,0),b(-0.62,0.21,1.26,0.14,-0.10,0),b(-0.60,0.60,1.22,0.14,-0.10,6),b(-0.62,0.82,1.26,0.15,-0.10,0),b(-0.05,1.60,2.34,0.20,-0.10,-3.5)]), 1)
+s1d = stage(batten([box(0.09,0.045,0.98,at=(x,-0.1275,0.49)) for x in [-1.18,-0.62,-0.06]]), 1)
+s1e = stage(grey([b(-0.02,1.03,2.42,0.22,-0.125,1.5),snap(-1.14,0.30,1.33,0.21,-0.10)]), 1)
+s1f = stage(red(b(0.62,0.66,1.10,0.23,-0.145,-17)), 1)
+s1g = stage(tin(tinsheet(1.18) | rot(0,5,0) | move(0.66,-0.080,0.06)), 1)
+s1h = stage(grey([back(0.35),back(1.45),box(2.30,0.045,0.10,rot=(0,-26,0),at=(0,0.1275,0.92))]), 1)
+s1i = stage(rope(lash(-1.16,1.66)+lash(-0.38,1.10)), 1)
+
+# Racked over to one side: posts lean, half the skin is gone, light shows through.
+def lean(m)=m | rot(0,7,0) | move(-0.10,0,0.0)
+s2a = stage(post([lean(leg(-0.98,1.98)) | move(0,0,-0.11),leg(1.02,1.30) | rot(0,-3,0),lean(leg(-0.30,1.90)) | move(0,0,-0.02),leg(0.46,0.95) | rot(0,4,0) | move(0,0,0.04)]), 2)
+s2b = stage(raw([cone(0.07,0.012,0.20,4,rot=(0,20,30),at=(1.00,0.045,1.36)),cone(0.07,0.012,0.22,4,rot=(0,-10,30),at=(0.52,0.045,1.02)),cone(0.02,0.002,0.18,4,rot=(0,80,0),at=(0.02,-0.11,0.92)),cone(0.02,0.002,0.15,4,rot=(0,97,0),at=(0.06,-0.11,0.86)),cone(0.02,0.002,0.16,4,rot=(0,86,0),at=(0.15,-0.11,1.60))]), 2)
+s2c = stage(pale([b(-0.60,0.02,1.20,0.15,-0.10,2),snap(-1.20,-0.30,0.21,0.14,-0.10),snap(-1.12,-0.02,0.84,0.15,-0.10),snap(-0.98,0.10,1.50,0.20,-0.10)]), 2)
+s2d = stage(batten([box(0.09,0.045,0.94,rot=(0,5,0),at=(-1.12,-0.1275,0.49)),box(0.09,0.045,0.62,at=(-0.62,-0.1275,0.31))]), 2)
+s2e = stage(grey([b(0.05,1.02,2.20,0.22,-0.125,9),snap(-1.20,-0.55,0.42,0.13,-0.10) | mirror(x)]), 2)
+s2f = stage(red(b(0.70,0.19,0.95,0.23,-0.145,24)), 2)
+s2g = stage(tin(tinsheet(0.92) | rot(0,17,0) | move(0.50,-0.080,0.17)), 2)
+s2h = stage(grey([back(0.38,0,2.36,3),box(2.10,0.045,0.10,rot=(0,-24,0),at=(0,0.1275,0.86))]), 2)
+s2i = stage(rope(lash(-0.30,1.10)), 2)
+st = post([cone(0.02,0.060,0.62,4,rot=(0,0,45),at=(x,0.045,-0.29)) for x in [-1.16,-0.38,0.42,1.16]]) | group("stakes", pivot=(0,0,0))

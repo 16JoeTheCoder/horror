@@ -1,5 +1,5 @@
 // What F and G would do right now, one line per key. Reviving stays where it always was, in Hud.
-import type { InteractInit } from '../../../shared/protocol';
+import type { InteractInit, MatchSnap, PlayerSnap } from '../../../shared/protocol';
 import type { Reach } from '../fps/Reach';
 import { cls, h, show, text } from './dom';
 
@@ -16,12 +16,15 @@ export class Prompt {
   private f = line('F'); private g = line('G');
   readonly root = h('div', { class: 'reach', role: 'status' }, this.f.el, this.g.el);
 
-  /** Every frame, with the answer of `reach`. An empty list hides it. */
-  set(r: readonly Reach[], name: (id: number) => string): void {
+  /** Every frame, with the answer of `reach`. An empty list hides it. match and me: what F would give to the campfire. */
+  set(r: readonly Reach[], name: (id: number) => string, match?: MatchSnap, me?: PlayerSnap | null): void {
     let f = '', g = '', idle = false, stay = false;
     for (let i = 0; i < r.length; i++) {
       const a = r[i];
-      if (a.act === 'use') { idle = a.missing; f = idle ? (a.at.kind === 'fuse_slot' ? 'The fuse is missing' : 'Something is missing') : what(a.at); }
+      if (a.act === 'use' && a.at.kind === 'campfire' && match && me) {
+        const need = match.goal - match.progress, give = Math.min(me.scrap, need); idle = give <= 0;
+        f = need <= 0 ? 'The fire is as big as it gets' : give > 0 ? `Give ${give} scrap to the fire` : `The fire wants ${need} scrap. You have none`;
+      } else if (a.act === 'use') { idle = a.missing; f = idle ? (a.at.kind === 'fuse_slot' ? 'The fuse is missing' : 'Something is missing') : what(a.at); }
       else if (a.act === 'door') f = a.open ? 'Shut the door' : 'Open the door';
       else if (a.act === 'carry') g = `Carry ${name(a.id)}`;
       else if (a.act === 'drop') { g = `Put ${name(a.id)} down`; stay = true; }

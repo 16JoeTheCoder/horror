@@ -1,12 +1,14 @@
 // Title card and campfire lobby UI, over the live 3D scene.
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
-import type { Snapshot } from '../../../shared/protocol';
+import type { Mode, Snapshot } from '../../../shared/protocol';
+import design from '../../../shared/game_design.json';
 import type { MicState } from '../audio/VoiceChat';
 import { cls, h, show, text } from '../ui/dom';
 import { settings } from '../ui/Settings';
+import { bestNight } from '../ui/Survival';
 
-export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; ready(): void; start(): void; gesture(): void }
+export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; ready(): void; start(): void; gesture(): void; /** Host only: what the next match will be. */ setMode?(m: Mode): void }
 const MIC_TEXT: Record<MicState, string> = { off: 'Check your mic before you join.', on: 'Say something. The bar should move.', muted: 'Muted.', denied: 'Mic blocked. You can still hear everyone.', missing: 'No mic found. You can still hear everyone.' };
 
 export class LobbyView {
@@ -23,6 +25,8 @@ export class LobbyView {
   private copyBtn = h('button', { type: 'button' }, 'Copy room code');
   private muteBtn = h('button', { type: 'button' }, 'Turn on mic');
   private startBtn = h('button', { class: 'main', type: 'button', 'data-qa': 'start' }, 'Start match');
+  private modes: { mode: Mode; el: HTMLButtonElement }[] = [{ mode: 'story1', el: h('button', { type: 'button', 'data-qa': 'mode-story' }, 'Story') }, { mode: 'survival', el: h('button', { type: 'button', 'data-qa': 'mode-endless' }, 'Camp Endless') }];
+  private modeRow = h('div', { class: 'seg', role: 'group', 'aria-label': 'What to play' }, ...this.modes.map(m => m.el)); private modeText = h('span');
   private wait = h('span', { class: 'perk' }); private busy = false; private room = '';
   private t = 0; private look = new THREE.Vector3(0, 1, 0);
 
@@ -44,8 +48,9 @@ export class LobbyView {
     SQUAD_ORDER.forEach((s, i) => { const who = h('span'), el = h('button', { type: 'button', 'data-qa': `char${i}`, onclick: () => act.pick(i) }, CHARACTERS[s].displayName, who); this.picks.push({ el, who }); pick.append(el); });
     this.readyBtn.onclick = () => { act.gesture(); act.ready(); }; this.muteBtn.onclick = () => act.mute(); this.startBtn.onclick = () => { act.gesture(); act.start(); };
     this.copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(this.room); text(this.copyBtn, 'Copied'); } catch { text(this.copyBtn, this.room); } setTimeout(() => text(this.copyBtn, 'Copy room code'), 1500); };
+    for (const m of this.modes) m.el.onclick = () => act.setMode?.(m.mode);
     this.codeBox.append('Room code', this.codeText);
-    this.bar = h('div', { class: 'bar' }, this.wait, pick, h('div', { class: 'actions' }, this.readyBtn, this.copyBtn, this.muteBtn, this.gear(), this.startBtn));
+    this.bar = h('div', { class: 'bar' }, h('div', { class: 'tonight' }, this.modeRow, this.modeText), this.wait, pick, h('div', { class: 'actions' }, this.readyBtn, this.copyBtn, this.muteBtn, this.gear(), this.startBtn));
     this.root.append(this.card, this.codeBox, this.bar); this.mode('menu');
   }
 
@@ -63,6 +68,8 @@ export class LobbyView {
     });
     text(this.readyBtn, mine.ready ? 'Ready!' : 'Ready'); cls(this.readyBtn, 'on', mine.ready);
     const host = s.host_id === me, on = s.players.filter(p => p.connected), ready = on.filter(p => p.ready).length; show(this.startBtn, host);
+    const endless = s.mode === 'survival', night = bestNight(); show(this.modeRow, host); for (const m of this.modes) { const on = (m.mode === 'survival') === endless; cls(m.el, 'mine', on); m.el.setAttribute('aria-pressed', String(on)); }
+    text(this.modeText, `${host ? '' : endless ? 'Camp Endless. ' : 'Story. '}${endless ? `Build by day, hold the fire for ${design.survival.max_nights} nights.${night ? ` You have made it to night ${night}.` : ''}` : 'Go where the notes send you.'}`);
     const perk = CHARACTERS[SQUAD_ORDER[mine.char_id]].perkText, hostName = s.players.find(p => p.id === s.host_id)?.name ?? 'the host';
     text(this.wait, `${perk}. ${ready} of ${on.length} ready.${host ? '' : ` ${hostName} starts the match.`}`);
   }

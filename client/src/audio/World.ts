@@ -1,14 +1,16 @@
 // The buildings, heard: wood, glass and metal that is hit and gives way, a body lifted and set down, switches, fuses, paper
 // and a radio nobody turned off. The one that matters is something outside beating on your door.
+// In Camp Endless also what the squad hammers together, what takes it apart again, and the two hours the light changes.
 import type * as THREE from 'three';
-import type { BreakableInit, GameEvent, IndoorInit, InteractInit, InteractKind } from '../../../shared/protocol';
+import type { BreakableInit, BuildKind, GameEvent, IndoorInit, InteractInit, InteractKind } from '../../../shared/protocol';
 import type { Sfx } from './Sfx';
 import { Spot, type Synth } from './Synth';
 
-export type WorldSound = 'wood_hit' | 'pound' | 'wood_break' | 'glass_hit' | 'glass_break' | 'metal_hit' | 'metal_break' | 'hoist' | 'set_down' | 'switch' | 'fuse' | 'fuse_in' | 'paper' | 'radio' | 'creak' | 'shut';
-export const WORLD_SOUNDS: readonly WorldSound[] = ['wood_hit', 'pound', 'wood_break', 'glass_hit', 'glass_break', 'metal_hit', 'metal_break', 'hoist', 'set_down', 'switch', 'fuse', 'fuse_in', 'paper', 'radio', 'creak', 'shut'];
+export type WorldSound = 'wood_hit' | 'pound' | 'wood_break' | 'glass_hit' | 'glass_break' | 'metal_hit' | 'metal_break' | 'hoist' | 'set_down' | 'switch' | 'fuse' | 'fuse_in' | 'paper' | 'radio' | 'creak' | 'shut'
+  | 'hammer' | 'plank_hit' | 'sheet_hit' | 'bite' | 'takedown' | 'collapse_break' | 'tower_break' | 'howl' | 'birds';
+export const WORLD_SOUNDS: readonly WorldSound[] = ['wood_hit', 'pound', 'wood_break', 'glass_hit', 'glass_break', 'metal_hit', 'metal_break', 'hoist', 'set_down', 'switch', 'fuse', 'fuse_in', 'paper', 'radio', 'creak', 'shut', 'hammer', 'plank_hit', 'sheet_hit', 'bite', 'takedown', 'collapse_break', 'tower_break', 'howl', 'birds'];
 
-/** One sound, built from layers. worn 0..1 = how much the thing has taken already. room = you stand inside with it. */
+/** One sound, built from layers. worn 0..1 = how much the thing has taken already; howl: 0 the call, 1 the answer; birds: which bird. room = you stand inside with it. */
 export function worldRecipe(s: Synth, kind: WorldSound, out: (vol: number, ref: number) => AudioNode, worn = 0, room = false) {
   const r = Math.random, f = 0.93 + r() * 0.14;
   switch (kind) {
@@ -63,10 +65,51 @@ export function worldRecipe(s: Synth, kind: WorldSound, out: (vol: number, ref: 
       let at = 1.15; for (let i = 0; i < 7; i++) { const d = 0.12 + r() * 0.17, p = 128 + r() * 34 - i * 5; for (const [form, vol] of [[560 + r() * 260, 0.6], [1250 + r() * 600, 0.36]]) s.burst(o, 'bandpass', form, form * 0.86, d, vol, 11, { delay: at, attack: 0.035 }); s.tone(o, 'sawtooth', p, p * 0.9, d, 0.12, { delay: at, attack: 0.03 }); at += d + 0.03 + r() * 0.1; }
       s.ticks(o, 16, len - 0.4, 1200, 4800, 0.55, 5, 0.1); s.burst(o, 'bandpass', 2100, 1500, 0.04, 0.9, 3, { delay: len }); break;
     }
+    case 'hammer': { // three blows on a nail, the last one flat on the wood
+      const o = out(0.42, 5); [0, 0.17 + r() * 0.03, 0.35 + r() * 0.04].forEach((at, i) => {
+        const v = 0.75 + 0.2 * i, k = f * (1 + 0.07 * i); s.burst(o, 'bandpass', 2100 * k, 760, 0.035, 0.9 * v, 1.2, { delay: at }); s.tone(o, 'triangle', 335 * k, 236 * k, 0.09, 0.7 * v, { delay: at }); s.tone(o, 'sine', 148, 92, 0.1, 0.7 * v, { delay: at });
+        if (i < 2) s.tone(o, 'sine', 3150 * k, 3120 * k, 0.07, 0.13, { delay: at }); });
+      s.ticks(o, 3, 0.12, 900, 2600, 0.3, 5, 0.42); break;
+    }
+    case 'plank_hit': { // something throws itself at the wall: a boom, and every board answers a little late
+      const o = out(0.95, 7), v = 0.85 + 0.3 * worn; s.burst(o, 'lowpass', 1100 * f, 110, 0.12, 1.1 * v); s.tone(o, 'sine', 112 * f, 44, 0.28, 0.95 * v, { hold: 0.012 }); s.burst(o, 'bandpass', 980 * f, 420, 0.13, 1.1 * v, 0.9, { hold: 0.008 });
+      for (const [hz, vol, at] of [[186, 0.46, 0], [262, 0.40, 0.014], [391, 0.32, 0.027], [228, 0.26, 0.05], [317, 0.2, 0.078]]) s.tone(o, 'triangle', hz * f, hz * f * 0.9, 0.13, vol * v, { delay: at + r() * 0.008 });
+      s.ticks(o, 4 + Math.round(worn * 8), 0.2, 900, 3300, 0.5 + 0.4 * worn, 6, 0.03); if (worn > 0.5) s.tone(o, 'sawtooth', 270 * f, 172, 0.28, 0.05 * worn, { delay: 0.1, attack: 0.07 }); break;
+    }
+    case 'sheet_hit': { // a mast or a bench full of tins: a clang with no pitch to it, and a rattle
+      const o = out(0.8, 7); s.burst(o, 'lowpass', 900, 120, 0.09, 0.8); s.tone(o, 'sine', 96, 52, 0.16, 0.6); for (const [hz, vol, sec] of [[233, 0.4, 0.4], [417, 0.34, 0.36], [689, 0.26, 0.3], [1123, 0.18, 0.24], [1810, 0.12, 0.16]]) s.tone(o, 'triangle', hz * f, hz * f * 0.985, sec * (0.8 + 0.4 * r()), vol);
+      s.burst(o, 'bandpass', 2900 * f, 1600, 0.05, 0.7, 1.1); s.ticks(o, 5 + Math.round(worn * 5), 0.24, 1900, 5200, 0.4, 8, 0.03); break;
+    }
+    case 'bite': { const o = out(0.42, 4); s.burst(o, 'bandpass', 1400 * f, 520, 0.05, 0.9, 1.6); s.burst(o, 'lowpass', 700, 180, 0.11, 0.8, 1, { delay: 0.015 }); s.tone(o, 'triangle', 212 * f, 160, 0.08, 0.3); break; } // a stake, and what stands on it
+    case 'takedown': { // your own hands: nails drawn, boards laid down
+      const o = out(0.55, 5); s.tone(o, 'sawtooth', 640 * f, 980 * f, 0.11, 0.07, { attack: 0.03 }); s.burst(o, 'bandpass', 1900 * f, 2600, 0.11, 0.4, 5, { attack: 0.03 }); for (const [at, hz] of [[0.13, 241], [0.25, 196], [0.4, 163]]) { const d = at + r() * 0.03; s.tone(o, 'triangle', hz * f, hz * 0.8, 0.11, 0.55, { delay: d }); s.burst(o, 'bandpass', 820 * f, 380, 0.06, 0.55, 1.3, { delay: d }); } break;
+    }
+    case 'collapse_break': { // the wall is gone: a crack you feel, everything it was made of, and then a hole where it stood
+      const o = out(1, 13); s.burst(o, 'lowpass', 2400, 110, 0.4, 1.3, 0.8, { hold: 0.035 }); s.tone(o, 'sine', 98 * f, 28, 0.55, 1.25, { hold: 0.03 }); s.burst(o, 'bandpass', 1900 * f, 520, 0.34, 1.2, 1, { hold: 0.02 }); s.ticks(o, 20, 0.5, 600, 3200, 0.9, 5, 0.01);
+      for (const [at, hz] of [[0.22, 158], [0.34, 214], [0.47, 131], [0.6, 187], [0.86, 149]]) { const d = at + r() * 0.05; s.tone(o, 'triangle', hz * f, hz * 0.78, 0.13, 0.5, { delay: d }); s.burst(o, 'bandpass', 680 * f, 300, 0.08, 0.5, 1.3, { delay: d }); }
+      s.tone(o, 'triangle', 402 * f, 388 * f, 0.4, 0.14, { delay: 0.42 }); s.burst(o, 'lowpass', 460, 70, 0.8, 0.5, 1, { delay: 0.05, attack: 0.03 }); break;
+    }
+    case 'tower_break': { // steel lets go slowly, then all at once
+      const o = out(0.58, 13); s.tone(o, 'sawtooth', 214 * f, 92, 0.5, 0.09, { attack: 0.06 }); s.burst(o, 'bandpass', 900 * f, 420, 0.45, 0.5, 4, { attack: 0.05 }); s.burst(o, 'lowpass', 2000, 120, 0.3, 1.2, 0.8, { delay: 0.36, hold: 0.02 }); s.tone(o, 'sine', 104, 34, 0.42, 1.1, { delay: 0.36 });
+      for (const [hz, vol] of [[187, 0.42], [331, 0.36], [547, 0.28], [911, 0.2], [1490, 0.12]]) s.tone(o, 'triangle', hz * f, hz * f * 0.97, 0.5, vol, { delay: 0.36 }); s.tone(o, 'sine', 2400, 2360, 0.16, 0.18, { delay: 0.5 }); s.ticks(o, 14, 0.5, 2100, 6800, 0.6, 7, 0.38); break;
+    }
+    case 'howl': { // dusk. One of them calls. Further off, on the other side, something lower has heard it
+      const late = worn ? 3.1 : 0, k = worn ? 0.71 : 1, o = out(0.85, 16), air = s.gain(worn ? 0.07 : 0.05, s.echo);
+      for (const dst of [o, air]) { for (const [m, vol] of [[1, 0.42], [1.504, 0.16], [2.02, 0.1]]) { s.tone(dst, 'triangle', 148 * k * m * f, 232 * k * m * f, 1.0, vol, { delay: late, attack: 0.55, hold: 0.2 }); s.tone(dst, 'triangle', 233 * k * m * f, 117 * k * m * f, 2.3, vol, { delay: late + 0.62, attack: 0.3, hold: 0.7 }); }
+        s.burst(dst, 'bandpass', 520 * k, 760 * k, 2.7, 0.34, 5, { delay: late + 0.1, attack: 0.7, hold: 0.8 }); }
+      break;
+    }
+    case 'birds': { // dawn: three of them, each with its own two or three notes, none of them in a hurry
+      const o = out(0.34, 11), base = [3300, 4350, 2650][Math.round(worn * 2)] * f; let at = 0.4 + worn * 1.7;
+      for (let p = 0; p < 4; p++) { const n = 2 + Math.floor(r() * 3); for (let i = 0; i < n; i++) { const hz = base * [1, 1.19, 0.89, 1.33][(i + p) % 4]; s.tone(o, 'sine', hz * 0.92, hz * 1.06, 0.075 + r() * 0.05, 0.5, { delay: at, attack: 0.014, hold: 0.02 }); s.tone(o, 'sine', hz * 2.01, hz * 1.92, 0.05, 0.07, { delay: at, attack: 0.01 }); at += 0.12 + r() * 0.05; } at += 0.75 + r() * 0.9; }
+      break;
+    }
   }
 }
 
 const USE: Partial<Record<InteractKind, WorldSound>> = { note: 'paper', fuse: 'fuse', keycard: 'fuse', flare_box: 'fuse', fuse_slot: 'fuse_in', switch: 'switch', gate: 'switch', terminal: 'switch', radio: 'radio' };
+/** What is mostly steel; the rest is boards. */
+const STEEL: Partial<Record<BuildKind, true>> = { floodlight: true, bench: true };
 /** Monsters strike a door with exactly this impulse (enemies.rs). The pipe's is 9 or more, a bullet's under 2. */
 const FIST = 6;
 /** Blows to a door that make it sound as worn as it can. */
@@ -83,10 +126,13 @@ export class WorldSfx {
     for (const b of w.breakables) this.things.set(b.id, b); for (const t of w.interacts) this.uses.set(t.id, t);
   }
 
-  /** `breakable_hit`, `carry` and `interact`; everything else is ignored. at = where it happened, for `carry` the carrier. */
+  /** `breakable_hit`, `carry`, `interact`, `structure_built`, `structure_hit` and `wave`; everything else is ignored. at = where it happened, for `carry` the carrier. */
   event(e: GameEvent, at: THREE.Vector3): void {
     if (!this.sfx.running) return;
-    if (e.kind === 'carry') this.play(e.on ? 'hoist' : 'set_down', at.x, at.y + 0.6, at.z);
+    if (e.kind === 'structure_built') this.play('hammer', e.p[0], e.p[1] + 0.8, e.p[2]);
+    else if (e.kind === 'structure_hit') this.structure(e);
+    else if (e.kind === 'wave') this.turn(e.day);
+    else if (e.kind === 'carry') this.play(e.on ? 'hoist' : 'set_down', at.x, at.y + 0.6, at.z);
     else if (e.kind === 'interact') {
       if (e.what === 'door') { const d = this.things.get(e.id); if (d) this.play(e.key === 'open' ? 'creak' : 'shut', d.p[0], d.p[1] + 1, d.p[2]); return; }
       const k = USE[e.what], t = this.uses.get(e.id), now = this.sfx.ctx.currentTime; if (!k || (k === 'radio' && now < this.radioTill)) return;
@@ -102,13 +148,25 @@ export class WorldSfx {
     }
   }
 
+  private structure(e: Extract<GameEvent, { kind: 'structure_hit' }>) {
+    const [x, y, z] = e.p, now = this.sfx.ctx.currentTime, key = -e.id, was = this.blows.get(key), own = Math.hypot(...e.impulse) < 0.01; // nobody struck it: spikes wear out, and friends take things down
+    if (e.destroyed) { this.blows.delete(key); if (own) { this.play('takedown', x, y, z); return; } this.sfx.lead(now, 0.7); this.play(e.build === 'floodlight' ? 'tower_break' : 'collapse_break', x, y, z); return; }
+    if (was && now - was.at < (own ? 0.4 : 0.07)) return;
+    const blow = was ?? { n: 0, at: 0 }; blow.at = now; blow.n++; this.blows.set(key, blow); this.play(own ? 'bite' : STEEL[e.build] ? 'sheet_hit' : 'plank_hit', x, y, z, Math.min(1, blow.n / WORN));
+  }
+  /** Dusk: a call from one side of the woods and an answer from the other. Dawn: birds, all round. */
+  private turn(day: boolean) {
+    const m = this.sfx.listener.matrixWorld.elements, a = Math.random() * 6.283; if (!day) this.sfx.lead(this.sfx.ctx.currentTime, 4.5);
+    for (let i = 0; i < (day ? 3 : 2); i++) { const w = a + (day ? i * 2.1 : i * 2.5), d = day ? 13 + i * 5 : 42 + i * 14; this.play(day ? 'birds' : 'howl', m[12] + Math.sin(w) * d, m[13] + (day ? 7 : 2), m[14] + Math.cos(w) * d, day ? i / 2 : i); }
+  }
+
   private inside(x: number, y: number, z: number): boolean {
     for (const r of this.indoors) { const c = Math.cos(r.yaw), s = Math.sin(r.yaw), dx = x - r.p[0], dz = z - r.p[2]; if (Math.abs(dx * c - dz * s) < r.half[0] && Math.abs(y - r.p[1]) < r.half[1] && Math.abs(dx * s + dz * c) < r.half[2]) return true; }
     return false;
   }
   private play(kind: WorldSound, x: number, y: number, z: number, worn = 0) {
     const c = this.sfx.ctx, now = c.currentTime, ear = this.sfx.listener.matrixWorld.elements; for (let i = this.ends.length - 1; i >= 0; i--) if (this.ends[i] <= now) this.ends.splice(i, 1);
-    if (this.ends.length >= MAX && !kind.endsWith('break')) return; this.ends.push(now + (kind === 'radio' ? RADIO : 0.8));
+    if (this.ends.length >= MAX && !kind.endsWith('break') && kind !== 'howl') return; this.ends.push(now + (kind === 'radio' ? RADIO : 0.8));
     worldRecipe(this.sfx.synth, kind, (vol, ref) => { const p = new Spot(c, this.sfx.listener.getInput(), ref); p.move(x, y, z); return this.sfx.synth.gain(vol, p.panner); }, worn, this.inside(ear[12], ear[13], ear[14]));
   }
 }

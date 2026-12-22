@@ -32,6 +32,7 @@ constants! {
     MAX_HP: f32 = 100.0;
     GRAVITY: f32 = 18.0;
     JUMP_SPEED: f32 = 6.2;
+    CLIMB_SPEED: f32 = 2.6;
     GROUND_ACCEL: f32 = 60.0;
     AIR_ACCEL: f32 = 14.0;
     DOWNED_SPEED: f32 = 0.7;

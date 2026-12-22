@@ -6,7 +6,7 @@ use crate::constants::*;
 use crate::design::{BuildDef, DESIGN};
 use crate::enemies::{Hit, dist2, huntable};
 use crate::protocol::{BreakableKind, BuildKind, GameEvent, StructureSnap};
-use crate::sim::Sim;
+use crate::sim::{CLIMBABLE, Sim};
 use crate::world::{G_PLAYER, G_PROP, G_STATIC, WorldData, groups};
 
 /// Ground under a footprint may rise this much from one corner to another.
@@ -133,7 +133,8 @@ pub fn place(sim: &mut Sim, i: usize, kind: BuildKind, p: [f32; 3], yaw: f32) ->
     let def = &DESIGN.buildables[&kind];
     let collider = def.solid.then(|| {
         let c = ColliderBuilder::cuboid(def.half[0], def.half[1], def.half[2]).translation(at + Vector::Y * def.half[1]).rotation(Vector::new(0.0, yaw, 0.0));
-        sim.phys.insert_collider(c.collision_groups(groups(G_STATIC, Group::ALL)).friction(0.9), None)
+        let mark = if kind == BuildKind::Platform { CLIMBABLE } else { 0 };
+        sim.phys.insert_collider(c.collision_groups(groups(G_STATIC, Group::ALL)).friction(0.9).user_data(mark), None)
     });
     sim.next_structure += 1;
     let (id, by) = (sim.next_structure, sim.players[i].pid);

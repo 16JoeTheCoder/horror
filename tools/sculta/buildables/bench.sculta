@@ -1,0 +1,65 @@
+# Ammo and repair bench, 1.8 x 0.9 m and 1 m high with its back board: a door on trestles. The open ammunition cans
+# wear the yellow tape of the ammo pickup (world/Drops.ts), so everyone knows what stands here.
+# House rules (box, stakes, grain, stages): see barricade.sculta.
+def stage(m,k)=m | move(2.3*k,0,0) | group("stage"+k, pivot=(2.3*k,0,0))
+def top(m)=m | flat() | mat("timber_x_top", (0.70,0.52,0.33), roughness=0.9)
+def pale(m)=m | flat() | mat("timber_x_pale", (0.80,0.62,0.40), roughness=0.9)
+def cross(m)=m | flat() | mat("timber_z_cross", (0.50,0.37,0.24), roughness=0.9)
+def leg(m)=m | flat() | mat("timber_leg", (0.52,0.38,0.25), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.95,0.76,0.50), roughness=0.95)
+def olive(m)=m | flat() | mat("can_olive", (0.17,0.20,0.10), roughness=0.6)
+def tape(m)=m | flat() | mat("sign_yellow", (1.0,0.70,0.07), roughness=0.6)
+def steel(m)=m | flat() | mat("steel_tool", (0.42,0.46,0.48), metallic=0.4, roughness=0.45)
+def red(m)=m | flat() | mat("toolbox_red", (0.34,0.055,0.04), roughness=0.55)
+def brass(m)=m | flat() | mat("gold_brass", (0.75,0.50,0.16), metallic=0.5, roughness=0.4)
+T = 0.74
+def plank(y,x=0,l=1.80,a=0)=box(l,0.215,0.045,rot=(0,a,0),at=(x,y,0.7175))
+def legs(x)=[box(0.075,0.075,0.70,at=(x,y,0.35)) for y in [-0.36,0.36]]
+def tre(x)=[box(0.055,0.90,0.080,at=(x+0.062,0,0.655)),box(0.055,0.80,0.070,at=(x+0.062,0,0.20))]
+def can(x,y,a)=[box(0.30,0.16,0.15,rot=(0,0,a),at=(x,y,0.815))]
+def bands(x,y,a)=[box(0.306,0.166,0.045,rot=(0,0,a),at=(x,y,0.835))]
+def rounds(x,y,a)=[box(0.25,0.11,0.02,rot=(0,0,a),at=(x,y,0.898))]
+# Vise on the right corner: base, jaws, screw.
+def vise()=[box(0.13,0.13,0.05,at=(0.70,-0.28,0.765)),box(0.10,0.055,0.14,at=(0.70,-0.25,0.86)),box(0.10,0.045,0.11,at=(0.70,-0.34,0.875)),cyl(0.013,0.16,6,axis=y,at=(0.70,-0.366,0.82)),cyl(0.008,0.15,5,axis=x,at=(0.70,-0.436,0.82))]
+def wrench(x,y,a)=[box(0.20,0.030,0.014,rot=(0,0,a),at=(x,y,0.748)),cyl(0.032,0.016,6,at=(x+0.10*cos(a*pi/180),y+0.10*sin(a*pi/180),0.749))]
+def shelf(n)=[box(1.60,0.19,0.030,at=(0,-0.27+0.21*k,0.25)) for k in range(n)]
+def backb()=[box(1.80,0.030,0.13,at=(0,0.435,0.935)),box(1.74,0.030,0.10,at=(0,0.435,0.805))]
+def tools()=[box(0.025,0.020,0.17,at=(-0.10,0.410,0.90)),box(0.07,0.025,0.035,at=(-0.10,0.410,0.975)),box(0.025,0.020,0.15,at=(0.10,0.410,0.90)),box(0.020,0.020,0.18,at=(0.24,0.410,0.90))]
+def chest(x,z)=[box(0.40,0.22,0.17,at=(x,-0.18,z))]
+
+t0 = stage(top([plank(-0.3425),plank(0.115),plank(0.3425)]), 0)
+u0 = stage(pale([plank(-0.114)]+backb()), 0)
+l0 = stage(leg(legs(-0.80)+legs(0.80)+[box(0.05,0.03,0.30,at=(x,0.405,0.85)) for x in [-0.80,0.80]]), 0)
+c0 = stage(cross(tre(-0.80)+tre(0.676)), 0)
+s0 = stage(pale(shelf(3)), 0)
+a0 = stage(olive(can(-0.60,0.10,8)+can(-0.20,0.16,-5)+[box(0.34,0.18,0.20,at=(-0.45,-0.10,0.365)),box(0.34,0.18,0.20,at=(-0.05,-0.05,0.365))]), 0)
+b0 = stage(tape(bands(-0.60,0.10,8)+bands(-0.20,0.16,-5)+[box(0.346,0.186,0.05,at=(-0.45,-0.10,0.385)),box(0.346,0.186,0.05,at=(-0.05,-0.05,0.385))]), 0)
+g0 = stage(brass(rounds(-0.60,0.10,8)+rounds(-0.20,0.16,-5)), 0)
+v0 = stage(steel(vise()+wrench(0.20,-0.25,25)+wrench(-0.35,-0.28,-12)+tools()), 0)
+r0 = stage(red(chest(0.45,0.35)), 0)
+
+t1 = stage(top([plank(-0.3425),plank(0.115),box(1.10,0.215,0.045,at=(-0.35,0.3425,0.7175))]), 1)
+u1 = stage(pale([plank(-0.114),box(1.74,0.030,0.13,rot=(0,4,0),at=(0,0.435,0.86))]), 1)
+l1 = stage(leg(legs(-0.80)+legs(0.80)+[box(0.05,0.03,0.24,at=(-0.80,0.405,0.85))]), 1)
+c1 = stage(cross(tre(-0.80)+tre(0.676)), 1)
+s1 = stage(pale(shelf(2)), 1)
+a1 = stage(olive(can(-0.60,0.10,28)+[box(0.34,0.18,0.20,at=(-0.45,-0.10,0.365))]), 1)
+b1 = stage(tape(bands(-0.60,0.10,28)+[box(0.346,0.186,0.05,at=(-0.45,-0.10,0.385))]), 1)
+g1 = stage(brass(rounds(-0.60,0.10,28)), 1)
+v1 = stage(steel(vise()+wrench(0.20,-0.25,75)), 1)
+r1 = stage(red(chest(0.45,0.35)), 1)
+w1 = stage(raw([cone(0.028,0.003,0.15,4,rot=(0,90,0),at=(0.26,y,0.7175)) for y in [0.27,0.34,0.41]]), 1)
+
+# One trestle has given way: the top slopes to the right.
+def slope(m)=m | move(0.84,0,-0.70) | rot(0,14,0) | move(-0.83,0,0.655)
+t2 = stage(top([slope(plank(-0.3425,-0.06,1.70)),slope(box(1.00,0.215,0.045,at=(-0.38,0.115,0.7175)))]), 2)
+u2 = stage(pale([slope(plank(-0.114,-0.06,1.70))]), 2)
+l2 = stage(leg(legs(-0.80)+[box(0.075,0.075,0.26,at=(0.76,0.36,0.13)),box(0.075,0.075,0.20,at=(0.76,-0.36,0.10))]), 2)
+c2 = stage(cross(tre(-0.80)+[box(0.070,0.76,0.055,rot=(0,0,17),at=(0.60,0,0.028))]), 2)
+s2 = stage(pale([box(1.50,0.19,0.030,rot=(0,7,0),at=(-0.03,-0.27,0.16)),box(1.30,0.030,0.13,rot=(0,24,0),at=(0.10,0.420,0.36))]), 2)
+a2 = stage(olive([slope(union(can(-0.60,-0.12,28))),box(0.34,0.18,0.20,rot=(0,0,35),at=(0.10,0.18,0.10))]), 2)
+b2 = stage(tape([slope(union(bands(-0.60,-0.12,28))),box(0.346,0.186,0.05,rot=(0,0,35),at=(0.10,0.18,0.12))]), 2)
+v2 = stage(steel(slope(union(wrench(-0.10,-0.30,70)))), 2)
+r2 = stage(red(box(0.40,0.22,0.17,rot=(0,0,-20),at=(0.42,-0.28,0.085))), 2)
+w2 = stage(raw([slope(cone(0.028,0.003,0.15,4,rot=(0,90,0),at=(0.18,y,0.7175))) for y in [0.05,0.12,0.18]]+[cone(0.045,0.004,0.12,4,at=(0.76,0.36,0.31)),cone(0.045,0.004,0.12,4,at=(0.76,-0.36,0.25))]), 2)
+st = leg([cone(0.02,0.045,0.60,4,rot=(0,0,45),at=(x,y,-0.28)) for (x,y) in [(-0.80,-0.36),(0.80,-0.36),(-0.80,0.36),(0.80,0.36)]]) | group("stakes", pivot=(0,0,0))

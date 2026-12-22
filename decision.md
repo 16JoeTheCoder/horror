@@ -99,3 +99,4 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **The load test now has two rooms with full forts.** Its first run failed: p99 14.4 ms and 243 KB/s. Nothing before had put five people inside 80 walls.
 - **Players skip the "try again from slightly higher" move against walls.** It clears snags on terrain; against walls it helped 9 times in 1,943 and doubled the price. Client and server follow the same rule, or prediction would drift.
 - **Scratches on walls are sent about four times a second.** The hit event still goes out at once. Building and collapsing still send the list immediately.
+- **Walking into a watch platform climbs it, from any side.** It is 2.4 m high and a jump reaches about 1 m. Before, the only way up was a bench and a flaw in the movement code that I then removed. Worker B noticed.

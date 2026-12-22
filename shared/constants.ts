@@ -23,6 +23,8 @@ export const REVIVE_HP = 40.0;
 export const MAX_HP = 100.0;
 export const GRAVITY = 18.0;
 export const JUMP_SPEED = 6.2;
+/** Upwards, while somebody walks into a watch platform. */
+export const CLIMB_SPEED = 2.6;
 export const GROUND_ACCEL = 60.0;
 export const AIR_ACCEL = 14.0;
 export const DOWNED_SPEED = 0.7;

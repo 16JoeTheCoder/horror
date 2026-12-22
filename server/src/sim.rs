@@ -559,6 +559,9 @@ impl Default for MoveCtx {
     }
 }
 
+/// Marks a collider people can climb.
+pub const CLIMBABLE: u128 = 1;
+
 pub fn controller() -> KinematicCharacterController {
     KinematicCharacterController {
         up: Vector::Y,
@@ -685,10 +688,18 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
             hits = again;
         }
     }
+    // Walking into a watch platform is climbing it, from any side. Not with a friend on your back.
+    let climb = input.move_z > 0.5 && !ctx.downed && !ctx.reviving && !ctx.loaded && !rolling && hits.iter().any(|h| {
+        let c = &phys.colliders[*h];
+        c.user_data == CLIMBABLE && m.pos.y < c.translation().y + c.shape().as_cuboid().map_or(0.0, |b| b.half_extents.y) - 0.05
+    });
     hits.into_iter().for_each(&mut on_hit);
     m.pos += out.translation;
     m.grounded = out.grounded && m.vel.y <= 0.0;
     if m.grounded || (m.vel.y > 0.0 && out.translation.y < want.y * 0.5) {
         m.vel.y = 0.0;
+    }
+    if climb {
+        m.vel.y = CLIMB_SPEED;
     }
 }

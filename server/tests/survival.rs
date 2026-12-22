@@ -312,3 +312,31 @@ fn scrap_feeds_the_fire_and_the_fire_heals() {
     }
     assert!(g.room.sim.players[0].hp > 52.0);
 }
+
+/// Walking into a watch platform takes you up it, from every side; walking into a wall does not.
+#[test]
+fn platforms_are_climbed_and_walls_are_not() {
+    for (kind, up) in [(BuildKind::Platform, true), (BuildKind::Barricade, false)] {
+        for side in 0..4 {
+            let mut g = Game::new(2, 7);
+            g.tick(|_, _| Default::default());
+            g.put(0, 0.0, 6.0);
+            g.put(1, -9.0, -4.0);
+            g.rich();
+            g.tick(|_, _| Default::default());
+            build::place(&mut g.room.sim, 0, kind, [0.0, 0.0, 9.5], 0.0).unwrap();
+            let a = side as f32 * PI / 2.0;
+            g.put(0, a.sin() * 3.0, 9.5 + a.cos() * 3.0);
+            let mut top = 0.0f32;
+            for _ in 0..60 {
+                g.tick(|_, i| InputFrame { move_z: if i == 0 { 1.0 } else { 0.0 }, yaw: a + PI, ..Default::default() });
+                let p = &g.room.sim.players[0].m;
+                if p.grounded {
+                    top = top.max(p.pos.y);
+                }
+            }
+            let high = 2.0 * DESIGN.buildables[&kind].half[1];
+            assert_eq!((top - high).abs() < 0.1, up, "{kind:?} from side {side}: stood at {top}");
+        }
+    }
+}

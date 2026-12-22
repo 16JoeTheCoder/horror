@@ -29,7 +29,7 @@ export class Viewmodel {
   /** Damped springs: sideways, up, and roll about the barrel. They move the gun, never where it points. */
   /** Magazine check: x, y, z in metres, then pitch, yaw, roll. */
   private readonly magPose = [-0.04, 0.10, -0.05, 0.35, 0.8, 0];
-  private pos = [0, 0, 0]; private vel = [0, 0, 0]; private check = 0; private kick = 0; private flash: THREE.Mesh; private flashT = 0; private gate = new FlashGate(); private clock = 0; private shot = -9;
+  private pos = [0, 0, 0]; private vel = [0, 0, 0]; private check = 0; /** 1 = lowered out of the way, both hands are building. */ private stow = 0; private kick = 0; private flash: THREE.Mesh; private flashT = 0; private gate = new FlashGate(); private clock = 0; private shot = -9;
   private key = new THREE.DirectionalLight(0xffb27a, 1.2); private hemi = new THREE.HemisphereLight(0x8b98f0, 0x2a2233, 1.25); private torch = new THREE.PointLight(0xfff0d0, 0, 3, 1.5);
   private reloading = false; private jammed = false; private t = 0; private sleeve: THREE.Object3D[] = [];
   private batch = new PartBatch(this.scene);
@@ -60,7 +60,7 @@ export class Viewmodel {
     // Hip fire shows the left shoulder at the screen edge: run that sleeve on out of frame.
     this.sleeve = [];
     for (const o of [...this.ctrl.bones['upperArm_l'].children]) if (o.userData.skinPart) for (const k of [1, 2]) { const more = o.clone(true); more.position.y += 0.27 * k; this.ctrl.bones['upperArm_l'].add(more); this.sleeve.push(more); }
-    this.align.add(this.root); this.slot = 0; this.check = 0; this.reloading = this.jammed = false;
+    this.align.add(this.root); this.slot = 0; this.check = this.stow = 0; this.reloading = this.jammed = false;
     // Only the arms and what they hold belong in this picture. The rest of the body is a clone nobody else uses: take it out.
     const spare: THREE.Object3D[] = [];
     this.root.traverse(o => {
@@ -98,7 +98,7 @@ export class Viewmodel {
   /** Points the barrel at a direction given in the main camera's space. */
   aim(cam: THREE.Camera, d: THREE.Vector3) { const k = this.lens(cam), z = Math.max(0.05, -d.z), x = d.x / z / k, y = d.y / z / k; this.pivot.rotation.set(Math.atan(y / Math.hypot(1, x)), -Math.atan(x), 0); }
 
-  update(dt: number, s: { slot: number; ads: number; speed: number; grounded: boolean; roll: number; rollDir: number; reloading: boolean; jammed: boolean; magCheck: boolean; fear: number; limbs: number; fire: number; light: boolean; flash: number }) {
+  update(dt: number, s: { slot: number; ads: number; speed: number; grounded: boolean; roll: number; rollDir: number; reloading: boolean; jammed: boolean; magCheck: boolean; stow: boolean; fear: number; limbs: number; fire: number; light: boolean; flash: number }) {
     const c = this.ctrl;
     if (s.limbs === 0 && c.severed.size) { c.reset(); this.slot = 0; }
     CHOP_JOINTS.forEach((j, i) => { if (s.limbs & (1 << i) && !c.severed.has(j) && /_l$/.test(j) && /Arm|arm/.test(j)) c.chop(j); });
@@ -108,13 +108,14 @@ export class Viewmodel {
     c.update(dt);
     // One-handed pipe and pistol check: the two-handed grip would put the left arm across the view.
     if (!c.severed.has('upperArm_l')) c.bones['upperArm_l'].visible = s.slot !== 3 && this.load < 0.3 && !(s.slot === 2 && this.check > 0.2);
-    for (const o of this.sleeve) o.visible = s.slot === 1 && s.ads < 0.1 && !c.upperOneShot;
+    for (const o of this.sleeve) o.visible = s.slot === 1 && s.ads < 0.1 && this.stow < 0.3 && !c.upperOneShot;
     this.align.matrix.copy(this.rest[s.slot - 1].inv); this.align.matrixWorldNeedsUpdate = true;
 
     this.raise *= Math.exp(-11 * dt); this.kick *= Math.exp(-17 * dt);
     for (let left = dt; left > 1e-5; left -= 1 / 60) { const h = Math.min(left, 1 / 60); for (let i = 0; i < 3; i++) { this.vel[i] += (-150 * this.pos[i] - 13 * this.vel[i]) * h; this.pos[i] += this.vel[i] * h; } }
     // Magazine check: the gun comes up and rolls over so the magazine faces the lens.
     const want = s.magCheck ? 1 : 0; this.check += (want - this.check) * (1 - Math.exp(-(want ? 11 : 9) * dt)); this.t += dt;
+    this.stow += ((s.stow ? 1 : 0) - this.stow) * (1 - Math.exp(-(s.stow ? 9 : 13) * dt));
     const run = s.grounded && s.roll <= 0 ? Math.min(1, s.speed / 7) : 0; this.bob += dt * (6 + s.speed * 1.15) * (1 - 0.28 * this.load); this.heave += (this.load - this.heave) * (1 - Math.exp(-8 * dt));
     const L = this.heave, big = 1 + 1.7 * L, calm = 1 - s.ads * 0.88, hip = HIP[s.slot - 1], busy = s.reloading || s.jammed ? 1 : 0, ads = s.slot === 3 ? 0 : s.ads, cl = THREE.MathUtils.clamp, m = this.check, tap = m * Math.sin(this.t * 9) * 0.5;
     // Fear: the hands shake. Position only, so shots still go where the barrel points.
@@ -122,9 +123,9 @@ export class Viewmodel {
     const x = hip.x * (1 - ads), y = THREE.MathUtils.lerp(hip.y, -(this.rest[s.slot - 1].sight + 0.014), ads), z = THREE.MathUtils.lerp(hip.z, ADS_Z[s.slot - 1], ads);
     this.holder.position.set(
       x + L * 0.045 * (1 - ads) + Math.sin(this.bob) * 0.012 * run * calm * big + cl(this.pos[0], -0.05, 0.05) * calm + qx + m * (this.magPose[0] - x * 0.35),
-      y - L * 0.02 * (1 - ads) - Math.abs(Math.cos(this.bob)) * 0.014 * run * calm * big - this.raise * 0.32 - s.roll * 0.16 + cl(this.pos[1], -0.045, 0.045) * calm + busy * 0.05 + qy + m * this.magPose[1],
+      y - L * 0.02 * (1 - ads) - Math.abs(Math.cos(this.bob)) * 0.014 * run * calm * big - this.raise * 0.32 - this.stow * 0.75 - s.roll * 0.16 + cl(this.pos[1], -0.045, 0.045) * calm + busy * 0.05 + qy + m * this.magPose[1],
       z + this.kick * (s.slot === 1 ? 0.035 : 0.022 + 0.02 * L) + m * this.magPose[2]);
-    this.holder.rotation.set(-this.raise * 0.7 + this.kick * -0.035 * calm + m * this.magPose[3] + tap * 0.03, Math.PI + m * this.magPose[4], s.roll * s.rollDir * 0.35 + L * (0.13 + Math.sin(this.bob) * 0.05 * run) * calm + cl(this.pos[2], -0.22, 0.22) * calm + m * this.magPose[5]);
+    this.holder.rotation.set(-this.raise * 0.7 - this.stow * 0.25 + this.kick * -0.035 * calm + m * this.magPose[3] + tap * 0.03, Math.PI + m * this.magPose[4], s.roll * s.rollDir * 0.35 + L * (0.13 + Math.sin(this.bob) * 0.05 * run) * calm + cl(this.pos[2], -0.22, 0.22) * calm + m * this.magPose[5]);
     this.camera.fov = 52 - ads * 12;
     this.clock += dt; if (this.flashT > 0 && (this.flashT -= dt) <= 0) this.flash.visible = false;
     this.batch.update();

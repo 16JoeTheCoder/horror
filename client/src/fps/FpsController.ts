@@ -34,7 +34,7 @@ export class FpsController {
   constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); }
 
   begin(phys: Physics, me: PlayerSnap) {
-    this.pred = new Predictor(phys, me); this.me = me; this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true;
+    this.pred = new Predictor(phys, me); this.me = me; this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true; this.input.lower(false);
     this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = me.carried_by !== 0; this.hoist.set(0, 0, 0); this.load = 0;
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
@@ -107,7 +107,7 @@ export class FpsController {
     _d.copy(this.aimDir).applyQuaternion(_iq.copy(this.camera.quaternion).invert()); const h = Math.tan(this.camera.fov * Math.PI / 360) * Math.max(0.05, -_d.z);
     this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
     const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
-    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light, flash });
+    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light, flash });
     this.vm.aim(this.camera, _d);
   }
 

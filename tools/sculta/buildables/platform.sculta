@@ -1,0 +1,73 @@
+# Watch platform, 3 x 3 m, deck at 2.4 m. The whole box is solid, so all four sides are clad: pallets, tin and planks
+# around a frame of six posts. The deck is the palest thing in the camp and overhangs the walls: it says "stand here".
+# House rules (box, stakes, grain, stages): see barricade.sculta.
+def stage(m,k)=m | move(3.6*k,0,0) | group("stage"+k, pivot=(3.6*k,0,0))
+def post(m)=m | flat() | mat("timber_post", (0.42,0.29,0.19), roughness=0.9)
+def deckm(m)=m | flat() | mat("timber_z_deck", (0.88,0.69,0.45), roughness=0.9)
+def deckb(m)=m | flat() | mat("timber_z_deckb", (0.70,0.55,0.38), roughness=0.9)
+def rimx(m)=m | flat() | mat("timber_x_rim", (0.60,0.44,0.28), roughness=0.9)
+def rimz(m)=m | flat() | mat("timber_z_rim", (0.60,0.44,0.28), roughness=0.9)
+def skinx(m)=m | flat() | mat("timber_x_skin", (0.50,0.44,0.38), roughness=0.9)
+def skinz(m)=m | flat() | mat("timber_z_skin", (0.50,0.42,0.34), roughness=0.9)
+def pale(m)=m | flat() | mat("timber_x_pale", (0.76,0.58,0.37), roughness=0.9)
+def upr(m)=m | flat() | mat("timber_upright", (0.62,0.46,0.30), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.95,0.76,0.50), roughness=0.95)
+def tin(m)=m | flat() | mat("steel_tin", (0.46,0.52,0.55), metallic=0.4, roughness=0.55)
+def rust(m)=m | flat() | mat("rust_tin", (0.52,0.27,0.17), metallic=0.3, roughness=0.8)
+def rope(m)=m | flat() | mat("rope_cloth", (0.66,0.53,0.32), roughness=0.95)
+def tape(m)=m | flat() | mat("sign_yellow", (0.92,0.66,0.08), roughness=0.6)
+C4 = [(-1.36,-1.36),(1.36,-1.36),(-1.36,1.36),(1.36,1.36)]
+def posts(z)=[box(0.15,0.15,z,at=(x,y,z/2)) for (x,y) in C4]
+# Deck boards run front to back. t tilts one, d drops it.
+def board(k,l=3.0,y=0,a=0)=box(0.272,l,0.050,rot=(0,0,a),at=(-1.364+0.2728*k,y,2.375))
+def rims(z)=[box(2.94,0.060,0.16,at=(0,s*1.43,z)) for s in [-1,1]]
+def rimy(z)=[box(0.060,2.80,0.16,at=(s*1.43,0,z)) for s in [-1,1]]
+# Skins: a board along the front/back (y = -1.47 / 1.47) or along a side.
+def fx(z,s,l=2.84,x=0,a=0,h=0.19)=box(l,0.026,h,rot=(0,a,0),at=(x,s*1.447,z))
+def fy(z,s,l=2.84,y=0,a=0,h=0.19)=box(0.026,l,h,rot=(a,0,0),at=(s*1.447,y,z))
+def wave(n,w,d,t)=[(-w/2+w*i/n, d*(i%2)) for i in range(n+1)]+[(w/2-w*i/n, d*((n-i)%2)+t) for i in range(n+1)]
+def tins(h,w=1.10)=extrude2d(wave(14,w,0.032,0.008), 0, h)
+def lash(x,y,z)=union([box(0.20,0.20,0.028,at=(x,y,z+0.040*k)) for k in range(3)])
+def crossx(s,a)=box(3.10,0.030,0.11,rot=(0,a,0),at=(0,s*1.482,1.12))
+def teeth(k,y,s)=[cone(0.024,0.003,0.14,4,rot=(s*90,0,0),at=(-1.364+0.2728*k-0.08+0.08*i,y+s*0.05,2.375)) for i in range(3)]
+
+s0a = stage(post(posts(2.20)+[box(0.13,0.13,2.20,at=(0,s*1.36,1.10)) for s in [-1,1]]), 0)
+s0b = stage(deckm([board(k) for k in [0,2,3,5,7,8,10]]), 0)
+s0c = stage(deckb([board(k) for k in [1,4,6,9]]), 0)
+s0d = stage(rimx(rims(2.265)+rims(0.10)), 0)
+s0e = stage(rimz(rimy(2.265)+rimy(0.10)+[box(0.10,2.7,0.14,at=(x,0,2.27)) for x in [-0.68,0,0.68]]), 0)
+s0f = stage(skinx([fx(0.34,-1,2.84,0,1),fx(0.60,-1),fx(0.88,-1,2.84,0,-1),fx(0.36,1),fx(0.70,1,2.84,0,1.5),fx(1.02,1),fx(1.36,1,2.84,0,-1),fx(1.72,1)]), 0)
+s0g = stage(pale([fx(1.44,-1,2.84,0,-1.5),fx(1.82,-1,2.84,0,1),crossx(-1,33.5),crossx(1,-33.5)]), 0)
+s0h = stage(skinz([fy(0.34,1),fy(0.64,1,2.84,0,1),fy(0.96,1),fy(1.30,1,2.84,0,-1.2),fy(1.64,1),fy(1.95,1),fy(0.36,-1),fy(1.70,-1),fy(1.98,-1,2.84,0,1)]), 0)
+s0i = stage(tin(tins(1.36) | rot(0,0,-90) | move(-1.440,-0.66,0.28)), 0)
+s0j = stage(rust(tins(1.30,1.20) | rot(0,0,-90) | move(-1.448,0.62,0.30)), 0)
+s0k = stage(rope([lash(x,y,1.94) for (x,y) in C4]), 0)
+
+# Three deck boards gone or broken, boards off the front, one side open to the frame.
+s1a = stage(post(posts(2.20)+[box(0.13,0.13,2.20,at=(0,1.36,1.10)),box(0.13,0.13,1.30,at=(0,-1.36,0.65))]), 1)
+s1b = stage(deckm([board(k) for k in [0,3,5,8,10]]+[board(2,1.30,-0.84),board(7,3.0,0) | rot(0,1.5,0) | move(-0.03,0,-0.025)]), 1)
+s1c = stage(deckb([board(1),board(4,1.0,0.99),board(9)]), 1)
+s1d = stage(rimx(rims(2.265)+rims(0.10)), 1)
+s1e = stage(rimz(rimy(2.265)+rimy(0.10)+[box(0.10,2.7,0.14,at=(x,0,2.27)) for x in [-0.68,0,0.68]]), 1)
+s1f = stage(skinx([fx(0.34,-1,2.84,0,1),fx(0.80,-1,1.60,-0.56,14),fx(0.36,1),fx(0.70,1,2.84,0,1.5),fx(1.36,1,2.84,0,-1),fx(1.60,1,2.70,0,6)]), 1)
+s1g = stage(pale([fx(1.40,-1,2.80,0,-5),crossx(-1,33.5),crossx(1,-33.5)]), 1)
+s1h = stage(skinz([fy(0.34,1),fy(0.96,1),fy(1.22,1,2.80,0,-8),fy(1.95,1),fy(0.36,-1),fy(1.98,-1,2.84,0,1)]), 1)
+s1i = stage(tin(tins(1.30) | rot(0,9,0) | rot(0,0,-90) | move(-1.440,-0.60,0.34)), 1)
+s1j = stage(rust(tins(1.30,1.20) | rot(0,0,-90) | move(-1.448,0.62,0.30)), 1)
+s1k = stage(rope([lash(x,1.36,1.94) for x in [-1.36,1.36]]), 1)
+s1l = stage(raw(teeth(2,-0.19,1)+teeth(4,0.49,-1)+[cone(0.09,0.012,0.22,4,rot=(0,0,45),at=(0,-1.36,1.40))]), 1)
+
+# Racked: posts lean, half the deck is missing, the walls are ribs. Still the same box, still in the way.
+def lean(m)=m | rot(0,3.5,0)
+s2a = stage(post([lean(box(0.15,0.15,2.16,at=(0,0,1.08))) | move(x,y,0.01) for (x,y) in [(-1.40,-1.36),(1.28,-1.36),(-1.40,1.36),(1.28,1.36)]]+[box(0.13,0.13,1.10,at=(0,1.36,0.55)),box(0.13,0.13,0.70,at=(0,-1.36,0.35))]), 2)
+s2b = stage(deckm([board(0),board(5),board(10,1.70,0.65),board(2,1.30,-0.84),board(7,1.10,0.94),board(8,3.0,0) | rot(0,2.5,0) | move(-0.06,0,-0.07)]), 2)
+s2c = stage(deckb([board(1,0.80,1.09),board(4,1.0,0.99),board(9,1.20,-0.88)]), 2)
+s2d = stage(rimx([box(2.94,0.060,0.16,rot=(0,1,0),at=(0,1.43,2.25)),box(2.90,0.060,0.16,rot=(0,-3,0),at=(0,-1.43,2.18))]+rims(0.10)), 2)
+s2e = stage(rimz(rimy(2.265)+rimy(0.10)+[box(0.10,2.7,0.14,at=(x,0,2.27)) for x in [-0.68,0,0.68]]), 2)
+s2f = stage(skinx([fx(0.34,-1,2.84,0,2),fx(0.62,-1,1.30,-0.70,24),fx(0.60,1,2.70,0,9),fx(1.36,1,1.60,0.60,-12)]), 2)
+s2g = stage(pale([fx(1.15,-1,2.60,0,-17),crossx(1,-33.5)]), 2)
+s2h = stage(skinz([fy(0.36,1),fy(0.96,1,2.70,0,-12),fy(0.40,-1,2.80,0,3)]), 2)
+s2i = stage(tin(tins(1.10) | rot(0,24,0) | rot(0,0,-90) | move(-1.440,-0.50,0.34)), 2)
+s2j = stage(rust(tins(0.80,1.20) | rot(0,-8,0) | rot(0,0,-90) | move(-1.448,0.62,0.12)), 2)
+s2l = stage(raw(teeth(2,-0.19,1)+teeth(4,0.49,-1)+teeth(7,0.39,-1)+teeth(10,-0.20,-1)+teeth(1,0.69,-1)+teeth(9,-0.28,1)+[cone(0.09,0.012,0.22,4,rot=(0,0,45),at=(0,1.36,1.20)),cone(0.09,0.012,0.20,4,rot=(0,0,45),at=(0,-1.36,0.79))]), 2)
+st = post([cone(0.03,0.075,0.60,4,rot=(0,0,45),at=(x,y,-0.28)) for (x,y) in C4]) | group("stakes", pivot=(0,0,0))

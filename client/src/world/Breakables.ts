@@ -1,73 +1,51 @@
-// Doors, windows, fuse boxes and floodlights. Models are three states of one thing (tools/sculta/world), drawn from one
-// batch; the panes are a second call because they are see-through. The floodlights share two lamps that exist from load.
+// Doors, windows, fuse boxes and floodlights. Models are three states of one thing (tools/sculta/world), drawn from the
+// shared batch in Fixtures.ts; the panes are a second call because they are see-through.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakableInit, BreakableKind, BreakableSnap, IndoorInit, Vec3 } from '../../../shared/protocol';
-import { COVER, KINDS, paintOf, partMaterial } from '../entities/partMaterial';
-import { RigidBatch } from '../entities/RigidBatch';
+import { COVER } from '../entities/partMaterial';
 import { triMaterial } from '../textures/triplanar';
+import { DULL, Fixtures, type Lamp, lampLevel, loadGroups, strike } from './Fixtures';
 import { outside, rng, type WorldShape } from './terrain';
 
 /** Half sizes the models were built to. Others are stretched to their collider. */
 const MODEL: Record<BreakableKind, Vec3> = { door: [0.55, 1.05, 0.05], window: [0.6, 0.45, 0.05], fusebox: [0.3, 0.4, 0.12], floodlight: [0.35, 1.6, 0.35] };
 /** Below these shares of its hit points a thing shows its second and its third state. */
-const HURT = 0.85, WRECKED = 0.45, LAMPS = 2, PANES = 48;
+const HURT = 0.85, WRECKED = 0.45, PANES = 48;
 /** An open door hangs this far into the house (radians) and takes this long to get there. */
 const AJAR = 1.7, SWING_SEC = 0.25;
-/** Lamps in the torch's own units (Forest.ts). They sit in the heads of floodlight.sculta and look a little down. */
-const LAMP = { color: new THREE.Color(0xffe2b4).multiplyScalar(0.088), power: 150, reach: 42, angle: 0.72, up: 2.98, tilt: -0.36 };
-const GLASS_ON = new THREE.Color(1.0, 0.86, 0.62), GLASS_OFF = new THREE.Color(0.10, 0.10, 0.10), PILOT_ON = new THREE.Color(0.10, 0.80, 0.28), PILOT_OFF = new THREE.Color(0.05, 0.10, 0.06);
-const GLOW = KINDS.indexOf('glow') + 0.5, DULL = KINDS.indexOf('eye') + 0.2;
+/** Height of the lamps in floodlight.sculta. */
+const LAMP_UP = 2.98;
 const _c = new THREE.Color(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _h = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Model { body: THREE.BufferGeometry[]; lamp: THREE.BufferGeometry[] }
-interface Unit { b: BreakableInit; node: THREE.Object3D; body: number; lamp: number; pane: number; cover: number; hp: number; on: boolean; stage: number; shake: number; push: number; glow: number; warm: number; phase: number; /** Doors: 0 shut .. 1 open. */ swing: number }
+interface Unit { b: BreakableInit; node: THREE.Object3D; body: number; lamp: number; pane: number; cover: number; hp: number; on: boolean; stage: number; shake: number; push: number; glow: number; warm: number; phase: number; /** Doors: 0 shut .. 1 open. */ swing: number; /** Floodlights only. */ light: Lamp | null }
 
 let models: Promise<Record<BreakableKind, Model>> | null = null;
-/** Every group of a GLB as one painted geometry, in the space of its own foot. */
 async function loadModels(): Promise<Record<BreakableKind, Model>> {
-  const l = new GLTFLoader(), out = {} as Record<BreakableKind, Model>;
+  const out = {} as Record<BreakableKind, Model>;
   await Promise.all((Object.keys(MODEL) as BreakableKind[]).map(async kind => {
-    const scene = (await l.loadAsync(`/assets/world/${kind}.glb`)).scene; scene.updateMatrixWorld(true);
-    const take = (name: string) => {
-      const root = scene.getObjectByName(name), parts: THREE.BufferGeometry[] = []; if (!root) return null; const inv = root.matrixWorld.clone().invert();
-      root.traverse(o => {
-        const m = o as THREE.Mesh; if (!m.isMesh) return; const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(_m.multiplyMatrices(inv, m.matrixWorld)), n = g.attributes.position.count, a = new Float32Array(n * 4), finish = paintOf(m.material as THREE.Material, m.name, _c);
-        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); for (let i = 0; i < n; i++) a.set([_c.r, _c.g, _c.b, finish], i * 4);
-        g.setAttribute('aPaint', new THREE.BufferAttribute(a, 4)); parts.push(g);
-      });
-      const g = mergeGeometries(parts); for (const p of parts) p.dispose(); return g;
-    };
-    const body = [0, 1, 2].map(i => take(`stage${i}`)!), lamp = [0, 1, 2].map(i => take(`lamp${i}`)).filter(g => g !== null);
+    const take = await loadGroups(`/assets/world/${kind}.glb`), body = [0, 1, 2].map(i => take(`stage${i}`)!), lamp = [0, 1, 2].map(i => take(`lamp${i}`)).filter(g => g !== null);
     if (body.some(g => !g)) throw new Error(`${kind}.glb lacks a stage`); out[kind] = { body, lamp };
-    scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
   }));
   return out;
 }
 
 export class Breakables {
-  readonly batch = new RigidBatch(64, 26000, partMaterial(true));
+  private fix: Fixtures; readonly batch: Fixtures['batch'];
   /** Resolves once the models are in. A world that was built earlier gets its doors then. */
   readonly ready: Promise<void>;
-  /** The pool: always in the scene, only their strength and place change. */
-  readonly lamps: THREE.SpotLight[] = [];
   private panes = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), paneMaterial(), PANES);
   private crack = new THREE.InstancedBufferAttribute(new Float32Array(PANES * 4), 4);
   private assets: Record<BreakableKind, Model> | null = null; private shape: WorldShape | null = null;
-  private units = new Map<number, Unit>(); private list: Unit[] = []; private glazed: Unit[] = []; private lit: (Unit | null)[] = [null, null];
-  private look = 0; private t = 0; private stale: boolean[] = [true, true];
+  private units = new Map<number, Unit>(); private list: Unit[] = []; private glazed: Unit[] = [];
+  private t = 0;
 
   constructor(scene: THREE.Object3D) {
-    this.batch.name = 'breakables'; this.batch.moves = false; scene.add(this.batch);
+    this.fix = Fixtures.of(scene); this.batch = this.fix.batch;
     const g = this.panes.geometry; g.setAttribute('aCrack', this.crack); g.setAttribute('aHalf', new THREE.InstancedBufferAttribute(new Float32Array(PANES * 2).fill(0.5), 2)); g.deleteAttribute('uv');
     this.panes.name = 'panes'; this.panes.count = 0; this.panes.frustumCulled = false; this.panes.renderOrder = 2; this.panes.matrixAutoUpdate = false; scene.add(this.panes);
-    for (let i = 0; i < LAMPS; i++) {
-      // Their shadow maps are drawn once and kept: walls, trees and doors stand still. Without them the light would go through the shed.
-      const s = new THREE.SpotLight(LAMP.color, 0, LAMP.reach, LAMP.angle, 0.55, 0.28); s.position.set(0, -50, 0); s.target.position.set(0, -50, 1); s.castShadow = true;
-      s.shadow.mapSize.set(512, 512); s.shadow.camera.near = 0.6; s.shadow.camera.far = 34; s.shadow.bias = -0.0004; s.shadow.normalBias = 0.025; s.shadow.autoUpdate = false; s.shadow.camera.userData.still = true; this.lamps.push(s); scene.add(s, s.target);
-    }
     this.ready = (models ??= loadModels()).then(a => {
       this.assets = a; for (const k of Object.values(a)) for (const g of [...k.body, ...k.lamp]) this.batch.geometryId(g); // uploaded now, not at the first door
       if (this.shape) this.build(this.shape);
@@ -75,13 +53,14 @@ export class Breakables {
   }
 
   build(w: WorldShape): void {
-    for (const u of this.list) { this.batch.drop(u.body); if (u.lamp >= 0) this.batch.drop(u.lamp); }
-    this.units.clear(); this.list.length = this.glazed.length = 0; this.lit.fill(null); this.stale.fill(true); this.look = 0; for (const l of this.lamps) l.intensity = 0; this.shape = w;
+    for (const u of this.list) { this.batch.drop(u.body); if (u.lamp >= 0) this.batch.drop(u.lamp); if (u.light) this.fix.unhang(u.light); }
+    this.units.clear(); this.list.length = this.glazed.length = 0; this.fix.changed(); this.shape = w;
     if (this.assets) for (const b of w.breakables) {
       const model = this.assets[b.kind], node = new THREE.Object3D(), size = MODEL[b.kind]; node.position.fromArray(b.p); node.rotation.y = b.yaw; node.scale.set(b.half[0] / size[0], b.half[1] / size[1], b.half[2] / size[2]); node.updateMatrixWorld(true);
       _c.setScalar(1); const cover = coverOf(b, w.indoors), body = this.batch.attachNode(node, this.batch.geometryId(model.body[0]), _c, cover);
-      const lamp = model.lamp.length ? this.batch.attachNode(node, this.batch.geometryId(model.lamp[0]), GLASS_OFF, DULL) : -1;
-      const u: Unit = { b, node, body, lamp, pane: -1, cover, hp: 1, on: false, stage: 0, shake: 0, push: 1, glow: -1, warm: 0, phase: (b.id * 0.618) % 1, swing: 0 };
+      const lamp = model.lamp.length ? this.batch.attachNode(node, this.batch.geometryId(model.lamp[0]), _c, DULL) : -1;
+      const u: Unit = { b, node, body, lamp, pane: -1, cover, hp: 1, on: false, stage: 0, shake: 0, push: 1, glow: -1, warm: 0, phase: (b.id * 0.618) % 1, swing: 0, light: null };
+      if (b.kind === 'floodlight') this.fix.hang(u.light = { at: new THREE.Vector3().fromArray(b.p), yaw: b.yaw, up: LAMP_UP * node.scale.y, on: false, level: 0 });
       if (b.kind === 'window' && this.glazed.length < PANES) { u.pane = this.glazed.length; this.glazed.push(u); }
       this.units.set(b.id, u); this.list.push(u); this.shine(u, 0);
     }
@@ -112,12 +91,11 @@ export class Breakables {
       if (u.shake > 0) { u.shake = Math.max(0, u.shake - dt * (u.b.kind === 'floodlight' ? 0.7 : 2.6)); this.pose(u); if (u.pane >= 0) glass = true; }
       if (u.b.kind === 'door' && u.swing !== +u.on) this.hang(u, THREE.MathUtils.clamp(u.swing + (u.on ? dt : -dt) / SWING_SEC, 0, 1));
       if (u.lamp < 0) continue;
-      // Lamps strike like discharge tubes: a stutter, then full. A damaged one never quite settles.
-      u.warm = u.on ? Math.min(1, u.warm + dt / 0.9) : 0; const t = this.t * 9 + u.phase * 40, buzz = Math.sin(t * 1.7) * Math.sin(t * 0.61 + 2) * Math.sin(t * 0.23 + u.phase * 9);
-      let k = u.warm; if (u.b.kind === 'floodlight') { if (k > 0 && k < 1) k = Math.sin(k * 41) > 0.2 - k ? 0.25 + 0.6 * k : 0.05; if (u.stage === 2) k *= buzz > 0.12 ? 0.10 : 0.62; else if (u.stage === 1) k *= buzz > 0.42 ? 0.35 : 0.85; } else if (u.stage === 2) k *= buzz > 0 ? 1 : 0;
-      this.shine(u, k);
+      u.warm = u.on ? Math.min(1, u.warm + dt / 0.9) : 0; const t = this.t * 9 + u.phase * 40;
+      this.shine(u, u.light ? strike(u.warm, u.stage, u.phase, this.t) : u.stage === 2 && Math.sin(t * 1.7) * Math.sin(t * 0.61 + 2) * Math.sin(t * 0.23 + u.phase * 9) <= 0 ? 0 : u.warm);
+      if (u.light) { u.light.on = u.on; u.light.level = lampLevel(u.glow, u.stage); }
     }
-    if (glass) this.glaze(); this.light(dt, camera);
+    if (glass) this.glaze(); this.fix.update(dt, camera);
   }
 
   // ---------- one thing ----------
@@ -128,12 +106,12 @@ export class Breakables {
   }
   private show(u: Unit, on: boolean) {
     this.batch.show(u.body, on); if (u.lamp >= 0) this.batch.show(u.lamp, on); this.batch.dirty = true; u.shake = u.warm = 0; if (on) this.hang(u, u.b.kind === 'door' && u.on ? 1 : 0); if (u.pane >= 0) this.glaze();
-    this.look = 0; this.stale.fill(true); // a doorway lets the floodlights in
+    if (u.light) u.light.on = on && u.on; this.fix.changed(); // a doorway lets the floodlights in
   }
   /** Turns the leaf. An open one stands inside with both faces, so the moon must leave its front as well. */
   private hang(u: Unit, swing: number) {
     const was = u.swing; u.swing = swing; if (u.cover === COVER.back && was > 0.5 !== swing > 0.5) { _c.setScalar(1); this.batch.paint(u.body, _c, swing > 0.5 ? COVER.all : COVER.back); }
-    if (was !== swing && (swing === 0 || swing === 1)) this.stale.fill(true); // the floodlights see it once it rests
+    if (was !== swing && (swing === 0 || swing === 1)) this.fix.changed(); // the floodlights see it once it rests
     this.pose(u);
   }
   /** Doors rattle in their frame, lamps sway on their mast. */
@@ -148,8 +126,7 @@ export class Breakables {
     n.updateMatrixWorld(true); this.batch.dirty = true;
   }
   private shine(u: Unit, k: number) {
-    if (u.lamp < 0 || Math.abs(k - u.glow) < 0.02) return; u.glow = k; const lamp = u.b.kind === 'floodlight';
-    if (k <= 0.01) this.batch.paint(u.lamp, lamp ? GLASS_OFF : PILOT_OFF, DULL); else this.batch.paint(u.lamp, _c.copy(lamp ? GLASS_ON : PILOT_ON).multiplyScalar(lamp ? k * 1.5 : 0.8), GLOW);
+    if (u.lamp < 0 || Math.abs(k - u.glow) < 0.02) return; u.glow = k; this.fix.glass(u.lamp, k, !u.light);
   }
   /** Writes every whole pane. Few and rare: only while one shudders or after one went. */
   private glaze() {
@@ -161,26 +138,6 @@ export class Breakables {
       half.setXY(n, x, y); this.panes.setMatrixAt(n++, _m.copy(u.node.matrixWorld).multiply(PANE));
     }
     this.panes.count = n; if (n) this.panes.instanceMatrix.needsUpdate = this.crack.needsUpdate = half.needsUpdate = true;
-  }
-
-  // ---------- the two lamps ----------
-  private light(dt: number, camera: THREE.Vector3) {
-    if ((this.look -= dt) <= 0) {
-      this.look = 0.4; const best = this.near; best[0] = best[1] = null; let a = Infinity, b = Infinity;
-      for (const u of this.list) { if (u.b.kind !== 'floodlight' || !u.on || u.hp <= 0) continue; const d = camera.distanceToSquared(u.node.position); if (d < a) { best[1] = best[0]; b = a; best[0] = u; a = d; } else if (d < b) { best[1] = u; b = d; } }
-      // Whoever is lit keeps its lamp; a newcomer takes one whose owner is no longer among the nearest.
-      for (let i = 0; i < LAMPS; i++) { if (this.lit[i] && this.lit[i] !== best[0] && this.lit[i] !== best[1]) this.lit[i] = null; }
-      for (const u of best) if (u && u !== this.lit[0] && u !== this.lit[1]) { const i = this.lit[0] ? 1 : 0; this.lit[i] = u; this.aim(i, u); }
-    }
-    for (let i = 0, drawn = false; i < LAMPS; i++) {
-      const u = this.lit[i], l = this.lamps[i]; l.intensity = u && u.hp > 0 ? LAMP.power * Math.max(0, u.glow) * (u.stage ? 0.55 : 1) : 0;
-      if (this.stale[i] && l.intensity > 0 && !drawn) { this.stale[i] = false; drawn = true; l.shadow.needsUpdate = true; } // one map per frame at most
-    }
-  }
-  private near: (Unit | null)[] = [null, null];
-  private aim(i: number, u: Unit) {
-    const l = this.lamps[i], s = Math.sin(u.b.yaw), c = Math.cos(u.b.yaw), k = u.b.half[1] / MODEL.floodlight[1]; l.position.set(u.b.p[0] + s * 0.2, u.b.p[1] + LAMP.up * k, u.b.p[2] + c * 0.2);
-    l.target.position.copy(l.position).add(_v.set(s, LAMP.tilt, c)); l.target.updateMatrixWorld(); l.updateMatrixWorld(); this.stale[i] = true;
   }
 }
 

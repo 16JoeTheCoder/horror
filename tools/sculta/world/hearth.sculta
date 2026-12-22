@@ -1,0 +1,27 @@
+# The scrap round the campfire in Camp Endless: `tier2` is a half ring, `tier3` a closed one with logs you could
+# not lift alone. Both stay inside the fire's own collider (0.7 m radius, 0.5 m high) but for a hand's width.
+# Forest.ts draws stones, small logs and flames. Origin at the bottom centre.
+# The models stand side by side here; each group's pivot is its own foot.
+def set_(m,n,x)=m | move(x,0,0) | group(n, pivot=(x,0,0))
+def rust(m)=m | flat() | mat("rust_a", (0.50,0.25,0.15), metallic=0.3, roughness=0.85)
+def tin(m)=m | flat() | mat("steel_tin", (0.44,0.50,0.53), metallic=0.4, roughness=0.5)
+def teal(m)=m | flat() | mat("steel_teal", (0.20,0.33,0.33), metallic=0.4, roughness=0.6)
+def rub(m)=m | flat() | mat("rubber", (0.04,0.04,0.045), roughness=0.9)
+def log(m)=m | flat() | mat("timber_log", (0.22,0.14,0.10), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.70,0.50,0.30), roughness=0.95)
+def wave(n,w,d,t)=[(-w/2+w*i/n, d*(i%2)) for i in range(n+1)]+[(w/2-w*i/n, d*((n-i)%2)+t) for i in range(n+1)]
+# Stands a part up at angle a (degrees) on the ring, leaning out by l.
+def put(m,a,l=8,r=0.72)=m | rot(l,0,0) | move(0,-r,0.01) | rot(0,0,a)
+def flatp(w,h)=box(w,0.012,h,at=(0,0,h/2))
+def ribbed(w,h)=extrude2d(wave(8,w,0.028,0.008),0,h)
+def hub()=union([cyl(0.19,0.03,12,axis="y",at=(0,0,0.20)),cyl(0.07,0.05,8,axis="y",at=(0,0,0.20))])
+def grille()=union([box(0.50,0.025,0.03,at=(0,0,0.05+0.07*k)) for k in range(5)]+[box(0.03,0.03,0.36,at=(s*0.24,0,0.18)) for s in [-1,1]])
+a1 = set_(rust([put(flatp(0.44,0.40),10),put(ribbed(0.46,0.36),118),put(hub(),196,10)]), "tier2",0)
+a2 = set_(tin([put(ribbed(0.48,0.42),64),put(grille(),160)]), "tier2",0)
+b1 = set_(rust([put(flatp(0.44,0.46),10),put(ribbed(0.46,0.50),92),put(flatp(0.40,0.42),172,12),put(ribbed(0.46,0.44),252),put(hub(),130,6,0.76),put(hub(),312,8,0.74)]), "tier3",2.2)
+b2 = set_(tin([put(ribbed(0.48,0.52),50),put(grille(),212),put(ribbed(0.48,0.48),292)]), "tier3",2.2)
+b3 = set_(teal([put(flatp(0.50,0.44),134,14),put(flatp(0.42,0.50),334,10)]), "tier3",2.2)
+def big(a,l=1.70)=cyl(0.085,l,7,at=(0,0,l/2)) | rot(27,0,0) | move(0,0.0,0) | move(0,0.52,0.04) | rot(0,0,a)
+def cap(a,l=1.70)=cyl(0.070,l+0.012,7,at=(0,0,l/2)) | rot(27,0,0) | move(0,0.52,0.04) | rot(0,0,a)
+b4 = set_(log([big(25,1.15),big(98,0.95),big(170,1.20),big(242,0.90),big(310,1.05)]), "tier3",2.2)
+b5 = set_(raw([cap(25,1.15),cap(98,0.95),cap(170,1.20),cap(242,0.90),cap(310,1.05)]), "tier3",2.2)

@@ -1,6 +1,7 @@
 // Client Rapier world: same static colliders as the server, kinematic props, ragdolls.
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { BreakableSnap, PropSnap } from '../../../shared/protocol';
+import type { BreakableSnap, PropSnap, StructureSnap } from '../../../shared/protocol';
+import { DEFS } from '../build/defs';
 import type { WorldShape } from '../world/terrain';
 
 const STATIC = 1, PROP = 2, PLAYER = 4, RAGDOLL = 8, DEBRIS = 16;
@@ -13,6 +14,8 @@ export const G_RAGDOLL = groups(RAGDOLL, STATIC | PROP);
 export const G_DEBRIS = groups(DEBRIS, STATIC | PROP);
 /** What stops eyes and hands: walls and closed doors. Windows and props do not. */
 const G_SIGHT = groups(PLAYER, STATIC);
+/** What a new structure may not stand in: the world, closed doors and crates. People are asked separately (build/Rules.ts). */
+export const G_BUILD = G_MOVE;
 const G_PLAYER_BODY = groups(PLAYER, 0);
 const STEP = 1 / 60;
 
@@ -24,6 +27,7 @@ export class Physics {
   private props = new Map<number, RAPIER.RigidBody>();
   private doors = new Set<number>();
   private breakables = new Map<number, RAPIER.Collider>();
+  private structures = new Map<number, RAPIER.Collider>();
   private acc = 0;
   onStep: (() => void)[] = [];
 
@@ -52,6 +56,21 @@ export class Physics {
     this.breakables.set(id, this.world.createCollider(d.setFriction(0.9).setCollisionGroups(groups(b.kind === 'window' ? PROP : STATIC, 0xffff))));
   }
   syncBreakables(list: BreakableSnap[]) { for (const b of list) this.setBreakable(b.id, b.hp > 0 && !(b.on && this.doors.has(b.id))); }
+
+  /** Colliders people can climb, and how high they are: watch platforms. */
+  readonly tops = new Map<number, number>();
+  /** The full list, whenever the server sends one. Solid structures block exactly what they block there: a box on its bottom centre. */
+  syncStructures(list: readonly StructureSnap[]) {
+    for (const s of list) {
+      const d = DEFS[s.kind]; if (!d.solid || this.structures.has(s.id)) continue;
+      const c = RAPIER.ColliderDesc.cuboid(...d.half).setTranslation(s.p[0], s.p[1] + d.half[1], s.p[2]).setRotation({ x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) });
+      const col = this.world.createCollider(c.setFriction(0.9).setCollisionGroups(groups(STATIC, 0xffff))); this.structures.set(s.id, col);
+      if (s.kind === 'platform') this.tops.set(col.handle, s.p[1] + 2 * d.half[1]);
+    }
+    if (this.structures.size) for (const id of this.structures.keys()) if (!list.some(s => s.id === id)) this.dropStructure(id);
+  }
+  /** `structure_hit` with `destroyed`: gone before its debris appears, not with the snapshot after it. */
+  dropStructure(id: number) { const c = this.structures.get(id); if (c) { this.tops.delete(c.handle); this.world.removeCollider(c, false); this.structures.delete(id); } }
 
   playerCollider(halfHeight: number, radius: number) {
     return this.world.createCollider(RAPIER.ColliderDesc.capsule(halfHeight, radius).setCollisionGroups(G_PLAYER_BODY));

@@ -2,12 +2,19 @@
 import type { InputFrame, WeaponSlot } from '../../../shared/protocol';
 
 const DOUBLE_TAP = 260;
+/** Somebody who gets keys, wheel and buttons before the weapons do. True = taken, nobody else hears of it. */
+export interface Grab { key(code: string): boolean; button(button: number): boolean; wheel(dir: 1 | -1): boolean }
+
 export class Input {
   yaw = 0; pitch = 0; ads = false; light = true; weapon: WeaponSlot = 1;
   /** Extra aim offset from recoil; sent to the server so shots go where the crosshair is. */
   punchY = 0; punchX = 0;
   enabled = false;
   onKey?: (code: string) => void;
+  /** BuildMode. */
+  grab: Grab | null = null;
+  /** The gun is down: `lower` sets it. No shot and no aiming leaves this class, whatever is pressed. */
+  building = false;
   /** Mouse button pressed while the game has the mouse: 0 left, 2 right. */
   onButton?: (button: number) => void;
   private down = new Set<string>();
@@ -38,13 +45,14 @@ export class Input {
     });
     addEventListener('mousedown', e => {
       if (!this.enabled || !this.locked) return;
+      if (this.grab?.button(e.button)) { e.preventDefault(); return; }
       if (e.button === 0) this.fire = this.firePulse = true;
       if (e.button === 2) this.ads = true;
       this.onButton?.(e.button);
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false; });
     addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
-    addEventListener('wheel', e => { if (this.enabled && this.locked && e.deltaY) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : 2)) % 3 + 1) as WeaponSlot; }, { passive: true });
+    addEventListener('wheel', e => { if (this.enabled && this.locked && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : 2)) % 3 + 1) as WeaponSlot; }, { passive: true });
   }
 
   get locked() { return this.qa || document.pointerLockElement === this.canvas; }
@@ -54,7 +62,11 @@ export class Input {
   }
   release() { this.down.clear(); this.fire = this.ads = false; }
 
+  /** Hands off the trigger, or back on it. A button that is still held does not count until it is pressed again. */
+  lower(on: boolean) { if (on === this.building) return; this.building = on; this.fire = this.firePulse = this.ads = false; }
+
   private press(c: string) {
+    if (this.grab?.key(c)) return;
     this.down.add(c); this.pulse.add(c);
     const now = performance.now(), twice = now - (this.lastTap[c] ?? -1e9) < DOUBLE_TAP; this.lastTap[c] = twice ? -1e9 : now;
     if (c === 'KeyQ' || (c === 'KeyA' && twice)) this.roll = -1;
@@ -71,7 +83,7 @@ export class Input {
     const f: InputFrame = {
       seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
       yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),
-      jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads, fire: this.fire || this.firePulse,
+      jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads && !this.building, fire: (this.fire || this.firePulse) && !this.building,
       reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'),
       throw_kind: this.pulse.has('KeyZ') ? 1 : this.pulse.has('KeyX') ? 2 : 0, roll_dir: this.roll, weapon_slot: this.weapon,
     };

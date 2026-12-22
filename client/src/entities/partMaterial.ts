@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
-export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss'] as const;
+export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone'] as const;
 export type PartKind = (typeof KINDS)[number];
 
 /** Longest match first where names overlap. Works on `<skin>_shirt`, on tool parts and on pbr() kinds. */
 const BY_NAME: [RegExp, PartKind][] = [
-  [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
+  [/^stone/, 'stone'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
   [/rust|corrugate/, 'rust'], [/gun|steel|metal|mag$|gold|caution/, 'metal'], [/bark|timber|root|wood/, 'wood'], [/bone|teeth|claw|tooth/, 'bone'], [/stump|blood|gore|wound|maw/, 'gore'], [/moss|ground/, 'moss'],
   [/shirt|pants|canvas|jacket|tape|cloth|torso|limb|pelvis|k_/, 'cloth'],
 ];
@@ -82,8 +82,11 @@ Part partSurface( vec3 base, vec3 n ) {
   else if ( k == 9 || k == 12 ) { sa = vec3( 3.2 ); sb = vec3( 14.0, 9.0, 14.0 ); }
   #ifdef PART_FIXTURE
     // A door is ten times a limb: longer grain and wider stains, and every board from another tree.
+    // Wood has no gloss of its own, so its fraction says how a board lies: below 0.15 along x, below 0.35 along z, else upright.
+    int lie = k == 10 ? s.rough < 0.15 ? 1 : s.rough < 0.35 ? 2 : 0 : 0; if ( lie == 1 ) p = p.yxz; else if ( lie == 2 ) p = p.xzy;
     if ( k == 10 ) { sa = vec3( 8.0, 0.42, 8.0 ); sb = vec3( 19.0, 0.90, 19.0 ); p += floor( p.x * 4.545 + 0.5 ) * vec3( 0.0, 0.37, 0.213 ) + base.r * 3.0; }
-    else if ( k == 5 || k == 0 ) { sa = vec3( 1.7 ); sb = vec3( 6.1, 7.3, 6.1 ); p += base.g * 2.0; }
+    else if ( k == 14 ) { sa = vec3( 0.9, 1.6, 0.9 ); sb = vec3( 11.0 ); p += base.r * 2.0; }
+    else if ( k == 5 || k == 6 || k == 0 ) { sa = vec3( 1.7 ); sb = vec3( 6.1, 7.3, 6.1 ); p += base.g * 2.0; }
   #endif
   vec4 a = texture( partNoise, p * sa ), b = texture( partNoise, p * sb );
   vec3 ga = ( a.rgb * 2.0 - 1.0 ), gb = ( b.rgb * 2.0 - 1.0 );
@@ -111,6 +114,9 @@ Part partSurface( vec3 base, vec3 n ) {
     s.bump = gb * 0.08; s.rough = mix( fract( vFinish ) + 0.12 * a.a, 0.27, wear ) + 0.35 * dirt; s.metal = 0.38;
   } else if ( k == 6 ) {
     float flake = smoothstep( 0.42, 0.60, a.a );
+    #ifdef PART_FIXTURE
+      flake = 0.35 + 0.5 * smoothstep( 0.25, 0.80, a.a ); // a whole digger in two tones would be camouflage
+    #endif
     s.color = mix( base * vec3( 0.52, 0.44, 0.42 ), base * vec3( 1.35, 1.12, 0.92 ), flake ) * ( 0.7 + 0.6 * b.a ); s.bump = ga * 0.5 + gb * 0.22; s.rough = 0.95 - 0.2 * ( 1.0 - flake ); s.metal = 0.12;
   } else if ( k == 8 ) { s.rough = 0.12;
   } else if ( k == 9 ) {
@@ -124,12 +130,20 @@ Part partSurface( vec3 base, vec3 n ) {
       crack *= 0.4; b.a = mix( 0.5, b.a, 0.6 );
     #endif
     s.color = base * ( 0.55 + 0.9 * b.a ) * ( 0.75 + 0.5 * a.a ); s.color = mix( s.color, base * 0.16, crack * 0.8 ); s.bump = gb * vec3( 1.1, 0.35, 1.1 ) + ga * vec3( 0.4, 0.1, 0.4 ); s.rough = 0.92;
+    #ifdef PART_FIXTURE
+      if ( lie == 1 ) s.bump = s.bump.yxz; else if ( lie == 2 ) s.bump = s.bump.xzy;
+    #endif
   } else if ( k == 11 ) {
     s.color = base * mix( vec3( 0.62, 0.46, 0.30 ), vec3( 1.0 ), smoothstep( 0.2, 0.65, a.a ) ); s.bump = gb * 0.12; s.rough = 0.42;
   } else if ( k == 12 ) {
     s.color = base * ( 0.45 + 1.0 * b.a ); s.bump = gb * 0.7; s.rough = 0.22 + 0.25 * a.a;
   } else if ( k == 13 ) {
     s.color = base * ( 0.45 + 1.1 * b.a ); s.bump = gb * 0.9; s.rough = 1.0;
+  #ifdef PART_FIXTURE
+  } else if ( k == 14 ) {
+    // Cut stone: damp clouds, grit, and a paler skin where the noise peaks.
+    s.color = base * ( 0.50 + 0.65 * a.a ) * ( 0.70 + 0.6 * b.a ); s.bump = ga * 0.25 + gb * 0.55; s.rough = 0.96;
+  #endif
   } else { s.color *= 0.90 + 0.16 * a.a; s.bump = gb * 0.03; }
   return s;
 }
