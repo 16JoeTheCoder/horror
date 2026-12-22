@@ -9,6 +9,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
 use crate::auth::Identity;
+use crate::build;
 use crate::characters::CHARACTERS;
 use crate::combat::{self, WEAPONS};
 use crate::constants::*;
@@ -17,6 +18,7 @@ use crate::enemies::EnemySystem;
 use crate::maps;
 use crate::protocol::*;
 use crate::storm::Storm;
+use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::world::{WorldData, lobby_slot};
 
@@ -70,6 +72,7 @@ pub struct Room {
     pub enemies: EnemySystem,
     pub director: Director,
     pub storm: Storm,
+    pub survival: Survival,
     pub dev_actions: bool,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
@@ -89,6 +92,7 @@ impl Room {
             enemies: EnemySystem::new(&data),
             director: Director::default(),
             storm: Storm::default(),
+            survival: Survival::default(),
             sim: Sim::new(data),
             host: 0,
             mode: Mode::Story1,
@@ -250,8 +254,18 @@ impl Room {
                     p.voice_level = 0;
                 }
             }
-            // Contract reserved in CS01; building lands in CS06, clip telemetry in CS12.
-            ClientMsg::Build { .. } | ClientMsg::Demolish { .. } | ClientMsg::ClipCaptured { .. } => {}
+            // Contract reserved in CS01; clip telemetry lands in CS12.
+            ClientMsg::ClipCaptured { .. } => {}
+            ClientMsg::Build { kind, p, yaw } => {
+                if !lobby && self.mode == Mode::Survival {
+                    let _ = build::place(&mut self.sim, i, kind, p, yaw);
+                }
+            }
+            ClientMsg::Demolish { id } => {
+                if !lobby {
+                    build::demolish(&mut self.sim, i, id);
+                }
+            }
             ClientMsg::InputFrame(f) => {
                 let p = &mut self.sim.players[i];
                 let newest = p.queue.back().map_or(p.ack, |q| q.seq);
@@ -318,11 +332,13 @@ impl Room {
                 p.reserve = [0; 3];
                 let to = p.m.pos + combat::aim_dir(p.m.yaw, 0.0) * 4.0;
                 let at = Vector::new(to.x, self.sim.data.height_at(to.x, to.z), to.z);
-                director::leave(&mut self.sim, at);
+                director::leave(&mut self.sim, at, 0);
             }
             "map_camp" => self.start_on(MapId::Camp),
             "map_pinefall" => self.start_on(MapId::Pinefall),
             "legless" => p.limb_mask |= 1 << 8,
+            "scrap" => p.scrap = p.scrap.saturating_add(50),
+            "skip" => self.survival.left = 0.0,
             "strike" => self.storm.strike(&mut self.sim),
             "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
             "horde" => {
@@ -368,7 +384,7 @@ impl Room {
         // Tallies and awards are filled in CS12.
         let totals: Vec<PlayerTotals> = self.sim.players.iter().map(|p| PlayerTotals { player_id: p.pid, ..Default::default() }).collect();
         let elapsed = self.sim.tick as f32 * DT;
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: 0, awards: &[], totals: &totals });
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &[], totals: &totals });
         self.phase = Phase::Lobby;
         self.fresh();
         self.down_t = 0.0;
@@ -394,7 +410,7 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
-        self.start_on(MapId::Camp);
+        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else { MapId::Camp });
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -406,6 +422,9 @@ impl Room {
         self.sim.reset();
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
+        }
+        if self.mode == Mode::Survival {
+            self.survival.start(&mut self.sim);
         }
         self.send_world_to_all();
     }
@@ -477,7 +496,20 @@ impl Room {
         if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
-            self.director.tick(&mut self.sim, &mut self.enemies, 1.0, DT);
+            build::step(&mut self.sim, DT);
+            if self.mode == Mode::Survival {
+                self.director.score(&mut self.sim, self.survival.mood(), DT);
+                match self.survival.tick(&mut self.sim, &mut self.enemies, DT) {
+                    Some(Turn::Dawn) => self.dawn(),
+                    Some(Turn::Won) => {
+                        self.end_match(true);
+                        return true;
+                    }
+                    _ => {}
+                }
+            } else {
+                self.director.tick(&mut self.sim, &mut self.enemies, 1.0, DT);
+            }
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
             self.check_wipe();
@@ -486,8 +518,18 @@ impl Room {
         self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
         self.sim.drops_changed = false;
         self.sim.breakables_changed = false;
+        self.sim.structures_changed = false;
         self.sim.used_changed = false;
         true
+    }
+
+    fn match_snap(&self) -> MatchSnap {
+        if self.phase != Phase::Playing {
+            return MatchSnap::default();
+        }
+        // Stage and objective join in CS08.
+        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { MatchSnap::default() };
+        MatchSnap { elapsed: self.sim.tick as f32 * DT, ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {
@@ -503,11 +545,10 @@ impl Room {
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
             vehicles: vec![],
             env: self.storm.snap(&self.sim, self.director.tension, self.director.blackout_t > 0.0),
-            // Stage, objective and timers join in CS06 and CS08.
-            match_: MatchSnap { elapsed: if self.phase == Phase::Playing { self.sim.tick as f32 * DT } else { 0.0 }, ..Default::default() },
-            structures: all_props.then(Vec::new),
+            match_: self.match_snap(),
+            structures: (all_props || self.sim.structures_changed).then(|| self.sim.structures.iter().map(|s| s.snap()).collect()),
             breakables: (all_props || self.sim.breakables_changed).then(|| self.sim.breakables.iter().map(|b| b.snap()).collect()),
-            pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: PickupKind::Ammo, p: d.pos.into() }).collect()),
+            pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
             used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
         }
     }

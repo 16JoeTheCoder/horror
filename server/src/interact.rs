@@ -7,6 +7,7 @@ use rapier3d::prelude::*;
 use crate::breakables;
 use crate::combat;
 use crate::constants::*;
+use crate::design::DESIGN;
 use crate::noise::NoiseKind;
 use crate::protocol::{BreakableKind, GameEvent, InteractKind};
 use crate::sim::Sim;
@@ -89,6 +90,19 @@ pub fn step(sim: &mut Sim) {
                     b.on = !b.on;
                 }
                 sim.breakables_changed = true;
+            }
+            // Everything in your pockets goes on the fire, up to what the next tier still needs.
+            InteractKind::Campfire => {
+                let Some(cost) = DESIGN.survival.campfire_cost.get(sim.fire_tier) else { continue };
+                let give = sim.players[i].scrap.min(cost - sim.fire_bank);
+                if give == 0 {
+                    continue;
+                }
+                sim.players[i].scrap -= give;
+                sim.fire_bank += give;
+                if sim.fire_bank >= *cost {
+                    (sim.fire_tier, sim.fire_bank) = (sim.fire_tier + 1, 0);
+                }
             }
             _ => {}
         }

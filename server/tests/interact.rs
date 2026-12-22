@@ -421,7 +421,7 @@ fn doors_open_and_shut_but_never_on_somebody() {
 /// Every zone of the design is flat, inside the cliff, and everybody spawns on level ground.
 #[test]
 fn zones_and_spawns_are_level_ground() {
-    for map in [MapId::Pinefall] {
+    for map in [MapId::Pinefall, MapId::Endless] {
         for seed in 0..10 {
             let w = maps::build(map, seed);
             for (name, [x, z, r]) in &maps::def(map).zones {

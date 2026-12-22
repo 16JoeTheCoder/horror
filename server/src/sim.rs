@@ -8,12 +8,13 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
 use crate::breakables::Breakable;
+use crate::build::Structure;
 use crate::carry;
 use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
 use crate::design::DESIGN;
-use crate::director::AmmoDrop;
+use crate::director::Drop;
 use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
 use crate::interact;
@@ -142,6 +143,15 @@ impl PlayerState {
     pub fn center(&self) -> Vector {
         self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
     }
+    pub fn wants_ammo(&self) -> bool {
+        WEAPONS[..2].iter().enumerate().any(|(i, w)| self.reserve[i] < w.reserve)
+    }
+    /// One magazine per gun.
+    pub fn restock(&mut self) {
+        for (i, w) in WEAPONS[..2].iter().enumerate() {
+            self.reserve[i] = (self.reserve[i] + w.mag).min(w.reserve);
+        }
+    }
     pub fn refill(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate() {
             self.mag[i] = w.mag;
@@ -222,11 +232,19 @@ pub struct Sim {
     pub mask_t: f32,
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
-    pub drops: Vec<AmmoDrop>,
+    pub drops: Vec<Drop>,
     /// Counts up over the life of the room, so clients never confuse two drops.
     pub next_drop: u32,
     pub drops_changed: bool,
     pub breakables: Vec<Breakable>,
+    pub structures: Vec<Structure>,
+    pub next_structure: u32,
+    pub structures_changed: bool,
+    /// Goes up whenever a structure appears or falls, so paths know they are stale.
+    pub layout: u32,
+    /// Campfire tier, and the scrap already given towards the next one.
+    pub fire_tier: usize,
+    pub fire_bank: u16,
     pub breakables_changed: bool,
     /// Interactables that are gone or fixed, and the fuses and keycards the squad carries.
     pub used: BTreeSet<u32>,
@@ -250,7 +268,7 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], next_structure: 0, structures_changed: true, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -334,6 +352,11 @@ impl Sim {
         self.sync_capsule(i);
     }
 
+    pub fn built(&mut self) {
+        self.structures_changed = true;
+        self.layout = self.layout.wrapping_add(1);
+    }
+
     pub fn spawn(&self, i: usize) -> ([f32; 3], f32) {
         self.data.spawns[self.players[i].slot as usize]
     }
@@ -400,9 +423,9 @@ impl Sim {
     /// Everyone keeps their identity and connection and stands at their campfire slot.
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.players);
-        let (rng, next_drop) = (self.rng.clone(), self.next_drop);
+        let (rng, next_drop, next_structure, layout) = (self.rng.clone(), self.next_drop, self.next_structure, self.layout);
         *self = Sim::new(self.data.clone());
-        (self.rng, self.next_drop) = (rng, next_drop);
+        (self.rng, self.next_drop, self.next_structure, self.layout) = (rng, next_drop, next_structure, layout.wrapping_add(1));
         for p in old {
             self.add_player(p.pid, p.auth_id, p.name, p.char_id, p.slot, world::lobby_slot(p.slot));
             let n = self.players.last_mut().unwrap();

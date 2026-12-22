@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod breakables;
+pub mod build;
 pub mod carry;
 pub mod characters;
 pub mod combat;
@@ -19,4 +20,5 @@ pub mod protocol;
 pub mod room;
 pub mod sim;
 pub mod storm;
+pub mod survival;
 pub mod world;

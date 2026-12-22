@@ -1,5 +1,6 @@
 //! Monster navigation: a 1 m walkable grid built once per map from the static solids, flow fields
 //! towards any goal cell, and exact circle-against-solid push-out. No physics engine involved.
+use crate::build::Structure;
 use crate::constants::*;
 use crate::protocol::{BreakableKind, MapId};
 use crate::world::{WorldData, edge};
@@ -18,6 +19,11 @@ const GOAL_GRID: f32 = 2.0;
 /// Until its own field is ready, a monster may follow one whose goal is this close.
 const NEAR_GOAL: f32 = 6.0;
 const DIRS: [(i32, i32, u16); 8] = [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
+
+/// Highest price of a cell under a structure: as far as walking 12 m round it.
+const TOLL_MAX: u8 = 120;
+/// More than the dearest single step.
+const BUCKETS: usize = 14 + TOLL_MAX as usize + 1;
 
 pub type P2 = [f32; 2];
 
@@ -69,6 +75,7 @@ struct Field {
     size: usize,
     dist: Vec<u16>,
     used: u64,
+    layout: u32,
 }
 
 pub struct Nav {
@@ -80,6 +87,10 @@ pub struct Nav {
     /// Breakable id and its solid. Paths lead through closed doors; bodies stop at them.
     doors: Vec<(u32, u16, Solid)>,
     map: MapId,
+    /// What players built: id and solid. Cells they cover can be crossed at a toll.
+    built: Vec<(u32, Solid)>,
+    toll: [Vec<u8>; 2],
+    layout: u32,
     limit: f32,
     /// Solids that can touch a circle standing in each cell.
     near: Vec<Vec<u16>>,
@@ -117,7 +128,7 @@ impl Nav {
             doors.push((b.id, solids.len() as u16, solid));
             solids.push(solid);
         }
-        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
         for (k, s) in nav.solids.iter().enumerate() {
             let (x, z, r) = s.bounds();
             // Half a cell diagonal, the largest monster, and a little slack.
@@ -158,6 +169,45 @@ impl Nav {
         for (id, s, whole) in &self.doors {
             self.solids[*s as usize] = if broken(*id) { Solid::Circle { x: 0.0, z: 0.0, r: -1e6 } } else { *whole };
         }
+    }
+
+    /// Structures changed: new tolls, and every cached field is stale from now on.
+    pub fn rebuild(&mut self, layout: u32, list: &[Structure]) {
+        if self.layout == layout {
+            return;
+        }
+        self.layout = layout;
+        self.built = list
+            .iter()
+            .filter(|s| s.collider.is_some())
+            .map(|s| {
+                let (sin, cos) = s.yaw.sin_cos();
+                (s.id, Solid::Rect { x: s.p.x, z: s.p.z, hx: s.def().half[0], hz: s.def().half[2], sin, cos })
+            })
+            .collect();
+        for (class, clear) in CLEARANCE.into_iter().enumerate() {
+            self.toll[class].fill(0);
+            for (k, (_, solid)) in self.built.iter().enumerate() {
+                let (x, z, r) = solid.bounds();
+                // Tougher things are worth a longer way round.
+                let price = (40.0 + list.iter().find(|s| s.id == self.built[k].0).map_or(0.0, |s| s.def().hp) * 0.2).min(TOLL_MAX as f32) as u8;
+                let span = |v: f32| (((v - r - clear + self.half) / CELL).max(0.0) as usize, ((((v + r + clear + self.half) / CELL).max(0.0)) as usize).min(self.n - 1));
+                let ((x0, x1), (z0, z1)) = (span(x), span(z));
+                for iz in z0..=z1 {
+                    for ix in x0..=x1 {
+                        let i = iz * self.n + ix;
+                        if solid.distance(self.centre(i)).0 < clear {
+                            self.toll[class][i] = self.toll[class][i].max(price);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The structure a body of this radius is pressed against.
+    pub fn wall(&self, p: P2, radius: f32) -> Option<u32> {
+        self.built.iter().map(|(id, s)| (*id, s.distance(p).0)).filter(|b| b.1 < radius + 0.12).min_by(|a, b| a.1.total_cmp(&b.1)).map(|b| b.0)
     }
 
     pub fn begin_tick(&mut self) {
@@ -204,17 +254,18 @@ impl Nav {
         })
     }
 
-    /// Dijkstra with circular buckets: every step costs 10 or 14, so 15 buckets are enough.
+    /// Dijkstra with circular buckets: a step costs 14 at most, plus the toll of the cell it enters.
     fn flood(&self, goal: usize, size: usize, dist: &mut Vec<u16>) {
         dist.clear();
         dist.resize(self.n * self.n, FAR);
         let walk = &self.walk[size];
-        let mut buckets: [Vec<u32>; 15] = Default::default();
+        let toll = &self.toll[size];
+        let mut buckets: Vec<Vec<u32>> = vec![vec![]; BUCKETS];
         dist[goal] = 0;
         buckets[0].push(goal as u32);
         let (mut d, mut empty) = (0u16, 0);
-        while empty < 15 {
-            let list = std::mem::take(&mut buckets[d as usize % 15]);
+        while empty < BUCKETS {
+            let list = std::mem::take(&mut buckets[d as usize % BUCKETS]);
             empty = if list.is_empty() { empty + 1 } else { 0 };
             for i in list {
                 let i = i as usize;
@@ -225,10 +276,11 @@ impl Nav {
                     let Some(j) = self.step(i, dx, dz) else { continue };
                     // Never cut a corner diagonally.
                     let corner = cost == 14 && !(self.step(i, dx, 0).is_some_and(|c| walk[c]) && self.step(i, 0, dz).is_some_and(|c| walk[c]));
-                    let nd = d + cost;
+                    // Walked from the goal outwards, so the toll is paid on leaving a covered cell.
+                    let nd = d + cost + toll[i] as u16;
                     if walk[j] && !corner && nd < dist[j] {
                         dist[j] = nd;
-                        buckets[nd as usize % 15].push(j as u32);
+                        buckets[nd as usize % BUCKETS].push(j as u32);
                     }
                 }
             }
@@ -241,7 +293,9 @@ impl Nav {
         let snap = |v: f32| (v / GOAL_GRID).floor() * GOAL_GRID + GOAL_GRID * 0.5;
         let cell = self.nearest_cell(self.cell([snap(goal[0]), snap(goal[1])]), size)?;
         let now = self.now;
-        if let Some(k) = self.fields.iter().position(|f| f.goal == cell && f.size == size) {
+        let old = self.fields.iter().position(|f| f.goal == cell && f.size == size);
+        // A stale field still beats none while this tick's budget is spent.
+        if let Some(k) = old.filter(|&k| self.fields[k].layout == self.layout || self.budget == 0) {
             self.fields[k].used = now;
             return Some(k);
         }
@@ -255,15 +309,17 @@ impl Nav {
                 .min_by(|&a, &b| far(&self.fields[a]).total_cmp(&far(&self.fields[b])));
         }
         self.budget -= 1;
-        let k = if self.fields.len() < MAX_FIELDS {
-            self.fields.push(Field { goal: cell, size, dist: vec![], used: now });
+        let k = if let Some(k) = old {
+            k
+        } else if self.fields.len() < MAX_FIELDS {
+            self.fields.push(Field { goal: cell, size, dist: vec![], used: now, layout: self.layout });
             self.fields.len() - 1
         } else {
             (0..MAX_FIELDS).min_by_key(|&k| self.fields[k].used).unwrap()
         };
         let mut dist = std::mem::take(&mut self.fields[k].dist);
         self.flood(cell, size, &mut dist);
-        self.fields[k] = Field { goal: cell, size, dist, used: now };
+        self.fields[k] = Field { goal: cell, size, dist, used: now, layout: self.layout };
         Some(k)
     }
 
@@ -273,7 +329,8 @@ impl Nav {
         let steps = (d / 0.4).ceil().max(1.0) as i32;
         (1..=steps).all(|i| {
             let k = i as f32 / steps as f32;
-            self.walkable([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], size)
+            let c = self.cell([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+            self.walk[size][c] && self.toll[size][c] == 0
         })
     }
 
@@ -301,7 +358,7 @@ impl Nav {
                 .into_iter()
                 .filter_map(|(dx, dz, cost)| {
                     let j = self.step(at, dx, dz)?;
-                    (dist[j] != FAR && dist[j] + cost == dist[at]).then_some(j)
+                    (dist[j] != FAR && dist[j] + cost + self.toll[size][j] as u16 == dist[at]).then_some(j)
                 })
                 .min_by_key(|&j| dist[j]);
             let Some(j) = best else { break };
@@ -321,6 +378,14 @@ impl Nav {
             let mut moved = false;
             for &s in &self.near[self.cell(*p)] {
                 let (d, n) = self.solids[s as usize].distance(*p);
+                if d < radius {
+                    p[0] += n[0] * (radius - d + 1e-3);
+                    p[1] += n[1] * (radius - d + 1e-3);
+                    moved = true;
+                }
+            }
+            for (_, s) in &self.built {
+                let (d, n) = s.distance(*p);
                 if d < radius {
                     p[0] += n[0] * (radius - d + 1e-3);
                     p[1] += n[1] * (radius - d + 1e-3);

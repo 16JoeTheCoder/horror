@@ -71,6 +71,8 @@ pub struct WorldData {
     pub indoors: Vec<IndoorInit>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
+    /// Where scrap can lie in the morning.
+    pub spots: Vec<[f32; 3]>,
 }
 
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -107,6 +109,7 @@ impl WorldData {
             interacts: vec![],
             indoors: vec![],
             spawns: vec![],
+            spots: vec![],
         }
     }
 

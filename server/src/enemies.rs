@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rapier3d::prelude::*;
 
 use crate::breakables;
+use crate::build;
 use crate::combat;
 use crate::constants::*;
 use crate::design::{DESIGN, EnemyDef};
@@ -279,6 +280,7 @@ impl EnemySystem {
         self.ticks += 1;
         self.age += dt;
         self.nav.begin_tick();
+        self.nav.rebuild(sim.layout, &sim.structures);
         self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none()));
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
@@ -499,6 +501,17 @@ impl EnemySystem {
             e.attack_cd = e.def.cooldown;
             e.set(S::Attack);
         }
+        // Nor pulls down a wall. The Brute is made for it.
+        if e.state == S::Chase
+            && speed > 0.0
+            && e.attack_cd <= 0.0
+            && let Some(id) = self.nav.wall(p, e.def.radius)
+        {
+            let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+            build::damage(sim, id, e.def.dmg * if e.kind == EnemyKind::Brute { 3.0 } else { 1.0 }, dir * 5.0);
+            e.attack_cd = e.def.cooldown;
+            e.set(S::Attack);
+        }
         // Pressed against something: step round it for a moment.
         e.sidestep *= 1.0 - 1.5 * dt;
         if speed > 0.5 && dist2(before, e.pos) < speed * dt * 0.25 {
@@ -664,6 +677,33 @@ impl EnemySystem {
     /// Budget points walking around right now.
     pub fn spent(&self) -> f32 {
         self.list.iter().filter(|e| e.state != S::Dead).map(|e| e.def.cost).sum()
+    }
+
+    /// Survival: everybody knows where the camp is. The nearest player to each monster, again and again.
+    pub fn press(&mut self, sim: &Sim) {
+        for e in self.list.iter_mut().filter(|e| !e.disguised && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
+            let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
+            let Some(p) = near else { continue };
+            let new = e.target != p.pid;
+            e.hunt(p.pid, p.m.pos, SCENT);
+            // Stalkers keep their ways once they have found somebody.
+            if new || e.state == S::Idle {
+                e.set(if matches!(e.kind, EnemyKind::Lurker | EnemyKind::Mimic) && dist2(p.m.pos, e.pos) < STALK_MAX { S::Stalk } else { S::Chase });
+            }
+        }
+    }
+
+    /// Daylight: whatever is left falls apart where it stands.
+    pub fn burn(&mut self, sim: &mut Sim) {
+        for e in self.list.iter_mut().filter(|e| e.state != S::Dead) {
+            e.hp = 0.0;
+            e.set(S::Dead);
+            sim.events.push(GameEvent::EnemyDied { id: e.id, enemy: e.kind, by: 0, p: e.pos.into(), impulse: [0.0, 1.0, 0.0] });
+        }
+    }
+
+    pub fn alive(&self) -> usize {
+        self.list.iter().filter(|e| e.state != S::Dead).count()
     }
 
     /// Tells a stalker or scout where somebody is, without making it charge.
