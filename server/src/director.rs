@@ -189,6 +189,13 @@ const DROP_LIFE: f32 = 60.0;
 const DROP_MAX: usize = 4;
 const DROP_REACH: f32 = 1.3;
 
+/// Leaves a drop on the ground.
+pub fn leave(sim: &mut Sim, pos: Vector) {
+    sim.next_drop += 1;
+    sim.drops.push(AmmoDrop { id: sim.next_drop, pos, age: 0.0 });
+    sim.drops_changed = true;
+}
+
 /// Mercy ammo: walk over it for one magazine per gun.
 pub fn drops(sim: &mut Sim, dt: f32) {
     let mercy = ammo_share(sim) < DESIGN.director.ammo_mercy;
@@ -197,9 +204,7 @@ pub fn drops(sim: &mut Sim, dt: f32) {
             && mercy
             && sim.drops.len() < DROP_MAX
         {
-            sim.next_drop += 1;
-            sim.drops.push(AmmoDrop { id: sim.next_drop, pos: p.into(), age: 0.0 });
-            sim.drops_changed = true;
+            leave(sim, p.into());
         }
     }
     for k in (0..sim.drops.len()).rev() {

@@ -48,7 +48,7 @@ export interface InputFrame {
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
-  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }

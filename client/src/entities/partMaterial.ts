@@ -2,6 +2,7 @@
 // procedural in the part's own space, in metres: it sticks to the limb and is the same size on every scale.
 // `finish` = kind + roughness (0.01..0.99) picks the surface; the kind comes from the source material's name.
 import * as THREE from 'three';
+import { weather } from '../textures/weather';
 
 export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss'] as const;
 export type PartKind = (typeof KINDS)[number];
@@ -64,7 +65,7 @@ const VERT = /* glsl */`
 `;
 const FRAG_PARS = /* glsl */`
 varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR;
-uniform highp sampler3D partNoise;
+uniform highp sampler3D partNoise; uniform float partFlash;
 struct Part { vec3 color; vec3 bump; float rough; float metal; float glow; };
 /** Two noise octaves plus one pattern per surface. Fine patterns fade out before they can shimmer. */
 Part partSurface( vec3 base, vec3 n ) {
@@ -127,7 +128,7 @@ let shared: THREE.MeshStandardMaterial | null = null, noise: THREE.Data3DTexture
 /** One instance and one program for every batch, so a second batch never compiles anything new. */
 export function partMaterial(): THREE.MeshStandardMaterial {
   if (shared) return shared;
-  noise = noise3(); const uniforms = { partNoise: { value: noise } };
+  noise = noise3(); const uniforms = { partNoise: { value: noise }, partFlash: weather.flash };
   // Double sided with the true normal on both faces: mirrored parts flip their winding and must not turn black.
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.name = 'parts';
   m.onBeforeCompile = s => {
@@ -140,7 +141,13 @@ export function partMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = part.metal;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize( normal - vPartR * ( part.bump - dot( part.bump, partN ) * partN ) );')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += part.color * part.glow * 1.6;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += part.color * part.glow * 1.6;')
+      // Lightning lights the haze, not the thing standing in it: from 14 m on a body turns into a black cut-out.
+      .replace('#include <fog_fragment>', `#ifdef USE_FOG
+        float cutout = partFlash * smoothstep( 14.0, 28.0, vFogDepth );
+        float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+        gl_FragColor.rgb = mix( gl_FragColor.rgb * ( 1.0 - 0.92 * cutout ), fogColor, fogFactor * ( 1.0 - 0.94 * cutout ) );
+      #endif`);
   };
   m.customProgramCacheKey = () => 'parts'; return shared = m;
 }

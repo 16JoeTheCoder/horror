@@ -5,8 +5,10 @@ import { join } from 'node:path';
 
 /** Writes .gz siblings; the Rust ServeDir serves them, so the server never compresses at runtime. */
 function precompress(): Plugin {
+  let out = 'dist';
   return {
     name: 'precompress', apply: 'build',
+    configResolved(c) { out = c.build.outDir; },
     closeBundle() {
       const walk = (d: string) => {
         for (const f of readdirSync(d)) {
@@ -15,7 +17,7 @@ function precompress(): Plugin {
           else if (/\.(js|css|html|glb|json|wasm)$/.test(f)) writeFileSync(p + '.gz', gzipSync(readFileSync(p), { level: 9 }));
         }
       };
-      walk('dist');
+      walk(out);
     },
   };
 }

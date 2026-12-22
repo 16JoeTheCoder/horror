@@ -311,6 +311,14 @@ impl Room {
             "calm" => (self.director.on, self.storm.on) = (false, false),
             "clear_enemies" => self.enemies.clear(),
             "blackout" => self.director.blackout(&mut self.sim),
+            "storm" => self.storm.peak(),
+            "drop" => {
+                let p = &mut self.sim.players[i];
+                p.reserve = [0; 3];
+                let to = p.m.pos + combat::aim_dir(p.m.yaw, 0.0) * 4.0;
+                let at = Vector::new(to.x, self.sim.data.height_at(to.x, to.z), to.z);
+                director::leave(&mut self.sim, at);
+            }
             "strike" => self.storm.strike(&mut self.sim),
             "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
             "horde" => {

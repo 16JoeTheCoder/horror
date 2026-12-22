@@ -141,6 +141,12 @@ impl Storm {
         sim.events.push(GameEvent::Lightning { p: p.into(), power, delay });
     }
 
+    /// Dev action: straight to the height of the storm.
+    pub fn peak(&mut self) {
+        self.t = self.calm + DESIGN.storm.ramp_sec;
+        self.rain = 1.0;
+    }
+
     /// Dev action and tests: strike now.
     pub fn strike(&mut self, sim: &mut Sim) {
         if !self.seek_rod(sim) {

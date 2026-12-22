@@ -6,9 +6,17 @@ import { CAMP_RADIUS, MAX_PLAYERS } from '../../../shared/protocol';
 import type { PbrKind } from '../textures/generate';
 import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
+import { addSway, swayDepth, type SwayShape } from '../textures/weather';
 import { heightAt, rng, type WorldShape } from './terrain';
 
 const NIGHT = 0x0b1230;
+/** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
+const MOON = { color: new THREE.Color(0x8b98f0), power: 1.25, at: new THREE.Vector3(-30, 50, -40) };
+const BOLT = new THREE.Color(0xdfe6ff), BOLT_POWER = 3.1;
+/** What a full flash adds to the haze and the open sky, linear. */
+const HAZE = new THREE.Color(0.052, 0.070, 0.120);
+/** A blackout leaves this much of the fire, in this colour. */
+const EMBER = 0.045, FIRE_HOT = new THREE.Color(0xffa662), FIRE_LOW = new THREE.Color(0xff4a1c), DARK_SEC = 0.3, RELIGHT_SEC = 1;
 // App.ts drives torch intensity (around 100). The dim colour and slow falloff turn that into a beam that
 // neither burns out bark at arm's length nor dies before the treeline.
 const TORCH = new THREE.Color(0xfff0d0).multiplyScalar(0.088);
@@ -46,12 +54,15 @@ function pineParts(seed: number) {
   return mergeGeometries(cones)!;
 }
 
+// Crown and trunk have different origins but the same shape in metres above the root, so they bend together.
+const CROWN: SwayShape = { base: 0, height: 11, amp: 1.05, flutter: 0.05 }, TRUNK: SwayShape = { base: -0.5, height: 11, amp: 1.05, flutter: 0 };
 // Foliage is plain Lambert and lives as long as the page, like the shared pbr() materials.
-const needles = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const needles = addSway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), CROWN);
 const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
 // Blades are lit from above on both faces. The default flip would turn every second blade black.
 grass.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;'); };
-grass.customProgramCacheKey = () => 'grass';
+grass.customProgramCacheKey = () => 'grass'; addSway(grass, { base: 0, height: 0.34, amp: 0.15, flutter: 0.02 });
+const crownDepth = swayDepth(CROWN), trunkDepth = swayDepth(TRUNK);
 
 // An InstancedMesh or BatchedMesh with a count of 0 issues no draw call: that is how parts sit out a pass below.
 interface Prop { kind: 0 | 1; at: THREE.Vector3; rot: THREE.Quaternion; size: THREE.Vector3; p: THREE.Vector3; q: THREE.Quaternion }
@@ -59,10 +70,15 @@ interface Prop { kind: 0 | 1; at: THREE.Vector3; rot: THREE.Quaternion; size: TH
 export class Forest {
   readonly group = new THREE.Group();
   readonly flashlights: THREE.SpotLight[] = [];
-  readonly fireLight = new THREE.PointLight(0xffa662, 36, 34, 1.65);
+  readonly fireLight = new THREE.PointLight(FIRE_HOT, 36, 34, 1.65);
   /** Soft key from the lobby camera so faces and outfits read; off while playing. */
   readonly lobbyKey = new THREE.DirectionalLight(0xcdd6ff, 0);
+  readonly moon = new THREE.DirectionalLight(MOON.color, MOON.power);
   heights: number[] = [];
+  /** Fog and sky without lightning. */
+  private calm = new THREE.Color(NIGHT); private lit = false;
+  /** 1 = powered, 0 = blackout. */
+  private power = 1; private powered = true;
   private world = new THREE.Group();
   private flames!: THREE.Mesh; private flameBase!: Float32Array;
   private embers!: THREE.Points;
@@ -76,7 +92,7 @@ export class Forest {
     scene.background = new THREE.Color(NIGHT);
     scene.add(this.group); this.group.add(this.world);
     this.group.add(new THREE.HemisphereLight(0x7482d6, 0x3a3358, 1.7));
-    const moon = new THREE.DirectionalLight(0x8b98f0, 1.25); moon.position.set(-30, 50, -40); this.group.add(moon);
+    this.moon.position.copy(MOON.at); this.group.add(this.moon);
     this.lobbyKey.position.set(2.5, 4, 9); this.group.add(this.lobbyKey);
     this.buildSky(); this.buildFire();
     // Always present and only dimmed: changing the light count would recompile every material.
@@ -93,8 +109,23 @@ export class Forest {
    * ACES (exposure 1.25) and sRGB itself needs the linear value that comes out as NIGHT, or the night turns black.
    */
   setPostGraded(on: boolean) {
-    for (const c of [(this.scene.fog as THREE.FogExp2).color, this.scene.background as THREE.Color]) { if (on) c.setRGB(0.01041, 0.01421, 0.04151, THREE.LinearSRGBColorSpace); else c.setHex(NIGHT); }
+    if (on) this.calm.setRGB(0.01041, 0.01421, 0.04151, THREE.LinearSRGBColorSpace); else this.calm.setHex(NIGHT);
+    this.haze(0);
   }
+  private haze(k: number) {
+    const c = (this.scene.fog as THREE.FogExp2).color.copy(this.calm); if (k > 0) { c.r += HAZE.r * k; c.g += HAZE.g * k; c.b += HAZE.b * k; }
+    (this.scene.background as THREE.Color).copy(c);
+  }
+
+  /** Lightning, driven by Storm every frame: the moon light turns to come from `at` as seen from `eye`. 0 restores the calm night exactly. */
+  setFlash(light: number, at: THREE.Vector3, eye: THREE.Vector3) {
+    const m = this.moon; if (light <= 0) { if (this.lit) { this.lit = false; m.color.copy(MOON.color); m.intensity = MOON.power; m.position.copy(MOON.at); this.haze(0); } return; }
+    this.lit = true; const x = at.x - eye.x, z = at.z - eye.z;
+    m.position.set(x, Math.max(30, Math.hypot(x, z) * 0.62), z); m.color.lerpColors(MOON.color, BOLT, light); m.intensity = MOON.power + BOLT_POWER * light; this.haze(light);
+  }
+
+  /** Power cut: the fire collapses to embers in a third of a second and catches again within one. Torches are the players' own. */
+  setBlackout(on: boolean) { this.powered = !on; }
 
   build(w: WorldShape) {
     // Every material in here is shared and outlives the world: free only geometry and instance buffers.
@@ -131,7 +162,7 @@ export class Forest {
   }
 
   private buildTrees(w: WorldShape) {
-    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 1, 1, 10, 1, true), pbr('bark'), w.trees.length);
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 1, 1, 10, 1, true), triMaterial('bark', { sway: TRUNK }), w.trees.length);
     const kinds = [pineParts(1), pineParts(2), pineParts(3)], r = rng(9), verts = kinds.reduce((n, g) => n + g.attributes.position.count, 0);
     // Three crown shapes, one call, culled tree by tree.
     const crowns = new THREE.BatchedMesh(w.trees.length, verts, 0, needles); crowns.sortObjects = false; crowns.frustumCulled = false;
@@ -147,6 +178,7 @@ export class Forest {
     const count = trunks.count, cull = crowns.onBeforeShadow;
     trunks.onBeforeShadow = (_r, _o, _cam, light) => { trunks.count = this.isFire(light) ? 0 : count; }; trunks.onAfterShadow = () => { trunks.count = count; };
     crowns.onBeforeShadow = (...a) => { if (this.isFire(a[3])) (crowns as unknown as { _multiDrawCount: number })._multiDrawCount = 0; else cull.apply(crowns, a); };
+    trunks.customDepthMaterial = trunkDepth; crowns.customDepthMaterial = crownDepth;
     trunks.computeBoundingSphere();
     for (const m of [trunks, crowns]) { m.castShadow = true; m.receiveShadow = true; this.world.add(m); }
   }
@@ -242,7 +274,8 @@ export class Forest {
     const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xc9d4ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.75, depthWrite: false }));
     const moon = new THREE.Mesh(new THREE.CircleGeometry(4.2, 32), new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false }));
     moon.position.set(-34, 46, -62); moon.lookAt(0, 0, 0);
-    this.sky.add(stars, moon); this.group.add(this.sky);
+    // Behind the clouds (Sky.ts), which hang up to 200 m out.
+    this.sky.scale.setScalar(2.35); stars.renderOrder = -3; this.sky.add(stars, moon); this.group.add(this.sky);
   }
   private sky = new THREE.Group();
 
@@ -310,8 +343,11 @@ export class Forest {
     this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.frame++ % 3 === 0 && cam.lengthSq() < 34 * 34;
     this.sky.position.copy(cam);
     this.moveProps(dt);
+    this.power = THREE.MathUtils.clamp(this.power + (this.powered ? dt / RELIGHT_SEC : -dt / DARK_SEC), 0, 1); const on = this.power * this.power * (3 - 2 * this.power);
     const f = 0.86 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3 + 1) * 0.045 + Math.sin(t * 29.7) * 0.035;
-    this.fireLight.intensity = 36 * f; this.fireLight.position.x = Math.sin(t * 9) * 0.03; this.fireLight.position.z = Math.cos(t * 7.3) * 0.03;
+    this.fireLight.intensity = 36 * f * (EMBER + (1 - EMBER) * on); this.fireLight.color.lerpColors(FIRE_LOW, FIRE_HOT, on);
+    this.flames.scale.set(0.55 + 0.45 * on, 0.1 + 0.9 * on, 0.55 + 0.45 * on); (this.flames.material as THREE.Material).opacity = 0.3 + 0.52 * on; (this.embers.material as THREE.Material).opacity = 0.35 + 0.55 * on;
+    this.fireLight.position.x = Math.sin(t * 9) * 0.03; this.fireLight.position.z = Math.cos(t * 7.3) * 0.03;
     const fp = this.flames.geometry.attributes.position as THREE.BufferAttribute, b = this.flameBase, per = fp.count / 3;
     for (let v = 0; v < fp.count; v++) {
       const i = Math.floor(v / per), y = b[v * 3 + 1], w = y * y * 0.55, x = b[v * 3] + Math.sin(t * 9 + y * 7 + i * 2) * w * 0.35, z = b[v * 3 + 2] + Math.cos(t * 8 + y * 6 + i) * w * 0.35, a = t * (0.6 + i * 0.4), c = Math.cos(a), n = Math.sin(a);
