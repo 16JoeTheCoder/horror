@@ -151,6 +151,8 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
 
+    // Two hands on the wheel.
+    let busy = busy || (p.vehicle != 0 && p.seat == 0);
     let trigger = input.fire && (def.auto || !prev.fire);
     if !trigger || busy || p.fire_cd > 0.0 {
         return;
@@ -273,7 +275,9 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         // Whoever rides on a back cannot shoot the one below, nor the other way round.
         let pair = |p: &PlayerState| p.carried_by == b.owner || p.carrying == b.owner;
         let ghosts: Vec<ColliderHandle> = sim.players.iter().filter(|p| !p.connected || p.dead || pair(p)).map(|p| p.collider).collect();
-        let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && !ghosts.contains(&h);
+        let ride = sim.players.iter().find(|p| p.pid == b.owner).map_or(0, |p| p.vehicle);
+        let ride = sim.carts.iter().find(|c| c.id == ride).map(|c| c.collider);
+        let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && Some(h) != ride && !ghosts.contains(&h);
         let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP | G_PLAYER)).predicate(&skip);
         let hit = sim.phys.query_pipeline_with_filter(f).cast_ray_and_get_normal(&Ray::new(b.pos, step), 1.0, true);
         let wall = hit.as_ref().map_or(1.0, |(_, h)| h.time_of_impact);
@@ -302,6 +306,9 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
             breakables::surface(kind)
         } else if let Some(body) = sim.phys.colliders[h].parent() {
             sim.phys.bodies[body].apply_impulse_at_point(dir * (def.dmg * 3.5), at, true);
+            if let Some(c) = sim.carts.iter_mut().find(|c| c.collider == h) {
+                c.hp = (c.hp - def.dmg).max(0.0);
+            }
             "prop"
         } else {
             "world"
@@ -377,7 +384,7 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
         if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.carrying == 0 {
             let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
             target = (0..n)
-                .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && dist(t) <= REVIVE_RANGE)
+                .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)
                 .min_by(|&a, &b| dist(a).total_cmp(&dist(b)));
         }
         if let Some(t) = target {

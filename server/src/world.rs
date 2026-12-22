@@ -65,6 +65,8 @@ pub struct WorldData {
     pub size: f32,
     pub grid: usize,
     pub limit: f32,
+    /// Where Camp Mules stand, and which way they face.
+    pub carts: Vec<([f32; 3], f32)>,
     pub heights: Vec<f32>,
     pub trees: Vec<TreeInit>,
     pub rocks: Vec<RockInit>,
@@ -106,6 +108,7 @@ impl WorldData {
             size: MAP_SIZE,
             grid: GRID_RES,
             limit: CLIFF_RADIUS,
+            carts: vec![],
             heights: vec![],
             trees: vec![],
             rocks: vec![],

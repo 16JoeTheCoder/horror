@@ -11,6 +11,7 @@ use crate::design::DESIGN;
 use crate::noise::NoiseKind;
 use crate::protocol::{BreakableKind, GameEvent, InteractKind};
 use crate::sim::Sim;
+use crate::vehicle;
 use crate::world::{G_PLAYER, G_STATIC, groups};
 
 /// A hinge carries this far.
@@ -26,6 +27,9 @@ fn single(kind: InteractKind) -> bool {
 pub enum Use {
     Thing(usize),
     Door(usize),
+    /// Get on: which cart, which seat. A carrier puts the friend there first.
+    Seat(usize, u8),
+    Leave,
 }
 
 /// The one a player would use right now. The client runs the same rule for its prompt.
@@ -34,8 +38,12 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
     if !p.alive() || !p.connected || p.carried_by != 0 || p.m.roll_t > 0.0 {
         return None;
     }
-    if sim.players.iter().any(|q| q.downed && q.carried_by == 0 && (q.m.pos - p.m.pos).length() <= REVIVE_RANGE) {
+    // Aboard, only friends aboard are in reach.
+    if sim.players.iter().any(|q| q.downed && q.carried_by == 0 && q.vehicle == p.vehicle && (q.m.pos - p.m.pos).length() <= REVIVE_RANGE) {
         return None;
+    }
+    if p.vehicle != 0 {
+        return Some(Use::Leave);
     }
     let (eye, look) = (p.eye(), combat::aim_dir(p.m.yaw, p.m.pitch));
     let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC));
@@ -53,7 +61,11 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
         let d = &sim.data.breakables[k];
         reach(Vector::new(d.p[0], eye.y.clamp(d.p[1], d.p[1] + 2.0 * d.half[1]), d.p[2])).map(|r| (Use::Door(k), r))
     });
-    things.chain(doors).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+    let seats = sim.carts.iter().enumerate().filter_map(|(k, _)| {
+        let d = reach(vehicle::nearest_point(sim, k, eye))?;
+        vehicle::free_seat(sim, k, p.m.pos, p.carrying == 0).map(|s| (Use::Seat(k, s), d))
+    });
+    things.chain(doors).chain(seats).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
 }
 
 /// Called after every input was applied, in player order, so of two who press together the first gets it.
@@ -67,6 +79,22 @@ pub fn step(sim: &mut Sim) {
         let (by, at) = (p.pid, p.m.pos);
         let k = match nearest(sim, i) {
             None => continue,
+            Some(Use::Leave) => {
+                vehicle::leave(sim, i);
+                continue;
+            }
+            Some(Use::Seat(k, seat)) => {
+                let friend = std::mem::take(&mut sim.players[i].carrying);
+                match sim.index(friend) {
+                    Some(t) => {
+                        sim.players[t].carried_by = 0;
+                        sim.events.push(GameEvent::Carry { by, target: friend, on: false });
+                        vehicle::board(sim, t, k, seat, "load");
+                    }
+                    None => vehicle::board(sim, i, k, seat, "in"),
+                }
+                continue;
+            }
             Some(Use::Thing(k)) => k,
             Some(Use::Door(k)) => {
                 if let Some(open) = breakables::swing(sim, k) {

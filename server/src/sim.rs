@@ -20,6 +20,7 @@ use crate::fear;
 use crate::interact;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
+use crate::vehicle::{self, Cart};
 use crate::world::{self, G_FLOOR, G_LEVEL, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
 /// Predicted by the owning client, so every field is in the snapshot.
@@ -119,6 +120,9 @@ pub struct PlayerState {
     /// Player id, 0 = none (CS05).
     pub carried_by: u32,
     pub carrying: u32,
+    /// Cart id, 0 = on foot, and seat 0..4 with 0 at the wheel (CS07).
+    pub vehicle: u32,
+    pub seat: u8,
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -133,10 +137,14 @@ impl PlayerState {
     pub fn alive(&self) -> bool {
         !self.downed && !self.dead
     }
+    /// On a back or on a seat: something else decides where this body is.
+    pub fn held(&self) -> bool {
+        self.carried_by != 0 || self.vehicle != 0
+    }
     pub fn eye(&self) -> Vector {
         let h = if !self.alive() {
             EYE_DOWNED
-        } else if self.m.crouched() || self.carried_by != 0 {
+        } else if self.m.crouched() || self.held() {
             EYE_CROUCH
         } else {
             EYE_STAND
@@ -212,8 +220,8 @@ impl PlayerState {
             haunts: self.haunts,
             carried_by: self.carried_by,
             carrying: self.carrying,
-            vehicle: 0,
-            seat: 0,
+            vehicle: self.vehicle,
+            seat: self.seat,
             scrap: self.scrap,
             nades: [0, 0],
             atts: 0,
@@ -241,6 +249,8 @@ pub struct Sim {
     pub drops_changed: bool,
     pub breakables: Vec<Breakable>,
     pub structures: Vec<Structure>,
+    pub carts: Vec<Cart>,
+    pub next_cart: u32,
     pub next_structure: u32,
     pub structures_changed: bool,
     /// Only health changed since the last full list. That can wait a moment, see `build::step`.
@@ -273,7 +283,11 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        for (at, yaw) in sim.data.clone().carts.iter() {
+            vehicle::spawn(&mut sim, (*at).into(), *yaw);
+        }
+        sim
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -283,7 +297,8 @@ impl Sim {
             RigidBodyBuilder::kinematic_position_based().translation(m.pos),
             ColliderBuilder::capsule_y(m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS)
                 .translation(Vector::new(0.0, m.height * 0.5, 0.0))
-                .collision_groups(g),
+                .collision_groups(g)
+                .solver_groups(groups(G_PLAYER, Group::ALL)),
         );
         let mut p = PlayerState {
             pid,
@@ -328,6 +343,8 @@ impl Sim {
             haunts: 0,
             carried_by: 0,
             carrying: 0,
+            vehicle: 0,
+            seat: 0,
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -386,6 +403,8 @@ impl Sim {
         p.haunts = 0;
         p.carried_by = 0;
         p.carrying = 0;
+        p.vehicle = 0;
+        p.seat = 0;
         p.refill();
     }
 
@@ -401,6 +420,7 @@ impl Sim {
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }
+        vehicle::drive(self, dt);
         carry::step(self);
         interact::step(self);
         combat::step_life(self, dt);
@@ -408,6 +428,7 @@ impl Sim {
             self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
         }
         self.phys.step();
+        vehicle::settle(self, dt);
         combat::step_projectiles(self, dt);
         fear::step(self, dt);
     }
@@ -485,7 +506,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

@@ -98,12 +98,12 @@ macro_rules! wire_enum {
 wire_enum! {
     Phase { Lobby, Playing }
     Mode { Story1, Story2, Survival }
-    MapId { Camp, Pinefall, Site09, Endless }
+    MapId { Camp, Pinefall, Site09, Endless, Flat }
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door, Seat }
     PickupKind { Ammo, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
 }

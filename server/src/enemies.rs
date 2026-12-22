@@ -13,6 +13,7 @@ use crate::extra::{Trails, turn};
 use crate::nav::{Nav, P2};
 use crate::noise::{NoiseEvent, NoiseKind};
 use crate::protocol::{EnemyKind, EnemySnap, EnemyState as S, GameEvent};
+use crate::vehicle;
 use crate::sim::{PlayerState, Sim};
 use crate::world::{G_PLAYER, G_STATIC, WorldData, groups};
 
@@ -399,13 +400,14 @@ impl EnemySystem {
             // mean stepping into the next, or into a trunk, so it is settled a few times. Without room anywhere, somebody
             // having been thrown into it, it takes the place that is least inside anybody, its last one included.
             let deepest = |p: P2| {
-                let inside = sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height).map(|q| {
+                let inside = sim.players.iter().filter(|q| huntable(q) && q.vehicle == 0 && q.m.pos.y - e.pos.y < e.def.height).map(|q| {
                     let (dx, dz, min) = (p[0] - q.m.pos.x, p[1] - q.m.pos.z, e.def.radius + CAPSULE_RADIUS);
                     let d = dx.hypot(dz);
                     let (nx, nz) = if d > 1e-3 { (dx / d, dz / d) } else { ((e.id as f32).sin(), (e.id as f32).cos()) };
                     (min - d, [q.m.pos.x + nx * min, q.m.pos.z + nz * min])
                 });
-                inside.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((-1.0, p))
+                let cart = vehicle::inside(sim, p, e.pos.y, e.def.radius);
+                inside.chain(cart).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((-1.0, p))
             };
             self.nav.resolve(&mut p, e.def.radius);
             let mut best = (deepest(e.was).0, e.was);

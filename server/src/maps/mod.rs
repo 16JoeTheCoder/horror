@@ -6,6 +6,7 @@ use crate::protocol::*;
 use crate::world::{Rng, WorldData, edge, q, smoothstep};
 
 pub mod endless;
+pub mod flat;
 pub mod pinefall;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
@@ -14,6 +15,7 @@ pub fn build(map: MapId, seed: u32) -> WorldData {
         MapId::Camp | MapId::Site09 => WorldData::generate(seed),
         MapId::Pinefall => pinefall::build(seed),
         MapId::Endless => endless::build(seed),
+        MapId::Flat => flat::build(seed),
     };
     // Pinefall gets its perches with the story, Site-09 has pipes instead (CS08, CS09).
     if matches!(map, MapId::Camp | MapId::Endless) {
@@ -52,6 +54,7 @@ pub fn def(map: MapId) -> &'static MapDef {
         MapId::Pinefall => "pinefall",
         MapId::Site09 => "site09",
         MapId::Endless => "endless",
+        MapId::Flat => "flat",
     };
     &DESIGN.maps[key]
 }

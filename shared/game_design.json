@@ -108,7 +108,8 @@
     "endless": {
       "name": "Camp Endless", "size": 110, "grid": 71,
       "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9] }
-    }
+    },
+    "flat": { "name": "Proving ground", "size": 280, "grid": 181, "zones": { "yard": [0, 0, 90] } }
   },
   "stages": {
     "story1": [

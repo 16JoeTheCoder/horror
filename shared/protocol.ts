@@ -8,7 +8,8 @@ export type Quat = [number, number, number, number];
 export type Phase = 'lobby' | 'playing';
 export type Mode = 'story1' | 'story2' | 'survival';
 /** camp = the v0.1 clearing: lobby backdrop, and the map of every mode until its own map ships. */
-export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless';
+/** `flat` is the proving ground, dev only. */
+export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless' | 'flat';
 /** 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Slot 4 is empty until a shotgun is picked up. */
 export type WeaponSlot = 1 | 2 | 3 | 4;
 /** Bits of PlayerSnap.atts and of every *_mods mask on a weapon. */
@@ -21,7 +22,9 @@ export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'be
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
   /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
-  | 'door';
+  | 'door'
+  /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
+  | 'seat';
 export type PickupKind = 'ammo' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
@@ -49,7 +52,7 @@ export interface InputFrame {
 }
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
-export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
+export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat'
   | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall'
   | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps';
 export type ClientMsg =
