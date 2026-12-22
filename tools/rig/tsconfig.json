@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "strict": true, "noEmit": true, "target": "es2022", "module": "esnext", "moduleResolution": "bundler", "skipLibCheck": true,
+    "paths": { "three": ["./node_modules/@types/three/index.d.ts"] }
+  },
+  "files": ["../../client/src/entities/CharacterAnimController.ts", "../../client/src/entities/CharacterSkins.ts", "../../shared/characters.ts"]
+}

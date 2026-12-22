@@ -1,0 +1,921 @@
+{
+ "units": "meters",
+ "up": "+Y",
+ "forward": "+Z",
+ "left": "+X",
+ "fps": 100,
+ "proportions": {
+  "totalHeight": 1.8,
+  "hipsY": 0.94,
+  "spine1Y": 1.06,
+  "spine2Y": 1.26,
+  "neckY": 1.5,
+  "headTopY": 1.8,
+  "shoulderHalfWidth": 0.2,
+  "upperArm": 0.3,
+  "forearm": 0.27,
+  "thigh": 0.44,
+  "shin": 0.44
+ },
+ "bones": [
+  {
+   "name": "root",
+   "parent": null,
+   "restWorld": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "hips",
+   "parent": "root",
+   "restWorld": [
+    0.0,
+    0.94,
+    0.0
+   ]
+  },
+  {
+   "name": "spine_01",
+   "parent": "hips",
+   "restWorld": [
+    0.0,
+    1.06,
+    0.0
+   ]
+  },
+  {
+   "name": "spine_02",
+   "parent": "spine_01",
+   "restWorld": [
+    0.0,
+    1.26,
+    0.0
+   ]
+  },
+  {
+   "name": "neck",
+   "parent": "spine_02",
+   "restWorld": [
+    0.0,
+    1.5,
+    0.0
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "neck",
+   "restWorld": [
+    0.0,
+    1.585,
+    0.0
+   ]
+  },
+  {
+   "name": "clavicle_l",
+   "parent": "spine_02",
+   "restWorld": [
+    0.035,
+    1.445,
+    0.0
+   ]
+  },
+  {
+   "name": "upperArm_l",
+   "parent": "clavicle_l",
+   "restWorld": [
+    0.2,
+    1.445,
+    0.0
+   ]
+  },
+  {
+   "name": "forearm_l",
+   "parent": "upperArm_l",
+   "restWorld": [
+    0.2,
+    1.145,
+    0.0
+   ]
+  },
+  {
+   "name": "hand_l",
+   "parent": "forearm_l",
+   "restWorld": [
+    0.2,
+    0.875,
+    0.0
+   ]
+  },
+  {
+   "name": "clavicle_r",
+   "parent": "spine_02",
+   "restWorld": [
+    -0.035,
+    1.445,
+    0.0
+   ]
+  },
+  {
+   "name": "upperArm_r",
+   "parent": "clavicle_r",
+   "restWorld": [
+    -0.2,
+    1.445,
+    0.0
+   ]
+  },
+  {
+   "name": "forearm_r",
+   "parent": "upperArm_r",
+   "restWorld": [
+    -0.2,
+    1.145,
+    0.0
+   ]
+  },
+  {
+   "name": "hand_r",
+   "parent": "forearm_r",
+   "restWorld": [
+    -0.2,
+    0.875,
+    0.0
+   ]
+  },
+  {
+   "name": "thigh_l",
+   "parent": "hips",
+   "restWorld": [
+    0.095,
+    0.95,
+    0.0
+   ]
+  },
+  {
+   "name": "shin_l",
+   "parent": "thigh_l",
+   "restWorld": [
+    0.095,
+    0.51,
+    0.0
+   ]
+  },
+  {
+   "name": "foot_l",
+   "parent": "shin_l",
+   "restWorld": [
+    0.095,
+    0.07,
+    0.0
+   ]
+  },
+  {
+   "name": "thigh_r",
+   "parent": "hips",
+   "restWorld": [
+    -0.095,
+    0.95,
+    0.0
+   ]
+  },
+  {
+   "name": "shin_r",
+   "parent": "thigh_r",
+   "restWorld": [
+    -0.095,
+    0.51,
+    0.0
+   ]
+  },
+  {
+   "name": "foot_r",
+   "parent": "shin_r",
+   "restWorld": [
+    -0.095,
+    0.07,
+    0.0
+   ]
+  }
+ ],
+ "restRotations": "identity for every joint (bone-local axes == world axes at rest)",
+ "layers": {
+  "LOWER_BONES": [
+   "root",
+   "hips",
+   "thigh_l",
+   "thigh_r",
+   "shin_l",
+   "shin_r",
+   "foot_l",
+   "foot_r"
+  ],
+  "UPPER_BONES": [
+   "spine_01",
+   "spine_02",
+   "neck",
+   "head",
+   "clavicle_l",
+   "upperArm_l",
+   "forearm_l",
+   "hand_l",
+   "clavicle_r",
+   "upperArm_r",
+   "forearm_r",
+   "hand_r"
+  ]
+ },
+ "sockets": {
+  "hatMount": {
+   "bone": "head",
+   "pos": [
+    0,
+    0.2149999618530274,
+    0
+   ]
+  },
+  "weaponMount": {
+   "bone": "hand_r",
+   "pos": [
+    0.03200000151991844,
+    -0.08500000089406967,
+    0.0
+   ],
+   "quat_xyzw": [
+    0.7071067690849304,
+    0.0,
+    0.0,
+    0.7071068286895752
+   ]
+  }
+ },
+ "holdPoints": {
+  "hand_l": [
+   -0.03200000151991844,
+   -0.08500000089406967,
+   0.0
+  ],
+  "hand_r": [
+   0.03200000151991844,
+   -0.08500000089406967,
+   0.0
+  ]
+ },
+ "ikPoleLeft": [
+  0.75,
+  -0.6499999761581421,
+  -0.10000000149011612
+ ],
+ "stumps": [
+  {
+   "joint": "neck",
+   "mesh": "stump_neck",
+   "emitter": "bleedEmitter_neck",
+   "onBone": "spine_02"
+  },
+  {
+   "joint": "upperArm_l",
+   "mesh": "stump_upperArm_l",
+   "emitter": "bleedEmitter_upperArm_l",
+   "onBone": "clavicle_l"
+  },
+  {
+   "joint": "upperArm_r",
+   "mesh": "stump_upperArm_r",
+   "emitter": "bleedEmitter_upperArm_r",
+   "onBone": "clavicle_r"
+  },
+  {
+   "joint": "forearm_l",
+   "mesh": "stump_forearm_l",
+   "emitter": "bleedEmitter_forearm_l",
+   "onBone": "upperArm_l"
+  },
+  {
+   "joint": "forearm_r",
+   "mesh": "stump_forearm_r",
+   "emitter": "bleedEmitter_forearm_r",
+   "onBone": "upperArm_r"
+  },
+  {
+   "joint": "thigh_l",
+   "mesh": "stump_thigh_l",
+   "emitter": "bleedEmitter_thigh_l",
+   "onBone": "hips"
+  },
+  {
+   "joint": "thigh_r",
+   "mesh": "stump_thigh_r",
+   "emitter": "bleedEmitter_thigh_r",
+   "onBone": "hips"
+  },
+  {
+   "joint": "shin_l",
+   "mesh": "stump_shin_l",
+   "emitter": "bleedEmitter_shin_l",
+   "onBone": "thigh_l"
+  },
+  {
+   "joint": "shin_r",
+   "mesh": "stump_shin_r",
+   "emitter": "bleedEmitter_shin_r",
+   "onBone": "thigh_r"
+  }
+ ],
+ "segments": {
+  "hips": "seg_hips",
+  "spine_01": "seg_spine_01",
+  "spine_02": "seg_spine_02",
+  "neck": "seg_neck",
+  "head": "seg_head",
+  "clavicle_l": "seg_clavicle_l",
+  "upperArm_l": "seg_upperArm_l",
+  "forearm_l": "seg_forearm_l",
+  "hand_l": "seg_hand_l",
+  "thigh_l": "seg_thigh_l",
+  "shin_l": "seg_shin_l",
+  "foot_l": "seg_foot_l",
+  "clavicle_r": "seg_clavicle_r",
+  "upperArm_r": "seg_upperArm_r",
+  "forearm_r": "seg_forearm_r",
+  "hand_r": "seg_hand_r",
+  "thigh_r": "seg_thigh_r",
+  "shin_r": "seg_shin_r",
+  "foot_r": "seg_foot_r"
+ },
+ "segmentTris": {
+  "hips": 44,
+  "spine_01": 44,
+  "spine_02": 88,
+  "neck": 28,
+  "head": 132,
+  "clavicle_l": 64,
+  "upperArm_l": 28,
+  "forearm_l": 64,
+  "hand_l": 88,
+  "thigh_l": 28,
+  "shin_l": 72,
+  "foot_l": 44,
+  "clavicle_r": 64,
+  "upperArm_r": 28,
+  "forearm_r": 64,
+  "hand_r": 88,
+  "thigh_r": 28,
+  "shin_r": 72,
+  "foot_r": 44
+ },
+ "rigTris": 1112,
+ "weapons": {
+  "ar_rust": {
+   "file": "weapons/ar_rust.glb",
+   "tris": 476,
+   "sockets": {
+    "muzzleSocket": {
+     "pos": [
+      0,
+      0.11,
+      0.665
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "leftHandGrip": {
+     "pos": [
+      0,
+      0.105,
+      0.27
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      -0.7071067690849304,
+      0.7071067690849304
+     ]
+    },
+    "flashlightMount": {
+     "pos": [
+      0,
+      0.072,
+      0.37
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "magSocket": {
+     "pos": [
+      0,
+      0.045,
+      0.085
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "chargingHandle": {
+     "pos": [
+      0,
+      0.142,
+      -0.075
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.7071067690849304,
+      0.7071067690849304
+     ]
+    },
+    "ejectionPort": {
+     "pos": [
+      -0.03,
+      0.115,
+      0.03
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   }
+  },
+  "pistol_silenced": {
+   "file": "weapons/pistol_silenced.glb",
+   "tris": 348,
+   "sockets": {
+    "muzzleSocket": {
+     "pos": [
+      0,
+      0.06,
+      0.345
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "leftHandGrip": {
+     "pos": [
+      0.024,
+      -0.008,
+      0.006
+     ],
+     "quat_xyzw": [
+      -0.12218326330184937,
+      0.0,
+      -0.0,
+      0.9925075769424438
+     ]
+    },
+    "flashlightMount": {
+     "pos": [
+      0,
+      0.03,
+      0.11
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "magSocket": {
+     "pos": [
+      0,
+      -0.058,
+      -0.004
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "chargingHandle": {
+     "pos": [
+      0,
+      0.07,
+      -0.02
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.7071067690849304,
+      0.7071067690849304
+     ]
+    },
+    "ejectionPort": {
+     "pos": [
+      -0.016,
+      0.075,
+      0.05
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   }
+  },
+  "melee_pipe": {
+   "file": "weapons/melee_pipe.glb",
+   "tris": 196,
+   "sockets": {
+    "muzzleSocket": {
+     "pos": [
+      0,
+      0.56,
+      0
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "leftHandGrip": {
+     "pos": [
+      0,
+      -0.11,
+      0
+     ],
+     "quat_xyzw": [
+      -0.7071067690849304,
+      0.0,
+      -0.0,
+      0.7071067690849304
+     ]
+    },
+    "flashlightMount": {
+     "pos": [
+      0,
+      0.2,
+      0.02
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "magSocket": {
+     "pos": [
+      0,
+      -0.16,
+      0
+     ],
+     "quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   }
+  }
+ },
+ "clips": [
+  {
+   "name": "idle",
+   "duration": 2.2,
+   "loop": true,
+   "layer": "lower",
+   "speed": 0,
+   "frames": 221
+  },
+  {
+   "name": "walk",
+   "duration": 0.9,
+   "loop": true,
+   "layer": "lower",
+   "speed": 1.3,
+   "frames": 91
+  },
+  {
+   "name": "run",
+   "duration": 0.58,
+   "loop": true,
+   "layer": "lower",
+   "speed": 3.6,
+   "frames": 59
+  },
+  {
+   "name": "crouch_idle",
+   "duration": 1.8,
+   "loop": true,
+   "layer": "lower",
+   "speed": 0,
+   "frames": 181
+  },
+  {
+   "name": "crouch_walk",
+   "duration": 0.82,
+   "loop": true,
+   "layer": "lower",
+   "speed": 0.95,
+   "frames": 83
+  },
+  {
+   "name": "jump_start",
+   "duration": 0.16,
+   "loop": false,
+   "layer": "lower",
+   "speed": 0,
+   "frames": 17
+  },
+  {
+   "name": "jump_air",
+   "duration": 0.6,
+   "loop": true,
+   "layer": "lower",
+   "speed": 0,
+   "frames": 61
+  },
+  {
+   "name": "jump_land",
+   "duration": 0.24,
+   "loop": false,
+   "layer": "lower",
+   "speed": 0,
+   "frames": 25
+  },
+  {
+   "name": "roll_left",
+   "duration": 0.55,
+   "loop": false,
+   "layer": "full",
+   "speed": 0,
+   "frames": 56
+  },
+  {
+   "name": "roll_right",
+   "duration": 0.55,
+   "loop": false,
+   "layer": "full",
+   "speed": 0,
+   "frames": 56
+  },
+  {
+   "name": "revive_kneel",
+   "duration": 1.2,
+   "loop": true,
+   "layer": "full",
+   "speed": 0,
+   "frames": 121
+  },
+  {
+   "name": "downed_crawl",
+   "duration": 1.1,
+   "loop": true,
+   "layer": "full",
+   "speed": 0.45,
+   "frames": 111
+  },
+  {
+   "name": "limp_hop_l",
+   "duration": 0.65,
+   "loop": true,
+   "layer": "lower",
+   "speed": 1.1,
+   "frames": 66
+  },
+  {
+   "name": "limp_hop_r",
+   "duration": 0.65,
+   "loop": true,
+   "layer": "lower",
+   "speed": 1.1,
+   "frames": 66
+  },
+  {
+   "name": "hold_rifle",
+   "duration": 1.8,
+   "loop": true,
+   "layer": "upper",
+   "speed": 0,
+   "frames": 181
+  },
+  {
+   "name": "hold_pistol",
+   "duration": 1.8,
+   "loop": true,
+   "layer": "upper",
+   "speed": 0,
+   "frames": 181
+  },
+  {
+   "name": "hold_melee",
+   "duration": 1.8,
+   "loop": true,
+   "layer": "upper",
+   "speed": 0,
+   "frames": 181
+  },
+  {
+   "name": "fire_recoil",
+   "duration": 0.16,
+   "loop": false,
+   "layer": "additive",
+   "speed": 0,
+   "frames": 17
+  },
+  {
+   "name": "reload",
+   "duration": 1.35,
+   "loop": false,
+   "layer": "upper",
+   "speed": 0,
+   "frames": 136
+  },
+  {
+   "name": "jam_panic",
+   "duration": 0.75,
+   "loop": true,
+   "layer": "upper",
+   "speed": 0,
+   "frames": 76
+  },
+  {
+   "name": "melee_swing",
+   "duration": 0.45,
+   "loop": false,
+   "layer": "upper",
+   "speed": 0,
+   "frames": 46
+  }
+ ],
+ "reloadEvents": {
+  "magDrop": 0.22,
+  "magGrab": 0.5,
+  "magSeat": 0.85
+ },
+ "authoringReport": {
+  "idle": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.3
+  },
+  "walk": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.1
+  },
+  "run": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "crouch_idle": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.2
+  },
+  "crouch_walk": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.1
+  },
+  "jump_start": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "jump_air": {
+   "minY": 0.1731,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "jump_land": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "roll_left": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "roll_right": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "revive_kneel": {
+   "minY": 0.0,
+   "reachErr": {},
+   "sec": 0.2
+  },
+  "downed_crawl": {
+   "minY": 0.004,
+   "reachErr": {},
+   "sec": 0.1
+  },
+  "limp_hop_l": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.1
+  },
+  "limp_hop_r": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.1
+  },
+  "hold_rifle": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.2
+  },
+  "hold_pistol": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.2
+  },
+  "hold_melee": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.2
+  },
+  "fire_recoil": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  },
+  "reload": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.2
+  },
+  "jam_panic": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.1
+  },
+  "melee_swing": {
+   "minY": -0.0,
+   "reachErr": {},
+   "sec": 0.0
+  }
+ },
+ "skins": {
+  "mallcop": {
+   "file": "skins/mallcop.glb",
+   "tris": 1684
+  },
+  "nightshift": {
+   "file": "skins/nightshift.glb",
+   "tris": 1532
+  },
+  "ranger": {
+   "file": "skins/ranger.glb",
+   "tris": 1528
+  },
+  "chef": {
+   "file": "skins/chef.glb",
+   "tris": 1784
+  },
+  "exec": {
+   "file": "skins/exec.glb",
+   "tris": 1576
+  }
+ },
+ "skinAttach": "each skin GLB root has anchors named exactly like rig bones; CharacterSkins.applySkin re-parents their meshes onto the matching bone of a SkeletonUtils.clone() and hides seg_* meshes",
+ "controllerPipeline": [
+  "A mixer.update",
+  "A2 restore procedural channels (PropertyMixer skips unchanged writes)",
+  "A3 chest stabilisation (cancel pelvis yaw/roll, keep lean)",
+  "B quaternion aim pitch 20/35/45 (+45 clavicles, + lean compensation)",
+  "C 2-bone left-hand IK with twist split",
+  "D floor clamp (segment boxes, nothing below y=0)"
+ ],
+ "capsules": {
+  "standing": {
+   "height": 1.8,
+   "radius": 0.32
+  },
+  "crouch": {
+   "height": 1.15,
+   "radius": 0.32,
+   "note": "crouch head top ~1.25 m with hips -0.42 m; 1.30 m crouch capsule recommended (decision.md)"
+  }
+ }
+}
