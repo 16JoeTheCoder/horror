@@ -1,0 +1,45 @@
+# Plank door, 1.1 x 2.1 m, 0.1 deep, origin bottom centre, front -Y. Three states of the same door, one per group:
+# stage0 whole, stage1 split and chipped, stage2 held together by its braces. Every state fills the doorway.
+# The states stand side by side here; each group's pivot is its own foot, so in the game they all share one place.
+def stage(m,k)=m | move(1.5*k,0,0) | group("stage"+k, pivot=(1.5*k,0,0))
+def slab(pts,a,b)=extrude2d(pts, a, b) | rot(90,0,0)
+def wood(m,n,k)=m | flat() | mat("timber_"+n, (0.52*k,0.36*k,0.23*k), roughness=0.9)
+def raw(m)=m | flat() | mat("timber_raw", (0.78,0.60,0.38), roughness=0.95)
+def iron(m)=m | flat() | mat("steel_hinge", (0.20,0.19,0.18), metallic=0.4, roughness=0.6)
+def X(i)=-0.55+0.22*i
+def K(i)=0.82+0.30*rand(i,3)
+W = 0.213
+# Whole plank, and the two halves of a snapped one: teeth up from below, teeth down from above, never quite meeting.
+def plank(i)=slab([(X(i)+0.003,0.012),(X(i)+W,0.012),(X(i)+W,2.09),(X(i)+0.003,2.09)], -0.024, 0.024)
+def lowr(i,z)=slab([(X(i)+0.003,0.012),(X(i)+W,0.012),(X(i)+W,z+0.10),(X(i)+0.178,z-0.05),(X(i)+0.150,z+0.17),(X(i)+0.112,z-0.02),(X(i)+0.080,z+0.09),(X(i)+0.045,z-0.08),(X(i)+0.003,z+0.05)], -0.024, 0.024)
+def uppr(i,z)=slab([(X(i)+0.003,2.09),(X(i)+0.003,z+0.11),(X(i)+0.045,z-0.02),(X(i)+0.080,z+0.16),(X(i)+0.112,z+0.05),(X(i)+0.150,z+0.23),(X(i)+0.178,z+0.02),(X(i)+W,z+0.17),(X(i)+W,2.09)], -0.024, 0.024)
+def rail(z)=box(1.04,0.022,0.15,at=(0,-0.035,z))
+def back(z)=box(1.04,0.020,0.12,at=(0,0.034,z))
+def brace(a,b)=slab([(-0.50,a),(-0.36,a),(0.50,b),(0.36,b)], 0.025, 0.044)
+def strap(z)=[box(0.46,0.010,0.055,at=(-0.31,-0.0445,z)), cyl(0.020,0.10,8,at=(-0.528,-0.030,z))] + [cyl(0.011,0.008,6,axis=y,at=(-0.45+0.13*k,-0.046,z)) for k in range(3)]
+def latch()=[box(0.075,0.010,0.20,at=(0.44,-0.0290,1.02)), box(0.022,0.022,0.13,at=(0.44,-0.0385,1.02)), box(0.075,0.010,0.20,at=(0.44,0.0290,1.02)), box(0.022,0.022,0.13,at=(0.44,0.0385,1.02))]
+# Splinters stand along a break, on both faces.
+def spike(x,z,s,a)=cone(0.013,0.002,0.15,4,at=(x,s*0.030,z),rot=(s*9,a,0))
+
+p0a = stage(wood([plank(0),plank(2)],"a",0.95), 0)
+p0b = stage(wood([plank(1),plank(4)],"b",0.80), 0)
+p0c = stage(wood(plank(3),"c",1.10), 0)
+r0 = stage(wood([rail(0.30),rail(1.80),back(0.30),back(1.05),back(1.80),brace(0.38,1.72)],"d",0.68), 0)
+i0 = stage(iron(strap(0.30)+strap(1.80)+latch()), 0)
+
+# One plank snapped, one with a _bite out of its edge, raw wood showing.
+_bite = slab([(0.33,1.18),(0.24,1.27),(0.29,1.33),(0.20,1.41),(0.33,1.52)], -0.05, 0.05)
+p1a = stage(wood([plank(0),lowr(2,1.12),uppr(2,1.12)],"a",0.95), 1)
+p1b = stage(wood([plank(1),plank(4)],"b",0.80), 1)
+p1c = stage(wood(plank(3) | cut(_bite),"c",1.10), 1)
+r1 = stage(wood([rail(0.30),rail(1.80),back(0.30),back(1.05),back(1.80),brace(0.38,1.72)],"d",0.68), 1)
+s1 = stage(raw([spike(-0.09,1.22,1,14),spike(-0.02,1.28,1,-10),spike(0.06,1.18,1,8),spike(-0.05,1.24,-1,-16),spike(0.05,1.27,-1,12),spike(0.25,1.38,1,-24)]), 1)
+i1 = stage(iron(strap(0.30)+strap(1.80)+latch()), 1)
+
+# Three planks snapped at different heights, the brace broken, the top hinge torn half off.
+p2a = stage(wood([lowr(0,1.42),uppr(0,1.42),lowr(2,1.02),uppr(2,1.10)],"a",0.95), 2)
+p2b = stage(wood([plank(1) | cut(slab([(-0.40,0.70),(-0.27,0.76),(-0.24,0.84),(-0.29,0.90),(-0.22,0.98),(-0.40,1.02)], -0.05, 0.05)),plank(4)],"b",0.80), 2)
+p2c = stage(wood([lowr(3,0.78),uppr(3,0.86)],"c",1.10), 2)
+r2 = stage(wood([rail(0.30),rail(1.80),back(0.30),back(1.05),back(1.80),slab([(-0.50,0.38),(-0.36,0.38),(-0.09,0.80),(-0.13,0.78),(-0.17,0.90),(-0.20,0.80)], 0.025, 0.044),slab([(0.50,1.72),(0.36,1.72),(0.13,1.36),(0.17,1.38),(0.19,1.26),(0.22,1.32)], 0.025, 0.044)],"d",0.68), 2)
+s2 = stage(raw([spike(-0.50,1.50,1,10),spike(-0.43,1.56,1,-12),spike(-0.38,1.48,-1,9),spike(-0.09,1.14,1,14),spike(-0.01,1.24,1,-18),spike(0.06,1.12,-1,8),spike(0.14,0.90,1,16),spike(0.22,1.00,1,-9),spike(0.28,0.88,-1,-14),spike(-0.30,0.86,1,30)]), 2)
+i2 = stage(iron(strap(0.30)+latch()+[box(0.46,0.010,0.055,rot=(0,16,0),at=(-0.29,-0.0445,1.74)), cyl(0.020,0.10,8,at=(-0.528,-0.030,1.80))]), 2)

@@ -1,8 +1,11 @@
-import type { RockInit, TreeInit } from '../../../shared/protocol';
+import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, RockInit, SolidInit, TreeInit } from '../../../shared/protocol';
 import { CAMP_RADIUS, CLIFF_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
 
-/** The part of WorldInit that both terrain meshes and colliders are built from. */
-export interface WorldShape { heights: number[]; grid_res: number; map_size: number; trees: TreeInit[]; rocks: RockInit[] }
+/** The part of WorldInit that both meshes and colliders are built from. */
+export interface WorldShape {
+  heights: number[]; grid_res: number; map_size: number; trees: TreeInit[]; rocks: RockInit[];
+  solids: SolidInit[]; landmarks: LandmarkInit[]; breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
+}
 
 /** Exact surface height: same triangle split as Rapier's heightfield and server/src/world.rs. */
 export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'>, x: number, z: number): number {
@@ -12,6 +15,12 @@ export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'
   if (fx + fz <= 1) { const a = at(ix, iz); return a + fx * (at(ix + 1, iz) - a) + fz * (at(ix, iz + 1) - a); }
   const d = at(ix + 1, iz + 1);
   return d + (1 - fx) * (at(ix, iz + 1) - d) + (1 - fz) * (at(ix + 1, iz) - d);
+}
+
+/** Metres from the inner walls of a house, negative inside. Same turn as `House::place` on the server. */
+export function outside(r: IndoorInit, x: number, z: number): number {
+  const s = Math.sin(r.yaw), c = Math.cos(r.yaw), dx = x - r.p[0], dz = z - r.p[2];
+  return Math.max(Math.abs(dx * c - dz * s) - r.half[0], Math.abs(dx * s + dz * c) - r.half[2]);
 }
 
 export function rng(seed: number) {
@@ -37,5 +46,5 @@ export function menuWorld(): WorldShape {
     const a = Math.PI * (0.75 + 0.25 * i) + Math.PI / 2;
     return { kind: 'log', p: [Math.cos(a) * 4.6, 0.2, Math.sin(a) * 4.6], half: [0.9, 0.2, 0.2], yaw: -a + Math.PI / 2 };
   });
-  return { ...ground, trees, rocks: [...logs, ...tents] };
+  return { ...ground, trees, rocks: [...logs, ...tents], solids: [], landmarks: [{ key: 'campfire', p: [0, 0, 0], yaw: 0 }], breakables: [], interacts: [], indoors: [] };
 }

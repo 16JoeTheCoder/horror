@@ -2,13 +2,14 @@
 use rapier3d::prelude::*;
 use serde::Serialize;
 
+use crate::breakables;
 use crate::characters;
 use crate::constants::*;
 use crate::enemies::{Hit, Target};
 use crate::fear;
 use crate::noise::{NoiseEvent, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, ProjectileSnap};
-use crate::sim::Sim;
+use crate::sim::{PlayerState, Sim};
 use crate::world::{G_PLAYER, G_PROP, G_STATIC, groups};
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -91,7 +92,8 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     if !p.alive() {
         return;
     }
-    let slot = input.weapon_slot;
+    // One hand holds the teammate, the other the pistol.
+    let slot = if p.carrying != 0 { 2 } else { input.weapon_slot };
     if (1..=3).contains(&slot) && slot as usize - 1 != p.weapon {
         p.weapon = slot as usize - 1;
         p.reload_t = 0.0;
@@ -179,7 +181,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise);
 }
 
-fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
+pub fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
     sim.noise.push(NoiseEvent { tick: sim.tick, kind, source, pos: pos.into(), radius });
 }
 
@@ -218,6 +220,16 @@ fn swing(sim: &mut Sim, i: usize) {
             sim.enemy_hits.push(Hit { id: t.id, by: pid, weapon: 3, dmg: def.dmg, at, dir: flat, knock });
             sim.events.push(GameEvent::Impact { p: at.into(), n: (-flat).into(), surface: "enemy" });
         }
+    }
+    // The first solid thing straight ahead, if it can break.
+    let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP));
+    let front = sim.phys.query_pipeline_with_filter(f).cast_ray(&Ray::new(eye, look), MELEE_RANGE, true);
+    if let Some((h, d)) = front
+        && let Some(k) = breakables::index_of(sim, h)
+    {
+        let (at, kind) = (eye + look * d, sim.breakables[k].kind);
+        breakables::damage(sim, k, def.dmg, at, flat * knock);
+        sim.events.push(GameEvent::Impact { p: at.into(), n: (-flat).into(), surface: breakables::surface(kind) });
     }
     for k in 0..sim.props.len() {
         let h = sim.props[k];
@@ -258,7 +270,9 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         b.vel.y -= PROJECTILE_GRAVITY * dt;
         let step = b.vel * dt;
         let own = sim.players.iter().find(|p| p.pid == b.owner).map(|p| p.collider);
-        let ghosts: Vec<ColliderHandle> = sim.players.iter().filter(|p| !p.connected || p.dead).map(|p| p.collider).collect();
+        // Whoever rides on a back cannot shoot the one below, nor the other way round.
+        let pair = |p: &PlayerState| p.carried_by == b.owner || p.carrying == b.owner;
+        let ghosts: Vec<ColliderHandle> = sim.players.iter().filter(|p| !p.connected || p.dead || pair(p)).map(|p| p.collider).collect();
         let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && !ghosts.contains(&h);
         let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP | G_PLAYER)).predicate(&skip);
         let hit = sim.phys.query_pipeline_with_filter(f).cast_ray_and_get_normal(&Ray::new(b.pos, step), 1.0, true);
@@ -280,6 +294,10 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         let surface = if let Some(t) = sim.players.iter().position(|p| p.collider == h) {
             damage(sim, t, b.owner, def.slot, def.dmg, at, dir, def.knock, 0.0);
             "player"
+        } else if let Some(k) = breakables::index_of(sim, h) {
+            let kind = sim.breakables[k].kind;
+            breakables::damage(sim, k, def.dmg, at, dir * def.knock);
+            breakables::surface(kind)
         } else if let Some(body) = sim.phys.colliders[h].parent() {
             sim.phys.bodies[body].apply_impulse_at_point(dir * (def.dmg * 3.5), at, true);
             "prop"
@@ -354,10 +372,10 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
     for r in 0..n {
         let p = &sim.players[r];
         let mut target = None;
-        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 {
+        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.carrying == 0 {
             let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
             target = (0..n)
-                .filter(|&t| t != r && sim.players[t].downed && dist(t) <= REVIVE_RANGE)
+                .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && dist(t) <= REVIVE_RANGE)
                 .min_by(|&a, &b| dist(a).total_cmp(&dist(b)));
         }
         if let Some(t) = target {

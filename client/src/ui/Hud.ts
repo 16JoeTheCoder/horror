@@ -1,4 +1,4 @@
-import type { PlayerSnap } from '../../../shared/protocol';
+import type { PickupKind, PlayerSnap } from '../../../shared/protocol';
 import { BLEEDOUT_SEC, JAM_CLEAR_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
 import type { MicState } from '../audio/VoiceChat';
 import { cls, h, show, text } from './dom';
@@ -6,10 +6,26 @@ import { settings } from './Settings';
 
 const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['F', 'hold to revive'], ['T', 'flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'hide this list'],
+  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['F', 'use, or hold to revive'], ['G', 'carry or put down'], ['T', 'flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'hide this list'],
 ];
 /** Only while the server allows dev actions. App.ts owns the keys, so it can pass its own list. */
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match']];
+/** Seconds the hum warning takes to leave after the pipe is away. */
+const RELEASE = 0.18;
+/** Current crawling round the rim of the picture: two drawings that take turns, so it never sits still like a crack in the lens. */
+function arcs(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), r = Math.random; svg.setAttribute('viewBox', '0 0 1600 900'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+  for (let turn = 0; turn < 2; turn++) {
+    const g = document.createElementNS(ns, 'g'); let d = '';
+    for (let pass = 0; pass < 2; pass++) for (const [x0, y0, x1, y1, ix, iy] of [[0, 0, 1600, 0, 0, 1], [1600, 0, 1600, 900, -1, 0], [1600, 900, 0, 900, 0, -1], [0, 900, 0, 0, 1, 0]]) {
+      const n = x0 === x1 ? 34 : 60, bow = r() * 6;
+      for (let i = 0; i <= n; i++) { const k = i / n, deep = 8 + 26 * pass * Math.abs(Math.sin(k * 9 + bow)) + r() * r() * (pass ? 58 : 30); d += `${i ? 'L' : 'M'}${(x0 + (x1 - x0) * k + ix * deep).toFixed(0)} ${(y0 + (y1 - y0) * k + iy * deep).toFixed(0)}`; }
+    }
+    for (const c of ['halo', 'wire']) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('class', c); g.append(p); }
+    svg.append(g);
+  }
+  return svg;
+}
 const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe'];
 
 export class Hud {
@@ -26,6 +42,8 @@ export class Hud {
   private roll = h('i'); private rollBox = h('div', { class: 'roll' }, h('span', {}, 'Roll'), h('div', { class: 'track' }, this.roll));
   private prompt = h('div', { class: 'prompt', role: 'status', hidden: true }); private promptText = h('span'); private promptBar = h('i');
   private hurt = h('div', { class: 'hurt' });
+  private rod = h('div', { class: 'rod', hidden: true }, arcs(), h('div', { class: 'call', role: 'alert' }, h('b', {}, 'Put the pipe away'), h('span', {}, h('kbd', {}, '1'), ' or ', h('kbd', {}, '2'), ' before lightning hits it')));
+  private rodOn = false; private rodT = 0; private rodLen = 1; private rodOut = 0; private dark = false;
   private downBox = h('div', { class: 'downed', hidden: true }); private downTitle = h('b'); private downSub = h('span'); private downBar = h('i'); private downWhen = h('span'); private downVoice = h('span', { class: 'air' });
   private squad = h('div', { class: 'squad' });
   private squadRows = new Map<number, { el: HTMLElement; name: HTMLElement; bar: HTMLElement; st: HTMLElement }>();
@@ -37,7 +55,7 @@ export class Hud {
     if (dev) this.help.append(...devKeys.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
-    this.root.append(this.hurt, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
+    this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
       h('div', { class: 'vitals' }, h('div', { class: 'hp' }, this.hp, h('div', { class: 'track' }, this.hpBar)), this.rollBox, this.micBox),
       h('div', { class: 'arms' }, h('div', { class: 'ammo' }, this.mag, this.reserve), this.wname, h('div', { class: 'slots' }, ...this.slots)), this.resume, this.gear);
   }
@@ -51,6 +69,17 @@ export class Hud {
   }
   /** The `stage` event, in the log's own words. */
   stage(what: 'clear' | 'restart' | 'dawn') { this.say(what === 'clear' ? 'Stage clear. The dead are back on their feet' : what === 'dawn' ? 'Dawn. The dead are back on their feet' : 'Nobody was left standing. The stage starts again'); }
+  /** Lightning Rod: `seconds` until the pipe in this player's hand is struck. It leaves by itself once the pipe is away or the time is up; hum(0) ends it at once. */
+  hum(seconds: number) {
+    this.rodOn = seconds > 0; this.rodT = this.rodOn ? this.rodLen = seconds : 0; this.rodOut = this.rodOn ? RELEASE : 0; show(this.rod, this.rodOn);
+    if (this.rodOn) { this.rod.style.opacity = '1'; this.rod.style.setProperty('--k', '0'); }
+  }
+  /** True while the warning stands. When it turns false early, the hum in the ears has to stop too: StormSfx.hum(0). */
+  get humming() { return this.rodOn; }
+  /** The `blackout` event, or env.blackout every frame: it speaks only when that changes. */
+  blackout(on: boolean) { if (on === this.dark) return; this.dark = on; this.say(on ? 'The power is out. Torches still work' : 'The power is back'); }
+  /** The `pickup` event. by = the teammate who took it, null = you. */
+  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Picked up one magazine per gun' : `${by} picked up the ammo`); }
   damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); this.bloodV = Math.min(1, this.bloodV + 0.15 + n / 50); }
   /** Blood on the lens, 0..1, for BodycamPass. Fades over about ten seconds. */
   get blood() { return this.bloodV; }
@@ -72,6 +101,12 @@ export class Hud {
     this.markV = Math.max(0, this.markV - dt / this.markT); this.marker.style.opacity = String(Math.min(1, this.markV * 1.6)); this.marker.style.scale = String(1 + 0.35 * this.markV * this.markV);
     this.hurtV = Math.max(0, this.hurtV - dt * 1.6); this.hurt.style.opacity = String(Math.max(this.hurtV, alive ? (me.hp <= 30 ? 0.35 : 0) : me.dead ? 0.22 : 0.6));
 
+    // The rim changes five times a second at most, which is under three flashes.
+    // Counts on while the pipe is away: whoever takes it out again before the strike is still the target.
+    this.rodT = Math.max(0, this.rodT - dt); this.rodOn = alive && this.rodT > 0 && (melee || this.rodLen - this.rodT < 0.1);
+    if (this.rodOn) { this.rodOut = RELEASE; show(this.rod, true); this.rod.style.opacity = '1'; this.rod.style.setProperty('--k', String(1 - this.rodT / this.rodLen)); if (!settings.softFlash) cls(this.rod, 'turn', Math.floor(this.rodT * 5) % 2 === 1); }
+    else if (this.rodOut > 0) { this.rodOut = alive ? this.rodOut - dt : 0; this.rod.style.opacity = String(Math.max(0, this.rodOut / RELEASE)); if (this.rodOut <= 0) show(this.rod, false); }
+
     let msg = '', p = -1;
     if (alive) {
       if (me.jammed) { msg = me.clear_t > 0 ? 'Clearing the jam' : 'Jammed. Hold R'; p = me.clear_t / JAM_CLEAR_SEC; }
@@ -80,6 +115,7 @@ export class Hud {
       else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold F to revive ${v.canRevive.name}`; p = v.canRevive.revive; }
       else if (!melee && v.mag === 0 && me.ammo[1] === 0) msg = 'Out of ammo';
       else if (!melee && v.mag === 0) msg = 'Press R to reload';
+      else if (this.dark && !me.light) msg = 'Press T for your torch';
     }
     show(this.prompt, !!msg); if (msg) { text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);

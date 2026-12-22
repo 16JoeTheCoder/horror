@@ -1,18 +1,22 @@
 //! Authoritative simulation: player motion, crouch, rolls, props. Weapons live in `combat.rs`.
 //! `step_motion` is mirrored line for line by `client/src/fps/Prediction.ts`.
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::breakables::Breakable;
+use crate::carry;
 use crate::characters;
 use crate::combat::{self, Projectile, WEAPONS};
 use crate::constants::*;
 use crate::design::DESIGN;
+use crate::director::AmmoDrop;
 use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
+use crate::interact;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
 use crate::world::{self, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
@@ -110,6 +114,10 @@ pub struct PlayerState {
     pub haunts: u32,
     /// Player id, 0 = none (CS05).
     pub carried_by: u32,
+    pub carrying: u32,
+    /// F and G went down since `interact` and `carry` last looked.
+    pub use_press: bool,
+    pub carry_press: bool,
     /// Building material (CS06).
     pub scrap: u16,
 
@@ -124,7 +132,7 @@ impl PlayerState {
     pub fn eye(&self) -> Vector {
         let h = if !self.alive() {
             EYE_DOWNED
-        } else if self.m.crouched() {
+        } else if self.m.crouched() || self.carried_by != 0 {
             EYE_CROUCH
         } else {
             EYE_STAND
@@ -190,7 +198,7 @@ impl PlayerState {
             mag_check: self.mag_t > 0.0,
             haunts: self.haunts,
             carried_by: self.carried_by,
-            carrying: 0,
+            carrying: self.carrying,
             vehicle: 0,
             seat: 0,
             scrap: self.scrap,
@@ -212,6 +220,18 @@ pub struct Sim {
     pub noise: NoiseEventBus,
     /// Seconds of thunder left that swallow noise.
     pub mask_t: f32,
+    /// Seconds a lightning flash keeps scaring people outside.
+    pub flash_t: f32,
+    pub drops: Vec<AmmoDrop>,
+    /// Counts up over the life of the room, so clients never confuse two drops.
+    pub next_drop: u32,
+    pub drops_changed: bool,
+    pub breakables: Vec<Breakable>,
+    pub breakables_changed: bool,
+    /// Interactables that are gone or fixed, and the fuses and keycards the squad carries.
+    pub used: BTreeSet<u32>,
+    pub used_changed: bool,
+    pub bag: interact::Bag,
     /// Monsters as `enemies` left them last tick, what hit them since, and how frightening they are.
     pub targets: Vec<Target>,
     pub enemy_hits: Vec<Hit>,
@@ -227,9 +247,10 @@ impl Sim {
         phys.integration_parameters.dt = DT;
         data.build_static(&mut phys);
         let props = data.build_props(&mut phys);
+        let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -281,6 +302,9 @@ impl Sim {
             mag_t: 0.0,
             haunts: 0,
             carried_by: 0,
+            carrying: 0,
+            use_press: false,
+            carry_press: false,
             scrap: 0,
             body,
             collider,
@@ -310,9 +334,13 @@ impl Sim {
         self.sync_capsule(i);
     }
 
+    pub fn spawn(&self, i: usize) -> ([f32; 3], f32) {
+        self.data.spawns[self.players[i].slot as usize]
+    }
+
     /// Full reset at a camp spawn point (match start, bleedout respawn).
     pub fn respawn(&mut self, i: usize) {
-        let pose = world::spawn_slot(self.players[i].slot);
+        let pose = self.spawn(i);
         self.teleport(i, pose);
         let p = &mut self.players[i];
         p.hp = MAX_HP;
@@ -325,6 +353,8 @@ impl Sim {
         p.lens = 0.0;
         p.hurt_t = 0.0;
         p.haunts = 0;
+        p.carried_by = 0;
+        p.carrying = 0;
         p.refill();
     }
 
@@ -340,6 +370,8 @@ impl Sim {
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }
+        carry::step(self);
+        interact::step(self);
         combat::step_life(self, dt);
         for p in &self.players {
             self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
@@ -368,9 +400,9 @@ impl Sim {
     /// Everyone keeps their identity and connection and stands at their campfire slot.
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.players);
-        let rng = self.rng.clone();
+        let (rng, next_drop) = (self.rng.clone(), self.next_drop);
         *self = Sim::new(self.data.clone());
-        self.rng = rng;
+        (self.rng, self.next_drop) = (rng, next_drop);
         for p in old {
             self.add_player(p.pid, p.auth_id, p.name, p.char_id, p.slot, world::lobby_slot(p.slot));
             let n = self.players.last_mut().unwrap();
@@ -418,13 +450,16 @@ impl Sim {
             return;
         }
         p.light = input.flashlight;
+        p.use_press |= input.revive && !prev.revive;
+        p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let loaded = p.carrying != 0;
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
         if m.pos.y < -20.0 {
-            m = Motion::at(world::spawn_slot(self.players[i].slot).0, m.yaw);
+            m = Motion::at(self.spawn(i).0, m.yaw);
         }
         let resized = m.height != self.players[i].m.height;
         let vel = m.vel;
@@ -483,8 +518,19 @@ impl Sim {
 pub struct MoveCtx {
     pub downed: bool,
     pub reviving: bool,
+    /// On a teammate's back: they do the moving.
+    pub held: bool,
+    /// Somebody on their own back: no roll, no jump.
+    pub loaded: bool,
+    pub speed_mult: f32,
     pub roll_distance: f32,
     pub roll_cooldown: f32,
+}
+
+impl Default for MoveCtx {
+    fn default() -> Self {
+        MoveCtx { downed: false, reviving: false, held: false, loaded: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0 }
+    }
 }
 
 pub fn controller() -> KinematicCharacterController {
@@ -525,9 +571,12 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
     m.pitch = input.pitch;
     m.roll_cd = (m.roll_cd - dt).max(0.0);
     m.stagger = (m.stagger - dt).max(0.0);
+    if ctx.held {
+        return;
+    }
     let (sin, cos) = m.yaw.sin_cos();
 
-    if input.roll_dir != 0 && m.roll_t <= 0.0 && m.roll_cd <= 0.0 && m.grounded && !ctx.downed && !ctx.reviving {
+    if input.roll_dir != 0 && m.roll_t <= 0.0 && m.roll_cd <= 0.0 && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded {
         let s = input.roll_dir as f32 * ROLL_SPEED * ctx.roll_distance;
         m.roll_dir = input.roll_dir;
         m.roll_t = ROLL_DURATION;
@@ -570,6 +619,7 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
         if input.ads && !ctx.downed {
             speed *= ADS_SPEED_MULT;
         }
+        speed *= ctx.speed_mult;
         if ctx.reviving {
             speed = 0.0;
         }
@@ -581,7 +631,7 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
         m.vel.z += dz * k;
     }
 
-    if input.jump && m.grounded && !ctx.downed && !ctx.reviving && !rolling && !m.crouched() {
+    if input.jump && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded && !rolling && !m.crouched() {
         m.vel.y = JUMP_SPEED;
     }
     m.vel.y -= GRAVITY * dt;

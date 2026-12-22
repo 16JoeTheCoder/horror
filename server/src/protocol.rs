@@ -103,7 +103,7 @@ wire_enum! {
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door }
     PickupKind { Ammo, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
 }
@@ -558,6 +558,12 @@ pub enum GameEvent {
         power: f32,
         #[serde(serialize_with = "r3")]
         delay: f32,
+    },
+    /// A strike is coming for this player's pipe. Putting it away in time cancels it.
+    RodHum {
+        target: u32,
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
     },
     Blackout { on: bool },
     BreakableHit {

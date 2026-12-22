@@ -1,0 +1,51 @@
+// A note held up to the camera. It takes no focus and no keys: you can keep walking, and what comes for you does not wait.
+import design from '../../../shared/game_design.json';
+import { h, show, text } from './dom';
+
+const NOTES = design.notes as Record<string, { title: string; text: string }>;
+/** Written by hand; everything else came out of a printer and a laminator. */
+const HAND = /^(ranger|shift)/;
+/** Metres you can step away before it goes back in the pocket, and how long an F that closed the note may echo back from the server. */
+const AWAY = 1.3, ECHO = 1000;
+
+/** Turns clean type into an unsteady pen: no handwriting font ships with the game. */
+function ink(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg', make = (tag: string, a: Record<string, string>, ...kids: Element[]) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids); return e; };
+  return make('svg', { 'aria-hidden': 'true' }, make('filter', { id: 'ink', x: '-2%', y: '-5%', width: '104%', height: '110%' }, make('feTurbulence', { baseFrequency: '0.025 0.04', numOctaves: '2', seed: '4', result: 'n' }), make('feDisplacementMap', { in: 'SourceGraphic', in2: 'n', scale: '3', xChannelSelector: 'R', yChannelSelector: 'G' }))) as SVGSVGElement;
+}
+/** Every word sits a little differently on its line, and always the same way. */
+function scrawl(p: HTMLElement, msg: string) {
+  p.replaceChildren(...msg.split(/(\s+)/).map((w, i) => { if (!w.trim()) return w; const e = h('span', {}, w), k = Math.sin(i * 12.9 + w.length * 4.1); e.style.transform = `translateY(${(k * 1.6).toFixed(1)}px) rotate(${(Math.cos(i * 7.3) * 1.3).toFixed(1)}deg) skewX(-7deg)`; return e; }));
+}
+
+export class Note {
+  private title = h('h2'); private body = h('p'); private sheet = h('div', { class: 'sheet' }, this.title, this.body);
+  readonly root = h('div', { class: 'note', role: 'status', hidden: true }, ink(), this.sheet, h('div', { class: 'away' }, h('kbd', {}, 'F'), ' puts it away'));
+  private key = ''; private from: { x: number; z: number } | null = null; private echo = ''; private echoTill = 0;
+  get shown() { return !this.root.hidden; }
+
+  constructor() {
+    addEventListener('keydown', e => {
+      if (!this.shown || e.repeat) return;
+      if (e.code === 'Escape') this.close();
+      // The same press also reaches the server, which will say "read" once more. That one answer is not a wish to read again.
+      if (e.code === 'KeyF') { this.echo = this.key; this.echoTill = performance.now() + ECHO; this.close(); }
+    });
+    // Escape frees the mouse first, and most browsers keep that key press to themselves.
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) this.close(); });
+  }
+
+  /** On the player's own `interact` event for a note. An unknown key opens nothing. */
+  open(key: string): void {
+    if (key === this.echo && performance.now() < this.echoTill) { this.echo = ''; return; }
+    const n = Object.hasOwn(NOTES, key) ? NOTES[key] : null; if (!n) return;
+    this.key = key; this.from = null; this.echo = ''; const hand = HAND.test(key); text(this.title, n.title);
+    this.sheet.className = `sheet ${hand ? 'hand' : 'plastic'}`; if (hand) scrawl(this.body, n.text); else this.body.textContent = n.text; show(this.root, true);
+  }
+  /** Every frame while playing. Walking away puts the note back. */
+  near(feet: { x: number; z: number }): void {
+    if (!this.shown) return; this.from ??= { x: feet.x, z: feet.z };
+    if (Math.hypot(feet.x - this.from.x, feet.z - this.from.z) > AWAY) this.close();
+  }
+  close(): void { show(this.root, false); }
+}

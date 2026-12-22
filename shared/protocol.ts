@@ -19,7 +19,9 @@ export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 
 export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
-export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire';
+export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
+  /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
+  | 'door';
 export type PickupKind = 'ammo' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
@@ -48,7 +50,7 @@ export interface InputFrame {
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
-  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}`;
+  | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'legless' | 'map_camp' | 'map_pinefall';
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -74,12 +76,13 @@ export type ClipReason = 'fear' | 'limb' | 'crash' | 'death';
 export interface TreeInit { p: Vec3; r: number; h: number }
 export interface RockInit { /** tent: solid prism, p = ground centre, half = [half width, full height, half length]. */ kind: 'ball' | 'box' | 'log' | 'tent'; p: Vec3; half: Vec3; yaw: number }
 /** Authoritative solid with no look of its own; landmarks and terrain dress it. p = centre. */
+/** Every box is drawn as a timber wall or roof; cylinders are never drawn. */
 export interface SolidInit { shape: 'box' | 'cylinder'; p: Vec3; half: Vec3; q: Quat }
-/** Visual only: /assets/world/{key}.glb with its origin at p. */
+/** Visual only: /assets/world/{key}.glb with its origin at p, except `campfire`, which the forest builds. */
 export interface LandmarkInit { key: string; p: Vec3; yaw: number }
 /** p = bottom centre of the closed leaf or post. */
 export interface BreakableInit { id: number; kind: BreakableKind; p: Vec3; half: Vec3; yaw: number }
-export interface InteractInit { id: number; kind: InteractKind; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
+export interface InteractInit { id: number; kind: Exclude<InteractKind, 'door'>; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
 /** Walled volume that uses indoor reverb and no rain. */
 export interface IndoorInit { p: Vec3; half: Vec3; yaw: number }
 export interface WeaponInit {
@@ -159,6 +162,7 @@ export interface EnemySnap {
 /** p = bottom centre. hp 0..1. */
 export interface StructureSnap { id: number; kind: BuildKind; owner: number; p: Vec3; yaw: number; hp: number; tier: number }
 /** hp 0..1; 0 = broken and no longer solid. on = lit or powered. */
+/** hp = share of full health, 0 = broken. `on` = powered: floodlights and fuse boxes. For a door: open, and nothing is in the way. */
 export interface BreakableSnap { id: number; hp: number; on: boolean }
 export interface PickupSnap { id: number; kind: PickupKind; p: Vec3 }
 /** p = chassis centre. seats[i] = player id or 0. */
@@ -229,6 +233,8 @@ export type GameEvent =
   | { kind: 'mimic_broadcast'; monster_id: number; victim_id: number; clip_seed: number }
   | { kind: 'boss_phase'; id: number; phase: number }
   | { kind: 'lightning'; p: Vec3; power: number; delay: number }
+  /** A strike is coming for this player's pipe. Putting it away in time cancels it. */
+  | { kind: 'rod_hum'; target: number; seconds: number }
   | { kind: 'blackout'; on: boolean }
   | { kind: 'breakable_hit'; id: number; p: Vec3; impulse: Vec3; broken: boolean }
   | { kind: 'structure_built'; id: number; by: number; p: Vec3 }

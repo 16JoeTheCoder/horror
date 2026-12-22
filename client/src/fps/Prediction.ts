@@ -10,11 +10,21 @@ import {
 import { G_MOVE, RAPIER, type Physics } from '../physics/World';
 
 export const DT = 1 / TICK_HZ;
+/** Metres. A correction up to GLIDE is smoothed, so a door giving way under a sprint is a lunge and not a cut. The checks
+ *  still count everything beyond SNAP as a failure of prediction. */
+const GLIDE = 1.4, SNAP = 0.8;
 export interface Motion {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; height: number; grounded: boolean;
   rollDir: number; rollT: number; rollCd: number; rvx: number; rvz: number; stagger: number;
 }
-export interface MoveCtx { downed: boolean; dead: boolean; reviving: boolean; rollDistance: number; rollCooldown: number }
+export interface MoveCtx {
+  downed: boolean; dead: boolean; reviving: boolean;
+  /** On a teammate's back: they do the moving. */
+  held: boolean;
+  /** Somebody on their own back: no roll, no jump. */
+  loaded: boolean; speedMult: number;
+  rollDistance: number; rollCooldown: number;
+}
 
 const fromSnap = (s: PlayerSnap): Motion => ({
   x: s.p[0], y: s.p[1], z: s.p[2], vx: s.v[0], vy: s.v[1], vz: s.v[2], height: s.height, grounded: s.grounded,
@@ -26,6 +36,7 @@ export class Predictor {
   /** Visual error left to blend out after a correction. */
   readonly offset = new THREE.Vector3();
   readonly stats = { corrections: 0, snaps: 0, worst: 0, snapshots: 0 };
+  private wasHeld = false;
   private pending: { f: InputFrame; after: Motion }[] = [];
   private col: RAPIER.Collider;
   private kcc: RAPIER.KinematicCharacterController;
@@ -50,6 +61,13 @@ export class Predictor {
     this.stats.snapshots++;
     let acked: Motion | null = null;
     while (this.pending.length && this.pending[0].f.seq <= s.ack) acked = this.pending.shift()!.after;
+    // The carrier moves this body. There is nothing to predict, so nothing can be wrong. Inputs still on their way stay
+    // queued: the server walks with them as soon as the feet are back on the ground.
+    if (ctx.held) { this.cur = this.prev = fromSnap(s); this.offset.set(0, 0, 0); this.wasHeld = true; return; }
+    if (this.wasHeld) { // set down: a new place by order of the server, not a mistake. FpsController carries the eye over.
+      this.wasHeld = false; let m = fromSnap(s), p = m; for (const e of this.pending) { p = m; m = e.after = this.step(m, e.f, ctx); }
+      this.cur = m; this.prev = p; return;
+    }
     const srv = fromSnap(s), a = acked ?? (this.pending.length ? null : this.cur);
     if (a && Math.hypot(a.x - srv.x, a.y - srv.y, a.z - srv.z) < 0.006 && Math.hypot(a.vx - srv.vx, a.vy - srv.vy, a.vz - srv.vz) < 0.05
       && a.height === srv.height && Math.abs(a.rollT - srv.rollT) < 0.005) return;
@@ -60,8 +78,9 @@ export class Predictor {
     const ex = old.x - m.x, ey = old.y - m.y, ez = old.z - m.z, err = Math.hypot(ex, ey, ez);
     if (err < 1e-4) return;
     this.stats.corrections++; this.stats.worst = Math.max(this.stats.worst, err);
-    if (err > 0.8) { this.stats.snaps++; this.offset.set(0, 0, 0); this.prev = this.cur; }
-    else this.offset.add(new THREE.Vector3(ex, ey, ez)).clampLength(0, 0.8);
+    if (err > SNAP) this.stats.snaps++;
+    if (err > GLIDE) { this.offset.set(0, 0, 0); this.prev = this.cur; }
+    else this.offset.add(new THREE.Vector3(ex, ey, ez)).clampLength(0, GLIDE);
   }
 
   /** Feet position between the last two ticks, plus the decaying correction. */
@@ -88,8 +107,9 @@ export class Predictor {
     const m = { ...from }, dt = DT;
     if (ctx.dead) return m;
     m.rollCd = Math.max(0, m.rollCd - dt); m.stagger = Math.max(0, m.stagger - dt);
+    if (ctx.held) return m;
     const sin = Math.sin(i.yaw), cos = Math.cos(i.yaw);
-    if (i.roll_dir !== 0 && m.rollT <= 0 && m.rollCd <= 0 && m.grounded && !ctx.downed && !ctx.reviving) {
+    if (i.roll_dir !== 0 && m.rollT <= 0 && m.rollCd <= 0 && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded) {
       const s = i.roll_dir * ROLL_SPEED * ctx.rollDistance;
       m.rollDir = i.roll_dir; m.rollT = ROLL_DURATION; m.rollCd = ROLL_COOLDOWN * ctx.rollCooldown; m.rvx = -cos * s; m.rvz = sin * s;
     }
@@ -106,12 +126,13 @@ export class Predictor {
       const len = Math.hypot(wx, wz); if (len > 1) { wx /= len; wz /= len; }
       let speed = ctx.downed ? DOWNED_SPEED : low() ? CROUCH_SPEED : i.sprint && i.move_z > 0 && !i.ads ? SPRINT_SPEED : WALK_SPEED;
       if (i.ads && !ctx.downed) speed *= ADS_SPEED_MULT;
+      speed *= ctx.speedMult;
       if (ctx.reviving) speed = 0;
       const accel = m.grounded && m.stagger <= 0 ? GROUND_ACCEL : AIR_ACCEL;
       const dx = wx * speed - m.vx, dz = wz * speed - m.vz, dl = Math.hypot(dx, dz), k = dl > accel * dt ? accel * dt / dl : 1;
       m.vx += dx * k; m.vz += dz * k;
     }
-    if (i.jump && m.grounded && !ctx.downed && !ctx.reviving && !rolling && !low()) m.vy = JUMP_SPEED;
+    if (i.jump && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded && !rolling && !low()) m.vy = JUMP_SPEED;
     m.vy -= GRAVITY * dt;
 
     this.col.setHalfHeight(m.height / 2 - CAPSULE_RADIUS);

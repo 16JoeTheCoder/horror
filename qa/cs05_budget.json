@@ -1,0 +1,15 @@
+{
+  "tag": "cs05",
+  "rooms": 4,
+  "players": 20,
+  "monsters_per_room": 34.8,
+  "seconds": 20.1,
+  "rss_mb": 16.3,
+  "tick_p50_ms": 2.75,
+  "tick_p99_ms": 5.375,
+  "tick_max_ms": 7.281,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 202,
+  "max_snapshot_kb": 10.7,
+  "bad_frames": 0
+}

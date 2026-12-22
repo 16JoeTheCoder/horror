@@ -1,0 +1,104 @@
+//! F: one press uses the nearest thing in front of you, unless somebody needs reviving first. What a use
+//! means for the story is the stage machine's business (CS08); this file decides who used what, once.
+use std::collections::BTreeSet;
+
+use rapier3d::prelude::*;
+
+use crate::breakables;
+use crate::combat;
+use crate::constants::*;
+use crate::noise::NoiseKind;
+use crate::protocol::{BreakableKind, GameEvent, InteractKind};
+use crate::sim::Sim;
+use crate::world::{G_PLAYER, G_STATIC, groups};
+
+/// A hinge carries this far.
+const DOOR_NOISE: f32 = 7.0;
+
+/// Gone or fixed after the first use; everything else can be used again.
+fn single(kind: InteractKind) -> bool {
+    use InteractKind::*;
+    matches!(kind, Fuse | FuseSlot | Keycard | FlareBox)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    Thing(usize),
+    Door(usize),
+}
+
+/// The one a player would use right now. The client runs the same rule for its prompt.
+pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
+    let p = &sim.players[i];
+    if !p.alive() || !p.connected || p.carried_by != 0 || p.m.roll_t > 0.0 {
+        return None;
+    }
+    if sim.players.iter().any(|q| q.downed && q.carried_by == 0 && (q.m.pos - p.m.pos).length() <= REVIVE_RANGE) {
+        return None;
+    }
+    let (eye, look) = (p.eye(), combat::aim_dir(p.m.yaw, p.m.pitch));
+    let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC));
+    let world = sim.phys.query_pipeline_with_filter(f);
+    let reach = |at: Vector| {
+        let to = at - eye;
+        let d = to.length();
+        // In front, and not through a wall. Things hang on walls, so the ray stops a little short.
+        let open = || world.cast_ray(&Ray::new(eye, to * (1.0 - (0.25 / d.max(0.3)).min(0.8))), 1.0, true).is_none();
+        (d <= INTERACT_RANGE && (d < 0.8 || look.dot(to) / d > 0.5) && open()).then_some(d)
+    };
+    let things = sim.data.interacts.iter().enumerate().filter(|(_, t)| !sim.used.contains(&t.id)).filter_map(|(k, t)| reach(t.p.into()).map(|d| (Use::Thing(k), d)));
+    // A door is used at eye height in the middle of its frame, whichever way the leaf hangs.
+    let doors = sim.breakables.iter().enumerate().filter(|(_, b)| b.kind == BreakableKind::Door && b.hp > 0.0).filter_map(|(k, _)| {
+        let d = &sim.data.breakables[k];
+        reach(Vector::new(d.p[0], eye.y.clamp(d.p[1], d.p[1] + 2.0 * d.half[1]), d.p[2])).map(|r| (Use::Door(k), r))
+    });
+    things.chain(doors).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+}
+
+/// Called after every input was applied, in player order, so of two who press together the first gets it.
+pub fn step(sim: &mut Sim) {
+    for i in 0..sim.players.len() {
+        let p = &mut sim.players[i];
+        let pressed = std::mem::take(&mut p.use_press);
+        if !pressed {
+            continue;
+        }
+        let (by, at) = (p.pid, p.m.pos);
+        let k = match nearest(sim, i) {
+            None => continue,
+            Some(Use::Thing(k)) => k,
+            Some(Use::Door(k)) => {
+                if let Some(open) = breakables::swing(sim, k) {
+                    let id = sim.breakables[k].id;
+                    combat::make_noise(sim, NoiseKind::Door, by, at, DOOR_NOISE);
+                    sim.events.push(GameEvent::Interact { id, by, what: InteractKind::Door, key: if open { "open" } else { "shut" }.into() });
+                }
+                continue;
+            }
+        };
+        let t = &sim.data.interacts[k];
+        let (id, what, key) = (t.id, t.kind, t.key.clone());
+        match what {
+            InteractKind::Fuse | InteractKind::Keycard => {
+                sim.bag.insert(key.clone());
+            }
+            // Needs the fuse somebody brought.
+            InteractKind::FuseSlot if !sim.bag.remove(&key) => continue,
+            InteractKind::Switch => {
+                for b in sim.breakables.iter_mut().filter(|b| b.kind == BreakableKind::Floodlight) {
+                    b.on = !b.on;
+                }
+                sim.breakables_changed = true;
+            }
+            _ => {}
+        }
+        if single(what) {
+            sim.used.insert(id);
+            sim.used_changed = true;
+        }
+        sim.events.push(GameEvent::Interact { id, by, what, key });
+    }
+}
+
+/// Things the squad carries between them: keys of fuses and keycards.
+pub type Bag = BTreeSet<String>;

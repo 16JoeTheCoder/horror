@@ -1,0 +1,228 @@
+//! The Horror Director: calm, build, peak, relax. The only thing that spawns monsters outside survival
+//! waves. It buys them with a budget, sends them after whoever strayed, and eases off a beaten squad.
+use rapier3d::prelude::Vector;
+
+use crate::combat::WEAPONS;
+use crate::design::DESIGN;
+use crate::enemies::{EnemySystem, dist2, huntable};
+use crate::protocol::{EnemyKind, GameEvent};
+use crate::sim::Sim;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Beat {
+    Calm,
+    Build,
+    Peak,
+    Relax,
+}
+
+/// Nobody meets a monster in the first seconds of a stage.
+const GRACE: f32 = 40.0;
+/// How much likelier a player beyond `isolation_dist` from every friend is to be picked.
+const STRAY: f32 = 4.0;
+/// Seconds between purchases, per beat.
+const PACE: [[f32; 2]; 4] = [[10.0, 20.0], [5.0, 10.0], [1.2, 3.0], [99.0, 99.0]];
+
+pub struct Director {
+    /// Off for tests and the dev action `calm`: no spawns, no blackouts.
+    pub on: bool,
+    pub beat: Beat,
+    /// 0..1, what the clients score music and shake with.
+    pub tension: f32,
+    left: f32,
+    age: f32,
+    buy_t: f32,
+    pub blackout_t: f32,
+    blackout_cd: f32,
+    jammed: Vec<u32>,
+}
+
+impl Default for Director {
+    fn default() -> Self {
+        Director { on: true, beat: Beat::Calm, tension: 0.0, left: GRACE + DESIGN.director.calm_sec[0], age: 0.0, buy_t: GRACE, blackout_t: 0.0, blackout_cd: 0.0, jammed: vec![] }
+    }
+}
+
+/// Share of a full starter load the living squad still has, rifle and pistol together.
+pub fn ammo_share(sim: &Sim) -> f32 {
+    let full: f32 = WEAPONS[..2].iter().map(|w| (w.mag + w.reserve) as f32).sum();
+    let (mut have, mut n) = (0.0, 0.0);
+    for p in sim.players.iter().filter(|p| huntable(p)) {
+        have += (0..2).map(|i| (p.mag[i] + p.reserve[i]) as f32).sum::<f32>();
+        n += full;
+    }
+    if n > 0.0 { have / n } else { 1.0 }
+}
+
+impl Director {
+    /// A new stage: everything from the start, except the switch.
+    pub fn reset(&mut self) {
+        *self = Director { on: self.on, ..Default::default() };
+    }
+
+    /// `intensity` scales the budget: 1 = normal, set by stage, wave and modifiers.
+    pub fn tick(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, intensity: f32, dt: f32) {
+        if !self.on {
+            self.tension = (self.tension - dt * 0.2).max(0.0);
+            self.light(sim, dt);
+            return;
+        }
+        self.age += dt;
+        self.left -= dt;
+        let hurt = sim.players.iter().any(|p| p.connected && !p.alive());
+        let poor = ammo_share(sim) < DESIGN.director.ammo_mercy;
+        // A squad on its last rounds or with someone on the floor gets its breather early.
+        if self.left <= 0.0 || self.beat == Beat::Peak && (hurt || poor) && self.left < 12.0 {
+            self.advance(sim);
+        }
+        let worst = sim.players.iter().filter(|p| huntable(p)).map(|p| p.fear).fold(0.0, f32::max);
+        let base = [0.1, 0.45, 0.9, 0.25][self.beat as usize];
+        let want = base * 0.7 + worst * 0.3;
+        self.tension += (want - self.tension).clamp(-0.08 * dt, 0.15 * dt);
+        self.buy(sim, enemies, intensity * if poor { 0.5 } else { 1.0 }, dt);
+        self.jams(sim);
+        self.light(sim, dt);
+    }
+
+    fn advance(&mut self, sim: &mut Sim) {
+        let d = &DESIGN.director;
+        let (next, span) = match self.beat {
+            Beat::Calm => (Beat::Build, d.build_sec),
+            Beat::Build => (Beat::Peak, d.peak_sec),
+            Beat::Peak => (Beat::Relax, d.relax_sec),
+            Beat::Relax => (Beat::Calm, d.calm_sec),
+        };
+        self.beat = next;
+        self.left = sim.rng.range(span[0], span[1]);
+        self.buy_t = self.buy_t.min(PACE[next as usize][1]);
+    }
+
+    fn buy(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, intensity: f32, dt: f32) {
+        self.buy_t -= dt;
+        if self.buy_t > 0.0 || self.beat == Beat::Relax {
+            return;
+        }
+        let pace = PACE[self.beat as usize];
+        self.buy_t = sim.rng.range(pace[0], pace[1]);
+        let Some(prey) = self.pick(sim) else { return };
+        let squad = sim.players.iter().filter(|p| huntable(p)).count();
+        let d = &DESIGN.director;
+        if self.beat != Beat::Peak && self.age > 90.0 && sim.rng.f() < 0.12 && enemies.sneak_extra(sim) {
+            return;
+        }
+        let budget = [d.budget_calm, d.budget_build, d.budget_peak, 0.0][self.beat as usize] * DESIGN.scaling.count[squad.clamp(1, 5) - 1] * intensity;
+        use EnemyKind::*;
+        // Each beat has its own cast: scouts first, stalkers while it builds, everything at the peak.
+        let cast: &[EnemyKind] = match self.beat {
+            Beat::Calm => &[Crawler, Crawler, Lurker],
+            Beat::Build => &[Lurker, Lurker, Mimic, Shrieker, Crawler],
+            _ => &[Crawler, Crawler, Crawler, Shrieker, Shrieker, Lurker, Mimic, Brute],
+        };
+        let kind = cast[(sim.rng.next_u64() % cast.len() as u64) as usize];
+        let spent = enemies.spent();
+        // One is always allowed, so a small squad's budget still buys the expensive ones. Never a Brute.
+        if spent + DESIGN.enemies[&kind].cost > budget && (spent > 0.0 || kind == Brute) {
+            return;
+        }
+        let (at, pid) = (sim.players[prey].m.pos, sim.players[prey].pid);
+        let Some(spot) = enemies.hidden_spot(sim, at) else { return };
+        if let Some(id) = enemies.spawn(sim, kind, spot) {
+            match self.beat {
+                Beat::Peak => enemies.hunt(sim, id, pid, 12.0),
+                Beat::Build => enemies.scent(sim, id, pid),
+                _ => {}
+            }
+        }
+    }
+
+    /// Whose turn it is. Straying from the squad makes it far more likely to be yours.
+    pub fn pick(&self, sim: &mut Sim) -> Option<usize> {
+        let near = |i: usize| sim.players.iter().enumerate().any(|(j, q)| j != i && huntable(q) && dist2(q.m.pos, sim.players[i].m.pos) < DESIGN.director.isolation_dist);
+        let w: Vec<f32> = (0..sim.players.len()).map(|i| if !huntable(&sim.players[i]) { 0.0 } else if near(i) { 1.0 } else { STRAY }).collect();
+        let mut at = sim.rng.f() * w.iter().sum::<f32>();
+        w.iter().position(|w| {
+            at -= w;
+            *w > 0.0 && at <= 0.0
+        })
+    }
+
+    /// A jam at the wrong moment sometimes takes the lights with it.
+    fn jams(&mut self, sim: &mut Sim) {
+        let d = &DESIGN.director;
+        let now: Vec<u32> = sim.players.iter().filter(|p| p.jammed).map(|p| p.pid).collect();
+        if now.iter().any(|p| !self.jammed.contains(p)) && self.blackout_cd <= 0.0 && sim.rng.f() < d.blackout_on_jam_chance {
+            self.blackout(sim);
+        }
+        self.jammed = now;
+    }
+
+    pub fn blackout(&mut self, sim: &mut Sim) {
+        if self.blackout_t > 0.0 {
+            return;
+        }
+        let d = &DESIGN.director;
+        self.blackout_t = sim.rng.range(d.blackout_sec[0], d.blackout_sec[1]);
+        self.blackout_cd = d.blackout_cooldown;
+        sim.events.push(GameEvent::Blackout { on: true });
+    }
+
+    fn light(&mut self, sim: &mut Sim, dt: f32) {
+        self.blackout_cd -= dt;
+        if self.blackout_t > 0.0 {
+            self.blackout_t -= dt;
+            if self.blackout_t <= 0.0 {
+                sim.events.push(GameEvent::Blackout { on: false });
+            }
+        }
+    }
+}
+
+/// Rounds left behind by a dead host while the squad is nearly dry.
+#[derive(Debug, Clone, Copy)]
+pub struct AmmoDrop {
+    pub id: u32,
+    pub pos: Vector,
+    pub age: f32,
+}
+
+const DROP_LIFE: f32 = 60.0;
+const DROP_MAX: usize = 4;
+const DROP_REACH: f32 = 1.3;
+
+/// Leaves a drop on the ground.
+pub fn leave(sim: &mut Sim, pos: Vector) {
+    sim.next_drop += 1;
+    sim.drops.push(AmmoDrop { id: sim.next_drop, pos, age: 0.0 });
+    sim.drops_changed = true;
+}
+
+/// Mercy ammo: walk over it for one magazine per gun.
+pub fn drops(sim: &mut Sim, dt: f32) {
+    let mercy = ammo_share(sim) < DESIGN.director.ammo_mercy;
+    for i in 0..sim.events.len() {
+        if let GameEvent::EnemyDied { p, .. } = sim.events[i]
+            && mercy
+            && sim.drops.len() < DROP_MAX
+        {
+            leave(sim, p.into());
+        }
+    }
+    for k in (0..sim.drops.len()).rev() {
+        sim.drops[k].age += dt;
+        let d = sim.drops[k];
+        let by = sim.players.iter_mut().find(|p| huntable(p) && (p.m.pos - d.pos).length() < DROP_REACH);
+        let taken = by.map(|p| {
+            for (i, w) in WEAPONS[..2].iter().enumerate() {
+                p.reserve[i] = (p.reserve[i] + w.mag).min(w.reserve);
+            }
+            p.pid
+        });
+        if let Some(by) = taken {
+            sim.events.push(GameEvent::Pickup { id: d.id, by, item: crate::protocol::PickupKind::Ammo });
+        }
+        if taken.is_some() || d.age > DROP_LIFE {
+            sim.drops.remove(k);
+            sim.drops_changed = true;
+        }
+    }
+}

@@ -3,13 +3,14 @@
 // Do not clone() these materials: three.js drops onBeforeCompile on copy. Ask for another variant instead.
 import * as THREE from 'three';
 import { generate, type PbrKind, type TextureSet } from './generate';
+import { addSway, weather, type SwayShape } from './weather';
 
 /** Metres covered by one tile, and metalness (kept low: there is no environment map to reflect). */
 const KIND: Record<PbrKind, { tile: number; metal: number }> = {
   timber: { tile: 0.9, metal: 0 }, corrugate: { tile: 0.8, metal: 0.25 }, rock: { tile: 1.7, metal: 0 }, concrete: { tile: 1.6, metal: 0 }, caution: { tile: 0.7, metal: 0.1 },
   blood: { tile: 0.8, metal: 0 }, metal: { tile: 0.8, metal: 0.3 }, bark: { tile: 0.7, metal: 0 }, ground: { tile: 1.5, metal: 0 }, canvas: { tile: 0.7, metal: 0 },
 };
-export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean }
+export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean; /** Bends with the wind. Instanced meshes only. */ sway?: SwayShape; /** Carpentry. The colour attribute has a fourth channel: 1 = open sky, 0 = under a roof, out of the moon and the rain. `aGrain` says along which axis a board runs (0 = y, 1 = x, 2 = z); its fraction picks another piece of the texture. */ cover?: boolean }
 
 const sets = new Map<PbrKind, TextureSet>(), materials = new Map<string, THREE.MeshStandardMaterial>();
 
@@ -23,6 +24,9 @@ const VERT_PARS = /* glsl */`
 varying vec3 vTriP; varying vec3 vTriN; flat varying mat3 vTriR;
 #ifdef TRI_TERRAIN
 attribute vec2 aMix; varying vec2 vMix;
+#endif
+#ifdef TRI_HOUSE
+attribute float aGrain;
 #endif
 `;
 const VERT = /* glsl */`
@@ -40,11 +44,27 @@ const VERT = /* glsl */`
   #ifdef TRI_TERRAIN
     vMix = aMix;
   #endif
+  #ifdef TRI_HOUSE
+    // The grain of the texture runs along y: swap that axis with the one the board runs along.
+    mat3 triG = aGrain < 1.0 ? mat3( 1.0 ) : aGrain < 2.0 ? mat3( 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ) : mat3( 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0 );
+    vTriP = triG * vTriP + fract( aGrain ) * vec3( 7.3, 3.1, 5.7 ); vTriN = triG * vTriN; vTriR = vTriR * triG;
+  #endif
 }
 `;
 const FRAG_PARS = /* glsl */`
 varying vec3 vTriP; varying vec3 vTriN; flat varying mat3 vTriR;
-uniform sampler2D triAlbedo, triNormal, triRough; uniform vec2 triRepeat;
+uniform sampler2D triAlbedo, triNormal, triRough; uniform vec2 triRepeat; uniform float triWet, triFlash;
+#ifdef USE_COLOR_ALPHA
+  #define TRI_OPEN vColor.a
+#else
+  #define TRI_OPEN 1.0
+#endif
+// The far side of a wall lies exactly on what the shadow map stored. The true normal keeps light out of its bumps.
+#ifdef TRI_HOUSE
+  #define TRI_FACE( d ) smoothstep( 0.0, 0.12, dot( normalize( vNormal ), d ) )
+#else
+  #define TRI_FACE( d ) 1.0
+#endif
 struct Tri { vec3 albedo; vec3 bump; vec2 hr; };
 vec3 triWeights( vec3 n ) { vec3 w = n * n; w *= w; return w / ( w.x + w.y + w.z ); }
 Tri triSample( sampler2D a, sampler2D n, sampler2D r, vec2 rep, vec3 w ) {
@@ -69,6 +89,9 @@ Tri triTerrain( vec3 w ) {
   Tri t; t.albedo = mix( dirt, mossColor * ( 0.35 + 1.6 * tuft ), moss ) * ( 0.7 + 0.65 * wide.r );
   b = mix( b, mb * 0.65, moss ); t.bump = vec3( b.x, 0.0, b.y ); t.hr = vec2( hr.r, mix( hr.g, 1.0, moss ) );
   Tri s = triSample( rockAlbedo, rockNormal, rockRough, rockRepeat, w );
+  // Rain fills the hollows: dark, flat and glossy. Ground between them only darkens.
+  float pool = triWet * TRI_OPEN * smoothstep( 0.40, 0.27, wide.r * 0.75 + hr.r * 0.25 );
+  t.albedo *= 1.0 - 0.5 * pool; t.bump *= 1.0 - 0.9 * pool; t.hr.g = mix( t.hr.g, 0.22, pool );
   float k = smoothstep( 0.4, 0.6, vMix.y + ( s.hr.r - 0.5 ) * 0.5 );
   t.albedo = mix( t.albedo, s.albedo, k ); t.bump = mix( t.bump, s.bump, k ); t.hr = mix( t.hr, s.hr, k );
   return t;
@@ -82,38 +105,46 @@ vec3 triN = normalize( vTriN );
 #else
   Tri tri = triSample( triAlbedo, triNormal, triRough, triRepeat, triWeights( triN ) );
 #endif
-diffuseColor.rgb *= tri.albedo;
+// A flash on wet ground would burn out into snow, so it loses its gloss for that instant.
+tri.hr.g = mix( tri.hr.g * ( 1.0 - 0.18 * triWet * TRI_OPEN ), 1.0, 0.7 * triFlash * TRI_OPEN );
+diffuseColor.rgb *= tri.albedo * ( 1.0 - 0.34 * triWet * TRI_OPEN );
 `;
+
+/** three's light loop with a roof: the moon and the lightning have no shadow map, so a roof takes them away here, and most of the skylight too. */
+export const roofedLights = (open: string) => THREE.ShaderChunk.lights_fragment_begin
+  .replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= ${open};`)
+  .replace('irradiance += getHemisphereLightIrradiance(', `irradiance += ( 0.42 + 0.58 * ${open} ) * getHemisphereLightIrradiance(`);
+const LIGHTS = roofedLights('TRI_OPEN').replace(/get(Point|Spot)LightInfo\( .*?\);/g, s => `${s} directLight.color *= TRI_FACE( directLight.direction );`);
 
 function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandardMaterial {
   const t = textures(kind), k = KIND[kind], [ru, rv] = o.repeat ?? [1, 1];
   const uniforms: Record<string, THREE.IUniform> = {
-    triAlbedo: { value: t.albedo }, triNormal: { value: t.normal }, triRough: { value: t.rough }, triRepeat: { value: new THREE.Vector2(ru / k.tile, rv / k.tile) },
+    triAlbedo: { value: t.albedo }, triNormal: { value: t.normal }, triRough: { value: t.rough }, triRepeat: { value: new THREE.Vector2(ru / k.tile, rv / k.tile) }, triWet: weather.wet, triFlash: weather.flash,
   };
   if (terrain) {
     const r = textures('rock'), s = 0.55 / KIND.rock.tile;
     Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x4d5f3a) } });
   }
   const m = new THREE.MeshStandardMaterial({ color: o.tint ?? 0xffffff, roughness: 1, metalness: k.metal, vertexColors: !!o.vertexColors, side: o.doubleSided ? THREE.DoubleSide : THREE.FrontSide });
-  m.name = kind; if (terrain) m.defines = { ...m.defines, TRI_TERRAIN: '' };
+  m.name = kind; if (terrain) m.defines = { ...m.defines, TRI_TERRAIN: '' }; if (o.cover) m.defines = { ...m.defines, TRI_HOUSE: '' };
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_pars_fragment>', `#include <color_pars_fragment>\n${FRAG_PARS}`).replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <map_fragment>', FRAG_SAMPLE)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * tri.hr.g;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize( normal + vTriR * ( normalize( triN + tri.bump ) - triN ) * faceDirection );');
   };
   // Every kind runs the same GLSL; three.js adds its own defines (instancing, vertex colours, sides) to this key.
   m.customProgramCacheKey = () => 'triplanar';
-  return m;
+  return o.sway ? addSway(m, o.sway) : m;
 }
 
 export function triMaterial(kind: PbrKind, o: TriOptions = {}): THREE.MeshStandardMaterial {
-  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}`;
+  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}${o.cover ? 1 : 0}|${o.sway ? Object.values(o.sway).join() : ''}`;
   let m = materials.get(key); if (!m) materials.set(key, m = make(kind, o, false)); return m;
 }
-/** Terrain needs a colour attribute (large-scale tint) and aMix = (moss, rock), both 0..1. */
+/** Terrain needs a colour attribute (large-scale tint, cover in alpha) and aMix = (moss, rock), both 0..1. */
 export function terrainMaterial(): THREE.MeshStandardMaterial {
   let m = materials.get('terrain'); if (!m) materials.set('terrain', m = make('ground', { vertexColors: true }, true)); return m;
 }

@@ -64,6 +64,8 @@ export const THUNDER_SPEED = 120.0;
 // ---------- carry (CS05) ----------
 export const CARRY_RANGE = 2.2;
 export const CARRY_SPEED_MULT = 0.75;
+/** The passenger's feet hang this high above the carrier's. */
+export const CARRY_LIFT = 0.8;
 export const INTERACT_RANGE = 2.6;
 // ---------- building (CS06) ----------
 export const BUILD_RANGE = 5.0;

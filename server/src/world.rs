@@ -3,8 +3,10 @@
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
 
+use crate::breakables::{self, Breakable};
 use crate::constants::*;
-use crate::protocol::{RockInit, TreeInit};
+use crate::design::MapDef;
+use crate::protocol::*;
 
 pub const G_STATIC: Group = Group::GROUP_1;
 pub const G_PROP: Group = Group::GROUP_2;
@@ -52,24 +54,100 @@ pub struct PropInit {
 
 #[derive(Debug, Clone)]
 pub struct WorldData {
+    pub map: MapId,
     pub seed: u32,
+    /// Side length in metres, grid points per side, and the `edge` distance where the cliff begins.
+    pub size: f32,
+    pub grid: usize,
+    pub limit: f32,
     pub heights: Vec<f32>,
     pub trees: Vec<TreeInit>,
     pub rocks: Vec<RockInit>,
     pub props: Vec<PropInit>,
+    pub solids: Vec<SolidInit>,
+    pub landmarks: Vec<LandmarkInit>,
+    pub breakables: Vec<BreakableInit>,
+    pub interacts: Vec<InteractInit>,
+    pub indoors: Vec<IndoorInit>,
+    /// One pose per player slot.
+    pub spawns: Vec<([f32; 3], f32)>,
 }
 
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Distance from the middle as the cliff sees it: a circle round the small camp, a rounded square on the big maps,
+/// whose zones reach into the corners.
+pub fn edge(map: MapId, x: f32, z: f32) -> f32 {
+    if map == MapId::Camp { x.hypot(z) } else { (x.powi(4) + z.powi(4)).sqrt().sqrt() }
+}
+
 /// Rounded to the wire's 3 decimals, so clients rebuild exactly these shapes.
-fn q(v: f32) -> f32 {
+pub fn q(v: f32) -> f32 {
     (v * 1000.0).round() / 1000.0
 }
 
 impl WorldData {
+    pub fn empty() -> Self {
+        WorldData {
+            map: MapId::Camp,
+            seed: 0,
+            size: MAP_SIZE,
+            grid: GRID_RES,
+            limit: CLIFF_RADIUS,
+            heights: vec![],
+            trees: vec![],
+            rocks: vec![],
+            props: vec![],
+            solids: vec![],
+            landmarks: vec![],
+            breakables: vec![],
+            interacts: vec![],
+            indoors: vec![],
+            spawns: vec![],
+        }
+    }
+
+    pub fn edge(&self, x: f32, z: f32) -> f32 {
+        edge(self.map, x, z)
+    }
+
+    pub fn def(&self) -> &'static MapDef {
+        crate::maps::def(self.map)
+    }
+
+    pub fn solid_box(&mut self, p: [f32; 3], half: [f32; 3], yaw: f32) {
+        let (s, c) = (yaw * 0.5).sin_cos();
+        self.solids.push(SolidInit { shape: "box", p: p.map(q), half: half.map(q), q: [0.0, q(s), 0.0, q(c)] });
+    }
+
+    /// The campfire: a thing to look at and a low round solid.
+    pub fn fire(&mut self, p: [f32; 3]) {
+        self.landmarks.push(LandmarkInit { key: "campfire".into(), p: p.map(q), yaw: 0.0 });
+        self.solids.push(SolidInit { shape: "cylinder", p: [q(p[0]), q(p[1] + 0.25), q(p[2])], half: [FIRE_RADIUS, 0.25, FIRE_RADIUS], q: [0.0, 0.0, 0.0, 1.0] });
+    }
+
+    /// `p` is the bottom centre. Ids count from 1.
+    pub fn breakable(&mut self, kind: BreakableKind, p: [f32; 3], half: [f32; 3], yaw: f32) {
+        let id = self.breakables.len() as u32 + 1;
+        self.breakables.push(BreakableInit { id, kind, p: p.map(q), half: half.map(q), yaw: q(yaw) });
+    }
+
+    pub fn interact(&mut self, kind: InteractKind, key: &str, p: [f32; 3], yaw: f32) {
+        let id = self.interacts.len() as u32 + 1;
+        self.interacts.push(InteractInit { id, kind, key: key.into(), p: p.map(q), yaw: q(yaw) });
+    }
+
+    pub fn indoors_at(&self, x: f32, z: f32) -> bool {
+        self.indoors.iter().any(|r| {
+            let (s, c) = r.yaw.sin_cos();
+            let (dx, dz) = (x - r.p[0], z - r.p[2]);
+            (dx * c - dz * s).abs() < r.half[0] + 0.3 && (dx * s + dz * c).abs() < r.half[2] + 0.3
+        })
+    }
+
     pub fn generate(seed: u32) -> Self {
         let mut rng = Rng::new(seed);
         let waves: Vec<[f32; 4]> = (0..6)
@@ -93,7 +171,9 @@ impl WorldData {
                 heights.push(q(h));
             }
         }
-        let mut w = WorldData { seed, heights, trees: vec![], rocks: vec![], props: vec![] };
+        let mut w = WorldData { seed, heights, ..WorldData::empty() };
+        w.fire([0.0; 3]);
+        w.spawns = crate::maps::ring(&w, 0.0, 0.0, 6.0);
 
         // Log benches around the fire, outside the lobby semicircle, inside the spawn ring.
         for i in 0..3 {
@@ -162,12 +242,12 @@ impl WorldData {
 
     /// Exact surface height, using the same triangle split as Parry's heightfield.
     pub fn height_at(&self, x: f32, z: f32) -> f32 {
-        let n = GRID_RES - 1;
-        let gx = ((x / MAP_SIZE + 0.5) * n as f32).clamp(0.0, n as f32 - 0.0001);
-        let gz = ((z / MAP_SIZE + 0.5) * n as f32).clamp(0.0, n as f32 - 0.0001);
+        let n = self.grid - 1;
+        let gx = ((x / self.size + 0.5) * n as f32).clamp(0.0, n as f32 - 0.0001);
+        let gz = ((z / self.size + 0.5) * n as f32).clamp(0.0, n as f32 - 0.0001);
         let (ix, iz) = (gx as usize, gz as usize);
         let (fx, fz) = (gx - ix as f32, gz - iz as f32);
-        let h = |ix: usize, iz: usize| self.heights[iz * GRID_RES + ix];
+        let h = |ix: usize, iz: usize| self.heights[iz * self.grid + ix];
         if fx + fz <= 1.0 {
             let a = h(ix, iz);
             a + fx * (h(ix + 1, iz) - a) + fz * (h(ix, iz + 1) - a)
@@ -181,14 +261,18 @@ impl WorldData {
         let g = groups(G_STATIC, Group::ALL);
         // Parry wants column-major [row = z, col = x]; ours is row-major [z][x].
         let mut cm = Vec::with_capacity(self.heights.len());
-        for ix in 0..GRID_RES {
-            for iz in 0..GRID_RES {
-                cm.push(self.heights[iz * GRID_RES + ix]);
+        for ix in 0..self.grid {
+            for iz in 0..self.grid {
+                cm.push(self.heights[iz * self.grid + ix]);
             }
         }
-        let hf = ColliderBuilder::heightfield(Array2::new(GRID_RES, GRID_RES, cm), Vector::new(MAP_SIZE, 1.0, MAP_SIZE));
+        let hf = ColliderBuilder::heightfield(Array2::new(self.grid, self.grid, cm), Vector::new(self.size, 1.0, self.size));
         w.insert_collider(hf.collision_groups(g).friction(0.9), None);
-        w.insert_collider(ColliderBuilder::cylinder(0.25, FIRE_RADIUS).translation(Vector::new(0.0, 0.25, 0.0)).collision_groups(g), None);
+        for s in &self.solids {
+            let c = if s.shape == "cylinder" { ColliderBuilder::cylinder(s.half[1], s.half[0]) } else { ColliderBuilder::cuboid(s.half[0], s.half[1], s.half[2]) };
+            let pose = Pose::from_parts(Vector::from(s.p), Rotation::from_xyzw(s.q[0], s.q[1], s.q[2], s.q[3]).normalize());
+            w.insert_collider(c.position(pose).collision_groups(g).friction(0.9), None);
+        }
         for t in &self.trees {
             let c = ColliderBuilder::cylinder(t.h * 0.5, t.r).translation(Vector::new(t.p[0], t.p[1] + t.h * 0.5 - 0.3, t.p[2]));
             w.insert_collider(c.collision_groups(g), None);
@@ -207,6 +291,14 @@ impl WorldData {
             let c = b.translation(Vector::from(r.p)).rotation(Vector::new(0.0, r.yaw, 0.0));
             w.insert_collider(c.collision_groups(g), None);
         }
+    }
+
+    pub fn build_breakables(&self, w: &mut PhysicsWorld) -> Vec<Breakable> {
+        let build = |b: &BreakableInit| {
+            let collider = Some(w.insert_collider(breakables::collider(b), None));
+            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: b.kind != BreakableKind::Door, collider }
+        };
+        self.breakables.iter().map(build).collect()
     }
 
     pub fn build_props(&self, w: &mut PhysicsWorld) -> Vec<RigidBodyHandle> {
@@ -236,12 +328,6 @@ pub fn lobby_slot(slot: u8) -> ([f32; 3], f32) {
     let (x, z) = (a.sin() * 2.9, -a.cos() * 2.3);
     // Yaw 0 faces +Z; turn the outer slots part-way in towards the fire.
     ([x, 0.0, z], -a * 0.45)
-}
-
-/// Match spawn ring around the fire, facing outward into the woods.
-pub fn spawn_slot(slot: u8) -> ([f32; 3], f32) {
-    let a = slot as f32 / MAX_PLAYERS as f32 * std::f32::consts::TAU;
-    ([a.sin() * 6.0, 0.0, a.cos() * 6.0], a)
 }
 
 #[cfg(test)]

@@ -19,14 +19,16 @@ export class RigidBatch extends THREE.BatchedMesh {
   readonly viewer = new THREE.Vector3(); viewed = false;
   /** Instances further than this from the last main camera cast no shadow. */
   shadowRange = Infinity;
+  /** Bodies move, so a shadow map that is drawn once and kept (camera.userData.still) leaves them out. */
+  moves = true;
   private nodes: (THREE.Object3D | null)[] = [];
   private shown: Uint8Array; private world: Float32Array;       // sphere per instance: x y z r
   private ids = new Map<string, number>();
   private spheres: THREE.Sphere[] = [];
   private get p() { return this as unknown as Internals; }
 
-  constructor(instances: number, vertices: number) {
-    super(instances, vertices, vertices * 3, partMaterial());
+  constructor(instances: number, vertices: number, material = partMaterial()) {
+    super(instances, vertices, vertices * 3, material);
     this.frustumCulled = false; this.sortObjects = false; this.castShadow = this.receiveShadow = true;
     this.matrixAutoUpdate = false; this.matrixWorldAutoUpdate = false;
     this.shown = new Uint8Array(instances); this.world = new Float32Array(instances * 4);
@@ -82,6 +84,7 @@ export class RigidBatch extends THREE.BatchedMesh {
 
   // Called for the main pass, and by onBeforeShadow for every shadow camera.
   override onBeforeRender = (renderer: THREE.WebGLRenderer, scene: unknown, camera: THREE.Camera, geometry: THREE.BufferGeometry) => {
+    if (this.moves && camera.userData.still) { this.p._multiDrawCount = 0; return; }
     if (this.dirty) this.flush(); if (scene) { this.viewer.setFromMatrixPosition(camera.matrixWorld); this.viewed = true; }
     const p = this.p, info = p._instanceInfo, geo = p._geometryInfo, starts = p._multiDrawStarts, counts = p._multiDrawCounts, order = p._indirectTexture.image.data as unknown as Uint32Array;
     const bytes = geometry.index!.array.BYTES_PER_ELEMENT, w = this.world, planes = _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), renderer.coordinateSystem).planes;

@@ -1,7 +1,8 @@
 //! Monster navigation: a 1 m walkable grid built once per map from the static solids, flow fields
 //! towards any goal cell, and exact circle-against-solid push-out. No physics engine involved.
 use crate::constants::*;
-use crate::world::WorldData;
+use crate::protocol::{BreakableKind, MapId};
+use crate::world::{WorldData, edge};
 
 const CELL: f32 = 1.0;
 /// Room kept around a cell centre, for normal hosts and for the brute.
@@ -28,6 +29,14 @@ enum Solid {
 }
 
 impl Solid {
+    /// Middle and the radius of a circle around all of it.
+    fn bounds(&self) -> (f32, f32, f32) {
+        match *self {
+            Solid::Circle { x, z, r } => (x, z, r),
+            Solid::Rect { x, z, hx, hz, .. } => (x, z, hx.hypot(hz)),
+        }
+    }
+
     /// Signed distance from `p` to the footprint and the outward direction.
     fn distance(&self, p: P2) -> (f32, P2) {
         match *self {
@@ -68,6 +77,10 @@ pub struct Nav {
     /// Walkable cells per clearance class.
     walk: [Vec<bool>; 2],
     solids: Vec<Solid>,
+    /// Breakable id and its solid. Paths lead through closed doors; bodies stop at them.
+    doors: Vec<(u32, u16, Solid)>,
+    map: MapId,
+    limit: f32,
     /// Solids that can touch a circle standing in each cell.
     near: Vec<Vec<u16>>,
     fields: Vec<Field>,
@@ -77,9 +90,9 @@ pub struct Nav {
 
 impl Nav {
     pub fn new(w: &WorldData) -> Self {
-        let n = (MAP_SIZE / CELL) as usize;
-        let half = MAP_SIZE * 0.5;
-        let mut solids = vec![Solid::Circle { x: 0.0, z: 0.0, r: FIRE_RADIUS }];
+        let n = (w.size / CELL) as usize;
+        let half = w.size * 0.5;
+        let mut solids = vec![];
         solids.extend(w.trees.iter().map(|t| Solid::Circle { x: t.p[0], z: t.p[2], r: t.r }));
         solids.extend(w.rocks.iter().map(|r| {
             if r.kind == "ball" {
@@ -88,12 +101,36 @@ impl Nav {
             let (sin, cos) = r.yaw.sin_cos();
             Solid::Rect { x: r.p[0], z: r.p[2], hx: r.half[0], hz: r.half[2], sin, cos }
         }));
-        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, near: vec![], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
-        for i in 0..n * n {
-            let c = nav.centre(i);
+        // Lintels and roofs are over a monster's head.
+        let low = |p: [f32; 3], hy: f32| p[1] - hy < w.height_at(p[0], p[2]) + 1.9;
+        solids.extend(w.solids.iter().filter(|s| low(s.p, s.half[1])).map(|s| {
+            if s.shape == "cylinder" {
+                return Solid::Circle { x: s.p[0], z: s.p[2], r: s.half[0] };
+            }
+            let (sin, cos) = (2.0 * s.q[1].atan2(s.q[3])).sin_cos();
+            Solid::Rect { x: s.p[0], z: s.p[2], hx: s.half[0], hz: s.half[2], sin, cos }
+        }));
+        let mut doors = vec![];
+        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Door | BreakableKind::Floodlight)) {
+            let (sin, cos) = b.yaw.sin_cos();
+            let solid = Solid::Rect { x: b.p[0], z: b.p[2], hx: b.half[0], hz: b.half[2], sin, cos };
+            doors.push((b.id, solids.len() as u16, solid));
+            solids.push(solid);
+        }
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], budget: FIELDS_PER_TICK, now: 0 };
+        for (k, s) in nav.solids.iter().enumerate() {
+            let (x, z, r) = s.bounds();
             // Half a cell diagonal, the largest monster, and a little slack.
-            let near = nav.solids.iter().enumerate().filter(|(_, s)| s.distance(c).0 < 0.71 + 0.8 + 0.3).map(|(k, _)| k as u16).collect();
-            nav.near.push(near);
+            let reach = 0.71 + 0.8 + 0.3;
+            let span = |v: f32| ((v - r - reach + half) / CELL).max(0.0) as usize..=(((v + r + reach + half) / CELL).max(0.0) as usize).min(n - 1);
+            for iz in span(z) {
+                for ix in span(x) {
+                    let c = [ix as f32 * CELL + CELL * 0.5 - half, iz as f32 * CELL + CELL * 0.5 - half];
+                    if s.distance(c).0 < reach {
+                        nav.near[iz * n + ix].push(k as u16);
+                    }
+                }
+            }
         }
         let max_rise = MAX_SLOPE_DEG.to_radians().tan();
         for (class, clear) in CLEARANCE.into_iter().enumerate() {
@@ -101,13 +138,26 @@ impl Nav {
                 .map(|i| {
                     let [x, z] = nav.centre(i);
                     let rise = |dx: f32, dz: f32| (w.height_at(x + dx, z + dz) - w.height_at(x - dx, z - dz)).abs();
-                    x.hypot(z) < CLIFF_RADIUS - 0.5
+                    w.edge(x, z) < w.limit - 0.5
                         && rise(0.5, 0.0).hypot(rise(0.0, 0.5)) < max_rise
-                        && nav.near[i].iter().all(|&s| nav.solids[s as usize].distance([x, z]).0 >= clear)
+                        && nav.near[i].iter().filter(|s| !nav.doors.iter().any(|d| d.1 == **s)).all(|&s| nav.solids[s as usize].distance([x, z]).0 >= clear)
                 })
                 .collect();
         }
         nav
+    }
+
+    /// The closed door a body of this radius is pressed against.
+    pub fn door(&self, p: P2, radius: f32) -> Option<u32> {
+        let at = |s: u16| self.solids[s as usize].distance(p).0 < radius + 0.12;
+        self.doors.iter().find(|d| at(d.1)).map(|d| d.0)
+    }
+
+    /// A broken door is no longer there; a new match hangs it again.
+    pub fn sync(&mut self, broken: impl Fn(u32) -> bool) {
+        for (id, s, whole) in &self.doors {
+            self.solids[*s as usize] = if broken(*id) { Solid::Circle { x: 0.0, z: 0.0, r: -1e6 } } else { *whole };
+        }
     }
 
     pub fn begin_tick(&mut self) {
@@ -277,10 +327,10 @@ impl Nav {
                     moved = true;
                 }
             }
-            let r = p[0].hypot(p[1]);
-            if r > CLIFF_RADIUS {
-                p[0] *= CLIFF_RADIUS / r;
-                p[1] *= CLIFF_RADIUS / r;
+            let r = edge(self.map, p[0], p[1]);
+            if r > self.limit {
+                p[0] *= self.limit / r;
+                p[1] *= self.limit / r;
             }
             if !moved {
                 break;

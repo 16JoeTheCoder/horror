@@ -104,5 +104,5 @@ export class MonsterSfx {
   /** The same throat cannot do two things: whatever this monster was doing stops. */
   private hush(id: number) { for (let i = this.voices.length - 1; i >= 0; i--) if (this.voices[i].id === id) { this.drop(this.voices[i]); this.voices.splice(i, 1); } }
   /** Small noises sink while the lead plays. */
-  private duck() { const t = this.sfx.ctx.currentTime; for (const v of this.voices) if (v.prio < P.blow) { v.g.gain.setTargetAtTime(v.vol * 0.2, t, 0.04); v.g.gain.setTargetAtTime(v.vol, this.leadEnd, 0.3); } }
+  private duck() { const t = this.sfx.ctx.currentTime; this.sfx.lead(t, this.leadEnd - t); for (const v of this.voices) if (v.prio < P.blow) { v.g.gain.setTargetAtTime(v.vol * 0.2, t, 0.04); v.g.gain.setTargetAtTime(v.vol, this.leadEnd, 0.3); } }
 }
