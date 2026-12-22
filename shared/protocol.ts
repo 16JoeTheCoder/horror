@@ -1,65 +1,47 @@
-// Wire protocol and gameplay constants. Mirrors server/src/constants.rs and server/src/protocol.rs.
-// `cargo test --test constants_sync` parses the constants below and fails if a value drifts.
-
-export const MAX_PLAYERS = 5;
-export const TICK_HZ = 30;
-export const MAP_SIZE = 100.0;
-export const GRID_RES = 65;
-export const STAND_HEIGHT = 1.80;
-export const CROUCH_HEIGHT = 1.15;
-export const CAPSULE_RADIUS = 0.35;
-export const WALK_SPEED = 4.6;
-export const SPRINT_SPEED = 7.2;
-export const CROUCH_SPEED = 2.6;
-export const ADS_SPEED_MULT = 0.65;
-export const ROLL_DURATION = 0.55;
-export const ROLL_COOLDOWN = 0.95;
-export const ROLL_SPEED = 8.5;
-export const FRIENDLY_FIRE_SCALE = 0.25;
-export const REVIVE_HOLD_SEC = 2.5;
-export const REVIVE_RANGE = 2.5;
-export const BLEEDOUT_SEC = 35.0;
-export const REVIVE_HP = 40.0;
-export const MAX_HP = 100.0;
-export const RESPAWN_SEC = 4.0;
-export const GRAVITY = 18.0;
-export const JUMP_SPEED = 6.2;
-export const GROUND_ACCEL = 60.0;
-export const AIR_ACCEL = 14.0;
-export const DOWNED_SPEED = 0.7;
-export const KCC_OFFSET = 0.02;
-export const STEP_HEIGHT = 0.35;
-export const STEP_MIN_WIDTH = 0.2;
-export const SNAP_DISTANCE = 0.35;
-export const SNAG_RATIO = 0.85;
-export const SNAG_LIFT = 0.04;
-export const MAX_SLOPE_DEG = 50.0;
-export const EYE_STAND = 1.62;
-export const EYE_CROUCH = 1.02;
-export const EYE_DOWNED = 0.45;
-export const JAM_CLEAR_SEC = 0.85;
-export const RELOAD_SEC = 1.35;
-export const VOICE_NOISE_MIN = 40;
-export const CAMP_RADIUS = 14.0;
-export const CLIFF_RADIUS = 46.0;
-export const FIRE_RADIUS = 0.7;
-export const PROP_COUNT = 10;
+// Wire protocol, frozen in CS01. Mirrors server/src/protocol.rs field for field.
+// `cargo test --test protocol_sync` parses the interfaces below and fails if a field name drifts.
+// Systems that are not built yet send their neutral value ([], null, 0, false), never a missing field.
+export * from './constants';
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 export type Phase = 'lobby' | 'playing';
-/** 1 rifle, 2 pistol, 3 pipe. */
-export type WeaponSlot = 1 | 2 | 3;
+export type Mode = 'story1' | 'story2' | 'survival';
+/** camp = the v0.1 clearing: lobby backdrop, and the map of every mode until its own map ships. */
+export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless';
+/** 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Slot 4 is empty until a shotgun is picked up. */
+export type WeaponSlot = 1 | 2 | 3 | 4;
+/** Bits of PlayerSnap.atts and of every *_mods mask on a weapon. */
+export const ATT = { suppressor: 1, extmag: 2, reddot: 4, torch: 8 } as const;
+/** Bits of Snapshot.modifiers and LobbySetModifiers.mask. */
+export const MOD = { allMimics: 1, butterfingers: 2, hyperRagdoll: 4, permaStorm: 8 } as const;
+export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination';
+export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'dead';
+export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
+export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
+export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire';
+export type PickupKind = 'ammo' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
 export interface InputFrame {
   seq: number;
-  move_x: number;       // +1 = right (D), -1 = left (A)
-  move_z: number;       // +1 = forward (W)
+  move_x: number;       // +1 = right (D), -1 = left (A). Steering when driving.
+  move_z: number;       // +1 = forward (W). Throttle when driving.
   yaw: number;          // 0 faces +Z, forward = (sin yaw, 0, cos yaw)
   pitch: number;        // + looks up
   jump: boolean; sprint: boolean; crouch: boolean; ads: boolean; fire: boolean;
-  reload: boolean; clear_jam: boolean; revive: boolean; flashlight: boolean;
+  reload: boolean; clear_jam: boolean;
+  /** Hold F: revive, else use the nearest interactable, else board or leave the cart. */
+  revive: boolean;
+  flashlight: boolean;
+  /** V. */
+  mag_check: boolean;
+  /** G pulse: hoist a downed or legless teammate, or put them down. */
+  carry: boolean;
+  /** H held while driving. */
+  horn: boolean;
+  /** Pulse: 1 flare (Z), 2 frag (X). */
+  throw_kind: 0 | 1 | 2;
   roll_dir: -1 | 0 | 1; // -1 left (Q), 1 right (E)
   weapon_slot: WeaponSlot;
 }
@@ -69,32 +51,58 @@ export type ClientMsg =
   | { type: 'LobbySelectChar'; char_id: number }
   | { type: 'LobbyToggleReady' }
   | { type: 'LobbyStartMatch' }
+  /** Host only. */
+  | { type: 'LobbySetMode'; mode: Mode }
+  /** Host only. Bits the host has not unlocked are dropped. */
+  | { type: 'LobbySetModifiers'; mask: number }
   | ({ type: 'InputFrame' } & InputFrame)
   | { type: 'VoiceLevel'; level: number }
+  /** Muted or micless players are easier prey for the director. */
+  | { type: 'MicState'; on: boolean }
+  | { type: 'Build'; kind: BuildKind; p: Vec3; yaw: number }
+  | { type: 'Demolish'; id: number }
+  /** Telemetry only: a highlight was captured locally. No media ever leaves the client. */
+  | { type: 'ClipCaptured'; reason: ClipReason }
   | { type: 'RtcSignal'; to_id: number; kind: string; payload: unknown }
   | { type: 'DevAction'; kind: DevKind };
+export type ClipReason = 'fear' | 'limb' | 'crash' | 'death';
 
 // ---------- server -> client ----------
 export interface TreeInit { p: Vec3; r: number; h: number }
 export interface RockInit { /** tent: solid prism, p = ground centre, half = [half width, full height, half length]. */ kind: 'ball' | 'box' | 'log' | 'tent'; p: Vec3; half: Vec3; yaw: number }
+/** Authoritative solid with no look of its own; landmarks and terrain dress it. p = centre. */
+export interface SolidInit { shape: 'box' | 'cylinder'; p: Vec3; half: Vec3; q: Quat }
+/** Visual only: /assets/world/{key}.glb with its origin at p. */
+export interface LandmarkInit { key: string; p: Vec3; yaw: number }
+/** p = bottom centre of the closed leaf or post. */
+export interface BreakableInit { id: number; kind: BreakableKind; p: Vec3; half: Vec3; yaw: number }
+export interface InteractInit { id: number; kind: InteractKind; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
+/** Walled volume that uses indoor reverb and no rain. */
+export interface IndoorInit { p: Vec3; half: Vec3; yaw: number }
 export interface WeaponInit {
-  slot: WeaponSlot; key: 'ar_rust' | 'pistol_silenced' | 'melee_pipe'; mag: number; reserve: number; dmg: number;
+  slot: WeaponSlot; key: 'ar_rust' | 'pistol_silenced' | 'melee_pipe' | 'shotgun_pump'; mag: number; reserve: number; dmg: number;
   speed: number; interval: number; auto: boolean; spread: number; jam: number; noise: number; knock: number;
+  /** Projectiles per trigger pull. */
+  pellets: number;
 }
 export interface CharacterInit {
   char_id: number; key: string; name: string; role: string;
   jam_clear_speed: number; revive_speed: number; melee_speed: number; melee_knockback: number;
   bleedout_mult: number; roll_distance: number; roll_cooldown: number;
 }
+/** Sent on join, on match start and on return to the lobby. Each one fully replaces the world. */
 export interface WorldInit {
   room_code: string; auth_id: string;
   /** This client's public id, used in snapshots, events and RTC. auth_id stays private. */
   player_id: number;
-  seed: number;
+  seed: number; map_id: MapId; mode: Mode;
   /** Row-major: heights[iz * grid_res + ix]. */
   heights: number[];
+  /** Per map. Never assume the GRID_RES / MAP_SIZE constants, which describe the camp map. */
   grid_res: number; map_size: number;
-  trees: TreeInit[]; rocks: RockInit[]; weapons: WeaponInit[]; characters: CharacterInit[];
+  trees: TreeInit[]; rocks: RockInit[]; solids: SolidInit[]; landmarks: LandmarkInit[];
+  breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
+  weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
 export interface PlayerSnap {
@@ -107,31 +115,137 @@ export interface PlayerSnap {
   /** 0..1 */
   revive: number; reviving: boolean;
   weapon: WeaponSlot; ammo: [number, number]; jammed: boolean; reload_t: number; clear_t: number;
-  light: boolean; voice: number;
+  light: boolean; voice: number; mic: boolean;
   /** Bit i set = CHOP_JOINTS[i] is severed. */
   limbs: number;
+  /** 0..1 */
+  fear: number;
+  /** 0 clean .. 1 shattered glass. */
+  lens: number;
+  mag_check: boolean;
+  /** Player id, 0 = none. */
+  carried_by: number; carrying: number;
+  /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
+  vehicle: number; seat: number;
+  scrap: number;
+  /** [flares, frags] */
+  nades: [number, number];
+  /** ATT bits on the held weapon. */
+  atts: number;
+  has_shotgun: boolean;
 }
-export interface ProjectileSnap { id: number; owner: number; weapon: WeaponSlot; p: Vec3; v: Vec3 }
+/** weapon: 1..4 = WeaponSlot, 5 flare, 6 frag. */
+export interface ProjectileSnap { id: number; owner: number; weapon: number; p: Vec3; v: Vec3 }
 export interface PropSnap { id: number; kind: 'crate' | 'barrel'; half: Vec3; p: Vec3; q: Quat }
+export interface EnemySnap {
+  id: number; kind: EnemyKind; p: Vec3; yaw: number; state: EnemyState;
+  /** Seconds spent in state; drives windups and one-shots. */
+  state_t: number;
+  /** 0..1 */
+  hp: number;
+  /** Bit per severed part, in the order of game_design.json enemies[kind].limbs. */
+  limbs: number;
+  /** Player id it hunts, 0 = none. */
+  target: number;
+  /** Boss phase 1..3, 0 for others. */
+  phase: number;
+}
+/** p = bottom centre. hp 0..1. */
+export interface StructureSnap { id: number; kind: BuildKind; owner: number; p: Vec3; yaw: number; hp: number; tier: number }
+/** hp 0..1; 0 = broken and no longer solid. on = lit or powered. */
+export interface BreakableSnap { id: number; hp: number; on: boolean }
+export interface PickupSnap { id: number; kind: PickupKind; p: Vec3 }
+/** p = chassis centre. seats[i] = player id or 0. */
+export interface VehicleSnap {
+  id: number; p: Vec3; q: Quat; v: Vec3; steer: number; speed: number;
+  seats: [number, number, number, number, number]; hp: number; light: boolean; horn: boolean;
+}
+export interface EnvSnap {
+  /** 0 calm .. 1 full storm. */
+  storm: number; rain: number; wind: [number, number];
+  /** 0 midnight, 0.5 dawn, 1 day. */
+  daylight: number;
+  blackout: boolean;
+  /** Director curve 0..1; drives music and ambience. */
+  tension: number;
+  /** Thunder currently swallows gunfire noise. */
+  masked: boolean;
+}
+export interface MatchSnap {
+  /** Story: stage key from game_design.json. Survival: 'day' | 'night'. */
+  stage: string;
+  objective: string;
+  progress: number; goal: number;
+  /** Seconds left in a timed stage or phase, -1 = untimed. */
+  timer: number;
+  elapsed: number;
+  night: number; campfire: number; enemies_left: number;
+  /** 0..1, -1 = no boss. */
+  boss_hp: number;
+}
 export interface Snapshot {
   tick: number; phase: Phase; host_id: number;
+  /** Lobby choice, then the running match. */
+  mode: Mode; modifiers: number;
   players: PlayerSnap[]; projectiles: ProjectileSnap[];
   /** Moving props only; the full set arrives on join, match start and once a second. */
   props: PropSnap[];
+  enemies: EnemySnap[]; vehicles: VehicleSnap[];
+  env: EnvSnap; match: MatchSnap;
+  /** Full lists, sent only when something changed and once a second. null = keep the last one. */
+  structures: StructureSnap[] | null; breakables: BreakableSnap[] | null; pickups: PickupSnap[] | null;
+  /** Ids of used interactables. Same null rule. */
+  used: number[] | null;
 }
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
   | { kind: 'shot_fx'; by: number; weapon: WeaponSlot; p: Vec3; dir: Vec3 }
-  | { kind: 'impact'; p: Vec3; n: Vec3; surface: 'world' | 'prop' | 'player' }
+  | { kind: 'impact'; p: Vec3; n: Vec3; surface: 'world' | 'prop' | 'player' | 'enemy' | 'wood' | 'metal' }
   | { kind: 'jam_click'; by: number }
   | { kind: 'limb_sever'; target: number; limb: string; impulse: Vec3 }
   | { kind: 'player_downed'; target: number; by: number; impulse: Vec3 }
   | { kind: 'player_revived'; target: number; by: number }
   | { kind: 'player_died'; target: number }
-  | { kind: 'player_respawned'; target: number };
+  | { kind: 'player_respawned'; target: number }
+  | { kind: 'lens_crack'; target: number; amount: number }
+  | { kind: 'enemy_hit'; id: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; weak: boolean }
+  | { kind: 'enemy_sever'; id: number; limb: string; impulse: Vec3 }
+  | { kind: 'enemy_died'; id: number; enemy: EnemyKind; by: number; p: Vec3; impulse: Vec3 }
+  | { kind: 'enemy_attack'; id: number; target: number; p: Vec3 }
+  | { kind: 'shriek'; id: number; p: Vec3; radius: number }
+  /** victim_id is the public player id. auth_id never goes on the wire: it is a login secret. */
+  | { kind: 'mimic_broadcast'; monster_id: number; victim_id: number; clip_seed: number }
+  | { kind: 'boss_phase'; id: number; phase: number }
+  | { kind: 'lightning'; p: Vec3; power: number; delay: number }
+  | { kind: 'blackout'; on: boolean }
+  | { kind: 'breakable_hit'; id: number; p: Vec3; impulse: Vec3; broken: boolean }
+  | { kind: 'structure_built'; id: number; by: number; p: Vec3 }
+  | { kind: 'structure_hit'; id: number; p: Vec3; impulse: Vec3; destroyed: boolean; build: BuildKind }
+  | { kind: 'carry'; by: number; target: number; on: boolean }
+  | { kind: 'explosion'; p: Vec3; radius: number }
+  | { kind: 'pickup'; id: number; by: number; item: PickupKind }
+  | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }
+  | { kind: 'objective'; stage: string; text: string }
+  | { kind: 'radio'; speaker: string; text: string }
+  | { kind: 'wave'; night: number; day: boolean }
+  | { kind: 'horn'; id: number; by: number }
+  | { kind: 'vehicle_crash'; id: number; p: Vec3; dv: number }
+  | { kind: 'eject'; target: number; vehicle: number; impulse: Vec3 };
+export interface Award { key: string; title: string; player_id: number; value: number }
+export interface PlayerTotals {
+  player_id: number; kills: number; downs: number; deaths: number; revives: number; jams: number; ff_dmg: number; dmg: number;
+  loudest: number; built: number; clips: number; limbs_lost: number;
+}
+export interface Lifetime {
+  matches: number; wins: number; kills: number; deaths: number; revives: number; jams: number; clips: number; best_night: number; playtime: number;
+}
 export type ServerMsg =
   | ({ type: 'WorldInit' } & WorldInit)
   | ({ type: 'Snapshot' } & Snapshot)
   | ({ type: 'GameEvent' } & GameEvent)
+  /** Match over; a lobby WorldInit follows. */
+  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[] }
+  /** Private to its owner, after join and after each match. */
+  | { type: 'Profile'; stats: Lifetime; badges: string[]; unlocked: number }
   | { type: 'RtcSignal'; from_id: number; kind: string; payload: unknown }
   | { type: 'Error'; code: string; message: string };

@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "enemies": {
+    "shrieker": {
+      "name": "Shrieker Stalker", "hp": 90, "speed": 7.6, "stalk_speed": 2.4, "accel": 26, "radius": 0.38, "height": 2.05, "mass": 70,
+      "dmg": 22, "reach": 1.7, "windup": 0.42, "cooldown": 0.95, "knock": 5, "lift": 1.5,
+      "hearing": 1.35, "sight": 26, "light_aggro": 1.6, "shriek_radius": 34, "shriek_cooldown": 14, "scare": 0.55,
+      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [55, 40, 40, 45, 45], "head_mult": 2.2, "cost": 4
+    },
+    "lurker": {
+      "name": "Whisper-Lurker", "hp": 70, "speed": 6.4, "stalk_speed": 3.1, "accel": 30, "radius": 0.34, "height": 1.7, "mass": 45,
+      "dmg": 30, "reach": 1.6, "windup": 0.3, "cooldown": 1.6, "knock": 3, "lift": 0,
+      "hearing": 0.6, "sight": 22, "light_aggro": 0.4, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.65,
+      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [40, 30, 30, 34, 34], "head_mult": 2.5, "cost": 4
+    },
+    "mimic": {
+      "name": "Echo Mimic", "hp": 120, "speed": 7.0, "stalk_speed": 1.9, "accel": 24, "radius": 0.36, "height": 1.85, "mass": 75,
+      "dmg": 34, "reach": 1.8, "windup": 0.36, "cooldown": 1.2, "knock": 6, "lift": 2,
+      "hearing": 1.0, "sight": 24, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.8,
+      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [70, 50, 50, 55, 55], "head_mult": 2.0, "cost": 7
+    },
+    "crawler": {
+      "name": "Swarm Crawler", "hp": 22, "speed": 6.0, "stalk_speed": 3.0, "accel": 34, "radius": 0.30, "height": 0.7, "mass": 14,
+      "dmg": 7, "reach": 1.2, "windup": 0.22, "cooldown": 0.7, "knock": 1.5, "lift": 0,
+      "hearing": 1.0, "sight": 20, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.22,
+      "limbs": ["head", "leg_l", "leg_r"], "limb_hp": [14, 10, 10], "head_mult": 2.0, "cost": 1
+    },
+    "brute": {
+      "name": "Siege Brute", "hp": 620, "speed": 4.2, "stalk_speed": 2.2, "accel": 10, "radius": 0.72, "height": 2.7, "mass": 320,
+      "dmg": 38, "reach": 2.6, "windup": 0.75, "cooldown": 1.8, "knock": 13, "lift": 6,
+      "hearing": 0.9, "sight": 26, "light_aggro": 1.2, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.7,
+      "limbs": ["head", "arm_l", "arm_r"], "limb_hp": [260, 200, 200], "head_mult": 1.6, "cost": 12
+    },
+    "matriarch": {
+      "name": "Island Matriarch", "hp": 3200, "speed": 4.8, "stalk_speed": 2.8, "accel": 14, "radius": 1.1, "height": 3.9, "mass": 900,
+      "dmg": 40, "reach": 3.8, "windup": 0.95, "cooldown": 2.0, "knock": 14, "lift": 6,
+      "hearing": 1.4, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 16, "scare": 1.0,
+      "limbs": ["head", "arm_l", "arm_r", "throat"], "limb_hp": [900, 520, 520, 480], "head_mult": 1.5, "cost": 60
+    },
+    "abomination": {
+      "name": "Site-09 Abomination", "hp": 4400, "speed": 5.2, "stalk_speed": 3.0, "accel": 16, "radius": 1.2, "height": 3.6, "mass": 1100,
+      "dmg": 44, "reach": 4.0, "windup": 0.9, "cooldown": 1.8, "knock": 16, "lift": 6,
+      "hearing": 1.0, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 18, "scare": 1.0,
+      "limbs": ["head", "arm_l", "arm_r", "arm_b", "core"], "limb_hp": [1000, 560, 560, 560, 640], "head_mult": 1.5, "cost": 70
+    }
+  },
+  "boss_phases": [0.66, 0.33],
+  "scaling": { "hp": [0.55, 0.8, 1.0, 1.15, 1.3], "count": [0.4, 0.65, 0.85, 1.0, 1.15], "dmg": [0.7, 0.85, 1.0, 1.0, 1.0] },
+  "director": {
+    "calm_sec": [35, 70], "build_sec": [30, 55], "peak_sec": [22, 40], "relax_sec": [25, 45],
+    "isolation_dist": 22, "min_spawn_dist": 24, "max_spawn_dist": 46,
+    "budget_calm": 3, "budget_build": 9, "budget_peak": 26,
+    "blackout_on_jam_chance": 0.35, "blackout_sec": [6, 11], "blackout_cooldown": 90,
+    "mimic_cooldown": [28, 55], "ammo_mercy": 0.18
+  },
+  "storm": { "cycle_sec": [150, 260], "ramp_sec": 35, "peak_sec": [50, 90], "flash_gap_sec": [7, 18], "thunder_mask": 0.85 },
+  "fear": { "enemy_near": 14, "los_bonus": 0.35, "low_hp": 30, "low_hp_add": 0.25, "jam_add": 0.25, "lightning_add": 0.18, "scream_voice": 150, "scream_add": 0.15, "alone_add": 0.12 },
+  "buildables": {
+    "barricade": { "name": "Barricade wall", "cost": 4, "hp": 320, "half": [1.25, 1.1, 0.15], "solid": true, "dps": 0 },
+    "spikes": { "name": "Spike trap", "cost": 3, "hp": 160, "half": [1.0, 0.25, 1.0], "solid": false, "dps": 45 },
+    "platform": { "name": "Watch platform", "cost": 9, "hp": 520, "half": [1.5, 1.2, 1.5], "solid": true, "dps": 0 },
+    "floodlight": { "name": "Floodlight tower", "cost": 6, "hp": 180, "half": [0.4, 2.0, 0.4], "solid": true, "dps": 0 },
+    "bench": { "name": "Ammo and repair bench", "cost": 8, "hp": 260, "half": [0.9, 0.5, 0.45], "solid": true, "dps": 0 },
+    "boards": { "name": "Door boards", "cost": 2, "hp": 180, "half": [0.6, 1.05, 0.08], "solid": true, "dps": 0 }
+  },
+  "survival": {
+    "day_sec": [60, 45], "night_sec": [150, 270], "max_nights": 12, "start_scrap": 12,
+    "campfire_cost": [15, 30, 50], "campfire_heal": [0, 1.5, 3, 5],
+    "budget_base": 14, "budget_per_night": 7, "boss_every": 3, "bosses": ["brute", "matriarch", "abomination"],
+    "unlock_night": { "crawler": 1, "shrieker": 1, "lurker": 2, "mimic": 3, "brute": 3 }
+  },
+  "vehicle": {
+    "half": [0.85, 0.35, 1.7], "mass": 620, "wheel_radius": 0.32, "wheel_base": 2.3, "track": 1.35, "suspension": 0.32,
+    "engine": 2600, "brake": 4200, "steer_deg": 32, "hp": 700,
+    "seats": [[0.4, 0.45, 0.35], [-0.4, 0.45, 0.35], [0.55, 0.55, -0.75], [-0.55, 0.55, -0.75], [0, 0.55, -1.35]]
+  },
+  "attachments": {
+    "suppressor": { "name": "Suppressor", "fits": ["ar_rust", "shotgun_pump"], "noise": 0.35, "dmg": 0.92, "spread": 1.0, "mag": 1.0, "ads_spread": 1.0, "light": 1.0 },
+    "extmag": { "name": "Extended mag", "fits": ["ar_rust", "pistol_silenced"], "noise": 1.0, "dmg": 1.0, "spread": 1.05, "mag": 1.5, "ads_spread": 1.0, "light": 1.0 },
+    "reddot": { "name": "Red dot", "fits": ["ar_rust", "pistol_silenced", "shotgun_pump"], "noise": 1.0, "dmg": 1.0, "spread": 1.0, "mag": 1.0, "ads_spread": 0.5, "light": 1.0 },
+    "torch": { "name": "High-lumen torch", "fits": ["ar_rust", "pistol_silenced", "shotgun_pump"], "noise": 1.0, "dmg": 1.0, "spread": 1.0, "mag": 1.0, "ads_spread": 1.0, "light": 1.5 }
+  },
+  "throwables": {
+    "flare": { "max": 3, "speed": 14, "fuse": 25, "radius": 12, "dmg": 0, "knock": 0, "noise": 12 },
+    "frag": { "max": 2, "speed": 16, "fuse": 2.4, "radius": 6.5, "dmg": 160, "knock": 14, "noise": 70 }
+  },
+  "modifiers": [
+    { "bit": 1, "key": "all_mimics", "name": "All Mimics", "text": "Every monster has a voice. It is one of yours.", "unlock": "Be fooled by a mimic, or finish Chapter 1" },
+    { "bit": 2, "key": "butterfingers", "name": "Butterfingers", "text": "The rifle jams three times as often.", "unlock": "Jam 25 times" },
+    { "bit": 4, "key": "hyper_ragdoll", "name": "Hyper-Ragdoll 2.5x", "text": "Every knockback is 2.5 times as rude.", "unlock": "Die 10 times" },
+    { "bit": 8, "key": "perma_storm", "name": "Perma-Storm", "text": "The storm never leaves.", "unlock": "Survive to night 3" }
+  ],
+  "awards": [
+    { "key": "jams", "title": "Most Jams" }, { "key": "ff_dmg", "title": "Friendly-Fire Menace" }, { "key": "loudest", "title": "Loudest Screamer" },
+    { "key": "revives", "title": "MVP Medic" }, { "key": "kills", "title": "Pest Control" }, { "key": "limbs_lost", "title": "Least Attached" }
+  ],
+  "maps": {
+    "camp": { "name": "Campfire clearing", "size": 100, "grid": 65, "zones": { "camp": [0, 0, 14] } },
+    "pinefall": {
+      "name": "Pinefall Quarantine", "size": 140, "grid": 91,
+      "zones": { "camp": [-46, 44, 13], "tower": [-34, -12, 11], "generator": [4, 22, 9], "bunker": [28, -30, 11], "pier": [54, 6, 14], "cart": [14, 34, 5] }
+    },
+    "site09": {
+      "name": "Site-09 Blackwater Compound", "size": 140, "grid": 91,
+      "zones": { "gatehouse": [-52, 40, 10], "dorms": [-28, 10, 13], "labs": [2, -6, 14], "servers": [6, -34, 11], "catwalk": [32, -14, 12], "dock": [54, 26, 14], "cart": [-44, 48, 5] }
+    },
+    "endless": {
+      "name": "Camp Endless", "size": 110, "grid": 71,
+      "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9] }
+    }
+  },
+  "stages": {
+    "story1": [
+      { "key": "arrive", "zone": "camp", "objective": "Search the camp for the ranger's notes", "goal": 2, "timer": -1, "intensity": 0.15 },
+      { "key": "tower", "zone": "tower", "objective": "Recover the generator fuses from the collapsed tower", "goal": 3, "timer": -1, "intensity": 0.4 },
+      { "key": "power", "zone": "generator", "objective": "Seat the fuses and hold the shed while it spins up", "goal": 3, "timer": 90, "intensity": 0.75 },
+      { "key": "broadcast", "zone": "bunker", "objective": "Keep the bunker radio transmitting", "goal": 1, "timer": 120, "intensity": 0.85 },
+      { "key": "boss", "zone": "pier", "objective": "The Matriarch heard you. Break her throat", "goal": 1, "timer": -1, "intensity": 1.0 },
+      { "key": "escape", "zone": "pier", "objective": "Get everyone on the Mule and light the pier flare", "goal": 1, "timer": 180, "intensity": 0.9 }
+    ],
+    "story2": [
+      { "key": "gate", "zone": "gatehouse", "objective": "Find a keycard and open the compound gate", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "dorms", "zone": "dorms", "objective": "Collect the shift logs. One of them has the lab code", "goal": 3, "timer": -1, "intensity": 0.45 },
+      { "key": "lockdown", "zone": "servers", "objective": "Bring up the terminals before the lockdown cycles", "goal": 3, "timer": 150, "intensity": 0.8 },
+      { "key": "array", "zone": "catwalk", "objective": "Kill the speaker array. Shoot the fuseboxes", "goal": 3, "timer": -1, "intensity": 0.8 },
+      { "key": "boss", "zone": "labs", "objective": "It is wearing the night shift. Expose the core", "goal": 1, "timer": -1, "intensity": 1.0 },
+      { "key": "escape", "zone": "dock", "objective": "Drive the Mule to the dock before the site floods", "goal": 1, "timer": 150, "intensity": 1.0 }
+    ]
+  },
+  "notes": {
+    "rules": { "title": "CAMP RULES (LAMINATED)", "text": "1. Lights out at ten.\n2. No food in the tents.\n3. If a friend calls you from the trees, count your friends." },
+    "ranger1": { "title": "Ranger log, page 40", "text": "Shot at it. Loud was a mistake. It ran TOWARD the shot. The other kind ran away. I need a way to tell which is which before I open my mouth." },
+    "ranger2": { "title": "Ranger log, last page", "text": "Pulled the generator fuses and hid them under the tower. With the power off the speakers are dead and she sleeps. Please do not put them back." },
+    "bunker": { "title": "Transcript 11-C", "text": "SUBJECT: Hello?\nSUBJECT: Hello?\nTECH: That's me. That's my hello from Tuesday." },
+    "waiver": { "title": "Liability waiver, clause 9", "text": "Guests wear a body camera at all times. Footage belongs to the insurer. Screaming is not a valid cancellation." },
+    "shift_a": { "title": "Shift log, Monday", "text": "Array plays birdsong for eight hours. Something in the woods now sings it back, one beat late." },
+    "shift_b": { "title": "Shift log, Thursday", "text": "Switched the array to staff announcements. Request denied to switch it back. Request denied. Request denied." },
+    "shift_c": { "title": "Shift log, undated", "text": "Lab code is the number of people on night shift. It used to be nine." }
+  }
+}

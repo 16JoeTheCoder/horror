@@ -608,3 +608,23 @@ fn slopes_over_the_limit_cannot_be_climbed() {
         assert_eq!(m.pos.y > 1.0, climbs, "{deg} degrees: reached y {}", m.pos.y);
     }
 }
+
+#[test]
+fn only_the_host_sets_mode_and_unlocked_modifiers_in_the_lobby() {
+    let mut room = Room::new("TESTA".into(), 1, true);
+    let a = join(&mut room, "auth-host", 1).unwrap();
+    let b = join(&mut room, "auth-guest", 2).unwrap();
+    room.unlocked = 0b0011;
+    room.handle(b.pid, b.conn, ClientMsg::LobbySetMode { mode: Mode::Survival });
+    room.handle(b.pid, b.conn, ClientMsg::LobbySetModifiers { mask: 1 });
+    assert_eq!((room.mode, room.modifiers), (Mode::Story1, 0), "a guest changed the match");
+    room.handle(a.pid, a.conn, ClientMsg::LobbySetMode { mode: Mode::Survival });
+    room.handle(a.pid, a.conn, ClientMsg::LobbySetModifiers { mask: 0b1110 });
+    room.handle(b.pid, b.conn, ClientMsg::MicState { on: true });
+    let s = room.snapshot(true);
+    assert_eq!((s.mode, s.modifiers), (Mode::Survival, 0b0010), "locked bits must be dropped");
+    assert_eq!(s.players.iter().map(|p| p.mic).collect::<Vec<_>>(), [false, true]);
+    room.handle(a.pid, a.conn, ClientMsg::LobbyStartMatch);
+    room.handle(a.pid, a.conn, ClientMsg::LobbySetMode { mode: Mode::Story2 });
+    assert_eq!(room.mode, Mode::Survival, "mode changed mid-match");
+}

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Vec3 } from '../../../shared/protocol';
-import { heightAt } from '../world/terrain';
+import { heightAt, type WorldShape } from '../world/terrain';
 import { G_RAGDOLL, RAPIER, type Physics } from './World';
 
 const MAX_LIN = 14, MAX_ANG = 12, LIN_DAMP = 0.4, ANG_DAMP = 1.2, FREEZE_SEC = 6, MAX_DOLLS = 8, MAX_LIMBS = 24;
@@ -83,7 +83,7 @@ export class RagdollSystem {
   private limbs: { obj: THREE.Object3D; body: RAPIER.RigidBody | null; age: number; drip: number }[] = [];
   readonly blood: Blood;
   constructor(private phys: Physics, private scene: THREE.Object3D) {
-    this.blood = new Blood(scene, phys.shape.heights);
+    this.blood = new Blood(scene, phys.shape);
     phys.onStep.push(() => { for (const d of this.dolls) d.step(); for (const l of this.limbs) if (l.body) clampBody(l.body); });
   }
 
@@ -137,7 +137,7 @@ class Blood {
   private drops: THREE.InstancedMesh; private decals: THREE.InstancedMesh;
   private st = Array.from({ length: Blood.N }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), s: 0 }));
   private next = 0; private nextDecal = 0;
-  constructor(scene: THREE.Object3D, private heights: number[]) {
+  constructor(scene: THREE.Object3D, private ground: WorldShape) {
     this.drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.028, 0), new THREE.MeshLambertMaterial({ color: 0x8a0a12 }), Blood.N);
     const g = new THREE.CircleGeometry(1, 9); g.rotateX(-Math.PI / 2);
     this.decals = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0x4c0408, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -3, depthWrite: false }), Blood.D);
@@ -155,9 +155,9 @@ class Blood {
     this.st.forEach((d, i) => {
       if (d.s <= 0) return; dirty = true;
       d.v.y -= 12 * dt; d.p.addScaledVector(d.v, dt);
-      const h = heightAt(this.heights, d.p.x, d.p.z);
+      const h = heightAt(this.ground, d.p.x, d.p.z);
       if (d.p.y < h) {
-        const e = 0.3, n = _s.set(h - heightAt(this.heights, d.p.x + e, d.p.z), e, h - heightAt(this.heights, d.p.x, d.p.z + e)).normalize(), r = 0.05 + d.s * 0.07;
+        const e = 0.3, n = _s.set(h - heightAt(this.ground, d.p.x + e, d.p.z), e, h - heightAt(this.ground, d.p.x, d.p.z + e)).normalize(), r = 0.05 + d.s * 0.07;
         if (i % 2 === 0) { this.decals.setMatrixAt(this.nextDecal = (this.nextDecal + 1) % Blood.D, _m.compose(_p.set(d.p.x, h + 0.012, d.p.z), _q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n), new THREE.Vector3(r, 1, r * (0.6 + Math.random() * 0.4)))); this.decals.instanceMatrix.needsUpdate = true; }
         d.s = 0;
       }

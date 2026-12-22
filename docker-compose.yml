@@ -8,7 +8,7 @@ services:
     ports: ["${BIND:-127.0.0.1}:2567:2567"]
     environment:
       RUST_LOG: info
-      # 1 enables the K / G dev keys for everyone in a room.
+      # 1 enables the K / J dev keys for everyone in a room.
       DEV_ACTIONS: ${DEV_ACTIONS:-1}
       MAX_ROOMS: ${MAX_ROOMS:-10}
     mem_limit: 256m

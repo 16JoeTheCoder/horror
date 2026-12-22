@@ -69,7 +69,8 @@ export class Input {
       seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
       yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),
       jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads, fire: this.fire || this.firePulse,
-      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, roll_dir: this.roll, weapon_slot: this.weapon,
+      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'),
+      throw_kind: this.pulse.has('KeyZ') ? 1 : this.pulse.has('KeyX') ? 2 : 0, roll_dir: this.roll, weapon_slot: this.weapon,
     };
     this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = false; return f;
   }

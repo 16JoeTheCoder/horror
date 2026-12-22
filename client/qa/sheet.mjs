@@ -49,7 +49,7 @@ if (want('fps')) {
 }
 if (want('fx')) {
   await k.press('Digit1'); await look(b, 0, 0); await sleep(300); await cam(1.1, 4.2, 0.8);
-  await k.press('KeyG'); for (const t of [120, 350, 600, 700]) { await sleep(t); await snap('fx', a, 'G ragdoll'); }
+  await k.press('KeyJ'); for (const t of [120, 350, 600, 700]) { await sleep(t); await snap('fx', a, 'G ragdoll'); }
   await sleep(1400); await snap('fx', a, 'after ragdoll, limb gone'); await hold(['KeyW'], 400, 'fx', 'limb gone, moving');
   await dev(b, 'down'); await sleep(350); await snap('fx', a, 'downed tumble'); await snap('fx', b, 'downed, own view'); await sleep(2000); await snap('fx', a, 'downed crawl'); await snap('fx', b, 'downed crawl, own view');
   const t = await me(b), m = await me(a); await a.evaluate(() => { document.querySelector('.hud').style.display = ''; document.getElementById('labels').style.display = ''; window.__game.cam = null; });

@@ -92,6 +92,8 @@ pub struct PlayerState {
 
     pub light: bool,
     pub voice_level: u8,
+    /// False while muted or without a microphone.
+    pub mic: bool,
     pub limb_mask: u16,
 
     pub body: RigidBodyHandle,
@@ -163,7 +165,19 @@ impl PlayerState {
             clear_t: self.clear_t,
             light: self.light,
             voice: self.voice_level,
+            mic: self.mic,
             limbs: self.limb_mask,
+            fear: 0.0,
+            lens: 0.0,
+            mag_check: self.input.mag_check && self.alive(),
+            carried_by: 0,
+            carrying: 0,
+            vehicle: 0,
+            seat: 0,
+            scrap: 0,
+            nades: [0, 0],
+            atts: 0,
+            has_shotgun: false,
         }
     }
 }
@@ -235,6 +249,7 @@ impl Sim {
             clear_commit: false,
             light: false,
             voice_level: 0,
+            mic: false,
             limb_mask: 0,
             body,
             collider,

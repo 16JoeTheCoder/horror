@@ -1,13 +1,14 @@
 import type { RockInit, TreeInit } from '../../../shared/protocol';
 import { CAMP_RADIUS, CLIFF_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
 
-export interface WorldShape { heights: number[]; trees: TreeInit[]; rocks: RockInit[] }
+/** The part of WorldInit that both terrain meshes and colliders are built from. */
+export interface WorldShape { heights: number[]; grid_res: number; map_size: number; trees: TreeInit[]; rocks: RockInit[] }
 
 /** Exact surface height: same triangle split as Rapier's heightfield and server/src/world.rs. */
-export function heightAt(h: number[], x: number, z: number): number {
-  const n = GRID_RES - 1, c = (v: number) => Math.min(n - 1e-4, Math.max(0, (v / MAP_SIZE + 0.5) * n));
+export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'>, x: number, z: number): number {
+  const h = w.heights, n = w.grid_res - 1, c = (v: number) => Math.min(n - 1e-4, Math.max(0, (v / w.map_size + 0.5) * n));
   const gx = c(x), gz = c(z), ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
-  const at = (i: number, j: number) => h[j * GRID_RES + i];
+  const at = (i: number, j: number) => h[j * w.grid_res + i];
   if (fx + fz <= 1) { const a = at(ix, iz); return a + fx * (at(ix + 1, iz) - a) + fz * (at(ix, iz + 1) - a); }
   const d = at(ix + 1, iz + 1);
   return d + (1 - fx) * (at(ix, iz + 1) - d) + (1 - fz) * (at(ix + 1, iz) - d);
@@ -25,16 +26,16 @@ export function menuWorld(): WorldShape {
     const x = (ix / (GRID_RES - 1) - 0.5) * MAP_SIZE, z = (iz / (GRID_RES - 1) - 0.5) * MAP_SIZE, d = Math.hypot(x, z);
     heights.push((Math.sin(x * 0.21 + 1) * 0.6 + Math.sin(z * 0.17 + x * 0.09) * 0.7 + 0.5) * step(CAMP_RADIUS + 2, CAMP_RADIUS + 11, d) + 15 * step(CLIFF_RADIUS, CLIFF_RADIUS + 4, d));
   }
-  const trees: TreeInit[] = [];
+  const ground = { heights, grid_res: GRID_RES, map_size: MAP_SIZE }, trees: TreeInit[] = [];
   while (trees.length < 230) {
     const a = r() * Math.PI * 2, d = Math.sqrt(240 + r() * 1900), x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (trees.some(t => Math.hypot(t.p[0] - x, t.p[2] - z) < 2.8)) continue;
-    trees.push({ p: [x, heightAt(heights, x, z), z], r: 0.17 + r() * 0.17, h: 7.5 + r() * 6 });
+    trees.push({ p: [x, heightAt(ground, x, z), z], r: 0.17 + r() * 0.17, h: 7.5 + r() * 6 });
   }
   const tents: RockInit[] = [{ kind: 'tent', p: [-9.4, 0, -7.6], half: [1.2, 1.9, 1.7], yaw: 0.8 }, { kind: 'tent', p: [9.2, 0, -8.4], half: [1.2, 1.9, 1.7], yaw: -0.75 }];
   const logs: RockInit[] = [0, 1, 2].map(i => {
     const a = Math.PI * (0.75 + 0.25 * i) + Math.PI / 2;
     return { kind: 'log', p: [Math.cos(a) * 4.6, 0.2, Math.sin(a) * 4.6], half: [0.9, 0.2, 0.2], yaw: -a + Math.PI / 2 };
   });
-  return { heights, trees, rocks: [...logs, ...tents] };
+  return { ...ground, trees, rocks: [...logs, ...tents] };
 }

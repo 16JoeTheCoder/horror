@@ -34,11 +34,18 @@ pub struct InputFrame {
     pub fire: bool,
     pub reload: bool,
     pub clear_jam: bool,
+    /// Hold F: revive, else interact, else board or leave the cart.
     pub revive: bool,
     pub flashlight: bool,
+    pub mag_check: bool,
+    /// Pulse.
+    pub carry: bool,
+    pub horn: bool,
+    /// Pulse: 1 flare, 2 frag.
+    pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
     pub roll_dir: i8,
-    /// 1 rifle, 2 pistol, 3 pipe. Anything else keeps the current weapon.
+    /// 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Anything else keeps the current weapon.
     pub weapon_slot: u8,
 }
 
@@ -67,17 +74,38 @@ pub enum ClientMsg {
     LobbySelectChar { char_id: u8 },
     LobbyToggleReady,
     LobbyStartMatch,
+    LobbySetMode { mode: Mode },
+    LobbySetModifiers { mask: u8 },
     InputFrame(InputFrame),
     VoiceLevel { level: u8 },
+    MicState { on: bool },
+    Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
+    Demolish { id: u32 },
+    ClipCaptured { reason: ClipReason },
     RtcSignal { to_id: u32, kind: String, payload: serde_json::Value },
     DevAction { kind: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Phase {
-    Lobby,
-    Playing,
+/// Unit enums that travel as snake_case strings.
+macro_rules! wire_enum {
+    ($($(#[$m:meta])* $name:ident { $($v:ident),* $(,)? })*) => {$(
+        $(#[$m])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $($v),* }
+    )*};
+}
+wire_enum! {
+    Phase { Lobby, Playing }
+    Mode { Story1, Story2, Survival }
+    MapId { Camp, Pinefall, Site09, Endless }
+    EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
+    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Dead }
+    BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
+    BreakableKind { Door, Floodlight, Fusebox, Window }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire }
+    PickupKind { Ammo, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
+    ClipReason { Fear, Limb, Crash, Death }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,6 +132,63 @@ pub struct RockInit {
     pub yaw: f32,
 }
 
+/// Authoritative solid with no look of its own.
+#[derive(Debug, Clone, Serialize)]
+pub struct SolidInit {
+    /// "box" or "cylinder" (half[0] = radius, half[1] = half height). p is the centre.
+    pub shape: &'static str,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub half: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub q: [f32; 4],
+}
+
+/// Visual only: `/assets/world/{key}.glb`.
+#[derive(Debug, Clone, Serialize)]
+pub struct LandmarkInit {
+    pub key: String,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BreakableInit {
+    pub id: u32,
+    pub kind: BreakableKind,
+    /// Bottom centre.
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub half: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InteractInit {
+    pub id: u32,
+    pub kind: InteractKind,
+    pub key: String,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IndoorInit {
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub half: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct WorldInit<'a> {
     pub room_code: &'a str,
@@ -111,12 +196,19 @@ pub struct WorldInit<'a> {
     /// This client's public id, as used in snapshots, events and RTC signalling.
     pub player_id: u32,
     pub seed: u32,
+    pub map_id: MapId,
+    pub mode: Mode,
     /// Row-major: heights[iz * grid_res + ix], x and z spanning -map_size/2..map_size/2.
     pub heights: &'a [f32],
     pub grid_res: usize,
     pub map_size: f32,
     pub trees: &'a [TreeInit],
     pub rocks: &'a [RockInit],
+    pub solids: &'a [SolidInit],
+    pub landmarks: &'a [LandmarkInit],
+    pub breakables: &'a [BreakableInit],
+    pub interacts: &'a [InteractInit],
+    pub indoors: &'a [IndoorInit],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -175,7 +267,22 @@ pub struct PlayerSnap {
     pub clear_t: f32,
     pub light: bool,
     pub voice: u8,
+    pub mic: bool,
     pub limbs: u16,
+    #[serde(serialize_with = "r3")]
+    pub fear: f32,
+    #[serde(serialize_with = "r3")]
+    pub lens: f32,
+    pub mag_check: bool,
+    pub carried_by: u32,
+    pub carrying: u32,
+    pub vehicle: u32,
+    pub seat: u8,
+    pub scrap: u16,
+    /// [flares, frags]
+    pub nades: [u8; 2],
+    pub atts: u8,
+    pub has_shotgun: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -203,14 +310,138 @@ pub struct PropSnap {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct EnemySnap {
+    pub id: u32,
+    pub kind: EnemyKind,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    pub state: EnemyState,
+    #[serde(serialize_with = "r3")]
+    pub state_t: f32,
+    /// 0..1
+    #[serde(serialize_with = "r3")]
+    pub hp: f32,
+    pub limbs: u8,
+    pub target: u32,
+    pub phase: u8,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StructureSnap {
+    pub id: u32,
+    pub kind: BuildKind,
+    pub owner: u32,
+    /// Bottom centre.
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    #[serde(serialize_with = "r3")]
+    pub hp: f32,
+    pub tier: u8,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BreakableSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3")]
+    pub hp: f32,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PickupSnap {
+    pub id: u32,
+    pub kind: PickupKind,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VehicleSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub q: [f32; 4],
+    #[serde(serialize_with = "r3a")]
+    pub v: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub steer: f32,
+    #[serde(serialize_with = "r3")]
+    pub speed: f32,
+    pub seats: [u32; 5],
+    #[serde(serialize_with = "r3")]
+    pub hp: f32,
+    pub light: bool,
+    pub horn: bool,
+}
+
+/// See `shared/protocol.ts` for units.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct EnvSnap {
+    #[serde(serialize_with = "r3")]
+    pub storm: f32,
+    #[serde(serialize_with = "r3")]
+    pub rain: f32,
+    #[serde(serialize_with = "r3a")]
+    pub wind: [f32; 2],
+    #[serde(serialize_with = "r3")]
+    pub daylight: f32,
+    pub blackout: bool,
+    #[serde(serialize_with = "r3")]
+    pub tension: f32,
+    pub masked: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MatchSnap {
+    pub stage: String,
+    pub objective: String,
+    pub progress: u32,
+    pub goal: u32,
+    /// Seconds left, -1 = untimed.
+    #[serde(serialize_with = "r3")]
+    pub timer: f32,
+    #[serde(serialize_with = "r3")]
+    pub elapsed: f32,
+    pub night: u32,
+    pub campfire: u8,
+    pub enemies_left: u32,
+    /// 0..1, -1 = no boss.
+    #[serde(serialize_with = "r3")]
+    pub boss_hp: f32,
+}
+
+impl Default for MatchSnap {
+    fn default() -> Self {
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub tick: u64,
     pub phase: Phase,
     pub host_id: u32,
+    pub mode: Mode,
+    pub modifiers: u8,
     pub players: Vec<PlayerSnap>,
     pub projectiles: Vec<ProjectileSnap>,
     /// Only props that moved; the full set is resent every second.
     pub props: Vec<PropSnap>,
+    pub enemies: Vec<EnemySnap>,
+    pub vehicles: Vec<VehicleSnap>,
+    pub env: EnvSnap,
+    #[serde(rename = "match")]
+    pub match_: MatchSnap,
+    /// None = unchanged since the last list; the full list is resent every second.
+    pub structures: Option<Vec<StructureSnap>>,
+    pub breakables: Option<Vec<BreakableSnap>>,
+    pub pickups: Option<Vec<PickupSnap>>,
+    pub used: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -242,7 +473,7 @@ pub enum GameEvent {
         p: [f32; 3],
         #[serde(serialize_with = "r3a")]
         n: [f32; 3],
-        /// "world", "prop" or "player".
+        /// "world", "prop", "player", "enemy", "wood" or "metal".
         surface: &'static str,
     },
     JamClick { by: u32 },
@@ -261,6 +492,154 @@ pub enum GameEvent {
     PlayerRevived { target: u32, by: u32 },
     PlayerDied { target: u32 },
     PlayerRespawned { target: u32 },
+    LensCrack {
+        target: u32,
+        #[serde(serialize_with = "r3")]
+        amount: f32,
+    },
+    EnemyHit {
+        id: u32,
+        by: u32,
+        weapon: u8,
+        #[serde(serialize_with = "r3")]
+        dmg: f32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        impulse: [f32; 3],
+        weak: bool,
+    },
+    EnemySever {
+        id: u32,
+        limb: String,
+        #[serde(serialize_with = "r3a")]
+        impulse: [f32; 3],
+    },
+    EnemyDied {
+        id: u32,
+        enemy: EnemyKind,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        impulse: [f32; 3],
+    },
+    EnemyAttack {
+        id: u32,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Shriek {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        radius: f32,
+    },
+    MimicBroadcast { monster_id: u32, victim_id: u32, clip_seed: u32 },
+    BossPhase { id: u32, phase: u8 },
+    Lightning {
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        power: f32,
+        #[serde(serialize_with = "r3")]
+        delay: f32,
+    },
+    Blackout { on: bool },
+    BreakableHit {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        impulse: [f32; 3],
+        broken: bool,
+    },
+    StructureBuilt {
+        id: u32,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    StructureHit {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        impulse: [f32; 3],
+        destroyed: bool,
+        build: BuildKind,
+    },
+    Carry { by: u32, target: u32, on: bool },
+    Explosion {
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        radius: f32,
+    },
+    Pickup { id: u32, by: u32, item: PickupKind },
+    Interact { id: u32, by: u32, what: InteractKind, key: String },
+    Objective { stage: String, text: String },
+    Radio { speaker: String, text: String },
+    Wave { night: u32, day: bool },
+    Horn { id: u32, by: u32 },
+    VehicleCrash {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        dv: f32,
+    },
+    Eject {
+        target: u32,
+        vehicle: u32,
+        #[serde(serialize_with = "r3a")]
+        impulse: [f32; 3],
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Award {
+    pub key: String,
+    pub title: String,
+    pub player_id: u32,
+    #[serde(serialize_with = "r3")]
+    pub value: f32,
+}
+
+/// Per-match tallies for the debrief.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PlayerTotals {
+    pub player_id: u32,
+    pub kills: u32,
+    pub downs: u32,
+    pub deaths: u32,
+    pub revives: u32,
+    pub jams: u32,
+    #[serde(serialize_with = "r3")]
+    pub ff_dmg: f32,
+    #[serde(serialize_with = "r3")]
+    pub dmg: f32,
+    pub loudest: u8,
+    pub built: u32,
+    pub clips: u32,
+    pub limbs_lost: u32,
+}
+
+/// Persisted per auth_id.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Lifetime {
+    pub matches: u32,
+    pub wins: u32,
+    pub kills: u32,
+    pub deaths: u32,
+    pub revives: u32,
+    pub jams: u32,
+    pub clips: u32,
+    pub best_night: u32,
+    /// Seconds.
+    pub playtime: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -269,6 +648,8 @@ pub enum ServerMsg<'a> {
     WorldInit(WorldInit<'a>),
     Snapshot(&'a Snapshot),
     GameEvent(&'a GameEvent),
+    MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals] },
+    Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },
     RtcSignal { from_id: u32, kind: &'a str, payload: &'a serde_json::Value },
     Error { code: &'a str, message: &'a str },
 }

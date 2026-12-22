@@ -25,12 +25,14 @@ pub struct WeaponDef {
     pub jam: f32,
     pub noise: f32,
     pub knock: f32,
+    /// Projectiles per trigger pull.
+    pub pellets: u8,
 }
 
 pub const WEAPONS: [WeaponDef; 3] = [
-    WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 96, dmg: 28.0, speed: 95.0, interval: 0.1, auto: true, spread: 3.2, jam: 0.14, noise: 45.0, knock: 1.6 },
-    WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 60, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.0, noise: 8.0, knock: 0.6 },
-    WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0 },
+    WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 96, dmg: 28.0, speed: 95.0, interval: 0.1, auto: true, spread: 3.2, jam: 0.14, noise: 45.0, knock: 1.6, pellets: 1 },
+    WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 60, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.0, noise: 8.0, knock: 0.6, pellets: 1 },
+    WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0, pellets: 1 },
 ];
 /// The first three shots after a reload or a cleared jam never jam.
 pub const JAM_FREE_SHOTS: u32 = 3;

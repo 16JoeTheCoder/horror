@@ -17,3 +17,4 @@
   - `CharacterAnimController` gained one field, `gaitRate`, so foot speed matches ground speed.
 - Measured on a laptop: about 6 % of one core and 2 MB per full room, 57 MB with 160 players, about 100 KB/s down per player.
 - Not verified: the Docker image build (no container engine on the dev machine; the Linux target type-checks and `npm ci` passes from a clean copy), and voice between two real networks.
+- 2026-12-22: CS01: frozen wire contracts with a source-level drift test, typed game_design.json, tick and memory metrics in /health, five-part gate, worker harness. Details in checkstones/.

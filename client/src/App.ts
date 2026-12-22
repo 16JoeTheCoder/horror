@@ -1,0 +1,240 @@
+// Client composition root: owns the renderer, the frame loop and the wiring between net, world, FPS,
+// physics, audio and UI. MAIN owns this file; features live in their own folders.
+import * as THREE from 'three';
+import type { GameEvent, PlayerSnap, Snapshot, Vec3, WorldInit } from '../../shared/protocol';
+import { REVIVE_RANGE } from '../../shared/protocol';
+import { perk } from '../../shared/characters';
+import { Sfx } from './audio/Sfx';
+import { VoiceChat } from './audio/VoiceChat';
+import { Avatar } from './entities/Avatar';
+import { CharacterAssets } from './entities/Characters';
+import { FpsController } from './fps/FpsController';
+import { Input } from './fps/Input';
+import { Effects } from './fx/Effects';
+import { LobbyView } from './lobby/LobbyView';
+import { Interp, type Pose } from './net/Interp';
+import { Net, authId } from './net/Net';
+import { RagdollSystem, type Ragdoll } from './physics/RagdollSystem';
+import { Physics, initPhysics } from './physics/World';
+import { h, show } from './ui/dom';
+import { Hud } from './ui/Hud';
+import { Labels } from './ui/Labels';
+import { Forest } from './world/Forest';
+import { menuWorld } from './world/terrain';
+
+const qa = new URLSearchParams(location.search).has('qa');
+const canvas = document.getElementById('view') as HTMLCanvasElement, ui = document.getElementById('ui')!;
+const loading = h('div', { class: 'load', role: 'status' }, 'Lighting the campfire'); ui.append(loading);
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const maxRatio = Math.min(devicePixelRatio, 1.75); let ratio = maxRatio; renderer.setPixelRatio(ratio); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.25; renderer.autoClear = false;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
+const forest = new Forest(scene); forest.build(menuWorld());
+
+type Mode = 'menu' | 'lobby' | 'playing';
+let mode: Mode = 'menu', world: WorldInit | null = null, phys: Physics | null = null, dolls: RagdollSystem | null = null, me = 0;
+const interp = new Interp(), avatars = new Map<number, Avatar>(), active = new Map<number, { d: Ragdoll; until: number; steer: boolean }>();
+const clock = () => performance.now() / 1000;
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+
+async function boot() {
+  const [assets, , auth] = await Promise.all([CharacterAssets.load(), initPhysics(), authId()]);
+  const sfx = new Sfx(); camera.add(sfx.listener); scene.add(camera);
+  const fx = new Effects(scene), labels = new Labels(document.getElementById('labels')!), input = new Input(canvas, qa);
+  let hud = new Hud(false);
+
+  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, link: up => show(banner, !up) });
+  const voice = new VoiceChat(sfx, m => net.send(m));
+  const banner = h('div', { class: 'banner', role: 'alert', hidden: true }, 'Connection lost. Reconnecting');
+  const lobby = new LobbyView({
+    create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), gesture: () => sfx.unlock(),
+    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), ready: () => net.send({ type: 'LobbyToggleReady' }), start: () => net.send({ type: 'LobbyStartMatch' }),
+  });
+  voice.onMic = s => { lobby.setMic(s); sendMic(); };
+  /** Muted players are easier prey, so the server needs to know; repeated after every join. */
+  const sendMic = () => net.send({ type: 'MicState', on: voice.mic === 'on' });
+  const fps = new FpsController(camera, assets, input, {
+    send: f => net.send({ type: 'InputFrame', ...f }), step: () => sfx.play('step'), roll: () => sfx.play('roll'),
+    shot: slot => { sfx.play(slot === 1 ? 'rifle' : slot === 2 ? 'pistol' : 'swing'); if (slot !== 3) { fps.vm.muzzle(camera, _a); fx.flash(_a, _b.set(0, 0, 1), slot === 1 ? 1 : 0.35, false); } },
+  });
+  input.onKey = c => {
+    if (c === 'KeyM') voice.toggleMute(); if (c === 'KeyH') hud.toggleHelp();
+    if (c === 'KeyK') net.send({ type: 'DevAction', kind: 'ammo' }); if (c === 'KeyJ') net.send({ type: 'DevAction', kind: 'ragdoll' });
+  };
+  ui.append(lobby.root, banner); bindHud(hud); loading.remove();
+  canvas.addEventListener('click', () => { if (mode === 'playing') input.lock(); });
+  void voice.resumeMic();
+  // Title screen: the whole squad waits by the fire.
+  for (let i = 0; i < 5; i++) addAvatar(-1 - i, i);
+
+  function bindHud(n: Hud) { hud.root.remove(); hud = n; ui.append(n.root); n.resume.onclick = () => { sfx.unlock(); input.lock(); }; }
+  function addAvatar(id: number, char: number) { const a = new Avatar(assets, id, char); scene.add(a.holder); avatars.set(id, a); return a; }
+  function dropAvatar(id: number) { endDoll(id); avatars.get(id)?.dispose(); avatars.delete(id); }
+  function endDoll(id: number) { const r = active.get(id); if (r) { dolls?.remove(r.d); active.delete(id); } const a = avatars.get(id); if (a) a.hidden = false; }
+
+  function onWorld(w: WorldInit) {
+    interp.reset(); fps.end(); me = w.player_id; lobby.setRoom(w.room_code);
+    for (const id of [...avatars.keys()]) dropAvatar(id);
+    if (!world || world.seed !== w.seed || !phys) {
+      dolls?.dispose(); phys?.dispose(); forest.build(w); phys = new Physics(w); dolls = new RagdollSystem(phys, scene);
+    }
+    world = w; bindHud(new Hud(w.dev_actions)); setMode('lobby'); sendMic();
+  }
+  function setMode(m: Mode) {
+    mode = m; lobby.mode(m === 'playing' ? 'none' : m); show(hud.root, m === 'playing'); voice.setSpatial(m === 'playing');
+  }
+  function onError(code: string, msg: string) {
+    if (code === 'replaced' || (code === 'room_not_found' && mode !== 'menu')) {
+      fps.end(); document.exitPointerLock?.(); voice.reset(); interp.reset(); for (const id of [...avatars.keys()]) dropAvatar(id); for (let i = 0; i < 5; i++) addAvatar(-1 - i, i); show(banner, false); setMode('menu');
+    }
+    lobby.error(msg);
+  }
+
+  function onSnapshot(s: Snapshot) {
+    if (!world || !phys) return;
+    interp.push(s, clock()); forest.setProps(s.props, false); phys.setProps(s.props);
+    const mine = s.players.find(p => p.id === me); if (!mine) return;
+    if (s.phase === 'playing') {
+      if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); }
+      else fps.snapshot(mine, world.characters);
+    } else lobby.update(s, me);
+    voice.sync(me, s.players.filter(p => p.connected).map(p => p.id));
+    const ids = new Set(s.players.map(p => p.id));
+    for (const id of [...avatars.keys()]) if (!ids.has(id)) dropAvatar(id);
+    for (const p of s.players) { const a = avatars.get(p.id) ?? addAvatar(p.id, p.char_id); if (a.charId !== p.char_id) a.setCharacter(p.char_id); }
+  }
+
+  const nameOf = (id: number) => interp.latest?.players.find(p => p.id === id)?.name ?? 'Someone';
+  function startDoll(id: number, impulse: Vec3, sec: number, steer: boolean) {
+    const a = avatars.get(id), s = interp.latest?.players.find(p => p.id === id); if (!a || !s || !dolls) return;
+    endDoll(id); if (id === me) poseSelf(a, s, 0);
+    const d = dolls.spawn(a.root, _a.fromArray(s.v), impulse, a.ctrl.severed); active.set(id, { d, until: clock() + sec, steer }); a.hidden = true; a.root.visible = false;
+  }
+  /** The local avatar is invisible in first person but must be posed before it becomes a ragdoll. */
+  function poseSelf(a: Avatar, s: PlayerSnap, dt: number) { a.updatePlaying(dt, fps.feet.x, fps.feet.y + 0.02, fps.feet.z, input.yaw, input.pitch, s); }
+
+  function onEvent(e: GameEvent) {
+    if (mode !== 'playing' || !world || !phys || !dolls) return;
+    switch (e.kind) {
+      case 'shot_fx': {
+        const own = e.by === me, a = avatars.get(e.by), eye = _a.fromArray(e.p), dir = _b.fromArray(e.dir), at = eye.clone();
+        if (!own || !fps.consumePredicted()) { sfx.play(e.weapon === 1 ? 'rifle' : e.weapon === 2 ? 'pistol' : 'swing', own ? null : at); if (own) fps.vm.fire(e.weapon); }
+        if (!own) a?.fire(e.weapon);
+        if (e.weapon === 3) break;
+        const end = eye.clone().addScaledVector(dir, phys.ray(eye, dir, 90)), from = own ? fps.vm.muzzle(camera, new THREE.Vector3()) : a ? a.muzzle(new THREE.Vector3()) : at;
+        fx.tracer(from, end, world.weapons[e.weapon - 1].speed * 1.6); if (!own) fx.flash(from, dir, e.weapon === 1 ? 1 : 0.35);
+        break;
+      }
+      case 'impact': { const flesh = e.surface === 'player' || e.surface === 'enemy', hard = e.surface === 'prop' || e.surface === 'metal';
+        fx.impact(e.p, e.n, flesh ? 'player' : e.surface === 'world' ? 'world' : 'prop'); sfx.play(hard ? 'clang' : flesh ? 'hit' : 'dirt', new THREE.Vector3().fromArray(e.p)); break; }
+      case 'jam_click': sfx.play('jam', e.by === me ? null : avatars.get(e.by)?.holder.position.clone() ?? null); break;
+      case 'hit_impulse':
+        if (e.ragdoll) startDoll(e.target, e.impulse, 2.6, false);
+        else { if (e.by === me) hud.hit(); if (e.target === me) hud.damage(e.dmg); dolls.blood.burst(_a.fromArray(e.p), _b.fromArray(e.impulse).multiplyScalar(0.15), 6); if (e.weapon === 3) sfx.play('clang', new THREE.Vector3().fromArray(e.p)); }
+        break;
+      case 'limb_sever': {
+        const a = avatars.get(e.target); if (!a || a.ctrl.severed.has(e.limb)) break;
+        if (e.target === me) { const s = interp.latest?.players.find(p => p.id === me); if (s) poseSelf(a, { ...s, limbs: 0 }, 0); }
+        const bone = a.ctrl.bones[e.limb]; dolls.sever(bone, a.ctrl.bones[`stump_${e.limb}`], e.impulse); a.ctrl.chop(e.limb);
+        const doll = active.get(e.target)?.d.root; const db = doll?.getObjectByName(e.limb); if (db) db.visible = false; const ds = doll?.getObjectByName(`stump_${e.limb}`); if (ds) ds.visible = true;
+        sfx.play('chop', a.holder.position.clone()); break;
+      }
+      case 'player_downed': startDoll(e.target, e.impulse, 1.5, true); sfx.play('down', e.target === me ? null : avatars.get(e.target)?.holder.position.clone() ?? null); hud.say(e.by === e.target || !e.by ? `${nameOf(e.target)} went down` : `${nameOf(e.by)} dropped ${nameOf(e.target)}`); break;
+      case 'player_revived': endDoll(e.target); sfx.play('revive', e.target === me ? null : avatars.get(e.target)?.holder.position.clone() ?? null); hud.say(`${nameOf(e.by)} revived ${nameOf(e.target)}`); break;
+      case 'player_died': startDoll(e.target, [0, 1.5, 0], 60, false); hud.say(`${nameOf(e.target)} bled out`); break;
+      case 'player_respawned': endDoll(e.target); hud.say(`${nameOf(e.target)} crawled back to camp`); break;
+    }
+  }
+
+  const strides = new Map<number, number>();
+  function frame(dt: number) {
+    const w = innerWidth, hh = innerHeight, now = clock();
+    if (renderer.domElement.clientWidth !== lastW || hh !== lastH || camera.aspect !== w / hh) { lastW = renderer.domElement.clientWidth; lastH = hh; renderer.setSize(w, hh, false); camera.aspect = fps.vm.camera.aspect = w / hh; camera.updateProjectionMatrix(); }
+    const s = interp.latest, seen = new Set<number>(); let lightSlot = 1;
+    for (const l of forest.flashlights) l.intensity = 0;
+
+    if (mode === 'menu') { let i = 0; for (const a of avatars.values()) { const g = (i - 2) * 0.56; a.updateLobby(dt, Math.sin(g) * 2.9, 0, -Math.cos(g) * 2.3, -g * 0.45); i++; } lobby.camera(camera, dt, voice.level, false); }
+    else if (mode === 'lobby' && s) {
+      for (const p of s.players) {
+        const a = avatars.get(p.id); if (!a) continue; a.holder.visible = p.connected; if (!p.connected) continue;
+        a.setVoice(p.id === me ? voice.level : p.voice); a.updateLobby(dt, p.p[0], p.p[1], p.p[2], p.yaw); voice.anchor(p.id, a.holder); seen.add(p.id);
+      }
+      lobby.camera(camera, dt, voice.level, true);
+      for (const id of seen) { const p = s.players.find(p => p.id === id)!; labels.set(id, _a.copy(avatars.get(id)!.holder.position).setY(2.12), camera, { name: p.name, tag: p.ready ? 'READY' : p.id === s.host_id ? 'Host' : '', tone: p.ready ? 'ready' : '', talking: p.voice > 12, revive: 0, fade: 1 }); }
+    } else if (mode === 'playing' && s && world && phys && dolls) {
+      phys.update(dt);
+      fps.update(dt, world.characters, world.weapons, THREE.MathUtils.clamp(1 - Math.hypot(fps.feet.x, fps.feet.z) / 15, 0, 1), fx.flashLight.intensity);
+      let revive: PlayerSnap | null = null, best = REVIVE_RANGE;
+      for (const p of s.players) {
+        const a = avatars.get(p.id); if (!a) continue;
+        a.holder.visible = p.connected;
+        if (p.id === me) { a.hidden = true; a.root.visible = false; a.ring.visible = false; a.holder.position.copy(fps.feet); if (p.limbs !== maskOf(a)) a.syncLimbs(p.limbs); if (p.light && fps.alive) torch(forest.flashlights[0], camera.position, camera.getWorldDirection(_b), p); continue; }
+        const q = interp.sample(p.id, now); if (!q || !p.connected) continue;
+        a.setVoice(p.voice); a.updatePlaying(dt, q.x, q.y, q.z, q.yaw, q.pitch, q.s); voice.anchor(p.id, a.holder); footsteps(p.id, q, dt);
+        if (q.s.light && !q.s.downed && !q.s.dead && lightSlot < forest.flashlights.length) { _b.set(Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), Math.cos(q.yaw) * Math.cos(q.pitch)); torch(forest.flashlights[lightSlot++], a.muzzle(_c), _b, p); }
+        const d = Math.hypot(q.x - fps.feet.x, q.z - fps.feet.z); if (p.downed && d < best) { best = d; revive = p; }
+        if (p.downed && d < REVIVE_RANGE) continue;                   // the revive prompt already names them
+        seen.add(p.id); const r = active.get(p.id); if (r) r.d.hips(_a).setY(_a.y + 0.6); else _a.set(q.x, q.y + (p.downed ? 0.95 : p.crouch ? 1.55 : 2.08), q.z);
+        labels.set(p.id, _a, camera, { name: p.name, tag: p.downed ? `${Math.ceil(p.bleedout)} s` : '', tone: p.downed || p.dead ? 'down' : '', talking: p.voice > 12, revive: p.downed ? p.revive : 0, fade: p.downed ? 1 : THREE.MathUtils.clamp((30 - d) / 14, 0, 1) });
+      }
+      for (const [id, r] of [...active]) {
+        const sp = s.players.find(p => p.id === id);
+        if (r.steer && r.until - now < 0.55 && sp) r.d.steer(_a.fromArray(sp.p), dt);
+        if (now > r.until) endDoll(id);
+      }
+      dolls.update(dt); orbitSelf(dt);
+      const weapon = world.weapons[fps.me!.weapon - 1];
+      hud.update(dt, fps.me!, s.players.filter(p => p.id !== me), { ads: fps.ads, spread: weapon.spread * (1 - fps.ads * 0.7), mic: voice.mic, level: voice.level, canRevive: fps.alive ? revive : null, mag: fps.me!.ammo[0], rollCd: fps.rollCd, rollMult: world.characters[fps.me!.char_id].roll_cooldown });
+      show(hud.resume, !input.locked);
+    }
+    forest.lobbyKey.intensity = mode === 'playing' ? 0 : 1.1;
+    if (qaCam) aimQaCamera(qaCam);
+    labels.keep(seen); voice.update(dt, mode !== 'menu'); forest.update(dt, camera.position); fx.update(dt);
+    renderer.clear(); renderer.render(scene, camera);
+    if (mode === 'playing' && fps.alive && !active.has(me) && !qaCam) { renderer.clearDepth(); fps.vm.camera.updateProjectionMatrix(); renderer.render(fps.vm.scene, fps.vm.camera); }
+  }
+  let lastW = 0, lastH = 0;
+  // QA only (?qa): third-person camera locked to one player, used by qa/sheet.mjs.
+  let qaCam: { id: number; az: number; dist: number; h: number; fixed?: boolean } | null = null;
+  function aimQaCamera(q: NonNullable<typeof qaCam>) {
+    const a = avatars.get(q.id); if (!a) return; const r = active.get(q.id), yaw = (q.fixed ? 0 : a.holder.rotation.y) + q.az;
+    if (r) r.d.hips(_a); else _a.copy(a.holder.position).setY(a.holder.position.y + 0.95);
+    camera.position.set(_a.x + Math.sin(yaw) * q.dist, _a.y + q.h, _a.z + Math.cos(yaw) * q.dist); camera.fov = 45; camera.updateProjectionMatrix(); camera.lookAt(_a); camera.updateMatrixWorld(true);
+  }
+  const maskOf = (a: Avatar) => a.ctrl.severed.size ? -1 : 0;
+  function torch(l: THREE.SpotLight, at: THREE.Vector3, dir: THREE.Vector3, p: PlayerSnap) {
+    const range = perk(assets.skinId(p.char_id), 'flashlightRange'); l.intensity = 95 * range; l.distance = 34 * range;
+    l.position.copy(at); if (p.id === me) l.position.addScaledVector(_c.set(0, -1, 0), 0.16); l.target.position.copy(l.position).addScaledVector(dir, 5); l.target.updateMatrixWorld();
+  }
+  function footsteps(id: number, q: Pose, dt: number) {
+    if (!q.s.grounded || q.s.downed) return; const d = (strides.get(id) ?? 0) + Math.hypot(q.s.v[0], q.s.v[2]) * dt;
+    if (d > 2.1) { strides.set(id, 0); sfx.play('step', _c.set(q.x, q.y, q.z)); } else strides.set(id, d);
+  }
+  /** Third-person view of your own ragdoll: you earned the replay. */
+  const orbit = new THREE.Vector3(); let orbiting = false;
+  function orbitSelf(dt: number) {
+    const r = active.get(me); if (!r) { orbiting = false; return; }
+    r.d.hips(_a); if (!orbiting) { orbit.copy(_a); orbiting = true; } orbit.lerp(_a, 1 - Math.exp(-10 * dt));
+    _b.set(-Math.sin(input.yaw), 0.45, -Math.cos(input.yaw)).normalize(); const d = Math.max(0.8, phys!.ray(_c.copy(orbit).setY(orbit.y + 0.4), _b, 3.6) - 0.25);
+    camera.position.copy(_c).addScaledVector(_b, d); camera.lookAt(orbit); camera.updateMatrixWorld(true);
+  }
+
+  /** Trades resolution for frame rate: drops in steps while frames miss 60 Hz, recovers slowly. */
+  let frames = 0, spent = 0, calm = 0;
+  function adapt(dt: number) {
+    if (document.hidden || dt >= 0.1) return; frames++; spent += dt; if (spent < 1) return;
+    const ms = spent / frames * 1000; frames = spent = 0; let r = ratio;
+    if (ms > 18.5) { r = Math.max(0.6, ratio * 0.88); calm = 0; } else if (++calm >= 8 && ms < 17.2) { r = Math.min(maxRatio, ratio * 1.08); calm = 0; }
+    if (r !== ratio) { ratio = r; renderer.setPixelRatio(r); }
+  }
+  let last = performance.now();
+  renderer.setAnimationLoop(() => { const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000); last = t; adapt(dt); frame(dt); });
+  // Warm the shaders while the title card is up, so START MATCH does not hitch.
+  fps.vm.setCharacter(0); renderer.compile(fps.vm.scene, fps.vm.camera);
+
+  if (qa) Object.assign(window, { __game: {
+    get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, input, fps, voice, avatars, active, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, net, THREE,
+  } });
+}
+export const start = () => boot().catch(e => { console.error(e); loading.textContent = 'Could not start. This game needs WebGL 2. Reload to try again.'; if (!loading.isConnected) ui.append(loading); });

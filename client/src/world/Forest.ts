@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PropSnap, RockInit } from '../../../shared/protocol';
-import { CAMP_RADIUS, GRID_RES, MAP_SIZE, MAX_PLAYERS } from '../../../shared/protocol';
+import { CAMP_RADIUS, MAX_PLAYERS } from '../../../shared/protocol';
 import { heightAt, rng, type WorldShape } from './terrain';
 
 const NIGHT = 0x0b1230;
@@ -70,8 +70,8 @@ export class Forest {
   }
 
   private buildTerrain(w: WorldShape) {
-    const n = GRID_RES, pos: number[] = [], idx: number[] = [];
-    for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) pos.push((ix / (n - 1) - 0.5) * MAP_SIZE, w.heights[iz * n + ix], (iz / (n - 1) - 0.5) * MAP_SIZE);
+    const n = w.grid_res, size = w.map_size, pos: number[] = [], idx: number[] = [];
+    for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) pos.push((ix / (n - 1) - 0.5) * size, w.heights[iz * n + ix], (iz / (n - 1) - 0.5) * size);
     for (let iz = 0; iz < n - 1; iz++) for (let ix = 0; ix < n - 1; ix++) {
       const a = iz * n + ix, b = a + 1, c = a + n, d = c + 1;
       idx.push(a, c, b, b, c, d);           // diagonal b-c, as in Rapier
@@ -142,7 +142,7 @@ export class Forest {
     const N = 3400, m = new THREE.InstancedMesh(blade, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), N), r = rng(21);
     for (let i = 0; i < N; i++) {
       const a = r() * 6.283, d = 7.5 + Math.sqrt(r()) * 37, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.6 + r() * 1.1;
-      m.setMatrixAt(i, _m.compose(_p.set(x, heightAt(w.heights, x, z) - 0.02, z), _q.setFromAxisAngle(UP, r() * 6.28), _s.set(s, s, s)));
+      m.setMatrixAt(i, _m.compose(_p.set(x, heightAt(w, x, z) - 0.02, z), _q.setFromAxisAngle(UP, r() * 6.28), _s.set(s, s, s)));
       m.setColorAt(i, _c.setHSL(0.27 + r() * 0.1, 0.3, 0.13 + r() * 0.1));
     }
     m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m);

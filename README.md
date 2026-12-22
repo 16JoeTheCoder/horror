@@ -7,7 +7,8 @@ cd client && npm ci && npm run build && cd ..
 cargo run --release --manifest-path server/Cargo.toml     # http://localhost:2567
 ```
 
-`HANDOFF.md` has the module map, deploy steps and v0.2 hooks. The table below covers the character foundation.
+Progress and next steps: `checkstones/LATEST.md`. World and tone: `STORY_BIBLE.md`. Release gate: `scripts/verify_checkstone.sh`.
+`HANDOFF.md` has the v0.1 module map and deploy steps. The table below covers the character foundation.
 
 | Path | What |
 |---|---|

@@ -1,7 +1,7 @@
 // Client Rapier world: same static colliders as the server, kinematic props, ragdolls.
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PropSnap } from '../../../shared/protocol';
-import { FIRE_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
+import { FIRE_RADIUS } from '../../../shared/protocol';
 import type { WorldShape } from '../world/terrain';
 
 const STATIC = 1, PROP = 2, PLAYER = 4, RAGDOLL = 8;
@@ -24,10 +24,10 @@ export class Physics {
 
   constructor(readonly shape: WorldShape) {
     this.world.timestep = STEP;
-    const g = groups(STATIC, 0xffff), n = GRID_RES, cm = new Float32Array(n * n);
+    const g = groups(STATIC, 0xffff), n = shape.grid_res, cm = new Float32Array(n * n);
     for (let ix = 0; ix < n; ix++) for (let iz = 0; iz < n; iz++) cm[iz + ix * n] = shape.heights[iz * n + ix];
     const add = (d: RAPIER.ColliderDesc) => this.world.createCollider(d.setCollisionGroups(g).setFriction(0.9));
-    add(RAPIER.ColliderDesc.heightfield(n - 1, n - 1, cm, { x: MAP_SIZE, y: 1, z: MAP_SIZE }));
+    add(RAPIER.ColliderDesc.heightfield(n - 1, n - 1, cm, { x: shape.map_size, y: 1, z: shape.map_size }));
     add(RAPIER.ColliderDesc.cylinder(0.25, FIRE_RADIUS).setTranslation(0, 0.25, 0));
     for (const t of shape.trees) add(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]));
     for (const r of shape.rocks) {

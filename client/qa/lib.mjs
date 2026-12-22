@@ -12,19 +12,47 @@ mkdirSync(out, { recursive: true });
 
 const freePort = () => new Promise(res => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
+const SOFTWARE = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render/i;
+/** Launch flags per platform, best first. The first set whose WebGL renderer is real hardware wins. */
+const BACKENDS = {
+  linux: [['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ['--use-angle=gl-egl'], ['--use-angle=gl']],
+  win32: [['--use-angle=d3d11']], darwin: [['--use-angle=metal']],
+}[process.platform] ?? [];
+const hasGpu = process.platform !== 'linux' || ['/dev/nvidia0', '/dev/dri/renderD128', '/dev/dxg'].some(p => existsSync(p));
+
+/** Opens Chromium on the real GPU. Without one it falls back to software, unless REQUIRE_GPU=1. HEADED=1 shows the window. */
+export async function launch() {
+  const must = process.env.REQUIRE_GPU === '1', tried = [];
+  // Cloud containers ship a browser that this Playwright version did not download itself.
+  const preset = ['/opt/pw-browsers/chromium'].find(p => existsSync(p));
+  for (const flags of [...(hasGpu || must ? BACKENDS : []), ...(must ? [] : [[]])]) {
+    let browser;
+    try {
+      // The fake device gives WebRTC a beeping microphone.
+      browser = await chromium.launch({ headless: !process.env.HEADED, ...(preset ? { executablePath: preset } : { channel: 'chromium' }), args: ['--ignore-gpu-blocklist', '--enable-gpu', ...flags, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+      const p = await browser.newPage(), renderer = await p.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); if (!g) return null; const e = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); });
+      await p.close(); const hardware = !!renderer && !SOFTWARE.test(renderer);
+      if (hardware || (!must && !flags.length)) return { browser, gpu: { renderer: renderer ?? 'none', hardware, flags } };
+      tried.push(`${flags.join(' ')} -> ${renderer ?? 'no WebGL 2'}`);
+    } catch (e) { tried.push(`${flags.join(' ') || 'default flags'} -> ${e.message.split('\n')[0]}`); if (!must && !flags.length) throw e; }
+    await browser?.close();
+  }
+  throw new Error(`REQUIRE_GPU=1, but no launch mode reached a hardware GPU:\n  ${tried.join('\n  ')}\nCheck nvidia-smi and vulkaninfo --summary.`);
+}
+
 export async function boot() {
   const exe = process.platform === 'win32' ? '.exe' : '';
   const bin = [process.env.SERVER_BIN, `${root}/server/target/release/horror-server${exe}`, `${root}/server/target/debug/horror-server${exe}`].find(p => p && existsSync(p));
   if (!bin) throw new Error('Build the server first: cargo build --release');
+  const { browser, gpu } = await launch(); // first, so a refused GPU leaves no server behind
   const port = await freePort();
   const srv = spawn(bin, { env: { ...process.env, PORT: String(port), STATIC_DIR: `${root}/client/dist`, RUST_LOG: 'warn' }, stdio: 'inherit' });
+  process.once('exit', () => srv.kill()); // a check that throws must not leave the server running
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) { try { if ((await fetch(`${url}/health`)).ok) break; } catch { if (i > 50) throw new Error('server did not start'); } await new Promise(r => setTimeout(r, 100)); }
-  // New headless mode uses the real GPU; the fake device gives WebRTC a beeping microphone.
-  const browser = await chromium.launch({ channel: 'chromium', args: ['--ignore-gpu-blocklist', '--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
   const errors = [];
   return {
-    url, browser, errors,
+    url, browser, errors, gpu,
     /** One isolated player. */
     async page(name, { w = 1280, h = 720, mic = false, hooks = true } = {}) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, permissions: mic ? ['microphone'] : [] });
