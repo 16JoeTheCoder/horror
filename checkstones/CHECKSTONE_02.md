@@ -40,12 +40,12 @@ MAIN also made two one-line edits in Worker B's folders: `Net.ts` unpacks `Event
 | Live browser checks | 26 | 44 of 44, 0 console errors | all |
 | Frame rate, 1280x720, full resolution | not measured | 60 fps, p95 16.8 ms | 55 fps, p95 25 ms |
 | RSS, 4 rooms, 20 players | 12.6 MB | 13.5 MB | 256 MB |
-| Tick p50 / p99 / max | 0.75 / 1.5 / 5.9 ms | 1.9 / 3.6 / 10.4 ms | p99 16 ms |
+| Tick p50 / p99 / max | 0.75 / 1.5 / 5.9 ms | 1.9 / 3.6 to 7.4 / 10.4 ms, two runs | p99 16 ms |
 | Traffic per player | 126 KB/s | 126 KB/s | |
 
 The frame-rate check failed in 1 of 2 runs of the first finished build: it sat after the picture comparison, whose read-backs stall the page and make the scaler drop. It now runs right after ordinary play, with the same limits, and passed 4 of 4. **Keep it ahead of anything that reads pixels.** It therefore measures an undamaged lens.
 
-The slower ticks are the machine, not CS02: unchanged CS01 code measured 1.9 / 3.75 / 5.3 ms here.
+The slower p50 is the machine, not CS02: unchanged CS01 code measured 1.9 / 3.75 / 5.3 ms here. The p99 moved between two runs of nearly the same build (3.6, then 7.4 ms), cause not looked into. **Watch it in CS03**, whose limit is 8 ms.
 GPU memory over eight matches in one room: 181 geometries and 23 textures, flat.
 
 **Red first.** Run once against builds with the feature broken, and failed as they should: the five new Rust tests, and nine browser checks (free aim, sway, mag-check, lens picture, P toggle, fear falling, ragdoll limits, ragdoll freeze, return to the lobby).
