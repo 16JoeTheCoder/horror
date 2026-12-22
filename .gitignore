@@ -1,0 +1,3 @@
+node_modules/
+.bvenv/
+__pycache__/
