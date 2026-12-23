@@ -209,6 +209,7 @@ pub struct WorldInit<'a> {
     pub breakables: &'a [BreakableInit],
     pub interacts: &'a [InteractInit],
     pub indoors: &'a [IndoorInit],
+    pub perches: &'a [[f32; 3]],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -503,6 +504,20 @@ pub enum GameEvent {
         source: u32,
         #[serde(serialize_with = "r3")]
         seconds: f32,
+    },
+    /// One small scare. `what`: "twig", "breath", "knock", "whisper" or "steps"; `side`: -1 left, 1 right.
+    Scare { target: u32, what: &'static str, side: i8 },
+    /// The world goes quiet for this player. 0 = something real broke it.
+    Silence {
+        target: u32,
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
+    /// Something overhead is about to let go.
+    PerchDrop {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
     },
     LensCrack {
         target: u32,

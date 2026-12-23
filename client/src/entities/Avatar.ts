@@ -8,6 +8,17 @@ import { holdRider, ride } from './Carry';
 import { applyPersonality } from './Personality';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+const _s = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3(), _o = new THREE.Vector3(), _e = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4();
+const _hand = new THREE.Quaternion(), _ru = new THREE.Quaternion(), _rf = new THREE.Quaternion(), _t = new THREE.Quaternion();
+/** Share of a sidestep that the pelvis turns; the thighs do the rest. All of it in the pelvis wrings the waist by 90 degrees. */
+const PELVIS = 0.5;
+/** The swing on top of the clip, which drives the pipe with both hands from the elbows. Seconds since the blow; how far the right wrist goes beyond
+ *  the clip (metres: left, up, forward); extra turn of the chest; where the free left hand is, in the body's frame. The right shoulder goes back, then leads. */
+const BLOW: readonly (readonly number[])[] = [
+  [0.00, 0, 0, 0, 0, 0.20, 1.18, 0.34], [0.13, -0.08, 0.16, -0.04, -0.12, 0.17, 1.24, 0.42], [0.22, -0.04, 0.12, 0.22, 0.42, 0.33, 1.10, 0.20], [0.30, 0.00, 0.03, 0.20, 0.40, 0.38, 1.04, 0.02], [0.40, 0, 0, 0.06, 0.16, 0.30, 1.06, 0.16], [0.50, 0, 0, 0, 0, 0.20, 1.10, 0.30]];
+const SWING = 0.5, ELBOW_R = new THREE.Vector3(-0.62, -0.75, -0.2).normalize(), ELBOW_L = new THREE.Vector3(0.70, -0.65, -0.3).normalize();
+/** Rotation with y along `y` and x as near to `x` as that allows. */
+const frame = (x: THREE.Vector3, y: THREE.Vector3, out: THREE.Quaternion) => { _y.copy(y).normalize(); _x.copy(x).addScaledVector(_y, -x.dot(_y)).normalize(); return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y))); };
 const WALK_CLIP = 1.3, RUN_CLIP = 3.6, CROUCH_CLIP = 0.95;
 
 export class Avatar {
@@ -23,7 +34,7 @@ export class Avatar {
   private lobby = false;
   private rollKey = 0; private wasRolling = false;
   private air = false; private reloading = false; private jammed = false; private full: string | null = null;
-  private twist = 0; private voice = 0;
+  private twist = 0; private voice = 0; private blow = SWING;
   private saved: { b: THREE.Object3D; q: THREE.Quaternion }[] = []; private kept = 0;
   /** Carrying: the part played last, how far into its pose (0..1), how limp a rider hangs (0..1), and the other one. */
   private part: 'carrier' | 'rider' = 'carrier'; private carried = false; private carryK = 0; private limp = 0; private mate: Avatar | null = null;
@@ -88,6 +99,7 @@ export class Avatar {
     let dir = speed > 0.3 ? Math.atan2(left, fwd) : 0, back = 1;
     if (Math.abs(dir) > 1.75) { dir -= Math.sign(dir) * Math.PI; back = -1; }
     this.twist += (THREE.MathUtils.clamp(dir, -1.2, 1.2) - this.twist) * (1 - Math.exp(-12 * dt));
+    c.open = s.weapon === 1 ? 0.06 + 0.10 * Math.max(0, this.twist) / 1.2 : s.weapon === 3 ? 0.11 * Math.max(0, this.twist) / 1.2 : 0;
     const moving = speed > 0.3, name = s.crouch ? (moving ? 'crouch_walk' : 'crouch_idle') : !moving ? 'idle' : speed > 2.4 ? 'run' : 'walk';
     const clip = s.crouch ? CROUCH_CLIP : speed > 2.4 ? RUN_CLIP : WALK_CLIP;
     c.gaitRate = moving ? back * THREE.MathUtils.clamp(speed / clip, 0.5, SPRINT_SPEED / RUN_CLIP) : 1;
@@ -101,16 +113,40 @@ export class Avatar {
     if (c.weapon) c.weapon.visible = !(rider && slack); // nothing in a hand that hangs
     this.tick(dt, () => {
       if (k > 0) { this.root.updateMatrixWorld(true); if (rider) ride(this.root, this.touch, k, this.limp, Math.atan2(Math.sin(yaw - seat), Math.cos(yaw - seat)), this.t); else holdRider(this.root, this.touch, k, this.t); return; }
-      if (full || rolling || Math.abs(this.twist) < 1e-3) return;
-      // Legs face the travel direction, chest stays on the aim line.
-      const hips = c.bones['hips'], sp = c.bones['spine_01']; this.touch('hips'); this.touch('spine_01');
-      _q.copy(hips.quaternion);
-      hips.quaternion.premultiply(_q2.setFromAxisAngle(Y, this.twist));
-      sp.quaternion.premultiply(_q).premultiply(_q2.copy(hips.quaternion).invert());
+      if (full || rolling) { this.blow = SWING; return; }
+      if (Math.abs(this.twist) > 1e-3) {
+        // Legs face the travel direction, chest stays on the aim line.
+        const hips = c.bones['hips'], sp = c.bones['spine_01']; this.touch('hips'); this.touch('spine_01');
+        _q.copy(hips.quaternion); hips.quaternion.premultiply(_q2.setFromAxisAngle(Y, this.twist * PELVIS));
+        sp.quaternion.premultiply(_q).premultiply(_q2.copy(hips.quaternion).invert());
+        _y.copy(Y).applyQuaternion(_q2); _q.setFromAxisAngle(_y, this.twist * (1 - PELVIS)); this.touch('thigh_l').quaternion.premultiply(_q); this.touch('thigh_r').quaternion.premultiply(_q);
+      }
+      if (this.blow < SWING) { this.blow += dt; if (this.blow < SWING && c.stance === 'melee') this.strike(this.blow); }
     });
   }
 
-  fire(slot: number) { if (slot === 3) this.ctrl.melee(); else this.ctrl.fire(); }
+  fire(slot: number) { if (slot === 3) { this.ctrl.melee(); this.blow = 0; } else this.ctrl.fire(); }
+  /** The arm that holds the pipe leads: the chest winds up and turns through, the right arm reaches out, the left hand lets go and swings back against it. */
+  private strike(t: number) {
+    let i = 1; while (BLOW[i][0] < t) i++; const a = BLOW[i - 1], b = BLOW[i], f = (t - a[0]) / (b[0] - a[0]), k = f * f * (3 - 2 * f), at = (n: number) => a[n] + (b[n] - a[n]) * k, bones = this.ctrl.bones;
+    // Where the clip has the pipe, before the chest moves it.
+    this.holder.updateMatrixWorld(true); bones['hand_r'].getWorldPosition(_w); bones['hand_r'].getWorldQuaternion(_hand); this.holder.getWorldQuaternion(_t); _w.add(_d.set(at(1), at(2), at(3)).applyQuaternion(_t));
+    const turn = at(4); this.touch('spine_02').quaternion.premultiply(_q.setFromAxisAngle(Y, turn)); this.touch('head').quaternion.premultiply(_q.invert()); bones['spine_02'].updateMatrixWorld(true);
+    this.reach('_r', ELBOW_R, 1);
+    // The left hand opens within a tenth of a second and is back on the pipe when the blow is over.
+    const free = THREE.MathUtils.smoothstep(t, 0, 0.09) * (1 - THREE.MathUtils.smoothstep(t, 0.34, SWING)); if (free <= 0) return;
+    this.holder.localToWorld(_w.set(at(5), at(6), at(7))); this.reach('_l', ELBOW_L, free, true);
+  }
+  /** Two-bone arm to the wrist at _w (and the hand to _hand, or `loose`: straight on from the forearm). */
+  private reach(side: '_l' | '_r', pole: THREE.Vector3, weight: number, loose = false) {
+    const ua = this.touch('upperArm' + side), fa = this.touch('forearm' + side), hd = this.touch('hand' + side), l1 = fa.position.length(), l2 = hd.position.length();
+    ua.getWorldPosition(_s); _d.subVectors(_w, _s); const d = THREE.MathUtils.clamp(_d.length(), Math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.985); _d.normalize();
+    const along = (l1 * l1 + d * d - l2 * l2) / (2 * d), out = Math.sqrt(Math.max(0, l1 * l1 - along * along)); _o.copy(pole).applyQuaternion(this.holder.getWorldQuaternion(_t)); _o.addScaledVector(_d, -_o.dot(_d)).normalize();
+    _e.copy(_s).addScaledVector(_d, along).addScaledVector(_o, out); _w.copy(_s).addScaledVector(_d, d); const hinge = _d.cross(_o).normalize(); // minus (pole x reach), as the clips have it
+    frame(hinge, _s.sub(_e), _ru); frame(hinge, _e.sub(_w), _rf);
+    if (loose) _hand.copy(_rf); else { _t.copy(_rf).invert().multiply(_hand); _t.set(0, _t.y, 0, _t.w); if (_t.lengthSq() > 1e-8) _rf.multiply(_t.normalize()); }
+    ua.parent!.getWorldQuaternion(_t).invert(); ua.quaternion.slerp(_t.multiply(_ru), weight); fa.quaternion.slerp(_ru.invert().multiply(_rf), weight); hd.quaternion.slerp(_rf.invert().multiply(_hand), weight);
+  }
   muzzle(out: THREE.Vector3) { const m = this.ctrl.weapon?.getObjectByName('muzzleSocket'); return m ? m.getWorldPosition(out) : this.holder.getWorldPosition(out).add(new THREE.Vector3(0, 1.3, 0)); }
 
   /** Applies newly severed limbs, or a full reset when the mask clears. */

@@ -4,6 +4,7 @@ use rapier3d::prelude::Vector;
 
 use crate::combat::WEAPONS;
 use crate::design::DESIGN;
+use crate::dread::Dread;
 use crate::enemies::{EnemySystem, dist2, huntable};
 use crate::protocol::{EnemyKind, GameEvent, PickupKind};
 use crate::sim::Sim;
@@ -35,11 +36,12 @@ pub struct Director {
     pub blackout_t: f32,
     blackout_cd: f32,
     jammed: Vec<u32>,
+    pub dread: Dread,
 }
 
 impl Default for Director {
     fn default() -> Self {
-        Director { on: true, beat: Beat::Calm, tension: 0.0, left: GRACE + DESIGN.director.calm_sec[0], age: 0.0, buy_t: GRACE, blackout_t: 0.0, blackout_cd: 0.0, jammed: vec![] }
+        Director { on: true, beat: Beat::Calm, tension: 0.0, left: GRACE + DESIGN.director.calm_sec[0], age: 0.0, buy_t: GRACE, blackout_t: 0.0, blackout_cd: 0.0, jammed: vec![], dread: Dread::default() }
     }
 }
 
@@ -57,13 +59,16 @@ pub fn ammo_share(sim: &Sim) -> f32 {
 impl Director {
     /// A new stage: everything from the start, except the switch.
     pub fn reset(&mut self) {
-        *self = Director { on: self.on, ..Default::default() };
+        let mut dread = std::mem::take(&mut self.dread);
+        dread.reset();
+        *self = Director { on: self.on, dread, ..Default::default() };
     }
 
     /// `intensity` scales the budget: 1 = normal, set by stage, wave and modifiers.
     pub fn tick(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, intensity: f32, dt: f32) {
         if !self.on {
             self.tension = (self.tension - dt * 0.2).max(0.0);
+            self.dread.tick(sim, enemies, false, dt);
             self.light(sim, dt);
             return;
         }
@@ -80,18 +85,26 @@ impl Director {
         let want = base * 0.7 + worst * 0.3;
         self.tension += (want - self.tension).clamp(-0.08 * dt, 0.15 * dt);
         self.buy(sim, enemies, intensity * if poor { 0.5 } else { 1.0 }, dt);
+        self.hush(sim, enemies, true, dt);
         self.jams(sim);
         self.light(sim, dt);
     }
 
     /// Survival buys its own monsters; mood, jams and the lights still work the same.
-    pub fn score(&mut self, sim: &mut Sim, base: f32, dt: f32) {
+    pub fn score(&mut self, sim: &mut Sim, enemies: &EnemySystem, base: f32, dark: bool, dt: f32) {
         let worst = sim.players.iter().filter(|p| huntable(p)).map(|p| p.fear).fold(0.0, f32::max);
         self.tension += (base * 0.7 + worst * 0.3 - self.tension).clamp(-0.08 * dt, 0.15 * dt);
         if self.on {
             self.jams(sim);
         }
+        self.hush(sim, enemies, dark && self.on, dt);
         self.light(sim, dt);
+    }
+
+    fn hush(&mut self, sim: &mut Sim, enemies: &EnemySystem, dark: bool, dt: f32) {
+        if self.dread.tick(sim, enemies, dark, dt) && self.blackout_cd <= 0.0 {
+            self.blackout(sim);
+        }
     }
 
     fn advance(&mut self, sim: &mut Sim) {
@@ -135,6 +148,10 @@ impl Director {
             return;
         }
         let (at, pid) = (sim.players[prey].m.pos, sim.players[prey].pid);
+        // Some wait above a path instead of coming.
+        if self.beat != Beat::Peak && matches!(kind, Crawler | Lurker) && sim.rng.f() < 0.3 && enemies.perch(sim, kind, at).is_some() {
+            return;
+        }
         let Some(spot) = enemies.hidden_spot(sim, at) else { return };
         if let Some(id) = enemies.spawn(sim, kind, spot) {
             match self.beat {

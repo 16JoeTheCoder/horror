@@ -25,7 +25,7 @@ fn target(all: &[PlayerState], threats: &[Threat], flash: bool, i: usize) -> f32
     }
     let mates = || all.iter().filter(|q| q.pid != p.pid && q.connected && !q.dead);
     let near = |q: &PlayerState| (q.m.pos - p.m.pos).length() < DESIGN.director.isolation_dist;
-    let mut f = 0.0;
+    let mut f = p.dread;
     if p.hurt_t > 0.0 {
         f += d.hurt_add;
     }
@@ -50,7 +50,7 @@ fn target(all: &[PlayerState], threats: &[Threat], flash: bool, i: usize) -> f32
         if k <= 0.0 { 0.0 } else { t.scare * k + if t.sees == p.pid { d.los_bonus * t.scare } else { 0.0 } }
     };
     f += threats.iter().map(dread).fold(0.0, f32::max);
-    f.min(1.0)
+    f.clamp(p.hush, 1.0)
 }
 
 /// Called for every hit that cost health. `dmg` is what was really lost, after friendly-fire scaling.

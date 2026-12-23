@@ -95,6 +95,8 @@ pub struct PlayerState {
     pub fire_cd: f32,
     pub reload_t: f32,
     pub clear_t: f32,
+    /// Seconds a press of R is remembered while the hands are still on a jam.
+    pub reload_ask: f32,
     pub clear_commit: bool,
 
     pub light: bool,
@@ -109,6 +111,9 @@ pub struct PlayerState {
     pub lens: f32,
     /// Seconds a recent hit keeps scaring.
     pub hurt_t: f32,
+    /// What the silence adds to fear, and the fear a silence pocket holds it at. Written by `dread.rs`.
+    pub dread: f32,
+    pub hush: f32,
     /// Seconds left of a mag-check. It started with a key press and blocks the trigger.
     pub mag_t: f32,
     /// Dead Air: monster id this dead player speaks through, 0 = none. Set by `enemies.rs`.
@@ -311,6 +316,7 @@ impl Sim {
             fire_cd: 0.0,
             reload_t: 0.0,
             clear_t: 0.0,
+            reload_ask: 0.0,
             clear_commit: false,
             light: false,
             voice_level: 0,
@@ -319,6 +325,8 @@ impl Sim {
             fear: 0.0,
             lens: 0.0,
             hurt_t: 0.0,
+            dread: 0.0,
+            hush: 0.0,
             mag_t: 0.0,
             haunts: 0,
             carried_by: 0,

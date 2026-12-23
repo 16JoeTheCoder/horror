@@ -20,7 +20,7 @@ node scripts/verify/runtime.mjs dev   # live browser gate only; REQUIRE_GPU=1 re
 - Ragdoll limbs never collide with each other, stay at or below 14 m/s and 12 rad/s, freeze after 6 s.
 - Monsters never use the Rapier character controller (7 ms per tick at 35). Grid flow field only.
 - At most 35 enemies per room, 256 MB RSS, 16 ms p99 tick.
-- `tools/rig/**` and `client/public/assets/characters/**` are read-only.
+- `tools/rig/**` and `client/public/assets/characters/**` are read-only. Weapons v2 are owned by Worker A under `tools/sculta/weapons/**` and `client/public/assets/weapons/**`; the rig keeps its grip and arm sockets.
 - Zero compiler warnings, zero console errors. A checkstone is done only when the gate exits 0.
 
 ## Ownership (enforced by `.claude/hooks/owners.sh`)

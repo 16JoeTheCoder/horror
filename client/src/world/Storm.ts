@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { EnvSnap, IndoorInit, Vec3 } from '../../../shared/protocol';
 import { MAX_PLAYERS } from '../../../shared/protocol';
 import { weather } from '../textures/weather';
-import type { Forest } from './Forest';
+import { FIRE, type Forest } from './Forest';
 import { rng } from './terrain';
 
 /** Weather before the first snapshot: title screen and tests. */
@@ -27,10 +27,10 @@ void main() {
   // Never thinner than a pixel: far streaks get wider and fainter instead of breaking up into dots.
   float w = 0.0035 + 0.002 * aSeed.w, wide = max( w, d * uPixel * 0.55 );
   vec3 q = abs( p - uMid ) / ( 0.5 * uBox ); float fade = ( 1.0 - smoothstep( 0.75, 1.0, max( q.x, q.z ) ) ) * smoothstep( 0.7, 2.6, d );
-  vec3 light = vec3( 0.045, 0.055, 0.095 ) + uFlash * vec3( 0.30, 0.35, 0.48 );
+  vec3 light = vec3( 0.014, 0.017, 0.028 ) + uFlash * vec3( 0.30, 0.35, 0.48 );
   for ( int i = 0; i < ${MAX_PLAYERS}; i ++ ) {
     vec3 t = p - uTorch[ i ].xyz; float r = max( length( t ), 0.4 );
-    light += vec3( 1.0, 0.93, 0.80 ) * uTorch[ i ].w * smoothstep( 0.895, 0.965, dot( t / r, uAim[ i ] ) ) * 1.5 / ( 1.0 + 0.035 * r * r );
+    light += vec3( 1.0, 0.93, 0.80 ) * uTorch[ i ].w * ( smoothstep( 0.963, 0.989, dot( t / r, uAim[ i ] ) ) + 0.07 * smoothstep( 0.85, 0.95, dot( t / r, uAim[ i ] ) ) ) * 1.9 / ( 1.0 + 0.035 * r * r );
   }
   vec3 h = p - uFire.xyz; light += vec3( 1.0, 0.45, 0.16 ) * uFire.w * 1.3 / ( 1.0 + 0.30 * dot( h, h ) );
   vC = light * fade * ( w / wide ) * ( 0.55 + 0.45 * aSeed.w ); vQ = position.xy;
@@ -58,7 +58,7 @@ export class Storm {
   };
   private wet = -1;
   /** For photosensitive players: each strike is one slow, dim swell instead of a flicker. */
-  gentle = false;
+  get gentle() { return this.forest.gentle; } set gentle(on: boolean) { this.forest.gentle = on; }
   /** The running flash: when each flicker starts, how bright it is and how fast it dies. */
   private start = new Float32Array(4); private peak = new Float32Array(4); private decay = new Float32Array(4); private flickers = 0; private age = 0; private span = 0; private at = new THREE.Vector3(); private now = 0;
   /** 0..1. MAIN feeds it into cine.flash. */
@@ -115,6 +115,6 @@ export class Storm {
     u.uMid.value.setFromMatrixPosition(camera.matrixWorld).addScaledVector(_f, AHEAD);
     u.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * renderer.domElement.height);
     const l = this.forest.flashlights; for (let i = 0; i < l.length; i++) { const p = l[i].position; this.torch[i].set(p.x, p.y, p.z, l[i].intensity / 95); this.aim[i].copy(_at.copy(l[i].target.position).sub(p)).normalize(); }
-    const fire = this.forest.fireLight; u.uFire.value.set(fire.position.x, fire.position.y, fire.position.z, fire.intensity / 36);
+    const fire = this.forest.fireLight; u.uFire.value.set(fire.position.x, fire.position.y, fire.position.z, fire.intensity / FIRE);
   }
 }

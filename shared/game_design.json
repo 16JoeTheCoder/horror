@@ -55,6 +55,7 @@
   },
   "storm": { "cycle_sec": [150, 260], "ramp_sec": 35, "peak_sec": [50, 90], "flash_gap_sec": [7, 18], "thunder_mask": 0.85 },
   "fear": { "enemy_near": 14, "los_bonus": 0.35, "low_hp": 30, "low_hp_add": 0.25, "jam_add": 0.25, "lightning_add": 0.18, "scream_voice": 150, "scream_add": 0.15, "alone_add": 0.12, "hurt_add": 0.55, "hurt_sec": 2.5 },
+  "dread": { "quiet_sec": 18, "fear_min": 0.45, "lock_sec": [90, 150], "pocket_sec": [15, 25], "pocket_chance": 0.6, "lights_chance": 0.12, "quiet_add": 0.42, "tell_sec": 1.0 },
   "buildables": {
     "barricade": { "name": "Barricade wall", "cost": 4, "hp": 320, "half": [1.25, 1.1, 0.15], "solid": true, "dps": 0 },
     "spikes": { "name": "Spike trap", "cost": 3, "hp": 160, "half": [1.0, 0.25, 1.0], "solid": false, "dps": 45 },

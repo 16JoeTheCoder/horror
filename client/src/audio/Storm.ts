@@ -19,16 +19,16 @@ export class StormSfx {
   private rolls: Roll[]; private hums: { out: GainNode; spark: GainNode; a: OscillatorNode; b: OscillatorNode; tone: BiquadFilterNode }; private humTill = 0;
 
   constructor(private sfx: Sfx) {
-    const c = sfx.ctx, out = sfx.listener.getInput(), silent = (to: AudioNode) => { const g = c.createGain(); g.gain.value = 0; g.connect(to); return g; };
+    const c = sfx.ctx, out = sfx.listener.getInput(), woods = sfx.beds, silent = (to: AudioNode) => { const g = c.createGain(); g.gain.value = 0; g.connect(to); return g; };
     // Rain: hiss on the canopy above speech, a low roar below it when it is heavy, single drops nearby.
-    const hiss = silent(out), top = filter(c, 'lowpass', 3000), roar = silent(out), patter = silent(out), drops = c.createBufferSource();
+    const hiss = silent(woods), top = filter(c, 'lowpass', 3000), roar = silent(woods), patter = silent(woods), drops = c.createBufferSource();
     bed(c, 1).connect(filter(c, 'highpass', 3400, 0.5)).connect(filter(c, 'peaking', 2000, 0.5, -9)).connect(top).connect(hiss);
     bed(c, 0.71).connect(filter(c, 'bandpass', 140, 1.1)).connect(filter(c, 'lowpass', 260)).connect(roar);
     drops.buffer = dripBuffer(c); drops.loop = true; drops.connect(patter); drops.start();
     this.hiss = new Dial(c, hiss.gain, 0.8, 0.002); this.bright = new Dial(c, top.frequency, 0.8, 60); this.roar = new Dial(c, roar.gain, 0.8, 0.004); this.patter = new Dial(c, patter.gain, 0.8, 0.004);
     // Wind: gusts from two slow oscillators that never meet, a howl in the crowns when it blows hard.
     const pan = c.createStereoPanner(), wind = silent(pan), low = filter(c, 'lowpass', 160, 0.5), gust = c.createGain(), howl = silent(pan), reed = filter(c, 'bandpass', 470, 9);
-    pan.connect(out); gust.gain.value = 0.66; bed(c, 0.43).connect(filter(c, 'lowpass', 170, 0)).connect(low).connect(gust).connect(wind); bed(c, 0.87).connect(reed).connect(howl);
+    pan.connect(woods); gust.gain.value = 0.66; bed(c, 0.43).connect(filter(c, 'lowpass', 170, 0)).connect(low).connect(gust).connect(wind); bed(c, 0.87).connect(reed).connect(howl);
     const slow = (hz: number, depth: number, to: AudioParam) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = hz; g.gain.value = depth; o.connect(g).connect(to); o.start(); };
     slow(0.073, 0.2, gust.gain); slow(0.119, 0.14, gust.gain); slow(0.051, 120, reed.frequency);
     this.wind = new Dial(c, wind.gain, 0.9, 0.01); this.windTone = new Dial(c, low.frequency, 0.9, 6); this.howl = new Dial(c, howl.gain, 0.9, 0.004); this.side = new Dial(c, pan.pan, 0.2, 0.04);
@@ -49,7 +49,7 @@ export class StormSfx {
   /** Every frame while a match runs. */
   update(env: EnvSnap, _dt: number): void {
     const rain = clamp(env.rain), [x, z] = env.wind, speed = Math.hypot(x, z), w = clamp(speed / GALE), e = this.sfx.listener.matrixWorld.elements;
-    this.sfx.fire = !env.blackout;
+    this.sfx.fire = !env.blackout; this.sfx.weather(rain, clamp(env.daylight));
     this.hiss.to(0.13 * Math.pow(rain, 1.3)); this.bright.to(4200 + 6800 * rain); this.roar.to(0.75 * rain * rain); this.patter.to(0.1 * Math.sqrt(rain));
     this.wind.to(rain + w < 0.01 ? 0 : 1.35 * Math.pow(w, 1.3)); this.windTone.to(120 + 210 * w); const h = clamp((w - 0.45) / 0.55); this.howl.to(0.3 * h * h);
     if (speed > 0.1) this.side.to(-(x * e[0] + z * e[2]) / speed * 0.45); // heard from where it blows, not where it goes
@@ -90,7 +90,7 @@ export class StormSfx {
 
   /** Leaving the match: weather, thunder and hum fade within a second. */
   clear(): void {
-    const t = this.sfx.ctx.currentTime; this.hum(0); this.sfx.fire = true;
+    const t = this.sfx.ctx.currentTime; this.hum(0); this.sfx.fire = true; this.sfx.weather(0, 0);
     for (const d of [this.hiss, this.roar, this.patter, this.wind, this.howl]) d.to(0, 0.2);
     for (const v of this.rolls) { v.end = 0; for (const p of [v.roll.gain, v.crack.gain, v.chest.gain]) { p.cancelScheduledValues(t); p.setTargetAtTime(0, t, 0.15); } }
   }

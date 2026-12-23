@@ -7,6 +7,7 @@ pub mod combat;
 pub mod constants;
 pub mod design;
 pub mod director;
+pub mod dread;
 pub mod enemies;
 pub mod extra;
 pub mod fear;

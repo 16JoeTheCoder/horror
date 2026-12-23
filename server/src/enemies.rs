@@ -28,6 +28,19 @@ const CORPSE_TICKS: f32 = 0.34;
 const LURK_DIST: f32 = 8.5;
 const MIMIC_DIST: f32 = 12.0;
 const STALK_MAX: f32 = 28.0;
+/// Trunks a stalker will hide behind: how far it walks to one, and how near the prey it may stand.
+const COVER_WALK: f32 = 7.0;
+const COVER_NEAR: f32 = 5.5;
+const COVER_FAR: f32 = 18.0;
+/// Seconds of being stared at, then of being let go, before it comes.
+const STARE: [f32; 2] = [0.6, 0.35];
+/// Somebody within this many metres of the ground below wakes what sits above.
+const PERCH_REACH: f32 = 2.6;
+/// It gets bored, climbs down and hunts like the others.
+const PERCH_SEC: f32 = 45.0;
+const FALL_SEC: f32 = 0.55;
+/// How far it can throw itself sideways while falling.
+const POUNCE: f32 = 2.0;
 
 /// What bullets and the pipe can hit. Written here every tick, read by `combat` in the next one.
 #[derive(Debug, Clone, Copy)]
@@ -97,6 +110,21 @@ pub struct Enemy {
     /// Seconds The Extra has been blocked, and seconds somebody has stood close to it.
     blocked_t: f32,
     close_t: f32,
+    /// The trunk it hides behind: where to stand, and 1 or -1 for the side it leans out on, seen from itself.
+    cover: Option<(Vector, i8)>,
+    cover_t: f32,
+    stare_t: f32,
+    loose_t: f32,
+    perch: Perch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Perch {
+    No,
+    Sit,
+    Tell(f32),
+    /// Seconds, from, to.
+    Fall(f32, Vector, Vector),
 }
 
 impl Enemy {
@@ -118,6 +146,18 @@ impl Enemy {
         self.scent_t = self.scent_t.max(scent);
         self.lost_t = 0.0;
     }
+    pub fn perched(&self) -> bool {
+        self.perch != Perch::No
+    }
+    fn phase(&self) -> u8 {
+        match (self.perch, self.cover) {
+            _ if self.disguised => 1,
+            (Perch::Fall(..), _) => 5,
+            (Perch::Sit | Perch::Tell(_), _) => 4,
+            (_, Some((at, side))) if self.state == S::Stalk && dist2(at, self.pos) < 0.45 => if side > 0 { 2 } else { 3 },
+            _ => 0,
+        }
+    }
     fn eye(&self) -> Vector {
         self.pos + Vector::Y * (self.def.height * 0.85)
     }
@@ -132,7 +172,7 @@ impl Enemy {
             hp: (self.hp / self.max_hp).clamp(0.0, 1.0),
             limbs: self.limbs,
             target: self.target,
-            phase: u8::from(self.disguised),
+            phase: self.phase(),
         }
     }
 }
@@ -251,8 +291,43 @@ impl EnemySystem {
             was: flat(pos),
             blocked_t: 0.0,
             close_t: 0.0,
+            cover: None,
+            cover_t: 0.0,
+            stare_t: 0.0,
+            loose_t: 0.0,
+            perch: Perch::No,
         });
         Some(id)
+    }
+
+    /// Puts one on a branch near somebody, unseen, and never nearer than the director allows.
+    pub fn perch(&mut self, sim: &mut Sim, kind: EnemyKind, prey: Vector) -> Option<u32> {
+        let d = &DESIGN.director;
+        let free: Vec<Vector> = sim.data.perches.iter().map(|p| Vector::from(*p)).filter(|at| {
+            dist2(*at, prey) < d.max_spawn_dist
+                && self.list.iter().all(|e| !e.perched() || dist2(e.pos, *at) > 1.0)
+                && sim.players.iter().filter(|p| huntable(p)).all(|p| dist2(p.m.pos, *at) > d.min_spawn_dist && !(watched_by(p, *at, 0.5) && sees(sim, p.eye(), *at)))
+        }).collect();
+        let at = *free.get((sim.rng.next_u64() % free.len().max(1) as u64) as usize)?;
+        let id = self.spawn(sim, kind, at)?;
+        let e = self.list.last_mut().unwrap();
+        (e.pos, e.perch) = (at, Perch::Sit);
+        Some(id)
+    }
+
+    /// Dev action: the nearest free branch, seen or not.
+    pub fn perch_near(&mut self, sim: &Sim, kind: EnemyKind, prey: Vector) -> Option<u32> {
+        let free = sim.data.perches.iter().map(|p| Vector::from(*p)).filter(|at| self.list.iter().all(|e| dist2(e.pos, *at) > 1.0));
+        let at = free.min_by(|a, b| dist2(*a, prey).total_cmp(&dist2(*b, prey)))?;
+        let id = self.spawn(sim, kind, at)?;
+        let e = self.list.last_mut().unwrap();
+        (e.pos, e.perch) = (at, Perch::Sit);
+        Some(id)
+    }
+
+    /// Is anything already coming for somebody near here?
+    pub fn hunting(&self, at: Vector, r: f32) -> bool {
+        self.list.iter().any(|e| !e.disguised && matches!(e.state, S::Chase | S::Windup | S::Attack | S::Smash | S::Stagger) && dist2(e.pos, at) < r)
     }
 
     /// Sends a monster after a player it has not noticed by itself.
@@ -298,6 +373,8 @@ impl EnemySystem {
             }
             if e.disguised {
                 self.step_extra(sim, e, dt);
+            } else if e.perched() {
+                self.step_perched(sim, e, dt);
             } else {
                 if (sim.tick + e.id as u64).is_multiple_of(SENSE_TICKS) {
                     sense(sim, e, &mut shrieks);
@@ -307,7 +384,7 @@ impl EnemySystem {
         }
         for (id, at, radius, pid) in shrieks {
             // Whatever hears a Shrieker comes running, except the Lurker, which hates noise.
-            for e in list.iter_mut().filter(|e| e.id != id && !e.disguised && e.kind != EnemyKind::Lurker && matches!(e.state, S::Idle | S::Stalk)) {
+            for e in list.iter_mut().filter(|e| e.id != id && !e.disguised && !e.perched() && e.kind != EnemyKind::Lurker && matches!(e.state, S::Idle | S::Stalk)) {
                 if dist2(e.pos, at) < radius {
                     let lead = sim.players.iter().find(|p| p.pid == pid).map_or(at, |p| p.m.pos);
                     e.hunt(pid, lead, SCENT);
@@ -316,7 +393,7 @@ impl EnemySystem {
             }
         }
         separate(&mut list);
-        for e in list.iter_mut().filter(|e| !e.disguised && e.state != S::Dead) {
+        for e in list.iter_mut().filter(|e| !e.disguised && !e.perched() && e.state != S::Dead) {
             let mut p = flat(e.pos);
             // Players are not pushed: prediction would fight it. The monster goes round, or stops. Leaving one player may
             // mean stepping into the next, or into a trunk, so it is settled a few times. Without room anywhere, somebody
@@ -361,8 +438,8 @@ impl EnemySystem {
         sim.threats.clear();
         for e in self.list.iter().filter(|e| e.state != S::Dead) {
             sim.targets.push(Target { id: e.id, pos: e.pos, radius: e.def.radius, height: e.def.height });
-            // Nobody is afraid of a friend.
-            if !e.disguised {
+            // Nobody is afraid of a friend, nor of what they have not noticed.
+            if !e.disguised && !e.perched() {
                 sim.threats.push(Threat { pos: e.pos, scare: e.def.scare, sees: e.sees });
             }
         }
@@ -414,13 +491,32 @@ impl EnemySystem {
                     face = Some(heading(e.pos, e.lead));
                     let watched = e.sees == p.pid && watched_by(p, e.eye(), 0.82);
                     let (ring, lunge) = if e.kind == EnemyKind::Lurker { (LURK_DIST, 5.0) } else { (MIMIC_DIST, 6.5) };
+                    e.cover_t -= dt;
+                    if !watched && e.cover_t <= 0.0 {
+                        // Behind a trunk for a while, then nearer, then behind the next one.
+                        e.cover = if e.cover.is_none() && (COVER_NEAR..COVER_FAR + COVER_WALK).contains(&d) { cover(sim, e, p.m.pos) } else { None };
+                        e.cover_t = if e.cover.is_some() { sim.rng.range(4.0, 8.0) } else { sim.rng.range(1.0, 2.5) };
+                    }
+                    let hiding = e.phase() >= 2;
+                    if hiding && watched {
+                        (e.stare_t, e.loose_t) = (e.stare_t + dt, 0.0);
+                    } else {
+                        e.loose_t += dt;
+                    }
+                    let sprung = e.stare_t > STARE[0] && e.loose_t > STARE[1];
+                    if !hiding && e.loose_t > STARE[1] {
+                        e.stare_t = 0.0;
+                    }
                     if e.lost_t > GIVE_UP {
                         e.target = 0;
                         e.set(S::Idle);
-                    } else if (e.kind != EnemyKind::Mimic || e.spoke) && (d < 3.0 || (d < lunge && !watched) || e.state_t > STALK_MAX) {
+                    } else if (e.kind != EnemyKind::Mimic || e.spoke) && (d < 3.0 || (d < lunge && !watched) || sprung || e.state_t > STALK_MAX) {
+                        (e.cover, e.stare_t) = (None, 0.0);
                         e.set(S::Chase);
-                    } else if e.kind == EnemyKind::Lurker && watched {
+                    } else if (e.kind == EnemyKind::Lurker || hiding) && watched {
                         // Caught in the light: it stands still and stares back.
+                    } else if let Some((at, _)) = e.cover {
+                        want = (!hiding).then_some((at, e.def.stalk_speed));
                     } else if d > ring || !watched && (e.kind != EnemyKind::Mimic || e.spoke) {
                         want = Some((e.lead, e.def.stalk_speed));
                     }
@@ -550,6 +646,54 @@ impl EnemySystem {
         }
     }
 
+    /// Sits, lets bark fall, then falls itself. Once the bark falls it is aimed at where they stand now, so moving on saves them.
+    fn step_perched(&mut self, sim: &mut Sim, e: &mut Enemy, dt: f32) {
+        let prey = sim.players.iter().filter(|p| huntable(p) && e.pos.y > p.m.pos.y + 1.0).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
+        let near = prey.map(|p| (p.pid, p.m.pos, dist2(p.m.pos, e.pos)));
+        match e.perch {
+            Perch::No => {}
+            Perch::Sit => {
+                let under = near.filter(|n| n.2 < PERCH_REACH);
+                if under.is_some() || e.state_t > PERCH_SEC {
+                    e.target = under.map_or(0, |n| n.0);
+                    e.perch = Perch::Tell(0.0);
+                    sim.events.push(GameEvent::PerchDrop { id: e.id, p: e.pos.into() });
+                } else if let Some(n) = near {
+                    e.yaw = turn(e.yaw, heading(e.pos, n.1), 1.0 - (-2.0 * dt).exp());
+                }
+            }
+            Perch::Tell(t) if t < DESIGN.dread.tell_sec => e.perch = Perch::Tell(t + dt),
+            Perch::Tell(_) => {
+                let by = near.filter(|n| n.0 == e.target).map_or(Vector::ZERO, |n| Vector::new(n.1.x - e.pos.x, 0.0, n.1.z - e.pos.z));
+                self.fall(sim, e, by * (POUNCE / by.length().max(POUNCE)));
+            }
+            Perch::Fall(t, from, to) => {
+                let k = ((t + dt) / FALL_SEC).min(1.0);
+                e.pos = from + (to - from) * k;
+                e.pos.y = from.y + (to.y - from.y) * k * k;
+                e.perch = Perch::Fall(t + dt, from, to);
+                if k < 1.0 {
+                    return;
+                }
+                (e.pos, e.perch, e.lead, e.heard) = (to, Perch::No, to, sim.tick);
+                let Some(i) = sim.players.iter().position(|p| p.pid == e.target && huntable(p)) else { return e.set(S::Idle) };
+                e.hunt(e.target, sim.players[i].m.pos, SCENT);
+                if e.state != S::Stagger {
+                    e.set(S::Attack);
+                    e.attack_cd = e.def.cooldown;
+                    strike(sim, e, i);
+                }
+            }
+        }
+    }
+
+    /// Lets go of the branch, landing up to `by` away from right below it.
+    fn fall(&self, sim: &Sim, e: &mut Enemy, by: Vector) {
+        let mut p = flat(e.pos + by);
+        self.nav.resolve(&mut p, e.def.radius);
+        e.perch = Perch::Fall(0.0, e.pos, Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]));
+    }
+
     /// Walks a minute-old path. Any reason to doubt it ends the act.
     fn step_extra(&mut self, sim: &mut Sim, e: &mut Enemy, dt: f32) {
         let worn = sim.players.iter().any(|p| p.pid == e.target && huntable(p));
@@ -574,6 +718,7 @@ impl EnemySystem {
         if e.disguised {
             unmask(sim, e);
         }
+        let off = matches!(e.perch, Perch::Sit | Perch::Tell(_));
         let limb = limb_at(e, h.at);
         let weak = limb.is_some_and(|i| e.def.limbs[i] == "head");
         let dmg = h.dmg * if weak { e.def.head_mult } else { 1.0 };
@@ -594,6 +739,18 @@ impl EnemySystem {
             e.hp = 0.0;
             e.set(S::Dead);
             sim.events.push(GameEvent::EnemyDied { id: e.id, enemy: e.kind, by: h.by, p: e.pos.into(), impulse: (push * 1.6 + Vector::Y * 2.0).into() });
+            return;
+        }
+        if off {
+            // Shot off its branch: it lands on its back, not on somebody.
+            (e.target, e.state) = (h.by, S::Stagger);
+            e.state_t = -FALL_SEC - 0.5;
+            let mut p = flat(e.pos);
+            self.nav.resolve(&mut p, e.def.radius);
+            e.perch = Perch::Fall(0.0, e.pos, Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]));
+            return;
+        }
+        if e.perched() {
             return;
         }
         e.vel += push;
@@ -618,7 +775,7 @@ impl EnemySystem {
         for h in &sim.props {
             let b = &mut sim.phys.bodies[*h];
             let c = b.translation();
-            for e in self.list.iter().filter(|e| e.state != S::Dead && !e.disguised) {
+            for e in self.list.iter().filter(|e| e.state != S::Dead && !e.disguised && !e.perched()) {
                 let (d, speed) = (dist2(c, e.pos), e.vel.length());
                 if d < e.def.radius + 0.5 && speed > 0.5 && (c.y - e.pos.y).abs() < 1.2 {
                     let dir = Vector::new(c.x - e.pos.x, 0.0, c.z - e.pos.z).normalize_or_zero();
@@ -702,7 +859,7 @@ impl EnemySystem {
 
     /// Survival: everybody knows where the camp is. The nearest player to each monster, again and again.
     pub fn press(&mut self, sim: &Sim) {
-        for e in self.list.iter_mut().filter(|e| !e.disguised && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
+        for e in self.list.iter_mut().filter(|e| !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
             let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
             let Some(p) = near else { continue };
             let new = e.target != p.pid;
@@ -890,6 +1047,22 @@ fn unmask(sim: &mut Sim, e: &mut Enemy) {
     }
 }
 
+/// The best trunk between it and its prey: near itself, not too near them. It stands half behind it.
+fn cover(sim: &Sim, e: &Enemy, prey: Vector) -> Option<(Vector, i8)> {
+    let far = |t: &&crate::protocol::TreeInit| dist2(t.p.into(), prey);
+    let tree = sim.data.trees.iter()
+        .filter(|t| dist2(t.p.into(), e.pos) < COVER_WALK && (COVER_NEAR..COVER_FAR).contains(&far(t)) && t.r > 0.2)
+        .min_by(|a, b| (dist2(a.p.into(), e.pos) + far(a) * 0.4).total_cmp(&(dist2(b.p.into(), e.pos) + far(b) * 0.4)))?;
+    let at = Vector::from(tree.p);
+    let away = Vector::new(at.x - prey.x, 0.0, at.z - prey.z).normalize_or_zero();
+    // Its own left while it looks at them.
+    let left = Vector::new(-away.z, 0.0, away.x);
+    let side = if (e.pos - at).dot(left) >= 0.0 { 1 } else { -1 };
+    // Its middle just beyond the edge of the trunk: half of it shows, and so does the eye it watches with.
+    let (out, r) = (tree.r + 0.14, tree.r + e.def.radius + 0.06);
+    Some((at + left * (out * side as f32) + away * (r * r - out * out).max(0.0).sqrt(), side))
+}
+
 fn strike(sim: &mut Sim, e: &Enemy, i: usize) {
     let p = &sim.players[i];
     let (to, pid) = (p.center(), p.pid);
@@ -931,8 +1104,8 @@ fn separate(list: &mut [Enemy]) {
     for i in 1..list.len() {
         let (head, tail) = list.split_at_mut(i);
         let b = &mut tail[0];
-        for a in head.iter_mut().filter(|a| !a.disguised && a.state != S::Dead) {
-            if b.disguised || b.state == S::Dead {
+        for a in head.iter_mut().filter(|a| !a.disguised && !a.perched() && a.state != S::Dead) {
+            if b.disguised || b.perched() || b.state == S::Dead {
                 break;
             }
             let min = a.def.radius + b.def.radius;
