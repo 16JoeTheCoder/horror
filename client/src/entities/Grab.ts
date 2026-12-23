@@ -12,7 +12,7 @@ interface Place { how: Hold; at: readonly [number, number, number]; turn: readon
 const LIFT: Record<HostKind, Place> = {
   shrieker: { how: 'jaw', at: [0, 0.16, 0.66], turn: [0, Math.PI, 0] }, lurker: { how: 'hand', at: [0, 0.14, 0.62], turn: [0, Math.PI, 0] }, mimic: { how: 'hand', at: [0, 0.18, 0.60], turn: [0, Math.PI, 0] },
   // On its side under the arm: head to the front, belly to the ground.
-  brute: { how: 'under', at: [-0.92, 1.20, -0.92], turn: [1.50, 0, 0] }, crawler: { how: 'hand', at: [0, 0, 0.6], turn: [0, Math.PI, 0] },
+  brute: { how: 'under', at: [-0.84, 1.20, -0.92], turn: [1.50, 0, 0] }, crawler: { how: 'hand', at: [0, 0, 0.6], turn: [0, Math.PI, 0] },
 };
 const DRAG: Record<HostKind, Place> = { ...LIFT, lurker: { how: 'back', at: [-0.04, 1.14, 0.74], turn: [-1.70, 0, 0] } };
 /** Top of a skull above the soles, and how deep it goes in. */
@@ -35,7 +35,7 @@ export class Grabs {
     let s = this.since.get(p.id); if (!s || s.by !== p.grabbed_by) this.since.set(p.id, s = { by: p.grabbed_by, t: 0, frame: 0 }); s.frame = this.frame;
     const drag = this.drags.has(p.id), o = (drag ? DRAG : LIFT)[h.kind], m = this.m; this.monsters.hold(p.grabbed_by, drag);
     m.how = o.how; m.t = s.t; m.by = s.by; m.quat.copy(h.root.quaternion).multiply(_q.setFromEuler(_e.set(o.turn[0], o.turn[1], o.turn[2], 'YXZ'))); m.pos.set(o.at[0], o.at[1], o.at[2]);
-    if (o.how === 'jaw') { h.jaw.updateWorldMatrix(true, false); h.root.worldToLocal(_p.set(0, 0.02, 0.17).applyMatrix4(h.jaw.matrixWorld)); m.pos.z = _p.z + BITE; m.pos.y = Math.max(0.06, _p.y - SKULL); }
+    if (o.how === 'jaw') { h.jaw.updateWorldMatrix(true, false); h.root.worldToLocal(_p.set(0, 0.01, 0.13).applyMatrix4(h.jaw.matrixWorld)); m.pos.z = _p.z + BITE; m.pos.y = Math.max(0.06, _p.y - SKULL); }
     m.pos.applyQuaternion(h.root.quaternion).add(h.root.position); return m;
   }
   clear() { this.drags.clear(); this.since.clear(); }

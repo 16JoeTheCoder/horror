@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
-export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork'] as const;
+export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void'] as const;
 export type PartKind = (typeof KINDS)[number];
 
 /** Longest match first where names overlap. Works on `<skin>_shirt`, on tool parts and on pbr() kinds. */
 const BY_NAME: [RegExp, PartKind][] = [
-  [/^stone/, 'stone'], [/^bodywork/, 'bodywork'], [/^gunmetal/, 'gunmetal'], [/^gunpaint/, 'gunpaint'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
+  [/^stone/, 'stone'], [/^void/, 'void'], [/^bodywork/, 'bodywork'], [/^gunmetal/, 'gunmetal'], [/^gunpaint/, 'gunpaint'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
   [/rust|corrugate/, 'rust'], [/gun|steel|metal|mag$|gold|caution/, 'metal'], [/bark|timber|root|wood/, 'wood'], [/bone|teeth|claw|tooth/, 'bone'], [/stump|blood|gore|wound|maw/, 'gore'], [/moss|ground/, 'moss'],
   [/shirt|pants|canvas|jacket|tape|cloth|torso|limb|pelvis|k_/, 'cloth'],
 ];
@@ -159,6 +159,9 @@ Part partSurface( vec3 base, vec3 n ) {
     s.color = base * ( 0.80 + 0.30 * b.a ) * mix( vec3( 1.0 ), vec3( 0.72, 0.60, 0.50 ), stain * 0.7 );
     s.color = mix( s.color, mix( vec3( 0.080, 0.034, 0.016 ), vec3( 0.200, 0.085, 0.034 ), b.a ), chip ); s.color = mix( s.color, vec3( 0.105, 0.080, 0.052 ), mud * 0.65 );
     s.bump = gb * mix( 0.05, 0.28, chip ); s.rough = mix( fract( vFinish ) + 0.2 * mud, 0.95, chip ); s.metal = 0.10;
+  } else if ( k == 18 ) {
+    // A socket with nothing in it: metal of no colour sends nothing back, whatever shines into it.
+    s.color = vec3( 0.0 ); s.rough = 1.0; s.metal = 1.0;
   #ifdef PART_FIXTURE
   } else if ( k == 14 ) {
     // Cut stone: damp clouds, grit, and a paler skin where the noise peaks.
