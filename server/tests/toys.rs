@@ -152,7 +152,7 @@ fn a_voice_at_the_desk_is_a_noise_at_every_speaker() {
 
 #[test]
 fn a_waterfall_keeps_a_gunshot_to_itself() {
-    let zone = |key: &str, half: f32, mask| ZoneInit { key: key.into(), kind: ZoneKind::Waterfall, p: [0.0, 0.0, 10.0], half: [half, 6.0, half], yaw: 0.6, mask, wet: 0.0 };
+    let zone = |key: &str, half: f32, mask| ZoneInit { key: key.into(), kind: ZoneKind::Waterfall, p: [0.0, 0.0, 10.0], half: [half, 6.0, half], yaw: 0.6, mask };
     let (mut sim, _) = camp(|w| w.zones = vec![zone("falls", 4.0, 0.8), zone("woods", 40.0, 0.1)]);
     let shot = |x| NoiseEvent { tick: 0, kind: NoiseKind::Gunshot, source: 1, pos: [x, 1.0, 10.0], radius: 50.0 };
     sim.noise.push(shot(0.0));

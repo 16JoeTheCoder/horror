@@ -135,6 +135,8 @@ pub struct PlayerState {
     pub snare_t: f32,
     pub traps: u8,
     pub on_air: bool,
+    /// Fuse core in both hands, by its drop id. See `story.rs`.
+    pub core: u32,
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -236,6 +238,7 @@ impl PlayerState {
             snare_t: self.snare_t,
             traps: self.traps,
             on_air: self.on_air,
+            core: self.core,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
@@ -261,6 +264,8 @@ pub struct Sim {
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
     pub drops: Vec<Drop>,
+    /// Height of the water in every pool.
+    pub water: f32,
     /// What lies around to fall over.
     pub litter: Vec<crate::trip::Litter>,
     pub traps: Vec<toys::Trap>,
@@ -307,7 +312,7 @@ impl Sim {
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -378,6 +383,7 @@ impl Sim {
             snare_t: 0.0,
             traps: 0,
             on_air: false,
+            core: 0,
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -550,7 +556,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
@@ -609,6 +615,11 @@ impl Sim {
             })
             .collect()
     }
+}
+
+/// How much of their speed somebody keeps in water this deep. The client does the same.
+pub fn wade(depth: f32) -> f32 {
+    1.0 - WADE_SLOW * world::smoothstep(WADE_FROM, WADE_DEEP, depth)
 }
 
 pub struct MoveCtx {

@@ -8,7 +8,7 @@ import { FIRE, type Forest } from './Forest';
 import { rng } from './terrain';
 
 /** Weather before the first snapshot: title screen and tests. */
-export const CALM: EnvSnap = { storm: 0.12, rain: 0, wind: [0, 2.8], daylight: 0, blackout: false, tension: 0, masked: false };
+export const CALM: EnvSnap = { storm: 0.12, rain: 0, wind: [0, 2.8], daylight: 0, blackout: false, tension: 0, masked: false, water: 0 };
 
 /** Drops at full rain, the box they fill (metres) and how fast they fall. */
 const DROPS = 5200, BOX = new THREE.Vector3(30, 15, 30), FALL = 11, AHEAD = 9, GALE = 12.5;

@@ -34,6 +34,12 @@ export const STEP_MIN_WIDTH = 0.2;
 export const SNAP_DISTANCE = 0.35;
 export const SNAG_RATIO = 0.85;
 export const SNAG_LIFT = 0.04;
+/** Water of the parish before and after the sluice, and what wading costs: from ankle to chest. */
+export const WATER_HIGH = -0.55;
+export const WATER_LOW = -3;
+export const WADE_FROM = 0.2;
+export const WADE_DEEP = 1.3;
+export const WADE_SLOW = 0.6;
 export const MAX_SLOPE_DEG = 50.0;
 export const EYE_STAND = 1.62;
 export const EYE_CROUCH = 1.02;

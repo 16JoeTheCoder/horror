@@ -1,0 +1,82 @@
+{
+ "units": "metres",
+ "up": "+Y",
+ "forward": "+Z",
+ "weapons": {
+  "ar_rust": {
+   "file": "weapons/ar_rust.glb",
+   "tris": 6160,
+   "size": [0.0674, 0.2729, 0.97],
+   "top": 0.1584,
+   "sockets": {
+    "muzzleSocket": { "pos": [0, 0.11, 0.665], "quat_xyzw": [0, 0, 0, 1] },
+    "leftHandGrip": { "pos": [0, 0.105, 0.27], "quat_xyzw": [0, 0, -0.7071067690849304, 0.7071067690849304] },
+    "flashlightMount": { "pos": [0, 0.072, 0.37], "quat_xyzw": [0, 0, 0, 1] },
+    "magSocket": { "pos": [0, 0.045, 0.085], "quat_xyzw": [0, 0, 0, 1] },
+    "chargingHandle": { "pos": [0, 0.142, -0.075], "quat_xyzw": [0, 0, 0.7071067690849304, 0.7071067690849304] },
+    "ejectionPort": { "pos": [-0.03, 0.115, 0.03], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "mounts": {
+    "opticMount": { "pos": [0, 0.1385, 0.045], "quat_xyzw": [0, 0, 0, 1] },
+    "muzzleMount": { "pos": [0, 0.11, 0.612], "quat_xyzw": [0, 0, 0, 1] },
+    "magMount": { "pos": [0, 0.045, 0.085], "quat_xyzw": [0, 0, 0, 1] },
+    "flashlightMount": { "pos": [0, 0.072, 0.37], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "sights": {
+    "sightRear": { "pos": [0, 0.149, -0.052], "quat_xyzw": [0, 0, 0, 1] },
+    "sightFront": { "pos": [0, 0.149, 0.44], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "sightLine": {
+    "length": 0.492,
+    "overBore": 0.039,
+    "firstSeen": "bead"
+   }
+  },
+  "melee_pipe": {
+   "file": "weapons/melee_pipe.glb",
+   "tris": 1832,
+   "size": [0.056, 0.731, 0.1205],
+   "top": 0.56,
+   "sockets": {
+    "muzzleSocket": { "pos": [0, 0.56, 0], "quat_xyzw": [0, 0, 0, 1] },
+    "leftHandGrip": { "pos": [0, -0.11, 0], "quat_xyzw": [-0.7071067690849304, 0, 0, 0.7071067690849304] },
+    "flashlightMount": { "pos": [0, 0.2, 0.02], "quat_xyzw": [0, 0, 0, 1] },
+    "magSocket": { "pos": [0, -0.16, 0], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "mounts": {
+    "muzzleMount": { "pos": [0, 0.56, 0], "quat_xyzw": [0, 0, 0, 1] },
+    "magMount": { "pos": [0, -0.16, 0], "quat_xyzw": [0, 0, 0, 1] },
+    "flashlightMount": { "pos": [0, 0.2, 0.02], "quat_xyzw": [0, 0, 0, 1] }
+   }
+  },
+  "pistol_silenced": {
+   "file": "weapons/pistol_silenced.glb",
+   "tris": 3764,
+   "size": [0.0348, 0.1503, 0.3966],
+   "top": 0.0866,
+   "sockets": {
+    "muzzleSocket": { "pos": [0, 0.06, 0.345], "quat_xyzw": [0, 0, 0, 1] },
+    "leftHandGrip": { "pos": [0.024, -0.008, 0.006], "quat_xyzw": [-0.12218326330184937, 0, 0, 0.9925075769424438] },
+    "flashlightMount": { "pos": [0, 0.03, 0.11], "quat_xyzw": [0, 0, 0, 1] },
+    "magSocket": { "pos": [0, -0.058, -0.004], "quat_xyzw": [0, 0, 0, 1] },
+    "chargingHandle": { "pos": [0, 0.07, -0.02], "quat_xyzw": [0, 0, 0.7071067690849304, 0.7071067690849304] },
+    "ejectionPort": { "pos": [-0.016, 0.075, 0.05], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "mounts": {
+    "opticMount": { "pos": [0, 0.08, 0.04], "quat_xyzw": [0, 0, 0, 1] },
+    "muzzleMount": { "pos": [0, 0.061, 0.172], "quat_xyzw": [0, 0, 0, 1] },
+    "magMount": { "pos": [0, -0.058, -0.004], "quat_xyzw": [0, 0, 0, 1] },
+    "flashlightMount": { "pos": [0, 0.03, 0.11], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "sights": {
+    "sightRear": { "pos": [0, 0.0862, -0.029], "quat_xyzw": [0, 0, 0, 1] },
+    "sightFront": { "pos": [0, 0.0862, 0.142], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "sightLine": {
+    "length": 0.171,
+    "overBore": 0.0252,
+    "firstSeen": "lamps"
+   }
+  }
+ }
+}

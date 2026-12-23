@@ -105,7 +105,7 @@ wire_enum! {
     BreakableKind { Door, Floodlight, Fusebox, Window }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Door, Seat }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
-    PickupKind { Ammo, Mag, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
+    PickupKind { Ammo, Mag, Core, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
 }
 
@@ -203,9 +203,6 @@ pub struct ZoneInit {
     /// Share of a noise's radius that never leaves, 0..1.
     #[serde(serialize_with = "r3")]
     pub mask: f32,
-    /// Metres of water over the floor.
-    #[serde(serialize_with = "r3")]
-    pub wet: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -230,6 +227,8 @@ pub struct WorldInit<'a> {
     pub indoors: &'a [IndoorInit],
     pub perches: &'a [[f32; 3]],
     pub zones: &'a [ZoneInit],
+    /// Circles [x, z, radius] with water in them, all at the height `EnvSnap.water`.
+    pub pools: &'a [[f32; 3]],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -305,6 +304,8 @@ pub struct PlayerSnap {
     pub snare_t: f32,
     pub traps: u8,
     pub on_air: bool,
+    /// Pickup id of the fuse core in both hands, 0 = none.
+    pub core: u32,
     pub carrying: u32,
     pub vehicle: u32,
     pub seat: u8,
@@ -425,6 +426,9 @@ pub struct EnvSnap {
     #[serde(serialize_with = "r3")]
     pub tension: f32,
     pub masked: bool,
+    /// Height of the water in every pool of the map.
+    #[serde(serialize_with = "r3")]
+    pub water: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -655,6 +659,18 @@ pub enum GameEvent {
     Trip {
         target: u32,
         over: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Core {
+        id: u32,
+        what: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Bell {
+        by: u32,
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],
     },

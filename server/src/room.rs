@@ -174,6 +174,7 @@ impl Room {
             indoors: &self.sim.data.indoors,
             perches: &self.sim.data.perches,
             zones: &self.sim.data.zones,
+            pools: &self.sim.data.pools,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,

@@ -371,6 +371,9 @@ impl EnemySystem {
         self.ticks += 1;
         self.age += dt;
         self.nav.begin_tick();
+        if self.nav.tide(sim.water) {
+            sim.layout = sim.layout.wrapping_add(1);
+        }
         self.nav.rebuild(sim.layout, &sim.structures);
         self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none()));
         self.trails.record(sim);

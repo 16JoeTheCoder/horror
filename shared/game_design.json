@@ -98,8 +98,8 @@
   "maps": {
     "camp": { "name": "Campfire clearing", "size": 100, "grid": 65, "zones": { "camp": [0, 0, 14] } },
     "pinefall": {
-      "name": "Pinefall Quarantine", "size": 140, "grid": 91,
-      "zones": { "camp": [-46, 44, 13], "tower": [-34, -12, 11], "generator": [4, 22, 9], "bunker": [28, -30, 11], "pier": [54, 6, 14], "cart": [14, 34, 5] }
+      "name": "Oakhaven, The Sunken Parish", "size": 280, "grid": 211,
+      "zones": { "camp": [-92, 84, 14], "village": [-40, 64, 22], "chapel": [62, 38, 15], "pumps": [-66, 2, 15], "sluice": [-58, -58, 9], "landing": [-98, -98, 11] }
     },
     "site09": {
       "name": "Site-09 Blackwater Compound", "size": 140, "grid": 91,
@@ -113,12 +113,12 @@
   },
   "stages": {
     "story1": [
-      { "key": "arrive", "zone": "camp", "objective": "Search the camp for the ranger's notes", "goal": 2, "timer": -1, "intensity": 0.15 },
-      { "key": "tower", "zone": "tower", "objective": "Recover the generator fuses from the collapsed tower", "goal": 3, "timer": -1, "intensity": 0.4 },
-      { "key": "power", "zone": "generator", "objective": "Seat the fuses and hold the shed while it spins up", "goal": 3, "timer": 90, "intensity": 0.75 },
-      { "key": "broadcast", "zone": "bunker", "objective": "Keep the bunker radio transmitting", "goal": 1, "timer": 120, "intensity": 0.85 },
-      { "key": "boss", "zone": "pier", "objective": "The Matriarch heard you. Break her throat", "goal": 1, "timer": -1, "intensity": 1.0 },
-      { "key": "escape", "zone": "pier", "objective": "Get everyone on the Mule and light the pier flare", "goal": 1, "timer": 180, "intensity": 0.9 }
+      { "key": "arrive", "zone": "camp", "objective": "Find out where everybody went. Read the ranger's log in the cabin", "goal": 1, "timer": -1, "intensity": 0.15 },
+      { "key": "radio", "zone": "village", "objective": "Find the parish radio in the PA shack", "goal": 1, "timer": -1, "intensity": 0.35 },
+      { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pump house. One lies under the chapel, one in the boathouse", "goal": 2, "timer": -1, "intensity": 0.6 },
+      { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house while the pumps warm up", "goal": 1, "timer": 90, "intensity": 0.9 },
+      { "key": "sluice", "zone": "sluice", "objective": "Turn the sluice wheel", "goal": 1, "timer": -1, "intensity": 0.5 },
+      { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 1.0 }
     ],
     "story2": [
       { "key": "gate", "zone": "gatehouse", "objective": "Find a keycard and open the compound gate", "goal": 1, "timer": -1, "intensity": 0.2 },
@@ -132,7 +132,11 @@
   "notes": {
     "rules": { "title": "CAMP RULES (LAMINATED)", "text": "1. Lights out at ten.\n2. No food in the tents.\n3. If a friend calls you from the trees, count your friends." },
     "ranger1": { "title": "Ranger log, page 40", "text": "Shot at it. Loud was a mistake. It ran TOWARD the shot. The other kind ran away. I need a way to tell which is which before I open my mouth." },
-    "ranger2": { "title": "Ranger log, last page", "text": "Pulled the generator fuses and hid them under the tower. With the power off the speakers are dead and she sleeps. Please do not put them back." },
+    "ranger2": { "title": "Ranger log, last page", "text": "Pulled both cores out of the pumps. One is under this floor, one is with the bones below the chapel. While the pumps are quiet she sleeps. Please do not put them back." },
+    "butcher": { "title": "Order book, butcher's shed", "text": "Two lambs, chapel. One pig, quarantine. Nine hooks for the ranger. He did not say what he is hanging.\nThey only swing when something has walked past." },
+    "taxidermist": { "title": "Label, not yet tied on", "text": "No. 31. Brought in by two guests. Did not need stuffing. Put it in the loft with the others. It was facing the wall when I left it." },
+    "parson": { "title": "Parish diary, 1961", "text": "They say the water stops at the churchyard wall. I have had the men dig from my cellar to the chapel in case it does not. Whoever rings, rings for all of us." },
+    "bell": { "title": "Card by the bell rope", "text": "RING ONLY FOR FLOOD.\nBelow, in pencil: it brings the screaming ones. It sends the pale ones away. Decide which you have." },
     "bunker": { "title": "Transcript 11-C", "text": "SUBJECT: Hello?\nSUBJECT: Hello?\nTECH: That's me. That's my hello from Tuesday." },
     "waiver": { "title": "Liability waiver, clause 9", "text": "Guests wear a body camera at all times. Footage belongs to the insurer. Screaming is not a valid cancellation." },
     "shift_a": { "title": "Shift log, Monday", "text": "Array plays birdsong for eight hours. Something in the woods now sings it back, one beat late." },

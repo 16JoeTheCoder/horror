@@ -7,6 +7,8 @@ export interface WorldShape {
   solids: SolidInit[]; landmarks: LandmarkInit[]; breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
   /** Branches a monster can wait on (Perches.ts). */
   perches: Vec3[];
+  /** Seed of the map: Variation.ts grows the same woods for everybody from it. The title screen has none. */
+  seed?: number;
 }
 
 /** The trees that stand now. Forest.build fills it; monsters look up the trunk they hide behind. */

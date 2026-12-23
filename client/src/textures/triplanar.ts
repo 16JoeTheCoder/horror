@@ -10,7 +10,7 @@ const KIND: Record<PbrKind, { tile: number; metal: number }> = {
   timber: { tile: 0.9, metal: 0 }, corrugate: { tile: 0.8, metal: 0.25 }, rock: { tile: 1.7, metal: 0 }, concrete: { tile: 1.6, metal: 0 }, caution: { tile: 0.7, metal: 0.1 },
   blood: { tile: 0.8, metal: 0 }, metal: { tile: 0.8, metal: 0.3 }, bark: { tile: 0.7, metal: 0 }, ground: { tile: 1.5, metal: 0 }, canvas: { tile: 0.7, metal: 0 },
 };
-export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean; /** Bends with the wind. Instanced meshes only. */ sway?: SwayShape; /** Carpentry. The colour attribute has a fourth channel: 1 = open sky, 0 = under a roof, out of the moon and the rain. `aGrain` says along which axis a board runs (0 = y, 1 = x, 2 = z); its fraction picks another piece of the texture. */ cover?: boolean }
+export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean; /** Bends with the wind. Instanced meshes only. */ sway?: SwayShape; /** Trunks: a vertex colour of 4 turns the bark into birch paper (world/Variation.ts). */ paper?: boolean; /** Carpentry. The colour attribute has a fourth channel: 1 = open sky, 0 = under a roof, out of the moon and the rain. `aGrain` says along which axis a board runs (0 = y, 1 = x, 2 = z); its fraction picks another piece of the texture. */ cover?: boolean }
 
 const sets = new Map<PbrKind, TextureSet>(), materials = new Map<string, THREE.MeshStandardMaterial>();
 
@@ -105,6 +105,14 @@ vec3 triN = normalize( vTriN );
 #else
   Tri tri = triSample( triAlbedo, triNormal, triRough, triRepeat, triWeights( triN ) );
 #endif
+#ifdef TRI_PAPER
+  // White bark with dark, level scars. The plates of the bark texture run upright, so it is read lying down.
+  if ( vColor.r > 2.0 ) {
+    vec3 pw = triWeights( triN ); vec2 lie = triRepeat * vec2( 1.9, 0.42 );
+    float scar = texture2D( triRough, vTriP.yz * lie ).r * pw.x + texture2D( triRough, vTriP.yx * lie + 0.37 ).r * ( pw.y + pw.z ), old = texture2D( triRough, vTriP.yy * triRepeat * 0.21 + 0.1 ).r;
+    tri.albedo = mix( vec3( 0.115, 0.110, 0.098 ), vec3( 0.012, 0.011, 0.010 ), smoothstep( 0.40, 0.27, scar + ( old - 0.5 ) * 0.22 ) ) * ( 0.80 + 0.35 * tri.hr.r ); tri.bump *= 0.25; tri.hr.g = 0.8;
+  }
+#endif
 // A flash on wet ground would burn out into snow, so it loses its gloss for that instant.
 tri.hr.g = mix( tri.hr.g * ( 1.0 - 0.18 * triWet * TRI_OPEN ), 1.0, 0.7 * triFlash * TRI_OPEN );
 diffuseColor.rgb *= tri.albedo * ( 1.0 - 0.34 * triWet * TRI_OPEN );
@@ -126,7 +134,7 @@ function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandar
     Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x4d5f3a) } });
   }
   const m = new THREE.MeshStandardMaterial({ color: o.tint ?? 0xffffff, roughness: 1, metalness: k.metal, vertexColors: !!o.vertexColors, side: o.doubleSided ? THREE.DoubleSide : THREE.FrontSide });
-  m.name = kind; if (terrain) m.defines = { ...m.defines, TRI_TERRAIN: '' }; if (o.cover) m.defines = { ...m.defines, TRI_HOUSE: '' };
+  m.name = kind; if (terrain) m.defines = { ...m.defines, TRI_TERRAIN: '' }; if (o.cover) m.defines = { ...m.defines, TRI_HOUSE: '' }; if (o.paper) m.defines = { ...m.defines, TRI_PAPER: '' };
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
@@ -141,7 +149,7 @@ function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandar
 }
 
 export function triMaterial(kind: PbrKind, o: TriOptions = {}): THREE.MeshStandardMaterial {
-  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}${o.cover ? 1 : 0}|${o.sway ? JSON.stringify(o.sway) : ''}`;
+  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}${o.cover ? 1 : 0}${o.paper ? 1 : 0}|${o.sway ? JSON.stringify(o.sway) : ''}`;
   let m = materials.get(key); if (!m) materials.set(key, m = make(kind, o, false)); return m;
 }
 /** Terrain needs a colour attribute (large-scale tint, cover in alpha) and aMix = (moss, rock), both 0..1. */

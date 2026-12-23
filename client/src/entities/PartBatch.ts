@@ -43,14 +43,16 @@ export class PartBatch {
     if (!s) {
       // Rings, flashes and other see-through or unlit helpers are not body parts.
       if (Array.isArray(mat) || mat.transparent || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.InstancedMesh).isInstancedMesh) return;
-      m.layers.set(SOURCE_LAYER); const finish = paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c);
+      m.layers.set(SOURCE_LAYER); const finish = this.look(m, mat);
       s = { mesh: m, id: this.batch.attachNode(m, this.batch.geometryId(m.geometry), _c, finish), geometry: m.geometry, material: mat, seen: 0 }; this.slots.set(m, s); this.list.push(s);
     } else if (s.geometry !== m.geometry || s.material !== mat) {
-      const finish = paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c);
+      const finish = this.look(m, mat);
       this.batch.setGeometryIdAt(s.id, this.batch.geometryId(m.geometry)); this.batch.paint(s.id, _c, finish); s.geometry = m.geometry; s.material = mat;
     }
     s.seen = this.frame;
   }
+  /** Fills _c. A geometry that brings its own paint (Weapons.ts) is drawn as it is. */
+  private look(m: THREE.Mesh, mat: THREE.Material) { if (m.geometry.attributes.aPaint) { _c.setScalar(1); return 0; } return paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c); }
   private free(s: Slot) { this.slots.delete(s.mesh); const i = this.list.indexOf(s); this.list[i] = this.list[this.list.length - 1]; this.list.pop(); this.batch.drop(s.id); }
 
   dispose() { while (this.roots.length) this.release(this.roots[0]); this.batch.dispose(); this.slots.clear(); this.list.length = 0; }

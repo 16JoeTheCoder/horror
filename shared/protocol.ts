@@ -28,8 +28,8 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
   | 'seat';
 export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
-/** mag = a half-full magazine somebody dropped by reloading at a run. */
-export type PickupKind = 'ammo' | 'mag' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
+/** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
+export type PickupKind = 'ammo' | 'mag' | 'core' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
 export interface InputFrame {
@@ -105,8 +105,8 @@ export interface CharacterInit {
   bleedout_mult: number; roll_distance: number; roll_cooldown: number;
 }
 /** Sent on join, on match start and on return to the lobby. Each one fully replaces the world. */
-/** Box turned by yaw. mask = share of a noise that never leaves it, wet = metres of water over the floor. */
-export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number; wet: number }
+/** Box turned by yaw. mask = share of a noise that never leaves it. */
+export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number }
 export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
 export interface WorldInit {
   room_code: string; auth_id: string;
@@ -123,6 +123,8 @@ export interface WorldInit {
   perches: Vec3[];
   /** Places with their own fog, grade and echo. The smallest one around a point counts. */
   zones: ZoneInit[];
+  /** Circles [x, z, radius] with water in them, all at the height `EnvSnap.water`. */
+  pools: Vec3[];
   weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
@@ -158,6 +160,8 @@ export interface PlayerSnap {
   traps: number;
   /** Speaking through the PA. */
   on_air: boolean;
+  /** Pickup id of the fuse core in both hands, 0 = none. No weapon, slower; G puts it down. */
+  core: number;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -207,6 +211,8 @@ export interface EnvSnap {
   tension: number;
   /** Thunder currently swallows gunfire noise. */
   masked: boolean;
+  /** Height of the water in every pool of the map. */
+  water: number;
 }
 export interface MatchSnap {
   /** Story: stage key from game_design.json. Survival: 'day' | 'night'. */
@@ -280,6 +286,10 @@ export type GameEvent =
   | { kind: 'grab_end'; target: number; by: number; saved: boolean }
   /** Fell over it while running backwards; `PlayerSnap.trip_t` counts the seconds on the ground. */
   | { kind: 'trip'; target: number; over: 'corpse' | 'limb' | 'crate'; p: Vec3 }
+  /** Fuse core: taken with F, put down with G or by falling, seated in a pump. Lying ones are pickups of the kind `core`. */
+  | { kind: 'core'; id: number; what: 'take' | 'drop' | 'seat'; by: number; p: Vec3 }
+  /** The chapel bell rings. by 0 = nobody. */
+  | { kind: 'bell'; by: number; p: Vec3 }
   /** Bear trap. snap: it closed on `target` (player or monster id, 0 = shot). arm, take, lay: what `by` did with it. */
   | { kind: 'trap'; id: number; what: 'snap' | 'arm' | 'take' | 'lay'; by: number; target: number; p: Vec3 }
   | { kind: 'explosion'; p: Vec3; radius: number }

@@ -105,6 +105,9 @@ pub struct Nav {
     half: f32,
     /// Walkable cells per clearance class.
     walk: [Vec<bool>; 2],
+    /// Cells in a pool: which, how high the ground is, and whether each class could walk there without the water.
+    wet: Vec<(usize, f32, [bool; 2])>,
+    water: f32,
     solids: Vec<Solid>,
     /// Breakable id and its solid. Paths lead through closed doors; bodies stop at them.
     doors: Vec<(u32, u16, Solid)>,
@@ -156,7 +159,7 @@ impl Nav {
             doors.push((b.id, solids.len() as u16, solid));
             solids.push(solid);
         }
-        let mut nav = Nav { n, half, walk: [vec![], vec![]], solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], work: [None, None], want: [None, None], spare: vec![], rushed: 0, now: 0 };
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], wet: vec![], water: f32::MAX, solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], work: [None, None], want: [None, None], spare: vec![], rushed: 0, now: 0 };
         for (k, s) in nav.solids.iter().enumerate() {
             let (x, z, r) = s.bounds();
             // Half a cell diagonal, the largest monster, and a little slack.
@@ -183,7 +186,30 @@ impl Nav {
                 })
                 .collect();
         }
+        nav.wet = (0..n * n)
+            .filter_map(|i| {
+                let [x, z] = nav.centre(i);
+                let pool = w.pools.iter().any(|c| (x - c[0]).hypot(z - c[1]) < c[2]);
+                pool.then(|| (i, w.height_at(x, z), [nav.walk[0][i], nav.walk[1][i]]))
+            })
+            .collect();
+        nav.tide(WATER_HIGH);
         nav
+    }
+
+    /// Monsters wade, they do not swim. True when this height changes where they can walk, so paths must be made again.
+    pub fn tide(&mut self, water: f32) -> bool {
+        // While it falls, twice a metre is often enough.
+        let done = water == WATER_HIGH || water == WATER_LOW;
+        if self.water == water || (!done && (self.water - water).abs() < 0.5) {
+            return false;
+        }
+        self.water = water;
+        for &(i, y, dry) in &self.wet {
+            let ok = water - y < WADE_DEEP;
+            (self.walk[0][i], self.walk[1][i]) = (dry[0] && ok, dry[1] && ok);
+        }
+        !self.wet.is_empty()
     }
 
     /// The closed door a body of this radius is pressed against.

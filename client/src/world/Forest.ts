@@ -7,7 +7,8 @@ import type { PbrKind } from '../textures/generate';
 import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
 import { addSway, swayDepth, weather, type SwayShape } from '../textures/weather';
-import { bigOf, heightAt, outside, rng, trunkNear, woods, type WorldShape } from './terrain';
+import { bigOf, heightAt, outside, rng, woods, type WorldShape } from './terrain';
+import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks, type Woods } from './Variation';
 
 /** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
  *  dark side of a trunk: near trees stand out against the haze between the far ones, also where no sky shows. */
@@ -47,7 +48,6 @@ function tint(g: THREE.BufferGeometry, f: (x: number, y: number, z: number, out:
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
-const flat = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); n.computeVertexNormals(); return n; };
 
 /** Moves a part into place and strips it to what a merged triplanar mesh needs. */
 function place(g: THREE.BufferGeometry, m: THREE.Matrix4, shade = 1) {
@@ -55,26 +55,8 @@ function place(g: THREE.BufferGeometry, m: THREE.Matrix4, shade = 1) {
   return n.attributes.color ? n : tint(n, (_x, _y, _z, c) => c.setScalar(shade));
 }
 
-/** Unit pine crown: 1 m tall skirts with ragged hems. `from` is where the lowest one hangs, above everybody's eyes on the smallest
- *  tree: people have to see between the trunks, or nothing can look round one. Old trees near the open places are bare higher up, or whatever waits on their branches (Perches.ts) would sit inside the needles. */
-function pineParts(seed: number, from = 0.42) {
-  const r = rng(seed), cones: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 6; i++) {
-    const k = i / 6, rad = (1 - k * 0.8) * 0.17, h = (0.24 - k * 0.07) * (from > 0.5 ? 0.8 : 0.92), n = 14, up = from + k * (0.96 - from);
-    const g = new THREE.ConeGeometry(rad, h, n, 1, true), pos = g.attributes.position;
-    for (let v = 0; v < pos.count; v++) if (pos.getY(v) < 0) {
-      const a = v % (n + 1) % n, out = a % 2 ? 0.74 : 1; // the seam column repeats the first one
-      pos.setXYZ(v, pos.getX(v) * out, pos.getY(v) + (a % 2 ? 0.022 : -0.012 - ((a * 7 + seed * 3 + i) % 5) * 0.006), pos.getZ(v) * out);
-    }
-    g.rotateY(r() * 6); g.rotateZ((r() - 0.5) * 0.12); g.translate(0, up + h * 0.15, 0);
-    const lo = up - h * 0.35;
-    cones.push(tint(flat(g), (_x, y, _z, c) => c.setHSL(0.35 - k * 0.03, 0.34, 0.095 + k * 0.035 + (y - lo < h * 0.3 ? 0.035 : 0))));
-  }
-  return mergeGeometries(cones)!;
-}
-
-// Crown and trunk have different origins but the same shape in metres above the root, so they bend together.
-const CROWN: SwayShape = { base: 0, height: 11, amp: 1.05, flutter: 0.05 }, TRUNK: SwayShape = { base: -0.5, height: 11, amp: 1.05, flutter: 0 };
+// Crown and trunk have the same shape in metres above the root, so they bend together.
+const CROWN: SwayShape = { base: 0, height: 11, amp: 1.05, flutter: 0.05 }, TRUNK: SwayShape = { base: 0, height: 11, amp: 1.05, flutter: 0 };
 // Foliage is plain Lambert and lives as long as the page, like the shared pbr() materials.
 const needles = addSway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), CROWN);
 const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
@@ -97,6 +79,8 @@ export class Forest {
   private key = { color: MOON.color.clone(), power: MOON.power, at: MOON.at.clone() }; private air = new THREE.Color(NIGHT); private graded = false;
   private day = 0; private dayWant = 0; private stars!: THREE.PointsMaterial; private disc!: THREE.Mesh; private blaze = 1;
   heights: number[] = [];
+  /** What grows and lies here (Variation.ts), with counts per family in `stats`. */
+  plan!: Woods;
   /** Fog and sky without lightning. */
   private calm = new THREE.Color(NIGHT); private lit = false;
   /** 1 = powered, 0 = blackout. */
@@ -233,25 +217,20 @@ export class Forest {
   }
 
   private buildTrees(w: WorldShape) {
-    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 1, 1, 10, 1, true), triMaterial('bark', { sway: TRUNK }), w.trees.length);
-    const high = new Set(w.perches.map(p => trunkNear(w.trees, p[0], p[2]))), kinds = [pineParts(1), pineParts(2), pineParts(3), pineParts(4, 0.62)], r = rng(9), verts = kinds.reduce((n, g) => n + g.attributes.position.count, 0);
-    // Four crown shapes, one call, culled tree by tree.
-    const crowns = new THREE.BatchedMesh(w.trees.length, verts, 0, needles); crowns.sortObjects = false; crowns.frustumCulled = false;
-    const ids = kinds.map(g => { const id = crowns.addGeometry(g); g.dispose(); return id; });
-    w.trees.forEach((t, i) => {
-      _q.setFromAxisAngle(UP, r() * 6.28);
-      trunks.setMatrixAt(i, _m.compose(_p.set(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]), _q, _s.set(t.r, t.h, t.r)));
-      const wide = t.h * (0.85 + r() * 0.35), id = crowns.addInstance(ids[high.has(t) ? 3 : i % 3]);
-      crowns.setMatrixAt(id, _m.compose(_p.set(t.p[0], t.p[1] - 0.3, t.p[2]), _q, _s.set(wide, t.h * 1.12, wide)));
-      crowns.setColorAt(id, _c.setScalar(0.75 + r() * 0.5));
-    });
+    const plan = this.plan = planWoods(w, (x, z) => this.wild(w, x, z)), make = (shapes: THREE.BufferGeometry[], n: number, mat: THREE.Material) => {
+      // All shapes in one call, culled tree by tree.
+      const m = new THREE.BatchedMesh(Math.max(1, n), shapes.reduce((k, g) => k + g.attributes.position.count, 0), 0, mat); m.sortObjects = false; m.frustumCulled = false; const ids = shapes.map(g => { const id = m.addGeometry(g); g.dispose(); return id; });
+      return { m, add: (shape: number, at: THREE.Matrix4, tint: THREE.Color) => { const id = m.addInstance(ids[shape]); m.setMatrixAt(id, at); m.setColorAt(id, tint); } };
+    };
+    const stems = make(trunks(), plan.trees.length, triMaterial('bark', { sway: TRUNK, vertexColors: true, paper: true })), tops = make(crowns(), plan.trees.length + plan.sprouts.length, needles);
+    for (const l of plan.trees) { stems.add(l.trunk, trunkMatrix(l, _m), l.bark); if (l.crown >= 0) tops.add(l.crown, crownMatrix(l, _m), l.leaf); }
+    for (const o of plan.sprouts) tops.add(o.crown, _m.compose(_p.set(o.x, o.y, o.z), _q.setFromAxisAngle(UP, o.yaw), _s.set(o.wide, o.tall, o.wide)), o.leaf);
     // The woods start where the fire's shadow map ends, so only torches cast them.
-    const count = trunks.count, cull = crowns.onBeforeShadow;
-    trunks.onBeforeShadow = (_r, _o, _cam, light) => { trunks.count = this.isFire(light) ? 0 : count; }; trunks.onAfterShadow = () => { trunks.count = count; };
-    crowns.onBeforeShadow = (...a) => { if (this.isFire(a[3])) (crowns as unknown as { _multiDrawCount: number })._multiDrawCount = 0; else cull.apply(crowns, a); };
-    trunks.customDepthMaterial = trunkDepth; crowns.customDepthMaterial = crownDepth;
-    trunks.computeBoundingSphere();
-    for (const m of [trunks, crowns]) { m.castShadow = true; m.receiveShadow = true; this.world.add(m); }
+    for (const [m, depth] of [[stems.m, trunkDepth], [tops.m, crownDepth]] as const) {
+      const cull = m.onBeforeShadow; m.onBeforeShadow = (...a) => { if (this.isFire(a[3])) (m as unknown as { _multiDrawCount: number })._multiDrawCount = 0; else cull.apply(m, a); };
+      m.customDepthMaterial = depth; m.castShadow = m.receiveShadow = true; this.world.add(m);
+    }
+    stems.m.name = 'trunks'; tops.m.name = 'crowns';
   }
   private isFire(c: THREE.Camera) { return c === this.fireLight.shadow.camera; }
 
@@ -261,26 +240,11 @@ export class Forest {
     this.buildLogs(logs); this.buildTents(tents);
     w.rocks.forEach((o, i) => {
       if (o.kind === 'log' || o.kind === 'tent') return;
-      const r = rng(i * 31 + 7), ball = o.kind === 'ball', g: THREE.BufferGeometry = ball ? new THREE.IcosahedronGeometry(o.half[0], 3) : new THREE.BoxGeometry(o.half[0] * 2, o.half[1] * 2, o.half[2] * 2, 2, 2, 2);
-      const p = g.attributes.position;
-      if (ball) {
-        // Shave flats off the sphere. At most 8% deep, so the round collider still fits.
-        const R = o.half[0];
-        for (let k = 0; k < 16; k++) {
-          const y = r() * 1.7 - 0.7, a = r() * 6.283, s = Math.sqrt(Math.max(0, 1 - y * y)), d = _s.set(Math.cos(a) * s, y, Math.sin(a) * s).normalize(), cut = R * (0.92 + r() * 0.05);
-          for (let v = 0; v < p.count; v++) { const e = _p.fromBufferAttribute(p, v).dot(d) - cut; if (e > 0) { _p.addScaledVector(d, -e); p.setXYZ(v, _p.x, _p.y, _p.z); } }
-        }
-      } else for (let v = 0; v < p.count; v++) {
-        // Chamfered block that fills its box collider.
-        const e = [p.getX(v) / o.half[0], p.getY(v) / o.half[1], p.getZ(v) / o.half[2]], corner = e.filter(k => Math.abs(k) > 0.9).length;
-        const k = corner === 3 ? 0.84 : corner === 2 ? 0.93 : 1; p.setXYZ(v, p.getX(v) * k, p.getY(v) * k, p.getZ(v) * k);
-      }
-      const tone = 0.8 + r() * 0.3, h = o.half[1] || o.half[0];
-      const shaded = tint(flat(g), (_x, y, _z, c) => c.setScalar(tone * (0.72 + 0.28 * THREE.MathUtils.clamp(y / h + 0.8, 0, 1))));
-      stones.push(this.caster(place(shaded, _m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
+      stones.push(this.caster(stone(o, i, w.seed ?? 77).applyMatrix4(_m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
     });
     // Houses are drawn by Landmarks.ts, but cast from here: walls, stones and logs together are one call per pass.
     for (const s of w.solids) if (s.shape === 'box' && !bigOf(s)) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
+    const small = pebbleMesh(this.plan.pebbles); if (small) stones.push(small); // too low to cast anything worth a triangle
     if (stones.length) this.addMerged(this.world, stones, triMaterial('rock', { vertexColors: true })).castShadow = false;
   }
 
