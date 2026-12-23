@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { SQUAD_ORDER, type SkinId } from '../../../shared/characters';
 import { CharacterAnimController, type Stance } from './CharacterAnimController';
 import { applySkin } from './CharacterSkins';
+import { Toys } from './Toys';
 import { loadWeapons } from './Weapons';
 
 const BASE = '/assets/characters/';
@@ -13,7 +14,7 @@ export const STANCES: Stance[] = ['rifle', 'pistol', 'melee'];
 
 export class CharacterAssets {
   private constructor(readonly rig: THREE.Object3D, readonly clips: THREE.AnimationClip[],
-    readonly skins: Record<string, THREE.Object3D>, readonly weapons: THREE.Object3D[]) {}
+    readonly skins: Record<string, THREE.Object3D>, readonly weapons: THREE.Object3D[], readonly toys: Toys) {}
 
   static async load(): Promise<CharacterAssets> {
     const l = new GLTFLoader(), scene = (u: string) => l.loadAsync(BASE + u).then(g => g.scene as THREE.Object3D);
@@ -22,7 +23,7 @@ export class CharacterAssets {
       Promise.all(SQUAD_ORDER.map(s => scene(`skins/${s}.glb`))),
       loadWeapons(),
     ]);
-    return new CharacterAssets(rig.scene, rig.animations, Object.fromEntries(SQUAD_ORDER.map((s, i) => [s, skins[i]])), weapons);
+    return new CharacterAssets(rig.scene, rig.animations, Object.fromEntries(SQUAD_ORDER.map((s, i) => [s, skins[i]])), weapons, await Toys.load(weapons[0]));
   }
 
   skinId(charId: number): SkinId { return SQUAD_ORDER[charId] ?? 'mallcop'; }

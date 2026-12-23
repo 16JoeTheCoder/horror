@@ -59,6 +59,7 @@ function rig(kind: HostKind, scene: THREE.Object3D): Rig {
 
 interface Unit { id: number; kind: HostKind; rig: Rig; holder: THREE.Group; joints: THREE.Object3D[]; parts: number[]; anim: MonsterAnim; lost: number; late: number; seen: number; gone: number }
 const _c = new THREE.Color(), _eye = new THREE.Vector3(), _sway = new THREE.Vector3(), _q = new THREE.Quaternion(), GRACE = 0.25;
+const _held = {} as { kind: HostKind; root: THREE.Object3D; jaw: THREE.Object3D };
 const isHost = (k: string): k is HostKind => k in BODY;
 
 export class MonsterView {
@@ -110,6 +111,10 @@ export class MonsterView {
     const flat = Math.max(0.3, Math.hypot(dir.x, dir.z)); dir.y = THREE.MathUtils.clamp(dir.y, -0.45 * flat, 0.35 * flat); dir.normalize();
     dir.addScaledVector(_sway.addScaledVector(dir, -_sway.dot(dir)), 0.1).normalize(); pos.addScaledVector(dir, z); return true;
   }
+  /** For Grab.ts: the body that holds somebody. `jaw` is the joint they hang from. The object is reused by the next call. */
+  holder(id: number): { kind: HostKind; root: THREE.Object3D; jaw: THREE.Object3D } | null { const u = this.units.get(id); if (!u) return null; _held.kind = u.kind; _held.root = u.holder; _held.jaw = u.joints[u.rig.index.head]; return _held; }
+  /** Arms round a victim, for the next frame only: whoever wants more asks again. */
+  hold(id: number, drag: boolean) { const u = this.units.get(id); if (u) { u.anim.hold = drag ? 2 : 1; u.anim.held = 2; } }
   /** Beyond the contract: a scream, for the `shriek` event. Head back, jaw to the sternum. */
   cry(id: number, seconds = 1.6) { const u = this.units.get(id); if (u) u.anim.cry = seconds; }
 
