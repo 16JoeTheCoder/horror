@@ -13,6 +13,7 @@ const LIFT: Record<HostKind, Place> = {
   shrieker: { how: 'jaw', at: [0, 0.16, 0.66], turn: [0, Math.PI, 0] }, lurker: { how: 'hand', at: [0, 0.14, 0.62], turn: [0, Math.PI, 0] }, mimic: { how: 'hand', at: [0, 0.18, 0.60], turn: [0, Math.PI, 0] },
   // On its side under the arm: head to the front, belly to the ground.
   brute: { how: 'under', at: [-0.84, 1.20, -0.92], turn: [1.50, 0, 0] }, crawler: { how: 'hand', at: [0, 0, 0.6], turn: [0, Math.PI, 0] },
+  matriarch: { how: 'hand', at: [0, 0.88, 1.50], turn: [0, Math.PI, 0] }, abomination: { how: 'hand', at: [0, 0.88, 1.60], turn: [0, Math.PI, 0] },
 };
 const DRAG: Record<HostKind, Place> = { ...LIFT, lurker: { how: 'back', at: [-0.04, 1.14, 0.74], turn: [-1.70, 0, 0] } };
 /** Top of a skull above the soles, and how deep it goes in. */
@@ -24,7 +25,7 @@ export class Grabs {
   constructor(private monsters: MonsterView) {}
 
   /** `grab` says whether it is a kidnapping; everything else is in the snapshots. */
-  event(e: GameEvent) { if (e.kind === 'grab') { if (e.drag) this.drags.add(e.target); else this.drags.delete(e.target); } else if (e.kind === 'grab_end') this.drags.delete(e.target); }
+  event(e: GameEvent) { if (e.kind === 'grab') { if (e.drag) this.drags.add(e.target); else this.drags.delete(e.target); } else if (e.kind === 'grab_end') { this.drags.delete(e.target); if (!e.saved) this.monsters.fling(e.by); } }
   /** Once per frame, before the first `mount`. */
   update(dt: number) { this.frame++; this.since.forEach((s, id) => { if (this.frame - s.frame > 2) this.since.delete(id); else s.t += dt; }); }
 

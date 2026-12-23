@@ -20,6 +20,9 @@ const NEAR = 0.4, TURN = Math.PI / 2, FACING = Math.cos(Math.PI / 6);
 /** The follower: metres behind, seconds behind, and how long it keeps it up. */
 const TRAIL = 2.4, LATE = 0.17, FOLLOW = 9;
 
+/** Something is being moved. Metres within which it is heard at all, seconds of it, and how fast it goes. */
+const HEARD = 40, HAUL = 5.5, PACE = 1.05;
+
 interface Line { bus: GainNode; spot: Spot; /** Ends the sound for good at this context time. */ end: number }
 
 export class Dread {
@@ -27,6 +30,8 @@ export class Dread {
   private pos = { x: 0, y: 1.6, z: 0 }; private fx = 0; private fz = -1; private feetY = 0;
   private near: (Line & { pan: StereoPannerNode; ox: number; oy: number; oz: number; side: number; turned: number }) | null = null;
   private tail = { on: false, left: 0, side: 1, seen: 0, n: 0, x: 0, z: 0, dx: 0, dz: 0, stop: -1 };
+
+  private haul: { path: readonly Vec3[]; wait: number; left: number; at: number; line: Line | null } | null = null;
 
   constructor(private sfx: Sfx, private bank: VoiceBank) {
     this.woods = new Dial(sfx.ctx, sfx.beds.gain, 0.06, 0.008);
@@ -60,6 +65,14 @@ export class Dread {
     this.open(p[0], Math.max(p[1] - 3.4, 0.2), p[2], 0.7, 7, o => { s.ticks(o, 12, 0.62, 900, 3400, 0.75, 4, 0.3); s.burst(o, 'bandpass', 2100, 900, 0.5, 0.1, 0.8, { delay: 0.35, attack: 0.12 }); return 1.05; });
   }
 
+  /** `hoard`: somebody who lay there is taken elsewhere. Only for those who are near, never at once, and it could be anything. */
+  drag(path: readonly Vec3[]): void { if (path.length && Math.hypot(path[0][0] - this.pos.x, path[0][2] - this.pos.z) < HEARD) this.haul = { path, wait: rnd(0.3, 2.2), left: HAUL, at: 0, line: null }; }
+  private pull(dt: number) {
+    const h = this.haul!; if (h.wait > 0) { h.wait -= dt; return; } if (!h.line) { if (this.level > 0.15) { if ((h.left -= dt) <= 0) this.haul = null; return; } const p = h.path[0]; if (!this.sfx.running || Math.hypot(p[0] - this.pos.x, p[2] - this.pos.z) > HEARD) { this.haul = null; return; } h.line = this.open(p[0], p[1] + 0.2, p[2], 0.5, 6, o => drag(this.sfx.synth, o, HAUL)); }
+    h.at += dt * PACE; let d = h.at; for (let i = 1; i < h.path.length; i++) { const a = h.path[i - 1], b = h.path[i], n = Math.hypot(b[0] - a[0], b[2] - a[2]); if (d > n && i < h.path.length - 1) { d -= n; continue; } const k = n > 0 ? Math.min(1, d / n) : 1; h.line.spot.move(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k + 0.2, a[2] + (b[2] - a[2]) * k); break; }
+    if (this.level > 0.5) { this.end(h.line, 0.05); this.haul = null; } else if (h.at > HAUL * PACE) this.haul = null; // it has heard the silence too
+  }
+
   /** Every frame, after the camera is final. */
   update(dt: number, camera: THREE.Camera, feet: THREE.Vector3, moving: boolean): void {
     const m = camera.matrixWorld.elements, now = this.sfx.ctx.currentTime, h = Math.hypot(m[8], m[10]) || 1, fx = -m[8] / h, fz = -m[10] / h, was = this.near;
@@ -76,13 +89,13 @@ export class Dread {
       if (was.turned * was.side > TURN || ahead > FACING) { this.end(was, 0.008); this.near = null; }
       else { was.spot.move(this.pos.x + was.ox, this.pos.y + was.oy, this.pos.z + was.oz); was.pan.pan.setTargetAtTime((was.ox * lx + was.oz * lz) / d * 0.8, now, 0.01); }
     }
-    if (this.tail.on) this.follow(dt, feet, moving);
+    if (this.haul) this.pull(dt); if (this.tail.on) this.follow(dt, feet, moving);
     for (let i = this.lines.length - 1; i >= 0; i--) if (now >= this.lines[i].end) { const l = this.lines[i]; this.lines.splice(i, 1); l.bus.disconnect(); l.spot.panner.disconnect(); if (this.near === l) { this.near.pan.disconnect(); this.near = null; } }
   }
 
   /** Leaving the match, or a new stage: silent at once, and the woods are back. */
   clear(): void {
-    for (const l of [...this.lines]) this.end(l, 0.008); this.near = null; this.tail.on = false;
+    for (const l of [...this.lines]) this.end(l, 0.008); this.near = this.haul = null; this.tail.on = false;
     this.level = this.left = this.hold = 0; this.woods.to(1, 0.2);
   }
 
@@ -140,6 +153,10 @@ function knock(s: Synth, o: AudioNode): number {
   let t = 0; const f = rnd(0.92, 1.08), far = s.gain(0.09, s.echo);
   for (let i = 0; i < 3; i++) { s.burst(o, 'bandpass', 780 * f, 380, 0.045, 1.3, 1.2, { delay: t }); s.tone(o, 'triangle', 205 * f, 168, 0.17, 0.85, { delay: t }); s.tone(o, 'triangle', 418 * f, 372, 0.08, 0.4, { delay: t }); s.tone(o, 'sine', 98 * f, 74, 0.16, 0.7, { delay: t }); s.burst(far, 'bandpass', 520, 300, 0.09, 1, 1, { delay: t }); t += rnd(0.78, 0.92); }
   return t;
+}
+/** Cloth and leaves over the ground, a pull at a time. Not a step in it. */
+function drag(s: Synth, o: AudioNode, sec: number): number {
+  let t = 0.05; while (t < sec - 0.8) { const len = rnd(0.55, 0.95), v = rnd(0.6, 1); s.burst(o, 'bandpass', 420, 290, len, 0.8 * v, 0.8, { delay: t, attack: len * 0.45 }); s.burst(o, 'bandpass', 1500, 1000, len * 0.9, 0.22 * v, 0.9, { delay: t + 0.04, attack: len * 0.5 }); s.ticks(o, 3, len, 1100, 2800, 0.12 * v, 3, t); if (r() < 0.25) s.tone(o, 'sine', 96, 58, 0.12, 0.35, { delay: t + len * 0.8 }); t += len + rnd(0.12, 0.6); } return sec;
 }
 /** Wood that has been bent for a while, let go. */
 function creak(s: Synth, o: AudioNode): number {

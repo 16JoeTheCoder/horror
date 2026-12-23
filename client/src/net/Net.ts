@@ -1,4 +1,4 @@
-import type { ClientMsg, GameEvent, ServerMsg, Snapshot, WorldInit } from '../../../shared/protocol';
+import { CUE_LEN, type ClientMsg, type GameEvent, type ServerMsg, type Snapshot, type WorldInit } from '../../../shared/protocol';
 import { whole } from '../../../shared/whole';
 
 export function wsUrl(): string {
@@ -33,8 +33,12 @@ export interface NetHandlers {
   world(w: WorldInit): void;
   snapshot(s: Snapshot): void;
   event(e: GameEvent): void;
+  /** One byte cue (`CUE`), without its id. */
+  cue(id: number, body: Uint8Array): void;
   rtc(from: number, kind: string, payload: any): void;
   error(code: string, message: string): void;
+  end(m: Extract<ServerMsg, { type: 'MatchEnd' }>): void;
+  profile(p: Extract<ServerMsg, { type: 'Profile' }>): void;
   /** Socket lost while in a room; the client keeps retrying. */
   link(up: boolean): void;
 }
@@ -54,16 +58,20 @@ export class Net {
     this.ws?.close();
     const ws = this.ws = new WebSocket(wsUrl());
     ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify(msg)); };
-    ws.onmessage = e => { if (ws === this.ws) this.dispatch(JSON.parse(e.data as string) as ServerMsg); };
+    ws.onmessage = e => { if (ws !== this.ws) return; if (typeof e.data === 'string') this.dispatch(JSON.parse(e.data) as ServerMsg); else this.cues(new Uint8Array(e.data as ArrayBuffer)); }; ws.binaryType = 'arraybuffer';
     ws.onclose = () => { if (ws === this.ws) this.lost(); };
   }
   send(m: ClientMsg) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
 
+  /** A frame holds every cue of a tick. One we do not know ends it: how long it is, nobody can say. */
+  private cues(b: Uint8Array) { for (let i = 0; i < b.length;) { const id = b[i], n = CUE_LEN[id]; if (!n || i + 1 + n > b.length) return; this.h.cue(id, b.subarray(i + 1, i + 1 + n)); i += 1 + n; } }
   private dispatch(m: ServerMsg) {
     switch (m.type) {
       case 'WorldInit': this.room = m.room_code; this.h.link(true); this.h.world(m); break;
       case 'Snapshot': m.players = m.players.map(whole); this.h.snapshot(m); break;
       case 'Events': for (const e of m.list) this.h.event(e); break;
+      case 'MatchEnd': this.h.end(m); break;
+      case 'Profile': this.h.profile(m); break;
       case 'RtcSignal': this.h.rtc(m.from_id, m.kind, m.payload); break;
       case 'Error':
         if (m.code === 'replaced' || (m.code === 'room_not_found' && this.room)) { this.stopped = true; this.room = null; }

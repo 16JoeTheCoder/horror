@@ -2,7 +2,7 @@
 // Everything is built from periodic noise, so opposite edges always match. u runs right, v runs up.
 import * as THREE from 'three';
 
-export type PbrKind = 'timber' | 'corrugate' | 'rock' | 'concrete' | 'caution' | 'blood' | 'metal' | 'bark' | 'ground' | 'canvas' | 'masonry' | 'brick' | 'slate' | 'ossuary';
+export type PbrKind = 'timber' | 'corrugate' | 'rock' | 'concrete' | 'caution' | 'blood' | 'metal' | 'bark' | 'ground' | 'canvas' | 'masonry' | 'brick' | 'slate' | 'ossuary' | 'tile' | 'plaster';
 export interface TextureSet { albedo: THREE.Texture; normal: THREE.Texture; rough: THREE.Texture }
 
 const S = 256, N = S * S, MASK = S - 1;
@@ -215,6 +215,24 @@ const SURFACES: Record<PbrKind, () => Work> = {
     return { h, rough, relief: 9, paint(i, _x, _y, l) {
       const b = step(0.03, 0.12, h[i]); mix(l, 0x6a5638, 0xa8977a, clamp(tone[i] * 0.7 + (fine[i] - 0.3) * 0.8)); gain(l, 0.35 + 0.65 * step(0.1, 0.75, h[i])); over(l, 0x0c0906, ink[i] * 0.94); over(l, 0x15100b, 1 - b); over(l, 0x2c2418, step(0.5, 0.75, dirt[i]) * 0.6); over(l, MOSS, step(0.66, 0.8, dirt[(i + 21000) % N]) * 0.3);
       h[i] = h[i] * 0.85 + fine[i] * 0.05; rough[i] = 0.85;
+    } };
+  },
+  /** Glazed hospital tile, 15 cm, grey grout gone brown low down, a cracked or missing one here and there. Wet: rough only in the joints. */
+  tile() {
+    const h = field(), rough = field(), big = fbm(151, 4, 4, 5, 0.6), fine = fbm(152, 32, 32, 2), crack = cells(153, 9);
+    return { h, rough, relief: 4, paint(i, x, y, l) {
+      const tx = x >> 5, ty = y >> 5, k = hash(tx * 17 + ty * 131 + 3), e = Math.min(x & 31, 31 - (x & 31), y & 31, 31 - (y & 31)), g = step(0.6, 2.2, e), cr = k > 0.9 ? 1 - step(0.0, 0.035, crack.f2[i] - crack.f1[i]) : 0, gone = k < 0.025;
+      h[i] = g * (0.6 + 0.04 * fine[i]) * (gone ? 0.2 : 1) - cr * 0.25; rough[i] = gone ? 0.95 : 0.16 + 0.7 * (1 - g) + 0.5 * cr + 0.08 * fine[i];
+      mix(l, 0xc9ccc4, 0xeef0ea, clamp(k * 0.6 + (big[i] - 0.4) * 0.7)); over(l, 0x6f675a, 1 - g); over(l, 0x8a7c5e, step(0.55, 0.8, big[i]) * 0.35); over(l, 0x3a352c, cr * 0.8); if (gone) mix(l, 0x5a564e, 0x7a746a, fine[i]);
+    } };
+  },
+  /** Institutional paint over lime plaster: hairline cracks, blisters, flakes down to the grey coat. */
+  plaster() {
+    const h = field(), rough = field(), big = fbm(161, 3, 3, 5, 0.6), fine = fbm(162, 40, 40, 2), flake = fbm(163, 6, 6, 4, 0.55), crack = cells(164, 6);
+    return { h, rough, relief: 4, paint(i, _x, _y, l) {
+      const off = step(0.62, 0.66, flake[i]), cr = 1 - step(0.0, 0.03 + 0.02 * big[i], crack.f2[i] - crack.f1[i]), hair = cr * step(0.45, 0.6, big[i]);
+      h[i] = 0.5 - off * 0.25 + fine[i] * 0.1 - hair * 0.3; rough[i] = 0.82 + 0.1 * fine[i];
+      mix(l, 0xb7bcae, 0xd6d8c8, clamp((big[i] - 0.3) * 1.2)); over(l, 0x8c8a80, off); over(l, 0x4a463e, hair * 0.85); gain(l, 0.9 + fine[i] * 0.2); over(l, 0x76704e, step(0.6, 0.85, big[(i + 9000) % N]) * 0.3);
     } };
   },
   /** Light woven cloth with damp stains and soft folds; tint it to any fabric. */

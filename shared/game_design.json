@@ -35,13 +35,13 @@
       "name": "Island Matriarch", "hp": 3200, "speed": 4.8, "stalk_speed": 2.8, "accel": 14, "radius": 1.1, "height": 3.9, "mass": 900,
       "dmg": 40, "reach": 3.8, "windup": 0.95, "cooldown": 2.0, "knock": 14, "lift": 6,
       "hearing": 1.4, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 16, "scare": 1.0,
-      "limbs": ["head", "arm_l", "arm_r", "throat"], "limb_hp": [900, 520, 520, 480], "head_mult": 1.5, "cost": 60
+      "limbs": ["head", "arm_l", "arm_r", "throat"], "limb_hp": [9999, 2600, 2600, 4000], "head_mult": 1.5, "cost": 60
     },
     "abomination": {
       "name": "Site-09 Abomination", "hp": 4400, "speed": 5.2, "stalk_speed": 3.0, "accel": 16, "radius": 1.2, "height": 3.6, "mass": 1100,
       "dmg": 44, "reach": 4.0, "windup": 0.9, "cooldown": 1.8, "knock": 16, "lift": 6,
       "hearing": 1.0, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 18, "scare": 1.0,
-      "limbs": ["head", "arm_l", "arm_r", "arm_b", "core"], "limb_hp": [1000, 560, 560, 560, 640], "head_mult": 1.5, "cost": 70
+      "limbs": ["head", "arm_l", "arm_r", "arm_b", "core"], "limb_hp": [9999, 1800, 1800, 1800, 4000], "head_mult": 1.5, "cost": 70
     }
   },
   "boss_phases": [0.66, 0.33],
@@ -105,9 +105,10 @@
       "name": "Blackwater Dam and the Hollow Mine", "size": 280, "grid": 211,
       "zones": { "town": [-88, 84, 20], "morgue": [-40, 86, 11], "yard": [66, 62, 13], "hall": [92, 28, 18], "spill": [82, -110, 9], "exit": [122, 4, 8] }
     },
+    "st_jude": { "name": "St. Jude Morgue and Panopticon Asylum", "size": 200, "grid": 151, "zones": { "grounds": [0, 0, 84] } },
     "endless": {
-      "name": "Camp Endless", "size": 110, "grid": 71,
-      "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9] }
+      "name": "Gallows Hill", "size": 180, "grid": 136,
+      "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9], "graveyard": [-31, -22, 11], "farm_n": [2, 41, 7], "farm_e": [35, -24, 7] }
     },
     "flat": { "name": "Proving ground", "size": 280, "grid": 181, "zones": { "yard": [0, 0, 90] } }
   },
@@ -118,7 +119,8 @@
       { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pump house. One lies under the chapel, one in the boathouse", "goal": 2, "timer": -1, "intensity": 0.6 },
       { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house while the pumps warm up", "goal": 1, "timer": 90, "intensity": 0.9 },
       { "key": "sluice", "zone": "sluice", "objective": "Turn the sluice wheel", "goal": 1, "timer": -1, "intensity": 0.5 },
-      { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 1.0 }
+      { "key": "matriarch", "zone": "landing", "objective": "She was the camp director. Take her arms, then the throat", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 0.7 }
     ],
     "story2": [
       { "key": "town", "zone": "town", "objective": "Find the keycard in the foreman's house", "goal": 1, "timer": -1, "intensity": 0.2 },
@@ -127,6 +129,7 @@
       { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall. Somebody should watch the screens", "goal": 1, "timer": -1, "intensity": 0.6 },
       { "key": "mine", "zone": "hall", "objective": "Bring the fuel core through the mine to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
       { "key": "lift", "zone": "spill", "objective": "Everybody into the cage. Then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
+      { "key": "array", "zone": "spill", "objective": "Site-09 is awake. Take its arms, then the core while it vents", "goal": 1, "timer": -1, "intensity": 0.2 },
       { "key": "blast", "zone": "spill", "objective": "Open the blast door from the spillway shed", "goal": 1, "timer": -1, "intensity": 0.6 },
       { "key": "drive", "zone": "exit", "objective": "Drive. Everybody through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
     ]
@@ -147,6 +150,9 @@
     "waiver9": { "title": "Clause 9, continued", "text": "The insurer is not liable for guests who leave by the staff exit." },
     "shift_a": { "title": "Shift log, Monday", "text": "Array plays birdsong for eight hours. Something in the woods now sings it back, one beat late." },
     "shift_b": { "title": "Shift log, Thursday", "text": "Switched the array to staff announcements. Request denied to switch it back. Request denied. Request denied." },
-    "shift_c": { "title": "Shift log, undated", "text": "Lab code is the number of people on night shift. It used to be nine." }
+    "shift_c": { "title": "Shift log, undated", "text": "Lab code is the number of people on night shift. It used to be nine." },
+    "jude_tags": { "title": "Cold storage, register", "text": "One line for each table. Whoever is sure signs the name. An empty line means nobody was sure. One line is wrong; it always is." },
+    "jude_ward": { "title": "Ward book, last entry", "text": "The day shift rings to ask how we are. That is kind of him.\nThe other one says he is the night shift. We are the night shift. I have asked everybody." },
+    "jude_boiler": { "title": "Taped to the pressure gauge", "text": "Shut both valves and the pit clears for a minute or two.\nWhoever cranks a door from outside: say your name on the radio while you do it. We opened for a crank once and there was nobody at it." }
   }
 }

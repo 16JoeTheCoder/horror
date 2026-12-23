@@ -73,10 +73,11 @@ export class DamSfx {
   build(w: WorldInit): void {
     this.clear(); for (const n of this.nodes) n.disconnect(); this.nodes = []; this.hall = this.cage = this.wind = null; this.carts = []; this.ran = false; this.gone = -1; this.kinds.clear(); this.shut.clear(); this.lost = []; this.props = []; this.bunks = [];
     const c = this.sfx.ctx, ear = this.sfx.listener.getInput(), gain = (to: AudioNode, v = 0) => { const g = c.createGain(); g.gain.value = v; g.connect(to); this.nodes.push(g); return g; }, loop = (p: Vec3, ref: number, roll: number, to: AudioNode, tau: number): Loop & { g: GainNode } => { const spot = new Spot(c, to, ref, roll, 260), g = gain(spot.panner); spot.move(...p); this.nodes.push(spot.panner); return { g, spot, at: p, dial: new Dial(c, g.gain, tau, 0.004) }; };
-    for (const b of w.breakables) { this.kinds.set(b.id, { kind: b.kind, p: b.p }); if (b.kind === 'support') this.props.push(b.p); } const morgue = w.zones.find(z => z.key === 'morgue');
+    const own = w.map_id === 'st_jude'; // StJude.ts speaks for its doors and its boilers
+    if (w.map_id !== 'endless' && !own) for (const b of w.breakables) { this.kinds.set(b.id, { kind: b.kind, p: b.p }); if (b.kind === 'support') this.props.push(b.p); } const morgue = w.zones.find(z => z.key === 'morgue');
     if (morgue) for (const t of w.interacts) if (t.kind === 'locker' && Math.abs(t.p[0] - morgue.p[0]) < morgue.half[0] && Math.abs(t.p[2] - morgue.p[2]) < morgue.half[2]) this.bunks.push({ id: t.id, p: t.p });
     // Straight to the master bus, past the rooms: it is what the hall drowns everything else with. Through a wall only its floor arrives.
-    const hall = w.zones.find(z => z.kind === 'turbine'), machines = w.landmarks.filter(l => l.key === 'turbine'); if (hall) {
+    const hall = own ? undefined : w.zones.find(z => z.kind === 'turbine'), machines = w.landmarks.filter(l => l.key === 'turbine'); if (hall) {
       const cut = filter(c, 'lowpass', 240, 0.5), g = gain(cut); this.nodes.push(cut); for (const m of machines.length ? machines : [{ p: hall.p }]) { const s = new Spot(c, this.sfx.bus.mix, 7, 1.15, 260); s.move(m.p[0], m.p[1] + 1.4, m.p[2]); cut.connect(s.panner); this.nodes.push(s.panner); }
       this.hall = { v: new TurbineVoice(c, g), dial: new Dial(c, g.gain, 0.4, 0.004), cut: new Dial(c, cut.frequency, 0.25, 30), at: hall.p, half: hall.half };
     }

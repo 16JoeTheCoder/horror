@@ -8,16 +8,19 @@ import { triMaterial } from '../textures/triplanar';
 import { DULL, Fixtures, type Lamp, lampLevel, loadGroups, strike } from './Fixtures';
 import { outside, rng, type WorldShape } from './terrain';
 
-/** What a thing is drawn as: the widest shutter is the blast door. */
-type Look = BreakableKind | 'blast';
-const lookOf = (b: BreakableInit): Look => b.kind === 'shutter' && b.half[1] > 1.5 ? 'blast' : b.kind;
+/** What a thing is drawn as: the widest shutter is the blast door, and the one of exactly this size shuts a crypt. */
+type Look = BreakableKind | 'blast' | 'portcullis';
+const GATE: Vec3 = [1.7, 1.3, 0.12];
+const lookOf = (b: BreakableInit): Look => b.kind !== 'shutter' ? b.kind : b.half[1] > 1.5 ? 'blast' : GATE.every((v, i) => Math.abs(v - b.half[i]) < 2e-3) ? 'portcullis' : b.kind;
 /** Half sizes the models were built to. Others are stretched to their collider. */
-const MODEL: Record<Look, Vec3> = { door: [0.55, 1.05, 0.05], window: [0.6, 0.45, 0.05], fusebox: [0.3, 0.4, 0.12], floodlight: [0.35, 1.6, 0.35], support: [0.13, 1.35, 0.13], rockfall: [1.95, 1.4, 1.5], shutter: [1.5, 1.3, 0.1], drum: [0.29, 0.44, 0.29], blast: [2.2, 1.6, 0.12] };
+const MODEL: Record<Look, Vec3> = { door: [0.55, 1.05, 0.05], window: [0.6, 0.45, 0.05], fusebox: [0.3, 0.4, 0.12], floodlight: [0.35, 1.6, 0.35], support: [0.13, 1.35, 0.13], rockfall: [1.95, 1.4, 1.5], shutter: [1.5, 1.3, 0.1], drum: [0.29, 0.44, 0.29], blast: [2.2, 1.6, 0.12], portcullis: GATE };
 /** Below these shares of its hit points a thing shows its second and its third state. */
 const HURT = 0.85, WRECKED = 0.45, PANES = 48;
 /** An open door hangs this far into the house (radians) and takes this long to get there. */
 const AJAR = 1.7, SWING_SEC = 0.25;
 /** A shutter runs for this long, and a roof that comes down falls this far in this time. */
+/** A portcullis falls in no time and is hauled up tooth by tooth. */
+const DROP_SEC = 0.42, HAUL_SEC = 2.4, TEETH = 9;
 const SHUTTER_SEC = 1, FALL_M = 2.6, FALL_SEC = 0.24;
 /** Height of the lamps in floodlight.sculta. */
 const LAMP_UP = 2.98;
@@ -98,8 +101,8 @@ export class Breakables {
     for (const u of this.list) {
       if (u.hp <= 0) continue;
       if (u.shake > 0) { u.shake = Math.max(0, u.shake - dt * (u.b.kind === 'floodlight' ? 0.7 : 2.6)); this.pose(u); if (u.pane >= 0) glass = true; }
-      const run = u.b.kind === 'door' ? SWING_SEC : u.b.kind === 'shutter' ? SHUTTER_SEC : u.b.kind === 'rockfall' && !u.on ? FALL_SEC : 0;
-      if (run && u.swing !== +u.on) { this.hang(u, THREE.MathUtils.clamp(u.swing + (u.on ? dt : -dt) / run, 0, 1)); if (u.swing === 0 && u.b.kind === 'rockfall') u.shake = 1; }
+      const run = u.b.kind === 'door' ? SWING_SEC : u.b.kind === 'shutter' ? lookOf(u.b) === 'portcullis' ? u.on ? HAUL_SEC : DROP_SEC : SHUTTER_SEC : u.b.kind === 'rockfall' && !u.on ? FALL_SEC : 0;
+      if (run && u.swing !== +u.on) { this.hang(u, THREE.MathUtils.clamp(u.swing + (u.on ? dt : -dt) / run, 0, 1)); if (u.swing === 0 && (u.b.kind === 'rockfall' || lookOf(u.b) === 'portcullis')) u.shake = 1; }
       if (u.lamp < 0) continue;
       u.warm = u.on ? Math.min(1, u.warm + dt / 0.9) : 0; const t = this.t * 9 + u.phase * 40;
       this.shine(u, u.light ? strike(u.warm, u.stage, u.phase, this.t) : u.stage === 2 && Math.sin(t * 1.7) * Math.sin(t * 0.61 + 2) * Math.sin(t * 0.23 + u.phase * 9) <= 0 ? 0 : u.warm);
@@ -130,6 +133,7 @@ export class Breakables {
     if (k) { if (b.kind === 'floodlight') { const a = Math.sin(this.t * 13) * 0.05 * k; n.rotation.set(a * Math.cos(b.yaw), b.yaw, -a * Math.sin(b.yaw)); } else { const d = Math.sin(this.t * 62) * 0.022 * k + 0.010 * k; n.position.x += Math.sin(b.yaw) * d; n.position.z += Math.cos(b.yaw) * d; n.rotation.y += Math.sin(this.t * 47) * 0.012 * k; } }
     if (b.kind === 'shutter') {
       // Rolled up into its box, foot first. The blast door goes down into the ground, which hides it for good.
+      if (lookOf(b) === 'portcullis') { const k = u.on ? (Math.floor(u.swing * TEETH) + Math.min(1, u.swing * TEETH % 1 * 2.5)) / TEETH : 1 - (1 - u.swing) ** 2; n.position.y += (b.half[1] * 2 - 0.16) * Math.min(1, k); n.updateMatrixWorld(true); this.batch.dirty = true; return; } // up into the mound, all but its points
       const e = u.swing * u.swing * (3 - 2 * u.swing); if (lookOf(b) === 'blast') n.position.y -= b.half[1] * 2.02 * e; else { const left = 1 - 0.95 * e; n.scale.y = b.half[1] / MODEL.shutter[1] * left; n.position.y += b.half[1] * 2 * (1 - left); }
       if (u.swing > 0 && u.swing < 1) n.position.x += Math.sin(this.t * 71) * 0.004;
     } else if (b.kind === 'rockfall') { const down = 1 - u.swing; n.position.y += FALL_M * (1 - down * down); }
@@ -165,7 +169,8 @@ function coverOf(b: BreakableInit, houses: readonly IndoorInit[]): number {
 }
 
 /** Dirty night glass: nearly nothing head-on, a pale sheen at a flat angle, bright lines where it cracked. */
-function paneMaterial(): THREE.Material {
+/** Also the booth glass of St. Jude (world/jude/Shell.ts). */
+export function paneMaterial(): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.16, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }); m.name = 'pane'; // or three draws every pane twice
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCrack; attribute vec2 aHalf; varying vec2 vAt; flat varying vec4 vCrack; varying vec2 vEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = position.xy; vAt = position.xy * aHalf * vec2( 0.92, 0.89 ); vCrack = aCrack;');

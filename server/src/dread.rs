@@ -53,7 +53,7 @@ impl Dread {
             let loud = p.hurt_t > 0.0
                 || enemies.hunting(at, LOUD_DIST)
                 || sim.noise.recent().any(|n| n.kind == NoiseKind::Gunshot && dist2(n.pos.into(), at) < LOUD_DIST);
-            let warm = sim.data.landmarks.iter().any(|l| l.key == "campfire" && dist2(l.p.into(), at) < FIRE);
+            let warm = sim.memory.fire_low <= 0.0 && sim.data.landmarks.iter().any(|l| l.key == "campfire" && dist2(l.p.into(), at) < FIRE);
             let speed = p.m.vel.x.hypot(p.m.vel.z);
             let (fear, held) = (p.fear, p.held());
             let m = self.0.entry(pid).or_default();

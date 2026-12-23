@@ -22,3 +22,4 @@
 - 2026-12-23: consolidated roadmap to CS01–CS13 (CS13 final); folded Horror Overhaul Amendment CS08–CS13 into MASTER_PLAN 2e + checkstones/HORROR_OVERHAUL_AMENDMENT_2026-12-23.md; added lightweight seeded tree/rock variation engine to CS07; post-CS13 ideas moved to backlog.
 - 2026-12-23: CS06 part 2: dread audio, rebuilt gunshots, heart and health in one readout, darkness, perches and stalkers, audio gate; playtest fixed torch glare and a swallowed reload.
 - 2026-12-23: CS07 and CS08: big maps, Camp Mule, grabs, traps, Oakhaven; Blackwater Dam, new monsters, crank torch, flares, grenades, collapses, lift, lockers. One gate with a new `maps` part.
+- 2026-12-23: CS09 to CS14: bosses, survivors, Gallows Hill; voice, radio, shotgun; replay; profiles and modifiers; opening films; Night Watch at St. Jude with cameras, power, jobs for two, bodies that rise, a telephone that lies and a camera that is not in the directory.

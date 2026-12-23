@@ -2,7 +2,7 @@
 # The checkstone gate. Usage: [REQUIRE_GPU=0|1] [HEADED=1] scripts/verify_checkstone.sh CS02
 # Twelve gates, all must pass: rust, typescript, assets, runtime (one player in a live browser), monsters (five
 # players and the horde), storm, world (maps, doors, carrying), survival (building, one
-# night), dread (darkness, scares, the failing torch), maps (both story maps: tour, Mule, lockers, collapse, lift), audio (loudness, measured offline), VPS budget. The first three are independent and run side by side; the others need
+# night), dread (darkness, scares, the failing torch), maps (both story maps: tour, Mule, lockers, collapse, lift), audio (loudness, measured offline) beside the VPS budget. The first three are independent and run side by side; the others need
 # their build output and run one after the other, so browsers never distort the tick timings.
 # REQUIRE_GPU=1: the browser must render on a hardware GPU and hold 60 fps, never SwiftShader. This is the
 # default wherever nvidia-smi finds a card; CI and cloud runners fall back to software. 0 forces the fallback.
@@ -23,7 +23,7 @@ rust() (
   rm -f check.tmp
   # Separate target profiles, so these two do not wait for each other.
   cargo build --release >release.tmp 2>&1 & rel=$!
-  cargo test --no-fail-fast 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
+  ../scripts/verify/rust_tests.sh 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
   wait $rel || { cat release.tmp; rm -f release.tmp; exit 1; }
   rm -f release.tmp
 )
@@ -42,7 +42,7 @@ budget() ( node scripts/verify/budget.mjs "$tag" )
 # A part that passed with exactly these inputs is not run again. FORCE=1 runs everything.
 stamps=qa/logs/stamps; mkdir -p "$stamps"
 inputs() { case "$1" in
-  rust) echo server/src server/tests server/Cargo.toml shared;; assets) echo client/public scripts/verify/assets.mjs tools/sculta;;
+  rust) echo server/src server/tests server/Cargo.toml shared scripts/verify/rust_tests.sh;; assets) echo client/public scripts/verify/assets.mjs tools/sculta;;
   typescript) echo client/src client/index.html client/package.json shared;; budget) echo server/src shared scripts/verify/budget.mjs scripts/verify/bot.mjs;;
   *) echo server/src shared client/src client/public client/qa/lib.mjs scripts/verify/bot.mjs scripts/verify/light.mjs "scripts/verify/$1.mjs";; esac; }
 stamp() { echo "$1-$REQUIRE_GPU-$(find $(inputs "$1") -type f -print0 2>/dev/null | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-16)"; }
@@ -60,7 +60,7 @@ gate_run() {
 
 if [ ! -d client/node_modules ]; then (cd client && npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
 for g in rust typescript assets; do gate $g & done; wait
-if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread maps audio budget; do gate $g; done
+if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread maps; do gate $g; done; gate audio & gate budget & wait # sound is rendered offline, the load test has CPUs of its own
 else for g in runtime monsters storm world survival dread maps audio budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
 
 fail=0; echo "== $cs, GPU ${card:-none found}, REQUIRE_GPU=$REQUIRE_GPU =="

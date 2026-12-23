@@ -6,12 +6,13 @@ import { CAMP_RADIUS, MAX_PLAYERS } from '../../../shared/protocol';
 import type { PbrKind } from '../textures/generate';
 import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
-import { addSway, swayDepth, weather, type SwayShape } from '../textures/weather';
+import { addSway, mist, swayDepth, weather, type SwayShape } from '../textures/weather';
 import { Batch, shortened } from './Batch';
+import { CRYPT, hillOf, isStone, pitAt, type Pit } from './Hill';
 import { furniture, thingOf } from './Kit';
 import { lampLight, placesOf, zoneOf } from './Places';
 import { air as zoneAir } from './Zones';
-import { barren, bigOf, CAGE, drowned, dug, flush, heightAt, isDam, onDam, outside, rng, roadDist, woods, type WorldShape } from './terrain';
+import { barren, bigOf, CAGE, drowned, dug, flush, heightAt, isDam, isHill, onDam, outside, rng, roadDist, woods, type WorldShape } from './terrain';
 import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks, type Woods } from './Variation';
 
 /** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
@@ -29,6 +30,8 @@ const HAZE = new THREE.Color(0.052, 0.070, 0.120);
 const DOME = { sky: new THREE.Color(0x7482d6), ground: new THREE.Color(0x3a3358), power: 0.54 };
 export const SUN = new THREE.Vector3(46, 15, -24), DAWN_HAZE = new THREE.Color(0.50, 0.275, 0.135);
 const DAWN = { sun: new THREE.Color(1.0, 0.60, 0.28), power: 5.6, sky: new THREE.Color(1.0, 0.82, 0.74), ground: new THREE.Color(0.40, 0.27, 0.20), dome: 1.75, haze: DAWN_HAZE, raw: new THREE.Color(0.62, 0.42, 0.28), thick: 0.013, sec: 4 };
+/** The graves that open by themselves lie open. Endless.ts decides when. */
+export const unrest = { open: false };
 /** How big the campfire burns. 1 = the story's campfire; Endless.ts turns it from embers (0.3) to a bonfire. */
 export const blaze = { want: 1 };
 /** Strength of the campfire. The one safe place has to carry further now that the sky no longer helps. */
@@ -43,6 +46,13 @@ const TORCH = new THREE.Color(0xfff0d0).multiplyScalar(0.0725), CONE = 0.56, FAL
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('return smoothstep( coneCosine, penumbraCosine, angleCosine );', /* glsl */`
     if ( penumbraCosine < 0.99999 ) return smoothstep( coneCosine, penumbraCosine, angleCosine );
     float x = ( angleCosine - coneCosine ) / ( 1.0 - coneCosine ); return 0.93 * smoothstep( 0.79, 0.945, x ) + 0.07 * smoothstep( 0.0, 0.7, x );`);
+// The same haze with a floor of fog under it: each ray counts how much of it runs through the low, thick part, and that part is paler.
+THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist; uniform vec2 fogMist;');
+THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z;
+	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
+THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist;');
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( gl_FragColor.rgb, fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
+for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) s.uniforms.fogMist = { value: mist };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere();
 
@@ -82,6 +92,8 @@ export class Forest {
   /** Moon and air without lightning: equal to MOON and `calm` at night, the sun and its haze at dawn. */
   private key = { color: MOON.color.clone(), power: MOON.power, at: MOON.at.clone() }; private air = new THREE.Color(NIGHT); private graded = false;
   private day = 0; private dayWant = 0; private stars!: THREE.PointsMaterial; private disc!: THREE.Mesh; private blaze = 1;
+  /** Patches of ground over the late graves: whole, and with the hole in them. */
+  private turf: { b: Batch; shut: number[]; open: number[] } | null = null; private opened = false;
   heights: number[] = [];
   /** What grows and lies here (Variation.ts), with counts per family in `stats`. */
   plan!: Woods;
@@ -190,14 +202,14 @@ export class Forest {
     }
     const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g0.setIndex(idx);
     g0.computeVertexNormals();
-    const p0 = g0.attributes.position, n0 = g0.attributes.normal, col = new Float32Array(n * n * 4), mix = new Float32Array(n * n * 3), lit = new Float32Array(n * n * 3), r = rng(5), P = placesOf(w), here = new THREE.Vector3(), sum = new THREE.Vector3();
+    const p0 = g0.attributes.position, n0 = g0.attributes.normal, col = new Float32Array(n * n * 4), mix = new Float32Array(n * n * 3), lit = new Float32Array(n * n * 3), r = rng(5), P = placesOf(w), porch = isHill(w) ? P.lamps.filter(l => l.room < 0) : [], here = new THREE.Vector3(), sum = new THREE.Vector3();
     for (let i = 0; i < n * n; i++) {
       _c.setHSL(0.08 + r() * 0.14, 0.12, 0.8 + r() * 0.14).toArray(col, i * 4); col[i * 4 + 3] = 1;
       const x = p0.getX(i), y = p0.getY(i), z = p0.getZ(i), hole = dug(w, x, z, y), silt = drowned(w, x, z, y), stony = hole > 0 && /cave|waterfall|mine/.test(zoneOf(w, x, z, 2.2)?.kind ?? ''), road = THREE.MathUtils.smoothstep(roadDist(w, x, z), 1.5, 3.0);
       mix[i * 3] = hole > 0 || silt ? -1 : this.wild(w, x, z) * (0.5 + r() * 0.25) - 0.75 * (1 - road);
       mix[i * 3 + 1] = THREE.MathUtils.smoothstep(0.93 - n0.getY(i), 0, 0.22) * (silt ? 0.35 : 1) * (stony ? 1 : 1 - 0.8 * hole); if (hole > 0) for (let e = 0; e < 3; e++) col[i * 4 + e] *= 1 - 0.5 * Math.min(1, hole * 3); mix[i * 3 + 2] = hole > 0 ? 0.75 : silt ? 0.4 : 0.55 * (1 - road);
       if (!P.ways.length) continue; here.set(x, y + 0.05, z); let under = -1; for (const o of P.ways) if (outside(o.room, x, z) < 0.9 && y < o.roof - 0.3) under = w.indoors.indexOf(o.room);
-      if (under >= 0) col[i * 4 + 3] = 0; else if (hole > 0) col[i * 4 + 3] = 1 - 0.75 * hole; if (hole > 0 || under >= 0) lampLight(P.lamps, here, UP, under, sum).toArray(lit, i * 3);
+      if (under >= 0) col[i * 4 + 3] = 0; else if (hole > 0) col[i * 4 + 3] = 1 - 0.75 * hole; if (hole > 0 || under >= 0) lampLight(P.lamps, here, UP, under, sum).toArray(lit, i * 3); else if (porch.some(l => l.p.distanceToSquared(here) < 64)) lampLight(porch, here, UP, -1, sum).toArray(lit, i * 3);
     }
     g0.setAttribute('color', new THREE.BufferAttribute(col, 4)); g0.setAttribute('aMix', new THREE.BufferAttribute(mix, 3)); g0.setAttribute('aLamp', new THREE.BufferAttribute(lit, 3));
     // Soil is smooth, cliffs keep hard facets.
@@ -209,10 +221,21 @@ export class Forest {
     // Cut into squares, so that only what the camera sees is drawn.
     const floors = this.floors(w), cells = Math.max(1, Math.round(size / 24)), lists: number[][] = Array.from({ length: cells * cells }, () => []), index = (v: number) => Math.min(cells - 1, Math.max(0, Math.floor((v / size + 0.5) * cells)));
     // Behind the bars of the lift there is rock that moves (Lift.ts), not the slope of the dig.
-    const lift = isDam(w), gone = (i: number) => { const x = Math.abs((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3 - CAGE.x), z = Math.abs((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3 - CAGE.z); return x > CAGE.half && x < CAGE.half + 1.4 && z < CAGE.bars; };
+    // In the walls of the crypts there are niches where the slope of that dig would be.
+    const hill = isHill(w), pits = hillOf(w).pits, lift = isDam(w) || hill, gone = (i: number) => { if (hill) { const c = Math.floor(i / 6), cx = c % (n - 1), cz = Math.floor(c / (n - 1)); if (pits.some(({ cells: [a, b, d, e] }) => cx >= a && cx <= b && cz >= d && cz <= e)) return true; const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3 * Math.sign(x), d = Math.abs(Math.abs(x) - CRYPT.x); return d > CRYPT.half + 0.12 && d < 3.1 && z > CRYPT.gate && z < CRYPT.back; }
+      const x = Math.abs((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3 - CAGE.x), z = Math.abs((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3 - CAGE.z); return x > CAGE.half && x < CAGE.half + 1.4 && z < CAGE.bars; };
     for (let i = 0; i < p.count; i += 3) if (!lift || !gone(i)) lists[index((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3) * cells + index((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3)].push(i, i + 1, i + 2);
     const pieces = lists.filter(l => l.length).map(l => { const o = new THREE.BufferGeometry(); for (const [name, a] of Object.entries(g.attributes)) { const k = a.itemSize, out = new Float32Array(l.length * k); l.forEach((v, j) => { for (let e = 0; e < k; e++) out[j * k + e] = a.array[v * k + e]; }); o.setAttribute(name, new THREE.BufferAttribute(out, k)); } return { g: o }; });
-    this.batch(terrainMaterial(), [...pieces, ...floors.map(g => ({ g })), ...this.lids(w).map(g => ({ g }))], 'ground'); g.dispose(); g0.dispose();
+    const holes = pits.map(o => ({ late: o.late, open: this.patch(w, g0, o, true), shut: o.late ? this.patch(w, g0, o, false) : null })), extra = holes.flatMap(o => o.shut ? [o.open, o.shut] : [o.open]), first = pieces.length + floors.length;
+    const ground = this.batch(terrainMaterial(), [...pieces, ...floors.map(g => ({ g })), ...extra.map(g => ({ g })), ...this.lids(w).map(g => ({ g }))], 'ground'); this.turf = null; this.opened = false;
+    if (holes.length) { const id = (o: THREE.BufferGeometry | null) => ground.ids[first + extra.indexOf(o!)], late = holes.filter(o => o.late); this.turf = { b: ground, open: late.map(o => id(o.open)), shut: late.map(o => id(o.shut)) }; for (const i of this.turf.open) ground.mesh.setVisibleAt(i, false); } g.dispose(); g0.dispose();
+  }
+  /** The squares of the terrain a grave lies in, cut anew along its edges, with the hole or without. Heights and paint are those of the ground around. */
+  private patch(w: WorldShape, g0: THREE.BufferGeometry, o: Pit, open: boolean): THREE.BufferGeometry {
+    const n = w.grid_res, at = (i: number) => (i / (n - 1) - 0.5) * w.map_size, line = (a: number, b: number, e0: number, e1: number) => [...new Set([...Array.from({ length: b - a + 2 }, (_, i) => at(a + i)), ...(open ? [e0, e1] : [])])].sort((x, y) => x - y), [a, b, c, d] = o.cells, xs = line(a, b, o.x0, o.x1), zs = line(c, d, o.z0, o.z1), out = new THREE.BufferGeometry();
+    const at4: [number, number][] = []; for (let k = 0; k + 1 < zs.length; k++) for (let i = 0; i + 1 < xs.length; i++) { const mx = (xs[i] + xs[i + 1]) / 2, mz = (zs[k] + zs[k + 1]) / 2; if (open && mx > o.x0 && mx < o.x1 && mz > o.z0 && mz < o.z1) continue; at4.push([xs[i], zs[k]], [xs[i], zs[k + 1]], [xs[i + 1], zs[k]], [xs[i + 1], zs[k]], [xs[i], zs[k + 1]], [xs[i + 1], zs[k + 1]]); }
+    for (const [name, s] of Object.entries(g0.attributes)) { const k = s.itemSize, v = new Float32Array(at4.length * k); at4.forEach(([x, z], j) => { if (name === 'position') { v.set([x, heightAt(w, x, z), z], j * 3); return; } const gx = (x / w.map_size + 0.5) * (n - 1), gz = (z / w.map_size + 0.5) * (n - 1), i = Math.min(n - 2, Math.floor(gx + 1e-6)), h = Math.min(n - 2, Math.floor(gz + 1e-6)), u = gx - i, t = gz - h; for (let e = 0; e < k; e++) v[j * k + e] = (s.getComponent(h * n + i, e) * (1 - u) + s.getComponent(h * n + i + 1, e) * u) * (1 - t) + (s.getComponent(h * n + n + i, e) * (1 - u) + s.getComponent(h * n + n + i + 1, e) * u) * t; }); out.setAttribute(name, new THREE.BufferAttribute(v, k)); }
+    return out;
   }
   private batch(material: THREE.Material, pieces: { g: THREE.BufferGeometry }[], name: string, far?: number) { const b = new Batch(material, [], pieces, { name, far }); this.batches.push(b); this.world.add(b.mesh); return b; }
   /** 0 = trodden bare, 1 = wild: soil around the fire, inside houses and on a step around them. */
@@ -232,6 +255,7 @@ export class Forest {
   }
   /** Dry earth floors, a finger above the ground they cover: no puddles and no moonlight under a roof. */
   private floors(w: WorldShape) {
+    if (w.map_id === 'st_jude') return []; // world/jude/Shell.ts lays its own, exact round the booth
     return w.indoors.filter(r => r.p[1] - r.half[1] > -1.5).map(r => { // the ground of a passage is its floor
       const [hx, , hz] = r.half, g = new THREE.PlaneGeometry(hx * 2 + 0.24, hz * 2 + 0.24, 6, 6).rotateX(-Math.PI / 2).rotateY(r.yaw).translate(r.p[0], 0, r.p[2]).toNonIndexed(), p = g.attributes.position, n = p.count, col = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) {
@@ -271,7 +295,7 @@ export class Forest {
       stones.push(this.caster(stone(o, i, w.seed ?? 77).applyMatrix4(_m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
     });
     // Houses are drawn by Landmarks.ts, but cast from here: walls, stones and logs together are one call per pass.
-    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s) && !flush(s) && !(isDam(w) && furniture(thingOf(s)))) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
+    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s) && !flush(s) && !isStone(s) && !(isDam(w) && furniture(thingOf(s)))) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
     // Pebbles are too low to cast anything worth a triangle, and nobody sees one from far away.
     const near = new Map<string, typeof this.plan.pebbles>(); for (const o of this.plan.pebbles) { const k = `${Math.floor(o.x / 14)},${Math.floor(o.z / 14)}`; const l = near.get(k); if (l) l.push(o); else near.set(k, [o]); }
     const small = [...near.values()].map(l => ({ g: pebbleMesh(l)! })); if (stones.length) this.batch(triMaterial('rock', { vertexColors: true }), stones.map(g => ({ g })), 'stones'); if (small.length) this.batch(triMaterial('rock', { vertexColors: true }), small, 'pebbles', 32);
@@ -314,7 +338,7 @@ export class Forest {
     const reach = w.map_size / 2 - 5.5, hole = this.burning && Math.hypot(this.hearth.x, this.hearth.z) < 1 ? 7.5 : 0, N = Math.round(3400 * (reach / 44.5) ** 2), r = rng(21), CELL = 22, cells = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>();
     for (let i = 0; i < N; i++) {
       const a = r() * 6.283, d = hole + Math.sqrt(r()) * (reach - hole), x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.6 + r() * 1.1;
-      if ((!hole && this.burning && Math.hypot(x - this.hearth.x, z - this.hearth.z) < 7.5) || w.indoors.some(o => outside(o, x, z) < 0.5) || barren(w, x, z)) continue;
+      if ((!hole && this.burning && Math.hypot(x - this.hearth.x, z - this.hearth.z) < 7.5) || w.indoors.some(o => outside(o, x, z) < 0.5) || barren(w, x, z) || pitAt(w, x, z, 0.1)) continue;
       const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; let l = cells.get(key); if (!l) cells.set(key, l = []);
       l.push({ m: new THREE.Matrix4().compose(_p.set(x, heightAt(w, x, z) - 0.02, z), _q.setFromAxisAngle(UP, r() * 6.28), _s.set(s, s, s)), c: new THREE.Color().setHSL(0.2 + r() * 0.12, 0.28, 0.17 + r() * 0.11) });
     }
@@ -410,6 +434,7 @@ export class Forest {
     // Six shadow faces are the priciest pass in the frame: refresh them every third one, near the fire only.
     this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.frame++ % 3 === 0 && this.burning && cam.distanceToSquared(this.hearth) < 34 * 34;
     this.sky.position.copy(cam); this.flashlights[0].intensity *= this.failing(dt); // App has just set it
+    if (this.turf && unrest.open !== this.opened) { this.opened = unrest.open; for (const i of this.turf.open) this.turf.b.mesh.setVisibleAt(i, this.opened); for (const i of this.turf.shut) this.turf.b.mesh.setVisibleAt(i, !this.opened); }
     this.moveProps(dt); if (this.grass.length > 40) for (const o of this.grass) o.m.visible = Math.max(Math.abs(o.x - cam.x), Math.abs(o.z - cam.z)) < 33;
     if (this.day !== this.dayWant) { const step = dt / DAWN.sec; this.day = this.day < this.dayWant ? Math.min(this.dayWant, this.day + step) : Math.max(this.dayWant, this.day - step); this.daylight(); } else if (!zoneAir.still) this.daylight();
     this.power = THREE.MathUtils.clamp(this.power + (this.powered ? dt / RELIGHT_SEC : -dt / DARK_SEC), 0, 1); const on = this.power * this.power * (3 - 2 * this.power);

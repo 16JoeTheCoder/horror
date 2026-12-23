@@ -32,6 +32,14 @@
     "firstSeen": "bead"
    }
   },
+  "extmag": {
+   "file": "weapons/extmag.glb",
+   "tris": 968,
+   "size": [0.0353, 0.3277, 0.1498],
+   "top": 0.0908,
+   "sockets": {},
+   "mounts": {}
+  },
   "melee_pipe": {
    "file": "weapons/melee_pipe.glb",
    "tris": 1832,
@@ -77,6 +85,59 @@
     "overBore": 0.0252,
     "firstSeen": "lamps"
    }
+  },
+  "reddot": {
+   "file": "weapons/reddot.glb",
+   "tris": 1140,
+   "size": [0.0452, 0.0582, 0.0855],
+   "top": 0.0542,
+   "sockets": {},
+   "mounts": {}
+  },
+  "shotgun_pump": {
+   "file": "weapons/shotgun_pump.glb",
+   "tris": 6632,
+   "size": [0.0677, 0.229, 1.026],
+   "top": 0.168,
+   "sockets": {
+    "muzzleSocket": { "pos": [0, 0.131, 0.686], "quat_xyzw": [0, 0, 0, 1] },
+    "leftHandGrip": { "pos": [0, 0.105, 0.27], "quat_xyzw": [0, 0, -0.7071067690849304, 0.7071067690849304] },
+    "flashlightMount": { "pos": [0, 0.077, 0.5], "quat_xyzw": [0, 0, 0, 1] },
+    "magSocket": { "pos": [0, 0.05, 0.085], "quat_xyzw": [0, 0, 0, 1] },
+    "chargingHandle": { "pos": [0, 0.105, 0.27], "quat_xyzw": [0, 0, 0.7071067690849304, 0.7071067690849304] },
+    "ejectionPort": { "pos": [-0.03, 0.122, 0.04], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "mounts": {
+    "opticMount": { "pos": [0, 0.153, 0.02], "quat_xyzw": [0, 0, 0, 1] },
+    "muzzleMount": { "pos": [0, 0.131, 0.632], "quat_xyzw": [0, 0, 0, 1] },
+    "magMount": { "pos": [0, 0.05, 0.085], "quat_xyzw": [0, 0, 0, 1] },
+    "flashlightMount": { "pos": [0, 0.077, 0.5], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "sights": {
+    "sightRear": { "pos": [0, 0.166, -0.04], "quat_xyzw": [0, 0, 0, 1] },
+    "sightFront": { "pos": [0, 0.166, 0.6], "quat_xyzw": [0, 0, 0, 1] }
+   },
+   "sightLine": {
+    "length": 0.64,
+    "overBore": 0.035,
+    "firstSeen": "bead"
+   }
+  },
+  "suppressor": {
+   "file": "weapons/suppressor.glb",
+   "tris": 1516,
+   "size": [0.0494, 0.0504, 0.212],
+   "top": 0.0252,
+   "sockets": {},
+   "mounts": {}
+  },
+  "torch": {
+   "file": "weapons/torch.glb",
+   "tris": 1216,
+   "size": [0.0506, 0.0558, 0.1585],
+   "top": 0.004,
+   "sockets": {},
+   "mounts": {}
   }
  }
 }

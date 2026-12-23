@@ -179,7 +179,7 @@ fn string_enums_match() {
         let inner = &body[at + 1..close(body, at, '{', '}')];
         (n, inner.split(',').map(|v| snake(v.trim())).filter(|v| !v.is_empty()).collect())
     }).collect();
-    assert_eq!(rust.len(), 13);
+    assert_eq!(rust.len(), 15);
     for (name, want) in rust {
         let line = ts.split(&format!("export type {name} = ")).nth(1).unwrap_or_else(|| panic!("{name} missing in protocol.ts"));
         let got: BTreeSet<String> = line[..line.find(';').unwrap()].split('|').map(|v| v.trim().trim_matches('\'').to_owned()).collect();

@@ -13,6 +13,7 @@ export interface BodycamState {
   /** 0..1 */ fear: number; /** 0..1 */ lens: number; /** Muzzle flash or lightning, 0..1. */ flash: number;
   /** Clock on the overlay. */ seconds: number; /** Camera number on the overlay, 0 hides it. */ cam: number; /** Blood on the glass, 0..1. */ hurt: number;
   /** Signal loss, 0..1 (FeedCut.amount). */ cut?: number; /** Drops and breath on the glass, 0..1 (LensWeather). */ rain?: number; fog?: number;
+  /** Air left, 1 = plenty (`1 - PlayerSnap.breath`). The picture closes from the edges as it runs out. */ air?: number;
 }
 
 const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -58,7 +59,7 @@ void main() {
 const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
 uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
-uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog;
+uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut;
 varying vec2 vUv; varying float vDark;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
@@ -123,6 +124,7 @@ void main() {
   }
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
   float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
+  if (shut > 0.001) { float in_ = mix(1.25, 0.10, shut); vec2 e = c * vec2(1.0, 1.0 + 0.25 * shut); col *= 1.0 - shut * 0.97 * smoothstep(in_ - 0.25 - 0.3 * shut, in_ + 0.35, length(e)); } // no air: it closes to a tunnel
   col = ACESFilmicToneMapping(col);
   // Grade: cold and thin where little light falls, left alone where there is plenty. Firelight and blood keep their colour.
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), warm = clamp((col.r - col.b) * 4.0 / (col.r + 0.02), 0.0, 1.0), low = 1.0 - smoothstep(0.0, 0.30, l), cold = (0.35 + 0.65 * vDark) * (1.0 - 0.75 * warm);
@@ -175,7 +177,7 @@ export class BodycamPass {
     this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
     this.mat = new THREE.ShaderMaterial({ ...flat, vertexShader: METER, fragmentShader: FRAG, uniforms: {
       tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -223,7 +225,7 @@ export class BodycamPass {
     const flash = THREE.MathUtils.clamp(s.flash || 0, 0, 1); this.time = (this.time + dt) % 3600;
     this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
     const u = this.mat.uniforms, c01 = (v: number) => THREE.MathUtils.clamp(v || 0, 0, 1);
-    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.back.value = back; u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
+    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.shut.value = c01(1 - (s.air ?? 1)) ** 1.3; u.back.value = back; u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
     u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
     this.stamp(s.seconds, s.cam);
     const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);
@@ -248,8 +250,9 @@ export class BodycamPass {
     const t = Math.max(0, Math.floor(seconds || 0)); this.mat.uniforms.textRect.value.z = cam > 0 ? this.canvas.width : 0;
     if (cam <= 0 || !this.ink || (t === this.shown && cam === this.shownCam)) return; this.shown = t; this.shownCam = cam;
     const g = this.ink, k = this.canvas.height / TEXT_H, two = (n: number) => String(n).padStart(2, '0'), line = `CAMERA ${cam}    ${two(Math.floor(t / 3600))}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
-    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, TEXT_W, TEXT_H); g.textAlign = 'right'; g.textBaseline = 'middle'; g.shadowColor = 'rgb(0 0 0 / .9)'; g.shadowBlur = 4 * k; g.lineWidth = 2.5; g.lineJoin = 'round'; g.strokeStyle = 'rgb(0 0 0 / .5)';
+    g.setTransform(this.canvas.width / TEXT_W, 0, 0, k, 0, 0); g.clearRect(0, 0, TEXT_W, TEXT_H); g.textAlign = 'right'; g.textBaseline = 'middle'; g.shadowColor = 'rgb(0 0 0 / .9)'; g.shadowBlur = 4 * k; g.lineWidth = 2.5; g.lineJoin = 'round'; g.strokeStyle = 'rgb(0 0 0 / .5)';
     g.fillStyle = 'rgb(236 240 250 / .82)'; g.font = "700 16px 'Barlow Condensed', sans-serif"; g.strokeText(line, TEXT_W - 4, 10); g.fillText(line, TEXT_W - 4, 10);
+    const x = TEXT_W - 4 - g.measureText(line).width - 14; g.strokeText('REC', x, 10); g.fillText('REC', x, 10); if (t % 2 === 0) { g.fillStyle = 'rgb(232 48 40 / .95)'; g.beginPath(); g.arc(x - g.measureText('REC').width - 9, 9.5, 4.2, 0, 7); g.fill(); }
     g.fillStyle = 'rgb(200 208 228 / .66)'; g.font = "500 13px 'Barlow Condensed', sans-serif"; g.strokeText('Property of Pinefall Adventure Retreat', TEXT_W - 4, 26); g.fillText('Property of Pinefall Adventure Retreat', TEXT_W - 4, 26);
     this.text.needsUpdate = true;
   }

@@ -7,6 +7,8 @@ use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterCo
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::voices;
+use crate::arms;
 use crate::breakables::Breakable;
 use crate::build::Structure;
 use crate::carry;
@@ -18,7 +20,7 @@ use crate::director::Drop;
 use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
 use crate::interact;
-use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
+use crate::noise::NoiseEventBus;
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
 use crate::toys;
 use crate::vehicle::{self, Cart};
@@ -90,8 +92,11 @@ pub struct PlayerState {
 
     /// 0 rifle, 1 pistol, 2 pipe (wire slots are 1-based).
     pub weapon: usize,
-    pub mag: [u16; 3],
-    pub reserve: [u16; 3],
+    pub mag: [u16; 4],
+    pub reserve: [u16; 4],
+    /// Parts on each gun, see `arms.rs`.
+    pub atts: [u8; 4],
+    pub has_shotgun: bool,
     pub jammed: bool,
     pub shots: u32,
     pub fire_cd: f32,
@@ -99,6 +104,8 @@ pub struct PlayerState {
     pub clear_t: f32,
     /// Seconds a press of R is remembered while the hands are still on a jam.
     pub reload_ask: f32,
+    /// This reload has had its one try.
+    pub tapped: bool,
     pub clear_commit: bool,
 
     pub light: bool,
@@ -106,6 +113,14 @@ pub struct PlayerState {
     pub voice_level: u8,
     /// False while muted or without a microphone.
     pub mic: bool,
+    /// Said in the lobby that they have none. Everybody sees it.
+    pub no_mic: bool,
+    /// Walkie switched off, and seconds until it can give them away again. See `voices.rs`.
+    pub radio_off: bool,
+    pub leak_cd: f32,
+    /// 0 fresh .. 1 out of air, and seconds of gasping after that.
+    pub breath: f32,
+    pub gasp_t: f32,
     pub limb_mask: u16,
 
     /// 0..1, see `fear.rs`.
@@ -138,12 +153,19 @@ pub struct PlayerState {
     pub snare_t: f32,
     pub traps: u8,
     pub on_air: bool,
+    /// Cameras on the two screens in front of this one, 0 = not at the desk.
+    pub cctv: [u8; 2],
     /// Fuse core in both hands, by its drop id. See `story.rs`.
     pub core: u32,
     /// Hiding in this one; something saw them get in; and whether they can be found right now. See `locker.rs`.
     pub locker: u32,
+    /// Where something has put this body, and for how long nobody alive has looked at it. See `hoard.rs`.
+    pub propped: u8,
+    pub unseen: f32,
     pub found: Option<bool>,
     pub shows: bool,
+    /// Seconds something has stood at the door of the locker, listening.
+    pub listened: f32,
     /// Flares and grenades, the kind asked for, and seconds until the next throw.
     pub nades: [u8; 2],
     pub throw_press: u8,
@@ -180,18 +202,19 @@ impl PlayerState {
         self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
     }
     pub fn wants_ammo(&self) -> bool {
-        WEAPONS[..2].iter().enumerate().any(|(i, w)| self.reserve[i] < w.reserve)
+        WEAPONS.iter().enumerate().any(|(i, w)| self.owns(i) && self.reserve[i] < w.reserve)
     }
     /// One magazine per gun.
     pub fn restock(&mut self) {
-        for (i, w) in WEAPONS[..2].iter().enumerate() {
+        for (i, w) in WEAPONS.iter().enumerate().filter(|(i, _)| *i != arms::SHOTGUN || self.has_shotgun) {
             self.reserve[i] = (self.reserve[i] + w.mag).min(w.reserve);
         }
     }
     pub fn refill(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate() {
-            self.mag[i] = w.mag;
-            self.reserve[i] = w.reserve;
+            let full = self.owns(i);
+            self.mag[i] = if full { self.cap(i) } else { 0 };
+            self.reserve[i] = if full { w.reserve } else { 0 };
         }
         self.jammed = false;
         self.shots = 0;
@@ -200,7 +223,7 @@ impl PlayerState {
         self.clear_commit = false;
         self.mag_t = 0.0;
     }
-    pub fn snap(&self) -> PlayerSnap {
+    pub fn snap(&self, revive_sec: f32) -> PlayerSnap {
         let m = &self.m;
         PlayerSnap {
             id: self.pid,
@@ -228,7 +251,7 @@ impl PlayerState {
             downed: self.downed,
             dead: self.dead,
             bleedout: self.bleedout,
-            revive: (self.revive / REVIVE_HOLD_SEC).min(1.0),
+            revive: (self.revive / revive_sec).min(1.0),
             reviving: self.reviving,
             weapon: self.weapon as u8 + 1,
             ammo: [self.mag[self.weapon], self.reserve[self.weapon]],
@@ -255,13 +278,18 @@ impl PlayerState {
             on_air: self.on_air,
             core: self.core,
             locker: self.locker,
+            propped: self.propped,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
             scrap: self.scrap,
             nades: self.nades,
-            atts: 0,
-            has_shotgun: false,
+            atts: self.atts[self.weapon],
+            has_shotgun: self.has_shotgun,
+            no_mic: self.no_mic,
+            radio_off: self.radio_off,
+            breath: self.breath,
+            holding: self.holding(),
         }
     }
 }
@@ -291,6 +319,18 @@ pub struct Sim {
     pub lift: f32,
     /// Where each fuse core was found, by its drop id.
     pub core_homes: Vec<(u32, [f32; 2])>,
+    /// What the last seconds were whose fault, and what this match has taught the monsters.
+    pub causes: Vec<crate::blame::Cause>,
+    pub memory: crate::memory::Memory,
+    /// Whoever does the damage right now, for things that break later.
+    pub hitter: u32,
+    /// `MOD` bits of this match.
+    pub mods: u8,
+    /// Hold to bring somebody back, and whether that also works on the dead (CS14).
+    pub revive_sec: f32,
+    pub raise_dead: bool,
+    /// This tick's bytes: `cue.rs`.
+    pub cues: Vec<u8>,
     /// Where people come back, if not at the spawn points.
     pub back: Option<[f32; 2]>,
     /// What lies around to fall over.
@@ -342,7 +382,8 @@ impl Sim {
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let sea = data.sea;
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -385,14 +426,23 @@ impl Sim {
             revive: 0.0,
             reviving: false,
             weapon: 0,
-            mag: [0; 3],
-            reserve: [0; 3],
+            mag: [0; 4],
+            reserve: [0; 4],
+            no_mic: false,
+            radio_off: false,
+            leak_cd: 0.0,
+            listened: 0.0,
+            breath: 0.0,
+            gasp_t: 0.0,
+            atts: [0; 4],
+            has_shotgun: false,
             jammed: false,
             shots: 0,
             fire_cd: 0.0,
             reload_t: 0.0,
             clear_t: 0.0,
             reload_ask: 0.0,
+            tapped: false,
             clear_commit: false,
             light: false,
             torch: crate::torch::Torch::new(),
@@ -418,8 +468,11 @@ impl Sim {
             snare_t: 0.0,
             traps: 0,
             on_air: false,
+            cctv: [0; 2],
             core: 0,
             locker: 0,
+            propped: 0,
+            unseen: 0.0,
             found: None,
             shows: false,
             nades: START_NADES,
@@ -499,6 +552,7 @@ impl Sim {
         p.hp = MAX_HP;
         p.downed = false;
         p.dead = false;
+        (p.propped, p.unseen) = (0, 0.0);
         p.revive = 0.0;
         p.bleedout = 0.0;
         p.limb_mask = 0;
@@ -526,9 +580,7 @@ impl Sim {
         self.noise.expire(self.tick);
         self.mask_t = (self.mask_t - dt).max(0.0);
         self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
-        if self.tick.is_multiple_of(10) {
-            self.voices();
-        }
+        voices::step(self, dt);
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }
@@ -551,22 +603,6 @@ impl Sim {
         fear::step(self, dt);
     }
 
-    /// Clients report loudness only when it changes, so a steady scream has to be repeated here.
-    fn voices(&mut self) {
-        for i in 0..self.players.len() {
-            self.voice_noise(i);
-            toys::broadcast(self, i);
-        }
-    }
-
-    pub fn voice_noise(&mut self, i: usize) {
-        let p = &self.players[i];
-        if p.connected && !p.dead && p.voice_level > VOICE_NOISE_MIN {
-            let e = NoiseEvent { tick: self.tick, kind: NoiseKind::Voice, source: p.pid, pos: p.eye().into(), radius: p.voice_level as f32 / 255.0 * 30.0 };
-            self.noise.push(e);
-        }
-    }
-
     /// A clean world with the same people in it: props back in place, no bullets in the air.
     /// Everyone keeps their identity and connection and stands at their campfire slot.
     pub fn reset(&mut self) {
@@ -581,6 +617,7 @@ impl Sim {
             n.disconnected_tick = p.disconnected_tick;
             n.voice_level = p.voice_level;
             n.mic = p.mic;
+            (n.no_mic, n.radio_off) = (p.no_mic, p.radio_off);
         }
     }
 
@@ -633,7 +670,7 @@ impl Sim {
         }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { DRUM_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

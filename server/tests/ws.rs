@@ -72,7 +72,7 @@ fn me(s: &Value, id: u64) -> Value {
 }
 
 async fn serve() -> (String, String) {
-    let app = App { rooms: RoomManager::new(true, 4), auth: Arc::new(DevAuth) };
+    let app = App { rooms: RoomManager::new(true, 4, None), auth: Arc::new(DevAuth), strict: false };
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(l, router(app, "does-not-exist".into())).await.unwrap() });

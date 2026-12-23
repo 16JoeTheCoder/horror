@@ -14,7 +14,9 @@ interface Voice { id: number; g: GainNode; spot: Spot | null; pan: StereoPannerN
 interface Mind { kind: EnemyKind; state: EnemyState; stride: number; next: number; quiet: number; run: number; x: number; y: number; z: number; masked: boolean }
 /** Metres at which each host's own small noises stop being worth a voice. */
 const EARSHOT: Record<EnemyKind, number> = { shrieker: 0, lurker: 13, mimic: 12, crawler: 18, brute: 42, matriarch: 50, abomination: 50 };
-const STRIDE: Partial<Record<EnemyKind, number>> = { crawler: 0.95, brute: 1.55, matriarch: 1.9, abomination: 1.9 };
+const STRIDE: Partial<Record<EnemyKind, number>> = { crawler: 0.95, brute: 1.55 };
+/** Boss.ts speaks for these two. Here they only flinch. */
+const mute = (k: EnemyKind | undefined) => k === 'matriarch' || k === 'abomination';
 
 export class MonsterSfx {
   private voices: Voice[] = []; private minds = new Map<number, Mind>();
@@ -33,8 +35,8 @@ export class MonsterSfx {
       m.kind = p.kind; m.run = this.run; m.x = p.x; m.y = p.y; m.z = p.z; m.masked = p.kind === 'mimic' && (p.phase === 1 || p.phase === 6); m.quiet -= dt;
       const d = this.dist(p.x, p.y, p.z);
       for (const v of this.voices) if (v.id === p.id) { v.d = d; v.spot?.move(p.x, p.y + 1, p.z); }
-      if (p.state !== m.state) { m.state = p.state; if (on && !m.masked) this.turn(p, d); }
-      if (m.masked || p.state === 'dead' || d > EARSHOT[p.kind]) { m.stride = 0; continue; }
+      if (p.state !== m.state) { m.state = p.state; if (on && !m.masked && !mute(p.kind)) this.turn(p, d); }
+      if (m.masked || mute(p.kind) || p.state === 'dead' || d > EARSHOT[p.kind]) { m.stride = 0; continue; }
       const step = STRIDE[p.kind]; if (step) m.stride += p.speed * dt; m.next -= dt;
       if (((step && m.stride > step) || m.next <= 0) && d < bestD) { best = m; bestId = p.id; bestD = d; }
       if (step && m.stride > step * 2) m.stride = step; // had to wait for a nearer one: keep the beat, do not hoard steps
@@ -76,11 +78,11 @@ export class MonsterSfx {
     if (!this.sfx.running) return; const s = this.sfx.synth, d = this.dist(at.x, at.y, at.z);
     switch (e.kind) {
       case 'shriek': { this.hush(e.id); const o = this.open(e.id, at, d, 0.95, 16, P.lead); if (o) { this.close(o, throat.scream(s, o.g)); this.leadEnd = o.end; this.duck(); } break; }
-      case 'enemy_attack': { const m = this.minds.get(e.id), k = m?.kind ?? 'crawler', big = k === 'brute' || k === 'matriarch' || k === 'abomination'; if (m) m.masked = false;
+      case 'enemy_attack': { const m = this.minds.get(e.id), k = m?.kind ?? 'crawler', big = k === 'brute'; if (mute(k)) break; if (m) m.masked = false;
         const o = this.open(e.id, at, d, big ? 0.85 : 0.8, big ? 10 : 5, big ? P.lead : P.blow); if (o) { this.close(o, throat.strike(s, o.g, k)); if (big) { this.leadEnd = o.end; this.duck(); } } break; }
       case 'enemy_hit': { const m = this.minds.get(e.id); if (!m || (m.quiet > 0 && !e.weak)) break; m.quiet = 0.35; const o = this.open(e.id, at, d, e.weak ? 0.6 : 0.34, 6, P.blow); if (o) this.close(o, throat.flinch(s, o.g, m.kind, e.weak)); break; }
-      case 'enemy_sever': { const o = this.open(e.id, at, d, 0.55, 7, P.blow); if (o) this.close(o, throat.tear(s, o.g, this.minds.get(e.id)?.kind ?? 'crawler')); break; }
-      case 'enemy_died': { this.hush(e.id); const o = this.open(e.id, at, d, 0.55, 8, P.blow); if (o) this.close(o, throat.die(s, o.g, e.enemy)); break; }
+      case 'enemy_sever': { if (mute(this.minds.get(e.id)?.kind)) break; const o = this.open(e.id, at, d, 0.55, 7, P.blow); if (o) this.close(o, throat.tear(s, o.g, this.minds.get(e.id)?.kind ?? 'crawler')); break; }
+      case 'enemy_died': { this.hush(e.id); if (mute(e.enemy)) break; const o = this.open(e.id, at, d, 0.55, 8, P.blow); if (o) this.close(o, throat.die(s, o.g, e.enemy)); break; }
     }
   }
   clear(): void { for (const v of this.voices) this.drop(v); this.voices.length = 0; this.minds.clear(); this.leadEnd = this.whisperEnd = 0; }

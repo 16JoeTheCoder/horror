@@ -44,7 +44,7 @@ try {
     await game(p => { const g = window.__game, c = g.camera.position; g.input.yaw = Math.atan2(p[0] - c.x, p[2] - c.z); g.input.pitch = Math.atan2(p[1] - c.y, Math.hypot(p[0] - c.x, p[2] - c.z)); }, sits.p); await sleep(400); await a.screenshot({ path: shot('perch') });
     await k.down('KeyW'); const go = setInterval(() => { void game(p => { const g = window.__game, f = g.fps.feet; g.input.yaw = Math.atan2(p[0] - f.x, p[2] - f.z); }, sits.p).catch(() => {}); }, 60);
     const told = await until(() => heard('perch_drop')[0], 12000), t0 = performance.now(); await k.up('KeyW'); clearInterval(go); check('  bark falls first', !!told && b.snap.enemies.find(e => e.id === sits.id)?.phase === 4);
-    await a.screenshot({ path: shot('bark') }); const fell = await until(() => b.snap.enemies.find(e => e.id === sits.id && e.phase === 5), 2500); check('  a second before it does', !!fell && performance.now() - t0 > 800, `${Math.round(performance.now() - t0)} ms`); await a.screenshot({ path: shot('fall') });
+    const drop = until(() => b.snap.enemies.find(e => e.id === sits.id && e.phase === 5) && performance.now() - t0, 3500); await a.screenshot({ path: shot('bark') }); const fell = await drop; check('  a second before it does', fell > 800, `${Math.round(fell)} ms`); await a.screenshot({ path: shot('fall') });
     check('  and it lands on its feet', await until(() => { const e = b.snap.enemies.find(e => e.id === sits.id); return e && e.phase !== 5 && e.p[1] < 1; }, 3000));
   }
   await dev('calm'); await dev('heal'); await dev('peek'); const leans = await until(() => b.snap.enemies.find(e => e.phase === 2 || e.phase === 3), 9000); check('a stalker leans out from behind a trunk', !!leans);
@@ -54,6 +54,8 @@ try {
   // --- light that fails ---
   /** Lowest and highest torch intensity over a second and a half, and how often it turned. */
   const torch = () => game(async () => { const l = [], t0 = performance.now(); while (performance.now() - t0 < 1500) { await new Promise(requestAnimationFrame); l.push(window.__game.forest.flashlights[0].intensity); } let turns = 0; for (let i = 2; i < l.length; i++) if ((l[i] - l[i - 1]) * (l[i - 1] - l[i - 2]) < 0) turns++; return { min: Math.min(...l), max: Math.max(...l), turns }; });
+  // The director breaks a torch now and then, on purpose. One that is failing already may finish first.
+  await until(() => game(() => { const m = window.__game.fps.me; return m.beam > 0.95 && !/flicker|dim|dead/.test(m.fault ?? ''); }), 15000); await sleep(300);
   const calm = await torch(); check('the torch is steady when nothing is near', calm.min > calm.max * 0.9, `${r2(calm.min)} to ${r2(calm.max)}`);
   await dev('hush'); nurse = setInterval(() => { void dev('heal').catch(() => {}); b.send({ type: 'DevAction', kind: 'heal' }); }, 300); await game(() => { window.__game.qaFear = 0.95; }); await dev('spawn_crawler');
   check('it fails when a monster is on you', await until(async () => { const t = await torch(); return t.min < t.max * 0.55 && t.turns >= 4 && t; }, 12000));

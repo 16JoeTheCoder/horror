@@ -2,6 +2,7 @@
 //! from one `WorldData`; size, grid and zones come from `game_design.json`.
 use crate::constants::*;
 use crate::design::{DESIGN, MapDef};
+use crate::director::Loot;
 use crate::protocol::*;
 use crate::world::{Rng, WorldData, edge, q, smoothstep};
 
@@ -10,6 +11,7 @@ pub mod endless;
 pub mod flat;
 pub mod pinefall;
 pub mod site09;
+pub mod st_jude;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
     let mut w = match map {
@@ -18,12 +20,19 @@ pub fn build(map: MapId, seed: u32) -> WorldData {
         MapId::Pinefall => pinefall::build(seed),
         MapId::Endless => endless::build(seed),
         MapId::Flat => flat::build(seed),
+        MapId::StJude => st_jude::build(seed),
     };
     // Site-09 has pipes instead (CS08).
     if matches!(map, MapId::Camp | MapId::Endless | MapId::Pinefall) {
         w.perches.extend(perches(&w));
     }
     w
+}
+
+/// A gun or a part for one on the floor of a house.
+fn arm(w: &mut WorldData, h: &House, what: Loot, x: f32, z: f32) {
+    let p = h.inside(w, x, 0.0, z);
+    w.arms.push((p, what));
 }
 
 /// Up to this many, and this far from each other.
@@ -57,6 +66,7 @@ pub fn def(map: MapId) -> &'static MapDef {
         MapId::Site09 => "site09",
         MapId::Endless => "endless",
         MapId::Flat => "flat",
+        MapId::StJude => "st_jude",
     };
     &DESIGN.maps[key]
 }

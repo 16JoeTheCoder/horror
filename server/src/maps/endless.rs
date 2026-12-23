@@ -1,4 +1,6 @@
-//! Camp Endless: a wide flat camp to fortify, and three places worth the walk for scrap.
+//! Gallows Hill: a wide flat camp to fortify on top, a graveyard, two farmhouses and three places worth the walk for scrap
+//! round it, and at the foot of the hill the trenches and two crypts, with the best of it. The crypts shut at dusk.
+use super::dig::{Cut, Passage, dig};
 use super::*;
 use BreakableKind::*;
 
@@ -22,10 +24,92 @@ fn open(w: &WorldData, x: f32, z: f32) -> bool {
     })
 }
 
+/// Where the top ends, where the foot begins, and how deep the land lies there.
+const SLOPE: [f32; 2] = [50.0, 60.0];
+pub const FOOT: f32 = -5.0;
+/// Radius, floor and half width of the trench. It is open in the east and in the west.
+const TRENCH: [f32; 3] = [65.0, FOOT - 1.5, 1.5];
+/// How much of a turn each opening takes, half.
+const BRIDGE: f32 = 0.11;
+/// Water in it from night three on.
+pub const FLOOD: f32 = TRENCH[1] + 0.75;
+/// Gate, and the far end inside: x, z.
+pub const CRYPTS: [([f32; 2], [f32; 2]); 2] = [([76.5, 1.5], [76.5, 14.0]), ([-76.5, -1.5], [-76.5, -14.0])];
+
+pub const TOUR: [[f32; 3]; 8] = [
+    [0.0, 8.0, 3.14],     // the fire
+    [-24.0, -12.0, 3.9],  // the graves
+    [2.0, 31.0, 0.0],     // a farmhouse
+    [26.0, -22.0, 1.7],   // the other one
+    [46.0, 10.0, 1.57],   // down the hill
+    [54.0, 40.0, 0.9],    // the trench
+    [76.5, -10.0, 0.0],   // a crypt
+    [76.5, 9.0, 0.0],     // inside it
+];
+
+fn hill(w: &mut WorldData) {
+    let (n, size) = (w.grid, w.size);
+    let at = |i: usize| (i as f32 / (n - 1) as f32 - 0.5) * size;
+    for i in 0..n * n {
+        let r = at(i % n).hypot(at(i / n));
+        w.heights[i] = q(w.heights[i] + FOOT * smoothstep(SLOPE[0], SLOPE[1], r));
+    }
+    let way = |s: f32| Passage {
+        key: if s > 0.0 { "crypt_e" } else { "crypt_w" },
+        kind: ZoneKind::Crypt,
+        pts: vec![[76.5 * s, FOOT, -8.5 * s], [76.5 * s, FOOT - 3.0, 0.0], [76.5 * s, FOOT - 3.0, 15.0 * s]],
+        half: 1.7,
+        land: FOOT,
+        roof: Some(2.6),
+        mask: 0.3,
+    };
+    dig(w, &[way(1.0), way(-1.0)]);
+    let [r, y, half] = TRENCH;
+    for s in [0.0, std::f32::consts::PI] {
+        let turn = std::f32::consts::PI - 2.0 * BRIDGE;
+        // From one opening round to the other. Angle 0 is +Z; the openings lie at +X and -X.
+        let pts: Vec<[f32; 3]> = (0..=28).map(|k| s - std::f32::consts::FRAC_PI_2 + BRIDGE + turn * k as f32 / 28.0).map(|a| [a.sin() * r, y, a.cos() * r]).collect();
+        Cut { pts: &pts, r: half, blend: 2.6 }.apply(w);
+    }
+    (w.pools, w.sea) = (vec![[0.0, 0.0, 75.0]], -30.0);
+}
+
+/// A floor two metres up at one end, wide steps to it and windows to shoot from. What hunts you can still reach the edge.
+fn farm(w: &mut WorldData, x: f32, z: f32, turn: u8) -> House {
+    let h = House { x, z, turn, half: [3.6, 2.1, 4.2] };
+    let low = |side, at| Opening { side, at, half: 0.6, sill: 1.0, top: 1.9, fill: Some(Window) };
+    let high = |side, at| Opening { side, at, half: 0.7, sill: 2.3, top: 3.3, fill: Some(Window) };
+    let door = |side, at| Opening { side, at, half: 0.6, sill: 0.0, top: 2.1, fill: Some(Door) };
+    h.raise(w, &[door(0, 0.4), door(1, 1.6), low(3, 1.6), high(2, -1.4), high(2, 1.4), high(3, -2.6)]);
+    let p = h.inside(w, 0.0, 0.68, -2.7);
+    w.solid_box(p, [3.45, 0.68, 1.4], h.yaw());
+    for k in 0..3 {
+        let top = 1.02 - k as f32 * 0.34;
+        let p = h.inside(w, 2.6, top * 0.5, -1.05 + k as f32 * 0.5);
+        w.solid_box(p, [0.8, top * 0.5, 0.25], h.yaw());
+    }
+    h
+}
+
+/// Four rows of stones, a few of them leaning towards somebody.
+fn graves(w: &mut WorldData, rng: &mut Rng, [cx, cz, r]: [f32; 3]) {
+    for row in -2i32..=2 {
+        for k in -3i32..=3 {
+            let (x, z) = (cx + k as f32 * 2.6 + row as f32 * 0.4, cz + row as f32 * 3.6);
+            if (x - cx).hypot(z - cz) > r - 1.0 || rng.f() < 0.16 {
+                continue;
+            }
+            let y = w.height_at(x, z);
+            w.solid_box([q(x), q(y + 0.5), q(z)], [0.34, 0.5, 0.1], rng.range(-0.14, 0.14));
+        }
+    }
+}
+
 pub fn build(seed: u32) -> WorldData {
     let mut rng = Rng::new(seed ^ 0xE4D1_E550);
     let mut w = terrain(MapId::Endless, &mut rng);
     w.seed = seed;
+    hill(&mut w);
     w.fire([0.0, w.height_at(0.0, 0.0), 0.0]);
     w.spawns = ring(&w, 0.0, 0.0, 4.5);
     w.interact(InteractKind::Campfire, "camp", [0.0, 0.5, 0.0], 0.0);
@@ -50,7 +134,34 @@ pub fn build(seed: u32) -> WorldData {
         }
     }
 
+    graves(&mut w, &mut rng, zones["graveyard"]);
+    let farms = [farm(&mut w, 2.0, 41.0, 2), farm(&mut w, 35.0, -24.0, 1)];
+    // The bell that says when the crypts shut.
+    let (bx, bz) = (-13.5, -13.5);
+    w.solid_box([bx, 3.2, bz], [1.1, 3.2, 1.1], 0.0);
+    w.landmarks.push(LandmarkInit { key: "belltower".into(), p: [bx, 0.0, bz], yaw: 0.0 });
+    for (s, (gate, _)) in [1.0f32, -1.0].into_iter().zip(CRYPTS) {
+        w.breakable(Shutter, [gate[0], FOOT - 3.0, gate[1]], [1.7, 1.3, 0.12], 0.0);
+        w.landmarks.push(LandmarkInit { key: "crypt".into(), p: [gate[0], FOOT - 3.0, gate[1]], yaw: if s > 0.0 { std::f32::consts::PI } else { 0.0 } });
+    }
+
+    arm(&mut w, &farms[0], Loot::Part(1), 2.4, 2.4);
+    arm(&mut w, &farms[1], Loot::Part(3), 2.4, 2.4);
+    for (k, what) in [(0, Loot::Shotgun), (1, Loot::Part(0)), (1, Loot::Part(2))] {
+        let [x, z] = CRYPTS[k].1;
+        let side = if what == Loot::Part(2) { 0.9 } else { -0.9 };
+        w.arms.push(([x + side, FOOT - 3.0, z - 1.6 * (z - CRYPTS[k].0[1]).signum()], what));
+    }
     let mut spots = vec![];
+    for h in &farms {
+        spots.extend([(-2.4, 2.6), (2.0, 3.0)].map(|(px, pz)| h.inside(&w, px, 0.0, pz)));
+    }
+    for (cx, cz) in [(-36.0, -27.0), (-26.0, -16.0)] {
+        if open(&w, cx, cz) {
+            spots.push([cx, q(w.height_at(cx, cz)), cz]);
+        }
+    }
+    w.treasure = CRYPTS.iter().flat_map(|(gate, end)| [0.35f32, 0.7, 0.98].map(|k| [gate[0] + 0.6 * if k == 0.7 { 1.0 } else { -1.0 }, FOOT - 3.0, gate[1] + (end[1] - gate[1]) * k])).collect();
     for (h, list) in [(&cabins[0], [(-1.6, -1.2), (1.6, 0.9)]), (&cabins[1], [(-1.4, 1.6), (1.3, -1.8)]), (&shed, [(-2.4, 0.6), (2.4, -1.0)])] {
         spots.extend(list.map(|(px, pz)| h.inside(&w, px, 0.0, pz)));
     }
@@ -71,6 +182,6 @@ pub fn build(seed: u32) -> WorldData {
         (p.p[0], p.p[2]) = (q(p.p[0] * k), q(p.p[2] * k));
         p
     }).collect();
-    forest(&mut w, &mut rng, 34, 270);
+    forest(&mut w, &mut rng, 90, 620);
     w
 }

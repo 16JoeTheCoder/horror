@@ -5,10 +5,11 @@ import type { BreakableInit, GameEvent, PickupSnap, PlayerSnap, ThrowKind, World
 import type { Burning } from '../fx/Flare';
 import type { Sfx } from './Sfx';
 import { Dial, Spot, type Synth, bed, filter, shaper } from './Synth';
+import { RING, deafness, ringing } from './Tinnitus';
 import type { ZoneSfx } from './Zones';
 
-export type GearSound = 'crank' | 'smack' | 'fail' | 'strike' | 'pin' | 'tap' | 'clink' | 'blast' | 'ring' | 'locker_in' | 'locker_out' | 'torn' | 'inside' | 'handle' | 'bang' | 'key' | 'granted' | 'tick';
-export const GEAR_SOUNDS: readonly GearSound[] = ['crank', 'smack', 'fail', 'strike', 'pin', 'tap', 'clink', 'blast', 'ring', 'locker_in', 'locker_out', 'torn', 'inside', 'handle', 'bang', 'key', 'granted', 'tick'];
+export type GearSound = 'crank' | 'smack' | 'fail' | 'strike' | 'pin' | 'tap' | 'clink' | 'blast' | 'ring' | 'locker_in' | 'locker_out' | 'knuckles' | 'torn' | 'inside' | 'handle' | 'bang' | 'key' | 'granted' | 'tick';
+export const GEAR_SOUNDS: readonly GearSound[] = ['crank', 'smack', 'fail', 'strike', 'pin', 'tap', 'clink', 'blast', 'ring', 'locker_in', 'locker_out', 'knuckles', 'torn', 'inside', 'handle', 'bang', 'key', 'granted', 'tick'];
 const r = Math.random;
 
 /** One sound, built from layers. k 0..1: how hard, how far (blast), how angry (handle), how afraid (inside). */
@@ -37,6 +38,10 @@ export function gearRecipe(s: Synth, kind: GearSound, out: (vol: number, ref: nu
     }
     case 'locker_in': { const o = out(0.6, 5); s.tone(o, 'triangle', 540 * f, 820 * f, 0.20, 0.12, { attack: 0.04 }); s.burst(o, 'bandpass', 1500, 2300, 0.18, 0.25, 6, { attack: 0.05 }); s.burst(o, 'lowpass', 1500, 180, 0.13, 1, 0.8, { delay: 0.24 }); for (const [hz, v] of [[168, 0.6], [287, 0.45], [519, 0.3], [940, 0.16]]) s.tone(o, 'triangle', hz * f, hz * 0.97, 0.36, v, { delay: 0.24 }); s.burst(o, 'bandpass', 2600, 2100, 0.02, 0.8, 5, { delay: 0.30 }); break; }
     case 'locker_out': { const o = out(0.6, 5); s.burst(o, 'bandpass', 2500, 1900, 0.022, 1, 5); s.tone(o, 'triangle', 780 * f, 470 * f, 0.30, 0.14, { delay: 0.03, attack: 0.04 }); s.burst(o, 'bandpass', 2100, 1300, 0.26, 0.25, 6, { delay: 0.03, attack: 0.05 }); s.tone(o, 'triangle', 214 * f, 205, 0.32, 0.45, { delay: 0.30 }); s.burst(o, 'lowpass', 900, 220, 0.09, 0.7, 0.8, { delay: 0.30 }); break; }
+    case 'knuckles': { // three, in no hurry, on the door in front of your face. Thin steel: the bone of each, the sheet it bends, and the box around you
+      const o = out(0.9, 3); for (const [t, v] of [[0, 0.72], [0.92, 0.86], [1.90, 1]]) { s.burst(o, 'bandpass', 1900 * f, 1100, 0.014, 1.0 * v, 1.8, { delay: t }); for (const [hz, g, d] of [[87, 0.75, 0.42], [171, 0.7, 0.36], [298, 0.42, 0.28], [526, 0.24, 0.2], [963, 0.10, 0.12]]) s.tone(o, 'triangle', hz * f, hz * f * 0.985, d, g * v, { delay: t }); s.burst(o, 'lowpass', 420, 120, 0.09, 0.8 * v, 0.8, { delay: t }); s.ticks(o, 2, 0.09, 2600, 4200, 0.10 * v, 8, t + 0.03); }
+      s.burst(o, 'bandpass', 1500, 2100, 0.5, 0.05, 7, { delay: 2.35, attack: 0.25 }); break; // a nail, resting on the paint
+    }
     case 'torn': { // both hinges at once, a sheet of steel folds, and it lands somewhere behind the thing that did it
       const o = out(1, 11); s.burst(o, 'lowpass', 4200, 170, 0.30, 1.5, 0.8, { hold: 0.02 }); s.tone(o, 'sine', 128, 38, 0.30, 1.1); s.tone(o, 'sawtooth', 340 * f, 910 * f, 0.38, 0.22, { attack: 0.03, hold: 0.1 }); s.burst(o, 'bandpass', 1300, 2900, 0.40, 0.8, 5, { attack: 0.03 }); for (const [hz, v] of [[143, 0.7], [251, 0.55], [433, 0.42], [811, 0.28], [1390, 0.16]]) { s.tone(o, 'triangle', hz * f, hz * 0.96, 0.6, v); s.tone(o, 'triangle', hz * 1.08 * f, hz, 0.4, v * 0.6, { delay: 0.62 }); } s.burst(o, 'lowpass', 2000, 200, 0.14, 0.9, 0.8, { delay: 0.62 }); s.ticks(o, 12, 0.6, 1600, 5200, 0.6, 7, 0.1); break;
     }
@@ -58,14 +63,16 @@ export function gearRecipe(s: Synth, kind: GearSound, out: (vol: number, ref: nu
 }
 
 const MAX = 12, HISS = 3, /** How near a lying torch has to be. */ BAIT = 11, SOUND = 343;
-/** How long a blast close by stays in the ears, seconds, and within how many of its radii. */
-const DEAF = 2.6, CLOSE = 1.7;
+/** A blast rings within this many of its radii, a shriek within this many metres. A knock keeps everything else down for so long. */
+const CLOSE = 1.7, SHRIEK = 8, HUSH = 5.5;
 
 export class Gear {
   /** For scripts/verify: the same sound on an OfflineAudioContext. */
-  static readonly bench = { gearRecipe, GEAR_SOUNDS };
+  static readonly bench = { gearRecipe, GEAR_SOUNDS, deafness, ringing, RING };
   private ends: number[] = []; private hiss: { spot: Spot; dial: Dial; on: boolean }[] = []; private buzz: Dial; private things = new Map<number, BreakableInit>(); private lockers = new Map<number, readonly number[]>();
-  private deaf = 0; private inside = 0; private breathT = 0; private baitT = 1; private out = 0;
+  /** The reduced setting: the world still goes under, but slower, less deep, and the tone is a third as loud. */
+  gentle = false;
+  private rung = RING; private hit = 0; private hushed = 0; private inside = 0; private breathT = 0; private baitT = 1; private out = 0;
 
   constructor(private sfx: Sfx, private zones: ZoneSfx) {
     const c = sfx.ctx, to = sfx.listener.getInput(), burn = c.createGain(); bed(c, 1.31).connect(filter(c, 'highpass', 1700, 0.5)).connect(burn); bed(c, 0.62).connect(filter(c, 'bandpass', 420, 0.8)).connect(c.createGain()).connect(burn); burn.gain.value = 0.8;
@@ -80,14 +87,26 @@ export class Gear {
     switch (e.kind) {
       case 'torch': this.play(e.what, mine ? null : [at.x, at.y + 1.2, at.z], 0.5, 'near'); break;
       case 'explosion': { const m = this.sfx.listener.matrixWorld.elements, d = Math.hypot(e.p[0] - m[12], e.p[1] - m[13], e.p[2] - m[14]), k = Math.min(1, d / 60), now = this.sfx.ctx.currentTime; this.sfx.lead(now, 1.6); setTimeout(() => this.play('blast', e.p, k, 'loud'), d / SOUND * 1000);
-        if (d < e.radius * CLOSE) { this.deaf = 1; if (this.sfx.running) this.sfx.synth.tone(this.sfx.synth.gain(0.030, this.sfx.bus.mix), 'sine', 5650, 5600, DEAF * 1.15, 1, { attack: 0.05, hold: 0.7 }); } break; }
+        if (d < e.radius * CLOSE) this.deafen(); break; }
+      case 'shriek': { const m = this.sfx.listener.matrixWorld.elements, d = Math.hypot(e.p[0] - m[12], e.p[1] + 1.6 - m[13], e.p[2] - m[14]); if (d < SHRIEK) this.deafen(1 - 0.4 * d / SHRIEK, 0.7); break; } // it is heard first
       case 'rattle': { const b = this.things.get(e.door); if (b) this.play('handle', [b.p[0], b.p[1] + 1, b.p[2]], (e.beat - 1) / 2, 'near'); break; }
       case 'decoy': this.play('bang', [e.p[0], e.p[1] + 0.7, e.p[2]]); break;
-      case 'interact': if (e.what === 'locker') { const p = this.lockers.get(e.id) ?? [at.x, at.y + 1, at.z]; this.out = e.key === 'out' ? this.sfx.ctx.currentTime : 0; this.play(e.key === 'out' ? 'locker_out' : 'locker_in', [p[0], p[1], p[2]], 0.5, 'near'); } break;
+      case 'interact': if (e.what === 'locker') { const p = this.lockers.get(e.id) ?? [at.x, at.y + 1, at.z], now = this.sfx.ctx.currentTime;
+        if (e.key === 'knock') { this.sfx.lead(now, HUSH); this.play('knuckles', p, 0.5, 'near'); if (mine) { this.hushed = HUSH; this.breathT = 2.6; } break; } // and then nothing. For as long as it likes
+        if (e.key === 'found') { this.found = now; this.hushed = 0; this.sfx.lead(now, 1.8); this.play('torn', p, 1, 'loud'); break; }
+        if (e.key === 'out' && now - this.found < 0.3) break; // nobody opened that door from the inside
+        this.out = e.key === 'out' ? now : 0; this.play(e.key === 'out' ? 'locker_out' : 'locker_in', [p[0], p[1], p[2]], 0.5, 'near'); } break;
       case 'hit_impulse': if (e.by === 0 && this.out > 0 && this.sfx.ctx.currentTime - this.out < 0.12) { this.out = 0; this.sfx.lead(this.sfx.ctx.currentTime, 1.4); this.play('torn', e.p, 1, 'loud'); } break;
       case 'breakable_hit': if (this.things.get(e.id)?.kind === 'drum') this.play('ring', e.p); break;
     }
   }
+  private found = -9;
+  /** Too loud, too close: RING seconds of tinnitus. k = how bad, 0..1; late = seconds until it hits. One that is running is only ever made worse. */
+  deafen(k = 1, late = 0): void {
+    if (this.gentle) k *= 0.6; if (this.rung < 1 && this.hit >= k) return; this.rung = -late; this.hit = k; if (this.sfx.running) { if (late) setTimeout(() => ringing(this.sfx.synth, this.sfx.bus.mix, k, this.gentle), late * 1000); else ringing(this.sfx.synth, this.sfx.bus.mix, k, this.gentle); }
+  }
+  /** 0..1: how deaf you are right now. The picture may use it too. */
+  get deaf() { return this.hit * deafness(this.rung); }
   /** From fx/Flare.ts. */
   thrown(kind: ThrowKind, p: { x: number; y: number; z: number }) { this.play(kind === 'flare' ? 'strike' : 'pin', [p.x, p.y, p.z], 0.5, 'near'); }
   bounce(kind: ThrowKind, p: { x: number; y: number; z: number }, speed: number) { this.play(kind === 'flare' ? 'tap' : 'clink', [p.x, p.y, p.z], Math.min(1, speed / 12)); }
@@ -96,10 +115,12 @@ export class Gear {
 
   /** Every frame of a match, before `ZoneSfx.update`. beam = what the own torch gives right now. */
   update(me: PlayerSnap, beam: number, burning: readonly Burning[], pickups: readonly PickupSnap[], ear: { x: number; y: number; z: number }, dt: number): void {
-    this.deaf = Math.max(0, this.deaf - dt / DEAF); const hid = me.locker !== 0; this.inside += ((hid ? 1 : 0) - this.inside) * (1 - Math.exp(-9 * dt)); this.zones.dull = Math.max(this.deaf ** 0.7, this.inside * 0.42);
+    this.rung = Math.min(RING, this.rung + dt); this.hushed = Math.max(0, this.hushed - dt); const hid = me.locker !== 0, quiet = me.holding;
+    // Your own breath fills the box. Stop it, and you hear what is standing outside.
+    this.inside += ((hid ? quiet ? 0.45 : 1 : 0) - this.inside) * (1 - Math.exp(-(quiet ? 2.5 : 9) * dt)); this.zones.dull = Math.max(this.deaf, this.inside * 0.42);
     for (let i = 0; i < HISS; i++) { const h = this.hiss[i], b = burning[i]; if (b && b.k > 0.02) { h.spot.move(b.x, b.y, b.z, !h.on); h.on = true; h.dial.to(0.42 * b.k); } else if (h.on) { h.on = false; h.dial.to(0, 0.05); } }
     const sick = me.light && !me.dead && !me.downed && (me.fault !== 'none' || (me.charge < 0.16 && me.charge > 0)); this.buzz.to(sick ? 0.010 + 0.020 * (1 - beam) : 0);
-    if (hid && (this.breathT -= dt) <= 0) { this.breathT = 3.3 - 1.5 * me.fear + r() * 0.5; this.play('inside', null, me.fear); }
+    if (quiet) this.breathT = 1.4; else if (hid && me.breath < 0.95 && (this.breathT -= dt) <= 0) { const k = this.hushed > 0 ? 1 : me.fear; this.breathT = 3.3 - 1.5 * k + r() * 0.5; this.play('inside', null, k); }
     if ((this.baitT -= dt) <= 0) { let best: PickupSnap | null = null, d = BAIT; for (const p of pickups) if (p.kind === 'torch') { const x = Math.hypot(p.p[0] - ear.x, p.p[1] - ear.y, p.p[2] - ear.z); if (x < d) { d = x; best = p; } } this.baitT = best ? 0.7 + r() * 2.1 : 0.8; if (best) this.play('tick', best.p); }
   }
 
@@ -108,5 +129,5 @@ export class Gear {
     if (how === 'free' && this.ends.length >= MAX) return; this.ends.push(now + 0.7); const to = how === 'loud' && kind === 'blast' ? this.sfx.synth.loud : this.sfx.listener.getInput();
     gearRecipe(this.sfx.synth, kind, (vol, ref) => { if (!p) return this.sfx.synth.gain(vol, to); const s = new Spot(c, to, ref, kind === 'blast' ? 0.9 : 1.1, 220); s.move(p[0], p[1], p[2]); return this.sfx.synth.gain(vol, s.panner); }, k);
   }
-  clear(): void { for (const h of this.hiss) { h.dial.to(0, 0.05); h.on = false; } this.buzz.to(0); this.ends.length = 0; this.deaf = this.inside = this.out = 0; this.zones.dull = 0; }
+  clear(): void { for (const h of this.hiss) { h.dial.to(0, 0.05); h.on = false; } this.buzz.to(0); this.ends.length = 0; this.inside = this.out = this.hushed = this.hit = 0; this.rung = RING; this.found = -9; this.zones.dull = 0; }
 }

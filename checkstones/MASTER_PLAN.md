@@ -568,6 +568,14 @@ Consolidates Amendment 3 item 6 (unskippable in-engine cold opens and live-mic a
 - A cold load on 20 Mbit/s reaches the menu within 8 s.
 - **Deployment itself is done by the owner's deployment agent.** MAIN hands over the image, the variables and the checklist.
 
+### CS14 Night Watch: St. Jude Morgue & Panopticon Asylum (owner, 2026-12-23)
+The owner added it after CS13; it is now the last numbered checkstone. The whole specification, in the owner's words, is `CS14_NIGHT_WATCH_SPEC.md`. What was decided on the way:
+- **Strictly five** is read as designed and scaled for five; fewer may start, so that nobody is kept out of a match by a missing friend.
+- **One height of ground** in every place, as on the other maps (2c). The glass room stands on a mound with two ramps, the basement is dug beside the wings and not under them, and monsters never walk the catwalk or the shafts: a breach takes one off the floor and lets it out in the booth 3.5 s later.
+- **Navigation stays at 1 m cells**, not 2 m: a grid of 2 m does not see a door.
+- Bytes for what is over in a moment, the snapshot for what lasts. Somebody who joins late sees the same place.
+- The company's cameras stay in the story: `STORY_BIBLE.md` names the exception.
+
 ## 4. Pause points
 Safe to stop after any checkstone. If time runs short, the smallest complete game is CS02 to CS06 plus CS13: one map, five monsters, storm, building, voice mimic. Then CS07 (Mule and Oakhaven), then CS08-CS09 (Blackwater, Gallows Hill, bosses and NPCs), then CS13 cold opens and release. Cut first: attachments, export to file, lockers, CCTV.
 
@@ -578,7 +586,7 @@ Safe to stop after any checkstone. If time runs short, the smallest complete gam
 2. Pick the highest-value item that fits the next checkstone, or promote it into a new checkstone only if the owner reorders the plan.
 3. Never skip a gate or break the budgets to start speculative scope.
 
-The owner may reorder or cut at any time. Keep the backlog alive rather than treating the plan as closed. **CS13 is the final numbered checkstone in this plan**; anything after it lives in the backlog until the owner reorders.
+The owner may reorder or cut at any time. Keep the backlog alive rather than treating the plan as closed. **CS14 is the final numbered checkstone in this plan** (the owner added it on 2026-12-23); anything after it lives in the backlog until the owner reorders.
 
 ### Backlog (unscheduled; promote when it beats planned work)
 | Area | Idea |
@@ -631,7 +639,7 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 | B13 | **It cranks too.** Now and then the sound of a torch being cranked comes from where nobody of yours is. Players have learned that sound means a friend | torch, `VoiceBank` | H | L | CS10 |
 | B14 | **Wrong picture.** Once per match a screen shows the room you stand in, with one person more than there are | `Cctv`, The Extra | H | M | CS10 |
 | B15 | **The locker next door.** You hide; after a while something breathes in the locker beside yours, and it is not looking for you. It is hiding | lockers, `Dread` | H | L | CS11 |
-| B16 | **Flares go out early.** Near the thing that hunts you a flare burns down in half the time. The light tells how close it is before you see it | `throw.rs` | M | L | CS11 |
+| B16 (building in CS14) | **Flares go out early.** Near the thing that hunts you a flare burns down in half the time. The light tells how close it is before you see it | `throw.rs` | M | L | CS11 |
 | B17 | **Somebody at the wheel.** Leave the Mule running and come back to it standing twenty metres further, headlights on you | `vehicle.rs` | H | M | CS11 |
 | B18 | **Sealed in.** Whoever is behind a collapse hears knocking in the rock answer their own | `collapse.rs`, `knock` | M | L | CS10 |
 
@@ -639,6 +647,32 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 |---|---|---|---|---|
 | E6 | Enemy snapshots as deltas or arrays | They are now the largest part of each snapshot | M | CS12 |
 | E7 | Hole test on every new map by default | It found 70 traps in Blackwater and 20 false ones on Gallows Hill in seconds | L | done |
+
+#### After CS09 to CS14 (2026-12-23): who is at the desk?
+| # | Idea | Builds on | Value | Work | Fits |
+|---|---|---|---|---|---|
+| B19 (building in CS14) | **The operator is alone.** Once a shift the desk speaker plays the operator's own voice from a minute ago, out of a wing where nobody is. They will send somebody to look | `VoiceBank`, desk speaker | H | L | next |
+| B20 (building in CS14) | **Camera seventeen.** Stepping past the last camera sometimes shows one that is not in the directory: the booth, from behind | CCTV, The Extra | H | L | next |
+| B21 (building in CS14) | **Sign the register.** Bodies have numbers, the register on the desk has names. Reading both out over the radio tells which bags are safe; the register is wrong once | `MorgueBodyState`, notes | H | M | next |
+| B22 | **Your shift is on tape.** The replay cuts to what the cameras saw of the moment, and who was looking at another screen | replay, `Cctv` message | H | M | built |
+| B23 | **Radio check.** Dispatch calls every wing by name every two minutes. Whoever does not answer is written off out loud | radio, No Mic flag | M | L | later |
+| B24 (building in CS14) | **Borrowed crank.** The door crank is turned from the other side while nobody is out there | `DOOR_EVENT`, wing noise | H | L | later |
+
+| # | Engineering idea | Why | Work | Fits |
+|---|---|---|---|---|
+| E8 | Floor plan printed by a test for every map | It showed a staircase in front of a door and a locker in a doorway in one look | L | next map |
+| E9 | One table of byte cues shared by both sides, checked like the protocol | `CUE_LEN` is mirrored by hand | L | next cue |
+
+#### During CS14 (2026-12-23): the desk is not on your side
+| # | Idea | Builds on | Value | Work | Fits |
+|---|---|---|---|---|---|
+| B25 (building in CS14) | **The telephone.** It rings and is heard outside until somebody picks it up. "Day shift" tells the truth; "Night shift" does not, because that is you | noise, `radio` event | H | L | CS14 |
+| B26 (building in CS14) | **Three o'clock.** Half way through the shift nine seconds of nothing, then all four halls die towards the booth at once | `HALL_CASCADE`, silence | H | L | CS14 |
+| B27 | **One too many at the gate.** At dawn the count at the exit says one more than there are players. Leaving without counting takes it along into the lobby: somebody sits at the campfire and never gets ready | The Extra, lobby | H | M | built |
+| B28 | **Relief.** A player who has sat at the desk for two minutes hears the next one come up the steps to take over. Nobody comes | own steps, `Dread` | H | L | built |
+| B29 | **Toe tag.** A dead player's own number and name are added to the register, and a table that was empty has a bag on it | register, `Props` | H | M | built |
+| B30 | **The camera was moved.** Between two looks a camera points a few degrees further than before, towards where you are going to be | CCTV | M | L | next |
+| B31 | **Last call.** After the shift is won the phone rings once in the lobby. It is the day shift, asking why nobody relieved them | telephone, lobby | M | L | built |
 
 ### Post-CS13 expansion epics (backlog only; no numbered CS until the owner reorders)
 | Theme | Scope |

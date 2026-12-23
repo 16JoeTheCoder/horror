@@ -19,6 +19,8 @@ const RADIUS: f32 = 0.06;
 const AGAIN: f32 = 0.7;
 /// More than this in the air at once, and the oldest goes.
 const MOST: usize = 12;
+/// So near, something takes the air from a flare.
+const CHOKE: f32 = 12.0;
 /// What a flare does to a drum per second.
 const BURN: f32 = 9.0;
 /// A drum, in metres and points.
@@ -64,6 +66,9 @@ pub fn throw(sim: &mut Sim, i: usize) {
     let free = sim.phys.query_pipeline_with_filter(walls()).cast_ray(&Ray::new(eye, dir), 0.45, true).map_or(0.45, |h| (h.1 - 0.1).max(0.0));
     sim.next_thrown += 1;
     sim.thrown.push(Thrown { id: sim.next_thrown, kind, owner, pos: eye + dir * free, vel: dir * def.speed + run * 0.5, fuse: def.fuse });
+    if kind == ThrowKind::Flare {
+        sim.memory.flares += 1;
+    }
     if sim.thrown.len() > MOST {
         sim.thrown.remove(0);
     }
@@ -140,6 +145,15 @@ pub fn step(sim: &mut Sim, dt: f32) {
     }
 }
 
+/// Near anything that hunts, a flare burns twice as fast: its light tells how close it is before anybody sees it.
+pub fn choke(sim: &mut Sim, enemies: &crate::enemies::EnemySystem, dt: f32) {
+    for t in sim.thrown.iter_mut().filter(|t| t.kind == ThrowKind::Flare) {
+        if enemies.list.iter().any(|e| e.hp > 0.0 && !e.disguised && (e.pos - t.pos).length() < CHOKE) {
+            t.fuse -= dt;
+        }
+    }
+}
+
 /// Hurts what it can see. Friends too, by the share of friendly fire. Sets off the drums it reaches, one tick later each.
 pub fn explode(sim: &mut Sim, at: Vector, radius: f32, dmg: f32, knock: f32, by: u32, noise: f32) {
     sim.events.push(GameEvent::Explosion { p: at.into(), radius });
@@ -168,6 +182,7 @@ pub fn explode(sim: &mut Sim, at: Vector, radius: f32, dmg: f32, knock: f32, by:
         let to = Vector::new(b.p[0], b.p[1] + b.half[1], b.p[2]);
         let s = share((to - at).length() - b.half[0].min(1.0));
         if s > 0.0 && sim.breakables[k].collider.is_some() && !matches!(sim.breakables[k].kind, BreakableKind::Shutter | BreakableKind::Rockfall) {
+            sim.hitter = by;
             breakables::damage(sim, k, dmg * s, to, (to - at).normalize_or_zero() * knock * s);
         }
     }

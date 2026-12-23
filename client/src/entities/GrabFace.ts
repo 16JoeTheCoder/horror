@@ -10,7 +10,7 @@ interface Shape { root: THREE.Object3D; joints: Record<string, THREE.Object3D>; 
 const mix = THREE.MathUtils.lerp, ramp = (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, a, b), WHITE = new THREE.Color(1, 1, 1);
 /** A blow: fast in, and it stays. */
 const snap = (a: number, b: number, x: number) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return 1 - (1 - t) ** 3; };
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), NAMES = ['one', 'two', 'three'] as const;
 
 export class GrabFace {
   /** Reduced motion: it comes closer and opens, but nothing shakes. */
@@ -91,6 +91,21 @@ export class GrabFace {
     const in_ = snap(0, 0.16, k), end = ramp(0.7, 1, k), snapT = Math.max(0, Math.sin(k * 40)) * live, sh = 0.004 * live, j = s.joints;
     this.place(s, mix(mix(0.40, 0.255, in_), 0.165, end), sh * Math.sin(t * 73), mix(0.12, -0.012, in_) + sh * Math.sin(t * 91), 0.78 - 0.14 * snapT, 0.22 * Math.sin(t * 17) * live, 0.22 * Math.sin(t * 13) * live + 0.12);
     j.jaw.rotation.x = -(0.35 + 0.55 * ramp(0.1, 0.4, k) + 0.25 * end) + 0.42 * snapT; j.tongue.rotation.set(-0.2 + 0.2 * Math.sin(t * 19), 0.35 * Math.sin(t * 12), 0);
+  }
+  /** She has been so looking forward to this. The eyes go from one of yours to the other; the hooks pull; and when the smile cannot get any wider, the rest of her opens. */
+  private matriarch(s: Shape, k: number, t: number, live: number) {
+    const in_ = snap(0, 0.20, k), pull = ramp(0.22, 0.44, k), wide = ramp(0.40, 0.66, k), end = ramp(0.70, 1, k), sh = live * (0.001 + 0.007 * wide), j = s.joints, dart = Math.floor(t * 2.7), h = (n: number) => { const x = Math.sin(n * 91.7) * 4375.5; return x - Math.floor(x) - 0.5; };
+    this.place(s, mix(mix(0.78, 0.43, in_), 0.265, end), sh * Math.sin(t * 53), mix(mix(0.20, -0.005, in_), 0.070, end) + sh * Math.sin(t * 69), mix(0.45, 0.02, in_) - 0.16 * end, 0.05 * Math.sin(t * 1.9), mix(-0.30, 0.16, ramp(0.02, 0.30, k)) * (1 - 0.5 * end) + 0.03 * live * Math.sin(t * 33) * wide);
+    j.jaw.rotation.set(0.04 + 0.62 * wide + 0.34 * end + 0.05 * live * Math.sin(t * 29) * wide, 0, 0.02 * live * Math.sin(t * 37)); j.tongue.rotation.set(-0.30 * wide + 0.12 * Math.sin(t * 13), 0.22 * Math.sin(t * 9) * wide, 0);
+    j.eye_l.rotation.set(0.10 * h(dart) + 0.05, 0.05 + 0.26 * h(dart + 5), 0); j.eye_r.rotation.set(0.10 * h(dart) + 0.05, -0.05 + 0.26 * h(dart + 5) - 0.10 * end, 0); const out = 0.006 * wide; j.eye_l.position.z = this.rest(s, 'eye_l').z + out; j.eye_r.position.z = this.rest(s, 'eye_r').z + out;
+    const tug = 0.014 * pull + 0.010 * wide + 0.002 * live * Math.sin(t * 41); j.hook_l.position.set(this.rest(s, 'hook_l').x + tug * 0.5, this.rest(s, 'hook_l').y + tug, this.rest(s, 'hook_l').z); j.hook_r.position.set(this.rest(s, 'hook_r').x - tug * 0.5, this.rest(s, 'hook_r').y + tug * 0.9, this.rest(s, 'hook_r').z); j.hook_l.rotation.z = 0.10 * pull; j.hook_r.rotation.z = -0.10 * pull;
+    const unzip = ramp(0.46, 0.80, k); j.zip_l.rotation.set(0, 1.5 * unzip, 0.12 * unzip); j.zip_r.rotation.set(0, -1.45 * unzip, -0.12 * unzip); const push = Math.exp(-k * 1.8); j.card.rotation.set(0.45 * push * Math.sin(t * 5.7), 0.7 * Math.sin(t * 2.3) * push, 0.40 * push * Math.sin(t * 6.4 + 1) + 0.05 * Math.sin(t * 3.7));
+  }
+  /** Three men count you. The horn comes over your face like a mask, and at the bottom of it something that has only ever listened opens its eye. */
+  private abomination(s: Shape, k: number, t: number, live: number) {
+    const in_ = snap(0, 0.22, k), wake = ramp(0.34, 0.46, k), end = ramp(0.60, 1, k), sh = live * (0.0015 + 0.006 * wake), j = s.joints; this.place(s, mix(mix(0.95, 0.58, in_), 0.185, end), sh * Math.sin(t * 59), mix(mix(-0.10, 0.055, in_), 0.0, end) + sh * Math.sin(t * 73), mix(-0.35, 0.0, in_), 0.06 * Math.sin(t * 2.1) * (1 - end), mix(0.35, 0.0, in_) + 0.03 * live * Math.sin(t * 27) * wake);
+    for (let i = 0; i < 3; i++) { const n = NAMES[i], f = j[n], beat = (t * (2.6 + i * 0.37) + i * 0.4) % 1, word = Math.sin(Math.min(1, beat * 1.6) * Math.PI), jerk = Math.sin(Math.floor(t * (1.7 + i * 0.3)) * 12.9 + i * 4) * 0.13; f.rotation.set(-0.06 * word + 0.10 * end, (i === 0 ? 0.30 : i === 1 ? -0.30 : 0) * ramp(0.12, 0.3, k) + jerk * live, jerk * 0.6 * live); j[`${n}_jaw`].rotation.set(0.05 + 0.34 * word + 0.25 * wake, 0, 0); }
+    const blink = ramp(0.57, 0.60, k) * (1 - ramp(0.60, 0.65, k)), open = wake * (1 - blink); j.lid_l.rotation.y = 1.35 * open; j.lid_r.rotation.y = -1.35 * open; const swell = 1 + 0.10 * end + 0.03 * Math.sin(t * 12); j.throat.scale.set(swell, swell, 1); j.throat.position.z = this.rest(s, 'throat').z + 0.045 * end; j.tongue.rotation.set(0.10 + 0.30 * Math.sin(t * 7) + 0.4 * wake, 0.35 * Math.sin(t * 5.3), 0); j.tongue.scale.set(1, 1, 1 - 0.35 * end);
   }
   private rest(s: Shape, name: string): THREE.Vector3 { const o = s.joints[name]; return (o.userData.rest ??= o.position.clone()) as THREE.Vector3; }
 }
