@@ -69,7 +69,11 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
         let open = || world.cast_ray(&Ray::new(eye, to * (1.0 - (0.25 / d.max(0.3)).min(0.8))), 1.0, true).is_none();
         (d <= INTERACT_RANGE && (d < 0.8 || look.dot(to) / d > 0.5) && open()).then_some(d)
     };
-    let things = sim.data.interacts.iter().enumerate().filter(|(_, t)| !sim.used.contains(&t.id)).filter_map(|(k, t)| reach(t.p.into()).map(|d| (Use::Thing(k), d)));
+    let things = sim.data.interacts.iter().enumerate().filter(|(_, t)| !sim.used.contains(&t.id)).filter_map(|(k, t)| {
+        // A locker is used at its door: its middle is a solid that no reach goes through.
+        let front = if t.kind == InteractKind::Locker { locker::FRONT } else { 0.0 };
+        reach(Vector::from(t.p) + Vector::new(t.yaw.sin(), 0.0, t.yaw.cos()) * front).map(|d| (Use::Thing(k), d))
+    });
     // A door is used at eye height in the middle of its frame, whichever way the leaf hangs.
     let doors = sim.breakables.iter().enumerate().filter(|(_, b)| b.kind == BreakableKind::Door && b.hp > 0.0).filter_map(|(k, _)| {
         let d = &sim.data.breakables[k];

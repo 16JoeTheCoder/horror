@@ -311,7 +311,8 @@ fn the_extra_replays_the_path_of_a_minute_ago() {
     assert!(worst < 0.3, "{worst} m off the recorded path");
     let s = g.room.snapshot(false);
     let s = s.enemies.or_else(|| { g.step(|_| idle()); g.room.snapshot(false).enemies }).unwrap();
-    assert_eq!((s[0].phase, s[0].target), (1, 1));
+    // With a torch of its own or without.
+    assert!(matches!(s[0].phase, 1 | 6) && s[0].target == 1, "phase {}", s[0].phase);
 }
 
 #[test]

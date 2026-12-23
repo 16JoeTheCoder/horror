@@ -13,6 +13,8 @@ use crate::world::{G_PLAYER, G_PROP, G_STATIC, groups};
 
 const GRAVITY: f32 = 12.0;
 const BOUNCE: f32 = 0.42;
+/// Speed it keeps at each touch: it lies about where it was thrown.
+const GRIP: f32 = 0.62;
 const RADIUS: f32 = 0.06;
 const AGAIN: f32 = 0.7;
 /// More than this in the air at once, and the oldest goes.
@@ -94,7 +96,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
             let go = (h.time_of_impact - RADIUS).max(0.0);
             t.pos += dir * go;
             let n = h.normal;
-            t.vel = (t.vel - n * (t.vel.dot(n) * (1.0 + BOUNCE))) * 0.82;
+            t.vel = (t.vel - n * (t.vel.dot(n) * (1.0 + BOUNCE))) * GRIP;
             if n.y > 0.7 && t.vel.length() < 1.2 {
                 t.vel = Vector::ZERO;
             }
