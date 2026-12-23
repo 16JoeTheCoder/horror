@@ -21,6 +21,8 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 FROM debian:bookworm-slim
 RUN useradd --system --no-create-home horror
 WORKDIR /app
+# A new volume takes over the owner of this folder.
+RUN mkdir data && chown horror data
 COPY --from=server /app/server/target/release/horror-server ./
 COPY --from=client /app/client/dist ./client/dist
 USER horror

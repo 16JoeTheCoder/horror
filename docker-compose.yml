@@ -8,9 +8,11 @@ services:
     ports: ["${BIND:-127.0.0.1}:2567:2567"]
     environment:
       RUST_LOG: info
-      # 1 enables the K / J dev keys for everyone in a room.
-      DEV_ACTIONS: ${DEV_ACTIONS:-1}
+      # 1 enables the K / J dev keys for everyone in a room, and lets foreign pages connect. Never in public.
+      DEV_ACTIONS: ${DEV_ACTIONS:-0}
       MAX_ROOMS: ${MAX_ROOMS:-10}
+    # Profiles, badges and unlocks. Without it every deploy would forget everybody.
+    volumes: ["horror-data:/app/data"]
     mem_limit: 256m
     cpus: 1.0
     init: true
@@ -21,3 +23,6 @@ services:
       timeout: 3s
       retries: 3
       start_period: 5s
+
+volumes:
+  horror-data:

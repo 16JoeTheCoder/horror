@@ -740,7 +740,7 @@ fn a_match_ends_in_the_lobby_and_the_room_can_play_again() {
     room.end_match(true); // a second call must not send a second result
     let seen = c[0].frames();
     let order: Vec<&str> = seen.iter().map(|m| m["type"].as_str().unwrap()).filter(|t| *t != "Events").collect();
-    assert_eq!(order, ["MatchEnd", "WorldInit", "Snapshot"]);
+    assert_eq!(order, ["MatchEnd", "Profile", "WorldInit", "Snapshot"]);
     assert_eq!((&seen[seen.len() - 3]["won"], &seen[seen.len() - 1]["phase"]), (&serde_json::json!(true), &serde_json::json!("lobby")));
     assert!(room.sim.projectiles.is_empty());
     assert!((room.sim.phys.bodies[room.sim.props[0]].translation() - crate0).length() < 0.05, "props not reset");

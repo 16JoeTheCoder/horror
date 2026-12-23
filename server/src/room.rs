@@ -1,4 +1,5 @@
 //! Rooms: membership, lobby, reconnection, signalling, and the 30 Hz task that drives `Sim`.
+use std::net::IpAddr;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,6 +14,8 @@ use crate::arms;
 use crate::blame;
 use crate::highlights::Highlights;
 use crate::memory;
+use crate::store::{self, Profile, Store};
+use crate::tally::Tally;
 use crate::auth::Identity;
 use crate::build;
 use crate::characters::CHARACTERS;
@@ -74,7 +77,7 @@ pub struct Room {
     pub mode: Mode,
     /// Active `MOD` bits.
     pub modifiers: u8,
-    /// Modifier bits the host may switch on; filled from the profile store in CS12.
+    /// Modifier bits the host may switch on, by their profile.
     pub unlocked: u8,
     pub enemies: EnemySystem,
     pub director: Director,
@@ -87,6 +90,9 @@ pub struct Room {
     /// Nobody gets ready without a microphone or saying so. Off with the dev actions: bots have neither.
     pub mic_gate: bool,
     pub highlights: Highlights,
+    pub tally: Tally,
+    pub store: Option<Store>,
+    pub profiles: HashMap<u32, Profile>,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
     conns: HashMap<u32, Conn>,
@@ -116,6 +122,9 @@ impl Room {
             dev_actions,
             mic_gate: !dev_actions,
             highlights: Highlights::default(),
+            tally: Tally::default(),
+            store: None,
+            profiles: HashMap::new(),
             clock: 0,
             conns: HashMap::new(),
             next_pid: 1,
@@ -231,6 +240,50 @@ impl Room {
     fn pick_host(&mut self) {
         if !self.conns.contains_key(&self.host) {
             self.host = self.sim.players.iter().filter(|p| p.connected).map(|p| p.pid).min().unwrap_or(0);
+            self.rights();
+        }
+    }
+
+    /// A new host, or an old one who has earned something.
+    fn rights(&mut self) {
+        self.unlocked = self.profiles.get(&self.host).map_or(0, |p| p.unlocked());
+        if self.phase == Phase::Lobby {
+            self.modifiers &= self.unlocked;
+        }
+    }
+
+    /// Only ever told to its owner.
+    pub fn set_profile(&mut self, pid: u32, p: Profile) {
+        let (badges, unlocked) = (p.badges(), p.unlocked());
+        self.send_to(pid, &ServerMsg::Profile { stats: &p.stats, badges: &badges, unlocked });
+        self.profiles.insert(pid, p);
+        self.rights();
+    }
+
+    /// Puts one player's part of this match into their profile. `end`: the match is over, and won or not.
+    fn settle(&mut self, pid: u32, end: Option<bool>) {
+        let badge = match self.mode {
+            Mode::Story1 => store::CHAPTER1,
+            Mode::Story2 => store::CHAPTER2,
+            _ => 0,
+        };
+        // A night counts once it has been lived through.
+        let night = if self.mode == Mode::Survival { self.survival.night.saturating_sub(!end.unwrap_or(false) as u32) } else { 0 };
+        let Some(m) = self.tally.take(pid, night, end.map(|w| (w, badge))) else { return };
+        if let (Some(s), Some(i)) = (&self.store, self.sim.index(pid)) {
+            s.add(&self.sim.players[i].auth_id, m.clone());
+        }
+        let mut p = self.profiles.remove(&pid).unwrap_or_default();
+        p.add(&m);
+        self.set_profile(pid, p);
+    }
+
+    /// The room closes with a match still running: what was done is still theirs.
+    pub fn close(&mut self) {
+        if self.phase == Phase::Playing {
+            for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
+                self.settle(pid, None);
+            }
         }
     }
 
@@ -282,8 +335,11 @@ impl Room {
                 self.sim.players[i].ready &= !lobby || on || self.sim.players[i].mic || !self.mic_gate;
             }
             ClientMsg::Radio { on } => self.sim.players[i].radio_off = !on,
-            // Contract reserved in CS01; clip telemetry lands in CS12.
-            ClientMsg::ClipCaptured { .. } => {}
+            ClientMsg::ClipCaptured { .. } => {
+                if !lobby {
+                    self.tally.clip(pid);
+                }
+            }
             ClientMsg::Build { kind, p, yaw } => {
                 if !lobby && self.mode == Mode::Survival {
                     let _ = build::place(&mut self.sim, i, kind, p, yaw);
@@ -398,6 +454,10 @@ impl Room {
             "map_flat" => self.start_on(MapId::Flat),
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
+            "unlock" => {
+                let p = Profile { badges: u32::MAX >> (32 - store::BADGES.len()), ..self.profiles.get(&pid).cloned().unwrap_or_default() };
+                self.set_profile(pid, p);
+            }
             "skip" => self.survival.left = 0.0,
             // The state of the hill on a late night, without playing the ones before it.
             _ if kind.starts_with("night_") => self.survival.night = kind[6..].parse().unwrap_or(1),
@@ -478,11 +538,13 @@ impl Room {
             return;
         }
         self.flush_events();
-        // Tallies and awards are filled in CS12.
-        let totals: Vec<PlayerTotals> = self.sim.players.iter().map(|p| PlayerTotals { player_id: p.pid, ..Default::default() }).collect();
+        let (totals, awards) = (self.tally.totals(), self.tally.awards());
         let elapsed = self.sim.tick as f32 * DT;
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &[], totals: &totals });
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals });
         self.phase = Phase::Lobby;
+        for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
+            self.settle(pid, Some(won));
+        }
         self.fresh();
         self.down_t = 0.0;
         self.load(MapId::Camp);
@@ -507,6 +569,7 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
+        self.tally = Tally::default();
         self.start_on(if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
     }
 
@@ -517,6 +580,7 @@ impl Room {
         self.fresh();
         self.down_t = 0.0;
         self.sim.reset();
+        self.sim.mods = self.modifiers;
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
         }
@@ -587,6 +651,8 @@ impl Room {
         let expired: Vec<u32> =
             self.sim.players.iter().filter(|p| !p.connected && now - p.disconnected_tick > RETAIN_TICKS).map(|p| p.pid).collect();
         for pid in expired {
+            self.settle(pid, None);
+            self.profiles.remove(&pid);
             self.sim.remove_player(pid);
         }
         if self.empty_since.is_some_and(|t| now - t > EMPTY_TICKS) {
@@ -630,6 +696,7 @@ impl Room {
             memory::step(&mut self.sim, &mut self.director);
             blame::watch(&mut self.sim);
             self.highlights.tick(&mut self.sim, now);
+            self.tally.tick(&self.sim);
             self.check_wipe();
         }
         self.flush_events();
@@ -692,15 +759,19 @@ impl Room {
 }
 
 pub enum RoomCmd {
-    Join { id: Identity, conn_id: u64, tx: Outbox, reply: oneshot::Sender<Result<u32, JoinError>> },
+    Join { id: Identity, profile: Box<Profile>, conn_id: u64, tx: Outbox, reply: oneshot::Sender<Result<u32, JoinError>> },
     Msg { pid: u32, conn_id: u64, msg: ClientMsg },
     Leave { pid: u32, conn_id: u64 },
 }
+
+/// Rooms one address may have open.
+const ROOMS_EACH: usize = 2;
 
 #[derive(Clone)]
 pub struct RoomHandle {
     pub code: String,
     pub tx: mpsc::Sender<RoomCmd>,
+    by: Option<IpAddr>,
     players: Arc<AtomicUsize>,
 }
 
@@ -708,11 +779,12 @@ pub struct RoomManager {
     rooms: Mutex<HashMap<String, RoomHandle>>,
     dev_actions: bool,
     max_rooms: usize,
+    pub store: Option<Store>,
 }
 
 impl RoomManager {
-    pub fn new(dev_actions: bool, max_rooms: usize) -> Arc<Self> {
-        Arc::new(RoomManager { rooms: Mutex::new(HashMap::new()), dev_actions, max_rooms })
+    pub fn new(dev_actions: bool, max_rooms: usize, store: Option<Store>) -> Arc<Self> {
+        Arc::new(RoomManager { rooms: Mutex::new(HashMap::new()), dev_actions, max_rooms, store })
     }
 
     pub fn stats(&self) -> (usize, usize) {
@@ -724,13 +796,14 @@ impl RoomManager {
         self.rooms.lock().unwrap().get(&code.trim().to_ascii_uppercase()).cloned()
     }
 
-    pub fn create(self: &Arc<Self>) -> Result<RoomHandle, JoinError> {
+    /// `by`: the address that asks, if it is known.
+    pub fn create(self: &Arc<Self>, by: Option<IpAddr>) -> Result<RoomHandle, JoinError> {
         // No I or O: they read as digits when a code is spoken or copied by hand.
         const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
         let (tx, rx) = mpsc::channel(1024);
         let handle = {
             let mut rooms = self.rooms.lock().unwrap();
-            if rooms.len() >= self.max_rooms {
+            if rooms.len() >= self.max_rooms || by.is_some() && rooms.values().filter(|r| r.by == by).count() >= ROOMS_EACH {
                 return Err(JoinError::ServerFull);
             }
             let code = loop {
@@ -739,7 +812,7 @@ impl RoomManager {
                     break c;
                 }
             };
-            let h = RoomHandle { code: code.clone(), tx, players: Arc::new(AtomicUsize::new(0)) };
+            let h = RoomHandle { code: code.clone(), tx, by, players: Arc::new(AtomicUsize::new(0)) };
             rooms.insert(code, h.clone());
             h
         };
@@ -758,11 +831,12 @@ impl Drop for Registered {
 }
 
 async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Receiver<RoomCmd>) {
-    let dev = mgr.dev_actions;
+    let (dev, store) = (mgr.dev_actions, mgr.store.clone());
     let _registered = Registered(mgr, handle.code.clone());
     // ROOM_SEED pins the world for QA checks that measure distances; unset, every room is different.
     let seed = std::env::var("ROOM_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or_else(rand::random);
     let mut room = Room::new(handle.code.clone(), seed, dev);
+    room.store = store;
     // The checks of the earlier checkstones measure in the small camp.
     if !std::env::var("STORY_MAP").is_ok_and(|m| m == "camp") {
         room.story_map = MapId::Pinefall;
@@ -784,7 +858,14 @@ async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Recei
                 }
             }
             cmd = rx.recv() => match cmd {
-                Some(RoomCmd::Join { id, conn_id, tx, reply }) => { let _ = reply.send(room.join(id, conn_id, tx)); }
+                Some(RoomCmd::Join { id, profile, conn_id, tx, reply }) => {
+                    let joined = room.join(id, conn_id, tx);
+                    if let Ok(pid) = joined {
+                        // Coming back mid-match: what the room knows is newer than nothing, and never older.
+                        room.set_profile(pid, *profile);
+                    }
+                    let _ = reply.send(joined);
+                }
                 Some(RoomCmd::Msg { pid, conn_id, msg }) => room.handle(pid, conn_id, msg),
                 Some(RoomCmd::Leave { pid, conn_id }) => room.disconnect(pid, conn_id),
                 None => break,
@@ -792,4 +873,5 @@ async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Recei
         }
         handle.players.store(room.connected(), Ordering::Relaxed);
     }
+    room.close();
 }

@@ -200,7 +200,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
     p.fire_cd = def.interval - 1e-3;
-    if p.shots >= JAM_FREE_SHOTS && sim.rng.f() < def.jam {
+    if p.shots >= JAM_FREE_SHOTS && sim.rng.f() < def.jam * if sim.mods & MOD_JAMS != 0 { 3.0 } else { 1.0 } {
         p.jammed = true;
         let by = p.pid;
         sim.events.push(GameEvent::JamClick { by });
@@ -374,6 +374,7 @@ const THROWN: [f32; 2] = [13.0, 7.5];
 #[allow(clippy::too_many_arguments)]
 pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector, dir: Vector, knock: f32, lift: f32) {
     let friendly = sim.players.iter().any(|p| p.pid == by);
+    let (knock, lift) = if sim.mods & MOD_RUDE != 0 { (knock * RUDE, lift * RUDE) } else { (knock, lift) };
     let p = &mut sim.players[t];
     if p.dead {
         return;

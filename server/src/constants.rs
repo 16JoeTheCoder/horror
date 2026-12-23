@@ -99,3 +99,11 @@ constants! {
 }
 
 pub const DT: f32 = 1.0 / TICK_HZ as f32;
+
+/// Bits of a match's modifiers, as in `game_design.json`.
+pub const MOD_VOICES: u8 = 1;
+pub const MOD_JAMS: u8 = 2;
+pub const MOD_RUDE: u8 = 4;
+pub const MOD_STORM: u8 = 8;
+/// Hyper-Ragdoll.
+pub const RUDE: f32 = 2.5;

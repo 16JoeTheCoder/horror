@@ -67,7 +67,7 @@ impl Storm {
         self.t += dt;
         let (a, b) = (self.calm + d.ramp_sec, self.calm + d.ramp_sec + self.peak);
         let k = if self.t < self.calm { 0.0 } else if self.t < a { (self.t - self.calm) / d.ramp_sec } else if self.t < b { 1.0 } else { 1.0 - (self.t - b) / d.ramp_sec };
-        let k = k.clamp(0.0, 1.0);
+        let k = if sim.mods & MOD_STORM != 0 { 1.0 } else { k.clamp(0.0, 1.0) };
         self.level = BASE + (1.0 - BASE) * k * k * (3.0 - 2.0 * k);
         // Rain follows the wind in and outlasts it a little.
         let wet = ((self.level - 0.3) / 0.5).clamp(0.0, 1.0);

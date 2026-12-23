@@ -511,6 +511,9 @@ impl EnemySystem {
             *t = (*t - dt).max(0.0);
         }
         let prey = sim.players.iter().position(|p| p.pid == e.target && huntable(p));
+        if sim.mods & MOD_VOICES != 0 && e.kind != EnemyKind::Mimic && !e.is_boss() && e.voice_cd <= 0.0 && matches!(e.state, S::Stalk | S::Chase) && prey.is_some_and(|i| dist2(sim.players[i].m.pos, e.pos) < MIMIC_VOICE_RANGE) {
+            speak(sim, e);
+        }
         if prey.is_none() {
             e.target = 0;
             e.sees = 0;
@@ -867,7 +870,7 @@ impl EnemySystem {
         let name = limb.map(|i| e.def.limbs[i].as_str());
         let dmg = if boss { e.boss_dmg(name, h.dmg) } else { h.dmg * if weak { e.def.head_mult } else { 1.0 } };
         let weak = if boss { matches!(name, Some("throat" | "core")) && e.bare() } else { weak };
-        let push = Vector::new(h.dir.x, 0.0, h.dir.z).normalize_or_zero() * (h.knock * 70.0 / e.def.mass).min(14.0);
+        let push = Vector::new(h.dir.x, 0.0, h.dir.z).normalize_or_zero() * (h.knock * 70.0 / e.def.mass * if sim.mods & MOD_RUDE != 0 { RUDE } else { 1.0 }).min(14.0);
         e.hp -= dmg;
         sim.events.push(GameEvent::EnemyHit { id: e.id, by: h.by, weapon: h.weapon, dmg, p: h.at.into(), impulse: push.into(), weak });
         if let Some(i) = limb {
