@@ -110,4 +110,15 @@ try {
   const bad = await nans(a); check('no NaN in any transform', bad.length === 0, bad.slice(0, 4).join(', ')); check('no NaN on the wire', bot.bad === 0);
 } catch (e) { failed++; console.log(`FAIL  scenario threw: ${e.stack}`); }
 check('zero console errors and page errors', q.errors.length === 0, q.errors.slice(0, 5).join(' | '));
-bot?.close(); await q.close(); console.log(`RUNTIME ${passed} passed, ${failed} failed on ${q.gpu.renderer}`); process.exit(failed ? 1 : 0);
+bot?.close(); await q.close();
+// --- the way the public server runs: a film comes first. And the set beside the fire hums, it is not a white pane. ---
+process.env.OPENING = '1'; const p = await boot({ seed: 7 });
+try {
+  const b = await p.page('Film', { w: 1280, h: 720 }); await create(b); await sleep(600);
+  const tv = await b.evaluate(async () => { let blank = 0; for (let i = 0; i < 20; i++) { if (!window.__game.crt.screen.material.map) blank++; await new Promise(r => setTimeout(r, 50)); } return blank; });
+  check('the lobby screen has a picture and is not a white pane', tv === 0, `${tv} of 20 frames blank`);
+  await b.click('[data-qa=start]'); await b.waitForFunction(() => window.__game.mode === 'playing');
+  check('the opening film runs when the match begins', await until(() => b.evaluate(() => window.__game.cold.active && document.querySelector('.film') !== null), 3000));
+  check('  without console errors', p.errors.length === 0, p.errors.slice(0, 5).join(' | '));
+} catch (e) { failed++; console.log(`FAIL  the film scenario threw: ${e.stack}`); }
+await p.close(); console.log(`RUNTIME ${passed} passed, ${failed} failed on ${q.gpu.renderer}`); process.exit(failed ? 1 : 0);

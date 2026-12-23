@@ -7,10 +7,11 @@ import { settings } from './Settings';
 
 /** What Hud, Prompt and StJudeSfx need to know of St. Jude without App passing it on. shut: blast doors by wing (bit 0 = A, 4 = vault, 5 = gate),
  *  filled in by StJudeSfx from the breakables; watch: the last WatchSnap. */
-export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0, /** Seconds of the shift still to go. */ left: 0, /** Names of the players who are dead right now; a new list whenever it changes. */ dead: [] as readonly string[] };
+export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0, /** Seconds of the shift still to go. */ left: 0, /** Names of the players who are dead right now; a new list whenever it changes. */ dead: [] as readonly string[], /** What this player has on the two screens of the desk, 0, 0 away from it. For replay/Tape.ts; nobody else knows. */ cams: [0, 0] as readonly [number, number] };
 /** watch.rs: DESK, the 2.2 m in `drain`, the floor of the core; FUSE. */
 const DESK = [0, 3.2], AT_DESK = 2.2, CORE_Y = 2;
 export const FUSE = 91;
+export const atDesk = (p: PlayerSnap) => !p.dead && !p.downed && p.p[1] > CORE_Y && Math.hypot(p.p[0] - DESK[0], p.p[2] - DESK[1]) < AT_DESK;
 /** watch.rs and the spec. Every share of power a second. */
 const DRAIN = 0.15, CCTV = 0.05, DOOR = 0.65, LIGHT = 0.35;
 export const WINGS = ['A', 'B', 'C', 'D'];
@@ -54,6 +55,7 @@ export class WatchHud {
   private at = false; private held = new Map<number, string>();
 
   constructor(readonly input: Input) {
+    jude.cams = this.cams;
     this.desk.append(this.volt, h('div', { class: 'wings' }, ...this.wings), ...this.screens, this.dead, this.climb);
     this.field.append(this.when, ...this.lines); this.stamp.append(this.stampText, this.stampBy);
     this.root.append(this.desk, this.field, this.stamp);
@@ -83,7 +85,7 @@ export class WatchHud {
   update(dt: number, m: MatchSnap, s: WatchSnap, me: PlayerSnap): void {
     jude.watch = s; jude.left = m.timer; show(this.root, jude.here); if (!jude.here) return;
     if (this.stampT > 0 && (this.stampT -= dt) <= 0) show(this.stamp, false);
-    const alive = !me.dead && !me.downed, at = alive && me.p[1] > CORE_Y && Math.hypot(me.p[0] - DESK[0], me.p[2] - DESK[1]) < AT_DESK;
+    const alive = !me.dead && !me.downed, at = atDesk(me);
     if (at && !this.at) { this.at = true; this.cams[0] = 1; this.cams[1] = 9; this.ear = 1; this.onCams(1, 9); } else if (!at && this.at) this.leave();
     if (this.news > 0 && (this.news -= dt) <= 0) cls(this.field, 'news', false);
     if (s === this.last && at === !this.desk.hidden && !this.dirty) return; this.last = s; this.dirty = false; // ten times a second is when anything here can change
@@ -102,7 +104,7 @@ export class WatchHud {
     // Away from the desk only what somebody in a dark wing needs. Nothing at all is fine.
     const say = ['', '', '', ''];
     if (!alive) { /* the dead have a text of their own up there */ }
-    else if (open) say[0] = `The gate is open. Run east through wing B to the yard. ${clock(m.timer)}`;
+    else if (open) say[0] = `The gate is open. Run east through wing B to the yard${lock ? ' before it shuts' : ', or stay alive until full daylight'}. ${clock(m.timer)}`;
     else if (t && !out) { say[0] = job(t, me.core); say[1] = `${t.due > 0 ? `Costs power in ${clock(t.due)}` : ''}${alone && (t.kind === 'keys' || t.kind === 'fuse') ? `${t.due > 0 ? '. ' : ''}One of you can do it alone: hold it. It is loud` : ''}`; }
     text(this.when, open ? '' : lock ? `${m.progress} of 3 jobs done, then the gate opens` : `Morning in ${clock(m.timer)}`); show(this.when, !open); cls(this.when, 'soon', !lock && m.timer < 30);
     const topic = open ? 'open' : t ? `${t.kind}${t.pair}` : ''; if (topic !== this.said) { this.said = topic; this.news = topic ? NEWS : 0; cls(this.field, 'news', !!topic); }

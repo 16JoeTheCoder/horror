@@ -613,10 +613,11 @@ impl Room {
 
     pub fn start_match(&mut self) {
         self.tally = Tally::default();
-        self.start_on(if self.night_shift() { MapId::StJude } else if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
+        // Before `start_on`: it sends the first snapshot of the match, and the client chooses film or no film by that one.
         if self.films {
             (self.opening, self.film) = (OPENING_SEC, (self.sim.rng.next_u64() % FILMS) as u8);
         }
+        self.start_on(if self.night_shift() { MapId::StJude } else if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
     }
 
     fn night_shift(&self) -> bool {

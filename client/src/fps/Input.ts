@@ -77,6 +77,7 @@ export class Input {
   }
   release() { this.down.clear(); this.fire = this.ads = false; this.wound = 0; }
 
+  get pulling() { return this.fire; }
   /** Hands off the trigger, or back on it. A button that is still held does not count until it is pressed again. */
   lower(on: boolean) { if (on === this.building) return; this.building = on; this.fire = this.firePulse = this.ads = false; }
 

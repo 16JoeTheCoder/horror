@@ -2,8 +2,11 @@
 // copied: a tape is a list of references to snapshots that were parsed anyway. It never leaves this page unless the player saves it.
 import type { BlameStamp, GameEvent, Snapshot, WorldInit } from '../../../shared/protocol';
 import { TICK_HZ } from '../../../shared/protocol';
+import { jude } from '../ui/Watch';
 
 const KEEP = 12 * TICK_HZ;
+/** The moment itself, before the end of a tape (AFTER in highlights.rs). */
+export const MOMENT = 2.5 * TICK_HZ;
 export const TAPES = 3, MOST_BYTES = 20e6;
 export type Highlight = Extract<GameEvent, { kind: 'highlight' }>;
 export interface Said { tick: number; e: GameEvent }
@@ -15,6 +18,8 @@ export interface Cut {
   readonly world: WorldInit | null;
   /** In order. Empty when this client was not there: then the programme shows snow for as long as the others watch the tape. */
   snaps: Snapshot[]; readonly events: Said[];
+  /** What this player had on the two screens of St. Jude at that moment; null = was not at the desk. */
+  readonly desk: readonly [number, number] | null;
   /** Rough size in memory. */
   bytes: number;
   /** The server has been told that somebody saved it. */
@@ -29,7 +34,7 @@ export class Tape {
   readonly cuts: (Cut | null)[] = [null, null, null];
   /** After a tape was put aside, or all of them were thrown out. */
   onChange?: () => void;
-  private ring: Snapshot[] = []; private said: Said[] = []; private due: Highlight[] = [];
+  private ring: Snapshot[] = []; private said: Said[] = []; private due: Highlight[] = []; private desk: { tick: number; a: number; b: number }[] = [];
   private w: WorldInit | null = null; private playing = false; private tick = 0;
 
   /** Every WorldInit, before anything else sees it. */
@@ -38,9 +43,10 @@ export class Tape {
   /** Every snapshot, lobby or not. */
   snapshot(s: Snapshot): void {
     if (s.phase !== 'playing') { if (this.playing) { this.playing = false; this.settle(); this.ring.length = this.said.length = 0; } this.tick = s.tick; return; }
-    if (!this.playing) { this.playing = true; this.ring.length = this.said.length = this.due.length = 0; this.cuts.fill(null); this.onChange?.(); }
+    if (!this.playing) { this.playing = true; this.ring.length = this.said.length = this.due.length = this.desk.length = 0; this.cuts.fill(null); this.onChange?.(); }
     if (s.tick < this.tick) this.ring.length = this.said.length = 0; // another room
     this.tick = s.tick; this.ring.push(s); while (this.ring[0].tick < s.tick - KEEP) this.ring.shift(); while (this.said.length && this.said[0].tick < s.tick - KEEP) this.said.shift();
+    const d = this.desk, [a, b] = jude.cams, last = d[d.length - 1]; if (!last || last.a !== a || last.b !== b || last.tick > s.tick) { if (last && last.tick > s.tick) d.length = 0; d.push({ tick: s.tick, a, b }); } while (d.length > 1 && d[1].tick < s.tick - KEEP) d.shift();
     if (this.due.length && this.due[0].tick_to <= s.tick) this.settle();
   }
   /** Every event, whatever mode the App is in. They come just before the snapshot of the same tick. */
@@ -53,7 +59,8 @@ export class Tape {
       const inside = (t: { tick: number }) => t.tick >= h.tick_from && t.tick <= h.tick_to, snaps = this.ring.filter(inside);
       // Somebody who joined in the middle of it has seen too little to call it a tape.
       if (snaps.length < 3 * TICK_HZ) snaps.length = 0;
-      this.cuts[h.slot] = { slot: h.slot, from: h.tick_from, to: h.tick_to, subject: h.subject, reason: h.reason, stamp: h.stamp, by: h.by, level: h.level, world: this.w, snaps, events: snaps.length ? this.said.filter(inside) : [], bytes: weigh(snaps), told: false };
+      let desk: Cut['desk'] = null; for (const d of this.desk) if (d.tick <= h.tick_to - MOMENT) desk = d.a || d.b ? [d.a, d.b] : null;
+      this.cuts[h.slot] = { slot: h.slot, from: h.tick_from, to: h.tick_to, subject: h.subject, reason: h.reason, stamp: h.stamp, by: h.by, level: h.level, world: this.w, desk, snaps, events: snaps.length ? this.said.filter(inside) : [], bytes: weigh(snaps), told: false };
     }
     if (!this.due.length) return; this.due.length = 0;
     // Half the pictures of the heaviest one, until they fit. Interp fills the gaps.
@@ -61,5 +68,5 @@ export class Tape {
     this.onChange?.();
   }
   get bytes(): number { let n = 0; for (const c of this.cuts) n += c?.bytes ?? 0; return n; }
-  clear(): void { this.cuts.fill(null); this.ring.length = this.said.length = this.due.length = 0; this.playing = false; this.onChange?.(); }
+  clear(): void { this.cuts.fill(null); this.ring.length = this.said.length = this.due.length = this.desk.length = 0; this.playing = false; this.onChange?.(); }
 }
