@@ -22,6 +22,8 @@ export const LINES: Record<string, string> = {
   morgue_1: 'The works had a morgue. It is not on the plans.', morgue_2: 'Twelve drawers. Thirteen signatures.', morgue_3: 'He was told to wait here.', morgue_4: 'We could not establish by whom.',
   bell_1: 'Gallows Hill. The bell has no rope.', bell_2: 'It was rung at six every evening until last week.', bell_3: 'The graves were ordered in advance.', bell_4: 'The number matches the booking.',
   rope_1: 'The hill was sold as a camp site.', rope_2: 'The previous use was disclosed on page nine.', rope_3: 'It walks up here every night.', rope_4: 'So far it has always come alone.',
+  tags_1: 'St. Jude. The morgue was closed before the hospital was.', tags_2: 'Twenty tables. The tags carry the names of the night staff.', tags_3: 'This one was not on the list.', tags_4: 'You are the night staff.',
+  watch_1: 'St. Jude, wing B. Something tries the doors at ten past three.', watch_2: 'It has never skipped a door. It has never found one locked.', watch_3: 'At four the operator reported all clear.', watch_4: 'He had been on table nine since midnight.',
 };
 /** Seconds the camera takes to become the player's. */
 const LAND = 2;
@@ -95,7 +97,7 @@ export class ColdOpen {
   build(w: WorldInit): void { this.clear(); this.w = w; }
   /** 0 or 1, more are taken modulo 2. The flights are worked out by the first update, which knows where the player stands. */
   start(variant: number): void {
-    this.clear(); const w = this.w; if (!w) return; const v = Math.abs(Math.floor(variant)) % 2; this.script = isHill(w) ? (v ? this.rope(w) : this.bell(w)) : isDam(w) ? (v ? this.morgue(w) : this.dam(w)) : v ? this.lake(w) : this.road(w); this.active = this.night = true;
+    this.clear(); const w = this.w; if (!w) return; const v = Math.abs(Math.floor(variant)) % 2; this.script = w.map_id === 'st_jude' ? (v ? this.watch(w) : this.tags(w)) : isHill(w) ? (v ? this.rope(w) : this.bell(w)) : isDam(w) ? (v ? this.morgue(w) : this.dam(w)) : v ? this.lake(w) : this.road(w); this.active = this.night = true;
   }
   get seconds(): number { return this.script ? this.script.takes.reduce((a, k) => a + k.sec, 0) : 0; }
 
@@ -211,5 +213,35 @@ export class ColdOpen {
       { sec: 17, fov: 54, torch: 60, eye: [p(15, 1.5, 1.0), p(10, 1.8, 1.0), p(5.5, 1.6, 1.15), p(2.6, 0.9, 1.4), p(-0.8, half + 1.4, 1.7), p(-5, half + 1.0, 1.8), p(-8, half, 1.8)], look: [[M.x, G + 1.6, M.z], [M.x, lerp(G, up, 0.6), M.z], [M.x, lerp(G, up, 0.6), M.z], [M.x, lerp(G, up, 0.5), M.z], p(-12, half + 1.4, 1.5), p(-18, half + 1.4, 1.5), p(-24, half + 1, 1.5)] },
       { sec: 14, fov: 56, eye: [[11, 1.5, -31], [9.6, 1.5, -25], [7.4, 1.7, -18.5], [4.2, 2.1, -11.5], [f.x + 1.5, 2.5, f.z - 4.6]], look: [[8, 1.0, -36 + 14], [5, 1.0, -14], [f.x, 1.0, f.z], [f.x, 0.9, f.z]] },
     ], lines: [[1.8, 'rope_1'], [6.8, 'rope_2'], [11.8, 'rope_3'], [18.6, 'rope_4']], act: (t, dt) => { it.speed = t < 14.4 ? 1.35 : Math.max(0, it.speed - dt * 1.6); if (t > 14.4) it.state = 'idle'; if (t > 7) this.walk(it, dt); else it.speed = 0; it.on = t < 16.9; } };
+  }
+
+  // ---------- St. Jude ----------
+  /** Down the aisle between the tables, to somebody who stands at the drawers. Then up the ramp, to whoever has the shift. */
+  private tags(_w: WorldInit): Script {
+    const it = this.host('shrieker', 1.9, 56.7, 0);
+    return { takes: [
+      { sec: 17, fov: 56, torch: 26, eye: [[0.4, 1.9, 12.5], [0.2, 1.75, 17.6], [0.5, 1.45, 23], [-0.5, 1.25, 28.5], [0.5, 1.25, 34], [0.1, 1.45, 40], [0, 1.6, 45.5], [0.7, 1.6, 48.2], [1.6, 1.55, 51.6]], look: [[0, 1.6, 24], [-2.6, 0.9, 27], [-3, 0.85, 32], [3, 0.85, 36], [1.6, 1.0, 46], [1.2, 1.4, 56], [1.9, 1.5, 56.7], [1.9, 1.65, 56.7]] },
+      { sec: 13, fov: 58, eye: [[14.2, 1.5, 3.5], [13.4, 1.7, 9.0], [10.6, 2.3, 10.6], [7.6, 3.6, 7.6], [5.0, 4.2, 5.0], [3.6, 4.2, 1.2]], look: [[5, 3.8, 3], [3, 4.1, 1], [0, 4.0, -1], [0, 3.8, -2.4], [0, 3.7, -3], [0, 3.7, -2]] },
+    ], lines: [[1.8, 'tags_1'], [6.6, 'tags_2'], [12.2, 'tags_3'], [19.4, 'tags_4']], act: (t, dt) => {
+      // The power goes, and it has heard that somebody is there. The red lamps show it once per turn, a little further round each time.
+      this.dark = t > 13.9 && t < 17; if (t > 14.5) { it.state = 'stalk'; it.yaw += wrap(face(it.at, this.pos.x, this.pos.z) - it.yaw) * (1 - Math.exp(-1.7 * dt)); } it.on = t < 17;
+    } };
+  }
+  /** Behind it down the long corridor while it does its round. Then the glass room from below, and the man at the desk. */
+  private watch(_w: WorldInit): Script {
+    const it = this.host('mimic', 50.4, 0.4, -Math.PI / 2, { speed: 0 }), man = this.body(0.2, 2.9, 0, 'odd', 2), doors = [42.5, 33.5]; let next = 0, held = 0;
+    return { takes: [
+      { sec: 18, fov: 54, torch: 22, eye: [[64.6, 1.6, 4.6], [63.6, 1.6, 1.4], [59.5, 1.5, -0.5], [54.5, 1.45, -0.7], [50, 1.45, -0.8], [46.8, 1.5, -0.8], [44.4, 1.5, -0.9]], look: [[60, 1.4, 0], [52, 1.4, 0.2], [46, 1.4, 0.3], [42.5, 1.4, 1.0], [40.5, 1.4, 0.9], [36, 1.4, 0.8], [33.5, 1.45, 1.0]] },
+      { sec: 14, fov: 56, eye: [[-13.8, 1.5, 8.6], [-14.2, 1.55, 1], [-13.4, 1.7, -7.6], [-10.6, 2.3, -10.6], [-7.6, 3.6, -7.6], [-4.8, 4.2, -5.2]], look: [[0, 3.9, 3], [0, 3.9, 3], [0, 3.9, 2.6], [0, 3.8, 1], [0, 3.8, 1], [0, 3.8, 0]] },
+    ], lines: [[1.8, 'watch_1'], [8.2, 'watch_2'], [19.4, 'watch_3'], [25.2, 'watch_4']], act: (t, dt) => {
+      // From door to door on the north side: stop, turn, a hand on the handle, on. At the last one it stops because of the lens.
+      it.on = t < 18; if (t < 18) {
+        const x = doors[next], there = x === undefined || it.at.x <= x; if (t > 15.4) { it.speed = 0; it.state = 'idle'; it.yaw += wrap(face(it.at, this.pos.x, this.pos.z) - it.yaw) * (1 - Math.exp(-3 * dt)); }
+        else if (there && x !== undefined) { it.speed = 0; it.state = 'idle'; held += dt; it.yaw += wrap((held < 2.3 ? 0.05 * Math.sin(t * 13) * (Math.sin(t * 2.4) > 0 ? 1 : 0) : -Math.PI / 2) - it.yaw) * (1 - Math.exp(-5 * dt)); if (held > 3) { next++; held = 0; } }
+        else if (t > 1.2) { it.state = 'stalk'; it.speed = 1.55; it.yaw = -Math.PI / 2; this.walk(it, dt); it.at.z = Math.min(1.1, it.at.z + dt * 0.12); }
+      }
+      // One failure of the power. When the light is back nobody stands there.
+      this.dark = t > 24.4 && t < 26; if (t > 25 && man.p[1] > -40) man.p[1] = -60;
+    } };
   }
 }

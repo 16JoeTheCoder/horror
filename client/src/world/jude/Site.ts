@@ -1,0 +1,65 @@
+// What the builders of St. Jude's shell write into: one Mold per wing and lamp circuit, and questions about the colliders.
+import * as THREE from 'three';
+import type { SolidInit, Vec3, WorldInit } from '../../../../shared/protocol';
+import { bumps, Mold } from '../Mold';
+import { heightAt, outside } from '../terrain';
+import type { Plan } from './plan';
+import { V } from './make';
+
+export type Wing = 'hub' | 'a' | 'b' | 'c' | 'd' | 'deep' | 'yard';
+/** A box of the server. Those that stand straight are kept in world axes, `m` only moves them. */
+export interface Slab { i: number; s: SolidInit; m: THREE.Matrix4; h: Vec3; lo: THREE.Vector3; hi: THREE.Vector3; straight: boolean; role: Role }
+export type Role = 'wall' | 'booth' | 'glass' | 'prop' | 'shelf' | 'boiler' | 'furnace' | 'cabinet' | 'transformer' | 'generator' | 'altar' | 'desk' | 'catwalk' | 'rail' | 'step' | 'tub';
+const SIZE: readonly (readonly [Role, number, number, number])[] = [['prop', 0.36, 0.42, 0.95], ['prop', 1, 0.35, 0.5], ['prop', 0.5, 0.4, 1], ['prop', 0.38, 1, 0.34], ['tub', 0.5, 0.6, 1], ['boiler', 1.6, 1.5, 1.4], ['furnace', 0.9, 1.4, 2.2], ['cabinet', 0.3, 1, 1.1], ['transformer', 0.7, 1, 0.5], ['generator', 1.3, 0.7, 0.35], ['altar', 1.1, 0.5, 0.55], ['desk', 1.9, 0.45, 0.4], ['catwalk', 9.9, 0.08, 1.2], ['rail', 9.8, 0.05, 0.05]];
+const near = (a: number, b: number) => Math.abs(a - b) < 4e-3;
+function roleOf(s: SolidInit): Role {
+  const [x, y, z] = s.half; for (const [r, a, b, c] of SIZE) if (near(x, a) && near(y, b) && near(z, c)) return r;
+  if (y < 0.07) return 'shelf'; if (near(x, 0.25) && near(z, 1.1)) return 'step';
+  if (Math.hypot(s.p[0], s.p[2]) < 7.6 && s.p[1] < 6.5) return near(z, 0.06) ? 'glass' : 'booth'; return 'wall';
+}
+
+export class Site {
+  readonly w: WorldInit; readonly slabs: Slab[]; private molds = new Map<string, { wing: Wing; circuit: number; m: Mold }>();
+  constructor(readonly plan: Plan) {
+    this.w = plan.w; const q = new THREE.Quaternion();
+    this.slabs = plan.w.solids.map((s, i) => {
+      const yaw = 2 * Math.atan2(s.q[1], s.q[3]), quarter = yaw / (Math.PI / 2), straight = Math.abs(quarter - Math.round(quarter)) < 1e-3, turned = straight && Math.round(quarter) % 2 !== 0, h: Vec3 = turned ? [s.half[2], s.half[1], s.half[0]] : [...s.half], p = V(...s.p);
+      const m = straight ? new THREE.Matrix4().makeTranslation(p) : new THREE.Matrix4().compose(p, q.fromArray(s.q).normalize(), V(1, 1, 1)), r = straight ? h : [Math.hypot(h[0], h[2]), h[1], Math.hypot(h[0], h[2])];
+      return { i, s, m, h, lo: V(p.x - r[0], p.y - r[1], p.z - r[2]), hi: V(p.x + r[0], p.y + r[1], p.z + r[2]), straight, role: roleOf(s) };
+    });
+  }
+  /** Corners of `circuit` >= 0 glow with that lamp; -1 = whatever lamp is nearest. */
+  mold(wing: Wing, circuit = -1): Mold { const key = `${wing}${circuit}`; let o = this.molds.get(key); if (!o) this.molds.set(key, o = { wing, circuit, m: new Mold() }); return o.m; }
+  *of(role: Role): Generator<Slab> { for (const s of this.slabs) if (s.role === role) yield s; }
+  /** The room in front of a face, the opening of a door counted in. */
+  room(x: number, y: number, z: number): number { const r = this.plan.roomAt(x, y, z, 0.01); return r >= 0 ? r : this.plan.roomAt(x, y, z, 0.27); }
+  wingAt(x: number, y: number, z: number): Wing { const r = this.room(x, y, z); if (r < 0) return y < -0.4 ? 'deep' : 'yard'; const w = this.plan.rooms[r].wing; return w < 0 ? 'hub' : (['a', 'b', 'c', 'd', 'deep'] as const)[w]; }
+  /** Metres from here back to the first wall. */
+  wallBehind(p: Vec3, yaw: number): number { const x = -Math.sin(yaw), z = -Math.cos(yaw), q = V(); for (let d = 0; d < 1; d += 0.01) { q.set(p[0] + x * d, p[1], p[2] + z * d); if (this.slabs.some(s => (s.role === 'wall' || s.role === 'booth' || s.role === 'boiler' || s.role === 'generator') && within(s, q))) return d; } return 0; }
+  solid(p: THREE.Vector3, list: readonly Slab[] = this.slabs): boolean { return list.some(s => (s.role === 'wall' || s.role === 'booth') && within(s, p)); }
+
+  /** Shade, roof and lamp light on every corner. Grime gathers in corners, runs from the ceilings and climbs from the floors. */
+  *finish(): Generator<[Wing, THREE.BufferGeometry[]]> {
+    const by = new Map<Wing, THREE.BufferGeometry[]>(), b = V(), P = this.plan;
+    for (const { wing, circuit, m } of this.molds.values()) {
+      if (!m.count) continue; const g = m.finish((p, n, o) => {
+        b.copy(p).addScaledVector(n, 0.12); const i = this.room(b.x, b.y, b.z);
+        if (i < 0) { const y = heightAt(this.w, b.x, b.z), low = p.y < -0.3; o.open = low ? 0.35 : 1; o.k = (0.62 + 0.38 * Math.min(1, Math.max(0, (p.y - y) / 0.9))) * (0.86 + 0.2 * bumps(p.x * 0.5, p.y * 0.35, p.z * 0.5)); }
+        else {
+          const r = P.rooms[i], edge = Math.min(1, Math.max(0, -outside(r.r, p.x, p.z) / 0.7)), down = Math.max(0, r.top - p.y), wall = Math.abs(n.y) < 0.5, damp = bumps(p.x * 0.45 + 3, p.y * 0.2, p.z * 0.45), streak = wall ? Math.max(0, bumps(p.x * 2.1, p.y * 0.12, p.z * 2.1)) * Math.max(0, 1 - down / 2.6) : 0;
+          o.open = 0; o.k = (wall ? 0.62 + 0.38 * Math.min(1, down / 0.5 + 0.1) * Math.min(1, (p.y - r.floor) / 0.45 + 0.3) : 0.58 + 0.42 * edge) * (0.84 + 0.24 * damp) * (1 - 0.5 * streak);
+        }
+        P.bake(b, n, i, o.lamp); if (circuit >= 0) o.lamp.y = circuit;
+      });
+      // One triangle hangs on one circuit: between two of them the number itself would be blended.
+      const a = g.attributes.aLamp.array as Float32Array; for (let i = 0; i < a.length; i += 9) { let e = 0; for (let k = 3; k < 9; k += 3) if (a[i + k] > a[i + e]) e = k; a[i + 1] = a[i + 4] = a[i + 7] = a[i + e + 1]; }
+      const list = by.get(wing); if (list) list.push(g); else by.set(wing, [g]);
+    }
+    yield* by;
+  }
+}
+const _l = new THREE.Vector3(), _i = new THREE.Matrix4();
+export function within(s: Slab, p: THREE.Vector3): boolean {
+  if (p.x < s.lo.x || p.x > s.hi.x || p.y < s.lo.y || p.y > s.hi.y || p.z < s.lo.z || p.z > s.hi.z) return false; if (s.straight) return true;
+  _l.copy(p).applyMatrix4(_i.copy(s.m).invert()); return Math.abs(_l.x) < s.h[0] && Math.abs(_l.y) < s.h[1] && Math.abs(_l.z) < s.h[2];
+}

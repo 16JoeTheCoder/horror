@@ -11,6 +11,10 @@ import { bestNight } from '../ui/Survival';
 export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; ready(): void; start(): void; gesture(): void; /** Host only: what the next match will be. */ setMode?(m: Mode): void; /** "No microphone": says so to everybody, and lets you get ready without one. */ noMic?(on: boolean): void }
 const MIC_TEXT: Record<MicState, string> = { off: 'Check your mic before you join.', on: 'Say something. The bar should move.', muted: 'Muted.', denied: 'Mic blocked. You can still hear everyone.', missing: 'No mic found. You can still hear everyone.' };
 
+/** What stands beside the buttons. Camp Endless writes its own. */
+const ABOUT: Record<Exclude<Mode, 'survival'>, readonly [name: string, say: string]> = { story1: ['Pinefall', 'Chapter one. Go where the notes send you.'], story2: ['Blackwater', 'Chapter two. Somebody left the turbines running.'],
+  watch: ['Night Watch', 'St. Jude. One of you at the cameras, the others in the dark. Six minutes until morning.'], lockdown: ['Lockdown', 'St. Jude. Three repairs open the main gate. Then run.'] };
+
 export class LobbyView {
   readonly root = h('div');
   /** Free corner of the lobby for what others put there: modifiers, the own record. Only there while the lobby is. */
@@ -28,7 +32,7 @@ export class LobbyView {
   private muteBtn = h('button', { type: 'button' }, 'Turn on mic');
   private silentBtn = h('button', { type: 'button', 'data-qa': 'nomic', 'aria-pressed': 'false' }, 'No microphone'); private gate = h('div', { class: 'gate', role: 'status', 'data-qa': 'gate', hidden: true }); private open = true; private silent = false;
   private startBtn = h('button', { class: 'main', type: 'button', 'data-qa': 'start' }, 'Start match');
-  private modes: { mode: Mode; el: HTMLButtonElement }[] = [{ mode: 'story1', el: h('button', { type: 'button', 'data-qa': 'mode-story' }, 'Pinefall') }, { mode: 'story2', el: h('button', { type: 'button', 'data-qa': 'mode-story2' }, 'Blackwater') }, { mode: 'survival', el: h('button', { type: 'button', 'data-qa': 'mode-endless' }, 'Camp Endless') }];
+  private modes: { mode: Mode; el: HTMLButtonElement }[] = [{ mode: 'story1', el: h('button', { type: 'button', 'data-qa': 'mode-story' }, 'Pinefall') }, { mode: 'story2', el: h('button', { type: 'button', 'data-qa': 'mode-story2' }, 'Blackwater') }, { mode: 'survival', el: h('button', { type: 'button', 'data-qa': 'mode-endless' }, 'Camp Endless') }, { mode: 'watch', el: h('button', { type: 'button', 'data-qa': 'mode-watch' }, 'Night Watch') }, { mode: 'lockdown', el: h('button', { type: 'button', 'data-qa': 'mode-lockdown' }, 'Lockdown') }];
   private modeRow = h('div', { class: 'seg', role: 'group', 'aria-label': 'What to play' }, ...this.modes.map(m => m.el)); private modeText = h('span');
   private wait = h('span', { class: 'perk' }); private busy = false; private room = '';
   private t = 0; private look = new THREE.Vector3(0, 1, 0);
@@ -75,8 +79,8 @@ export class LobbyView {
     text(this.readyBtn, mine.ready ? 'Ready!' : 'Ready'); cls(this.readyBtn, 'on', mine.ready);
     this.silent = mine.no_mic; this.open = mine.mic || mine.no_mic || mine.ready; cls(this.silentBtn, 'on', mine.no_mic); this.silentBtn.setAttribute('aria-pressed', String(mine.no_mic)); show(this.gate, !this.open); if (!this.open) text(this.gate, 'To get ready, turn on your mic, or press No microphone.');
     const host = s.host_id === me, on = s.players.filter(p => p.connected), ready = on.filter(p => p.ready).length; show(this.startBtn, host);
-    const endless = s.mode === 'survival', night = bestNight(); show(this.modeRow, host); for (const m of this.modes) { const on = m.mode === s.mode; cls(m.el, 'mine', on); m.el.setAttribute('aria-pressed', String(on)); }
-    text(this.modeText, `${host ? '' : endless ? 'Camp Endless. ' : s.mode === 'story2' ? 'Blackwater. ' : 'Pinefall. '}${endless ? `Build by day, hold the fire for ${design.survival.max_nights} nights.${night ? ` You have made it to night ${night}.` : ''}` : s.mode === 'story2' ? 'Chapter two. Somebody left the turbines running.' : 'Chapter one. Go where the notes send you.'}`);
+    const night = bestNight(); show(this.modeRow, host); for (const m of this.modes) { const on = m.mode === s.mode; cls(m.el, 'mine', on); m.el.setAttribute('aria-pressed', String(on)); }
+    text(this.modeText, s.mode === 'survival' ? `${host ? '' : 'Camp Endless. '}Build by day, hold the fire for ${design.survival.max_nights} nights.${night ? ` You have made it to night ${night}.` : ''}` : `${host ? '' : `${ABOUT[s.mode][0]}. `}${ABOUT[s.mode][1]}`);
     const perk = CHARACTERS[SQUAD_ORDER[mine.char_id]].perkText, hostName = s.players.find(p => p.id === s.host_id)?.name ?? 'the host';
     text(this.wait, `${perk}. ${ready} of ${on.length} ready.${host ? '' : ` ${hostName} starts the match.`}`);
   }

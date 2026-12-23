@@ -227,3 +227,28 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 
 /* The opening film: only what is said in it. */
 #ui.film > :not(.said) { visibility: hidden; }
+
+/* CS14, active reload: the lit part of the bar is where Space belongs */
+.tap { position: relative; width: 250px; height: 10px; justify-self: center; background: rgb(6 9 26 / .62); box-shadow: 0 0 0 1px rgb(190 205 255 / .28); }
+.tap i { position: absolute; top: 0; bottom: 0; } .tap .win { background: var(--ember); } .tap .cur { width: 3px; margin-left: -1px; top: -4px; bottom: -4px; background: #fff; box-shadow: 0 0 3px #000; }
+.tap.spent .win { opacity: .45; } .tap.good { box-shadow: 0 0 0 1px var(--go); } .tap.good .win { background: var(--go); } .tap.bad { box-shadow: 0 0 0 1px var(--bad); animation: nope .28s; } .tap.bad .win { display: none; } .tap.bad .cur { background: var(--bad); }
+.downed.dead.back .track { display: block; color: var(--go); } .downed.dead.back b { color: var(--go); }
+
+/* CS14, St. Jude: the job at the top, the desk at the foot. Both leave the middle to the screens and to what stands behind the glass */
+.watch { position: absolute; inset: 0; font-size: clamp(14px, 1.95vh, 22px); line-height: 1.2; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .8); }
+.field { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); width: min(46vw, 720px); display: grid; justify-items: center; gap: 2px; text-align: center; text-wrap: balance; color: var(--dim); opacity: .8; }
+.field b { color: var(--text); } .field b.soon { color: var(--ember); } .field div:empty { display: none; }
+.field.news, .field:has(.bad) { opacity: 1; } .field.news b + div { color: var(--text); font-size: 1.22em; font-weight: 700; } .field .bad { color: var(--bad); font-weight: 700; }
+.field div:last-child { color: var(--ember); white-space: pre-wrap; }
+.desk { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 480px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 22px; color: var(--dim); white-space: nowrap; }
+.desk > span:empty, .desk > b:empty { display: none; } .desk .ear { color: var(--text); } .desk .ear::after { content: ', on the speaker'; color: var(--go); }
+.desk .dead { flex-basis: 100%; text-align: center; font-size: .92em; } .desk .climb { order: -1; flex-basis: 100%; text-align: center; color: var(--bad); font-size: 1.25em; }
+.volt { display: flex; align-items: center; gap: .5em; } .volt b { color: var(--text); font-size: 1.3em; line-height: 1; } .volt.low b { color: var(--bad); }
+.dial { position: relative; width: 2.8em; height: 1.4em; overflow: hidden; border-radius: 1.4em 1.4em 0 0; background: conic-gradient(from -90deg at 50% 100%, var(--bad) 45deg, rgb(190 205 255 / .5) 0 180deg, transparent 0); mask: none; }
+.dial::before { content: ''; position: absolute; inset: 3px 3px 0; border-radius: inherit; background: rgb(6 9 26 / .92); } .dial i { position: absolute; left: calc(50% - 1px); bottom: 0; width: 2px; height: 1.15em; background: var(--text); transform-origin: 50% 100%; transform: rotate(calc(-80deg + 160deg * var(--p, 0))); transition: transform .25s; }
+.wings { display: flex; gap: 5px; } .wing { padding: 0 6px 1px; border: 1px solid rgb(190 205 255 / .3); border-radius: 3px; } .wing.lit { border-color: var(--ember); color: #ffc391; } .wing.shut { background: var(--dim); border-color: var(--dim); color: #0b1230; font-weight: 700; text-shadow: none; } .wing.shut.lit { background: var(--ember); border-color: var(--ember); }
+/* whose fault it was, as the recorder sees it */
+.stamp { position: absolute; left: 50%; top: 26vh; translate: -50% 0; rotate: -3deg; display: grid; justify-items: center; padding: 6px 18px 8px; border: 3px solid currentColor; color: var(--bad); white-space: nowrap; line-height: 1; background: repeating-linear-gradient(rgb(6 9 26 / .5) 0 2px, rgb(6 9 26 / .3) 2px 4px); text-shadow: 2px 0 0 rgb(90 220 255 / .35), -2px 0 0 rgb(255 40 40 / .5), 0 1px 5px #000; }
+.stamp b { font-size: clamp(26px, 5vh, 48px); letter-spacing: .02em; } .stamp span { font-size: clamp(16px, 2.4vh, 24px); color: var(--text); } .stamp.hit { animation: thump .22s cubic-bezier(.2, 1.6, .5, 1); } .stamp.calm { animation: none; } @keyframes thump { from { scale: 1.5; opacity: 0; } }
+@media (max-width: 1000px) { .desk { max-width: calc(100vw - 32px); bottom: 96px; } }
+@media (prefers-reduced-motion: reduce) { .stamp.hit, .tap.bad { animation: none; } }

@@ -18,6 +18,11 @@ const AIR = 20000, ROOMS: Record<Place, Room> = {
   still: { hall: 0.42, cave: 0, tight: 0.06, open: 1, cut: 15000, beds: 0 },
   mine: { hall: 0, cave: 0.30, tight: 0.22, open: 1, cut: 9000, beds: 0.03 },
 };
+/** St. Jude, by the key of the zone: its rooms are of kinds that sound right on other maps. No crickets in a morgue. */
+const room = (hall: number, tight: number, cut = 15000, beds = 0.04, cave = 0): Room => ({ hall, cave, tight, open: 1, cut, beds });
+const WARDS: Record<string, Room> = {
+  hub: room(0.13, 0.05), autopsy: room(0.30, 0.05), cold: room(0.14, 0.16, 13000), crematorium: room(0.12, 0.10, 11000), isolation: room(0.25, 0.10), junction: room(0.16, 0.12), ward: room(0.20, 0.04), baths: room(0.44, 0, 16000), boilers: room(0.26, 0.05, 10000), vault: room(0.05, 0.26, 9000, 0, 0.05),
+}, PASSAGE = room(0.14, 0.12, 13000);
 /** Time constant of walking from one into the next: about half a second until it is there. */
 const BLEND = 0.17;
 const ZERO = () => 0, NAMES = ['hall', 'cave', 'tight'] as const;
@@ -38,8 +43,8 @@ export class ZoneMix {
     this.loud = new Dial(ctx, (bus.loud as GainNode).gain, BLEND, 0.01); this.beds = outside ? new Dial(ctx, outside.gain, BLEND, 0.01) : null;
   }
   /** Free to repeat every frame. dull 0..1 = cotton in the ears: a blast, or a steel door before them. mute = nothing arrives at all. */
-  set(kind: Place, dull = 0, mute = false) {
-    const r = this.room = ROOMS[kind], cut = dull > 0.01 ? Math.min(r.cut, AIR * 0.028 ** dull) : r.cut, open = mute ? 0 : r.open * (1 - 0.45 * dull), fast = mute ? 0.012 : dull > this.was + 0.05 ? 0.02 : undefined; this.was = dull;
+  set(kind: Place | Room, dull = 0, mute = false) {
+    const r = this.room = typeof kind === 'string' ? ROOMS[kind] : kind, cut = dull > 0.01 ? Math.min(r.cut, AIR * 0.028 ** dull) : r.cut, open = mute ? 0 : r.open * (1 - 0.45 * dull), fast = mute ? 0.012 : dull > this.was + 0.05 ? 0.02 : undefined; this.was = dull;
     for (const n of NAMES) this.wet[n].to(mute ? 0 : r[n], fast); this.cut.to(cut, fast); this.open.to(open, fast); this.loud.to(mute ? 0 : (0.35 + 0.65 * r.open) * (1 - 0.6 * dull), fast); this.beds?.to(r.beds);
   }
   private was = 0;
@@ -63,10 +68,12 @@ export class ZoneSfx {
   here: ZoneInit | null = null;
   /** Dam.ts: the turbines stand still; and for three seconds after the breaker there is nothing at all. Gear.ts: how much cotton is in the ears, 0..1. Boss.ts: how low the air pressure is, which feels the same. */
   still = false; mute = false; dull = 0; press = 0;
-  constructor(sfx: Sfx) { sfx.listener.gain.disconnect(); this.mix = new ZoneMix(sfx.ctx, sfx.listener.gain, sfx.bus, sfx.outside); }
-  build(zones: readonly ZoneInit[]) { this.zones = zones; this.here = null; }
+  /** StJude.ts: the moment before a blow, in the booth. */
+  hold = false; private jude = false;
+  constructor(private sfx: Sfx) { sfx.listener.gain.disconnect(); this.mix = new ZoneMix(sfx.ctx, sfx.listener.gain, sfx.bus, sfx.outside); }
+  build(zones: readonly ZoneInit[]) { this.zones = zones; this.here = null; this.jude = zones.some(z => z.key === 'autopsy'); }
   /** Every frame of a match, with the ear. */
-  update(x: number, y: number, z: number): void { this.here = zoneAt(this.zones, x, y, z); const k = this.here?.kind ?? 'forest'; this.mix.set(k === 'turbine' && this.still ? 'still' : k, Math.max(this.dull, this.press), this.mute); }
+  update(x: number, y: number, z: number): void { this.here = zoneAt(this.zones, x, y, z); const k = this.here?.kind ?? 'forest', ward = !this.jude ? undefined : this.here ? WARDS[this.here.key] : this.sfx.indoors(x, y, z) ? PASSAGE : undefined; this.mix.set(ward ?? (k === 'turbine' && this.still ? 'still' : k), Math.max(this.dull, this.press), this.mute || this.hold); }
   /** Back in the lobby. */
-  clear() { this.here = null; this.still = this.mute = false; this.dull = this.press = 0; this.mix.set('forest'); }
+  clear() { this.here = null; this.still = this.mute = this.hold = false; this.dull = this.press = 0; this.mix.set('forest'); }
 }

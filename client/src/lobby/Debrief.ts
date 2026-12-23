@@ -27,9 +27,9 @@ export class Debrief {
 
   /** On MatchEnd, with the squad as it was in the last snapshot: the lobby world follows at once. */
   show(m: Ending, squad: readonly { id: number; name: string }[], me: number): void {
-    const names = new Map(squad.map(p => [p.id, p.name])), who = (id: number) => names.get(id) ?? 'Somebody who left', survival = m.mode === 'survival';
-    text(this.title, m.won ? survival ? 'The sun came up' : 'You got out' : survival ? 'The fire went out' : 'Nobody signed out'); this.title.className = m.won ? 'won' : 'lost';
-    text(this.sub, `${m.won ? 'Won' : 'Lost'}. ${survival ? `Camp Endless, night ${m.night}` : m.mode === 'story2' ? 'Story, chapter 2' : 'Story'}, ${clock(m.elapsed)} on tape.`);
+    const names = new Map(squad.map(p => [p.id, p.name])), who = (id: number) => names.get(id) ?? 'Somebody who left', survival = m.mode === 'survival', watch = m.mode === 'watch';
+    text(this.title, m.won ? survival || watch ? 'The sun came up' : 'You got out' : survival ? 'The fire went out' : 'Nobody signed out'); this.title.className = m.won ? 'won' : 'lost';
+    text(this.sub, `${m.won ? 'Won' : 'Lost'}. ${survival ? `Camp Endless, night ${m.night}` : m.mode === 'story2' ? 'Story, chapter 2' : watch ? 'St. Jude, Night Watch' : m.mode === 'lockdown' ? 'St. Jude, Lockdown' : 'Story'}, ${clock(m.elapsed)} on tape.`);
     this.prizes.replaceChildren(...(m.awards.length ? m.awards.map((a, i) => this.prize(a, who(a.player_id), Math.round(m.elapsed) + i)) : [h('li', {}, h('span', {}, 'No awards. Nobody did anything worth writing down.'))]));
     this.table.replaceChildren(h('caption', {}, 'Totals'), h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), ...COLUMNS.map(c => h('th', { scope: 'col', title: c[1], 'aria-label': c[1] }, c[0])))), h('tbody', {}, ...m.totals.map(t => h('tr', { class: t.player_id === me ? 'me' : null }, h('th', { scope: 'row' }, who(t.player_id)), ...COLUMNS.map(c => h('td', {}, String(c[2](t))))))));
     show(this.root, true); show(this.again, false); this.root.scrollTop = 0;

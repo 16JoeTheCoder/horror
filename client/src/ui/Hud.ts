@@ -1,10 +1,12 @@
 import type { PickupKind, PlayerSnap } from '../../../shared/protocol';
 import { BLEEDOUT_SEC, JAM_CLEAR_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
 import type { MicState } from '../audio/VoiceChat';
+import { tap } from '../fps/Tap';
 import { cls, h, show, text } from './dom';
 import { Lies } from './Lies';
 import { settings } from './Settings';
 import { Vitals } from './Vitals';
+import { jude } from './Watch';
 
 /** `{KeyR}` is whatever key does that now. */
 const named = (s: string) => s.replace(/\{(\w+)\}/g, (_, c: string) => settings.keyName(c));
@@ -26,6 +28,11 @@ const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe', 'Pump shotgun']
 const FOUND: Partial<Record<PickupKind, string>> = { flare: 'a flare', frag: 'a grenade', shotgun: 'a shotgun', att_suppressor: 'a suppressor', att_extmag: 'a longer magazine', att_reddot: 'a red dot sight', att_torch: 'a stronger gun light' };
 /** A teammate's health is worth a line below this. */
 const HURT = 60;
+/** The `stage` event, in the log's own words. */
+const STAGE: Record<string, string> = { clear: 'Stage clear. The dead are back on their feet', dawn: 'Dawn. The dead are back on their feet', restart: 'Nobody was left standing. The stage starts again',
+  task: 'Something broke', mended: 'Fixed. A little power back', gate: 'The main gate is open' };
+/** So many times in a row the bar says which key. After that the hand knows. */
+const TEACH = 3;
 
 export class Hud {
   readonly root = h('div', { class: 'hud', hidden: true });
@@ -47,8 +54,11 @@ export class Hud {
   private flares = h('span'); private frags = h('span');
   private roll = h('i'); private rollBox = h('div', { class: 'roll' }, h('span', {}, 'Roll'), h('div', { class: 'track' }, this.roll));
   private prompt = h('div', { class: 'prompt', role: 'status', hidden: true }); private promptText = h('span'); private promptBar = h('i');
+  /** Active reload: the lit part of the bar is where Space belongs. */
+  private tapWin = h('i', { class: 'win' }); private tapCur = h('i', { class: 'cur' }); private tapBar = h('div', { class: 'tap', 'data-qa': 'tap', hidden: true }, this.tapWin, this.tapCur); private tapLo = -1; private tapHi = -1; private learnt = 0; private tapRes = 0;
   private hurt = h('div', { class: 'hurt' });
-  private rod = h('div', { class: 'rod', hidden: true }, h('div', { class: 'call', role: 'alert' }, h('b', {}, 'Put the pipe away'), h('span', {}, h('kbd', {}, '1'), ' or ', h('kbd', {}, '2'), ' before lightning hits it')));
+  private keyOne = h('kbd', {}, '1'); private keyTwo = h('kbd', {}, '2');
+  private rod = h('div', { class: 'rod', hidden: true }, h('div', { class: 'call', role: 'alert' }, h('b', {}, 'Put the pipe away'), h('span', {}, this.keyOne, ' or ', this.keyTwo, ' before lightning hits it')));
   private rodOn = false; private rodT = 0; private rodLen = 1; private rodOut = 0; private dark = false;
   private downBox = h('div', { class: 'downed', hidden: true }); private downTitle = h('b'); private downSub = h('span'); private downBar = h('i'); private downWhen = h('span'); private downVoice = h('span', { class: 'air' });
   private squad = h('div', { class: 'squad' }, this.tally);
@@ -59,7 +69,7 @@ export class Hud {
 
   constructor(dev: boolean, devKeys: readonly [string, string][] = DEV_KEYS) {
     if (dev) this.help.append(...devKeys.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))); show(this.help, wanted() === true);
-    this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
+    this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar), this.tapBar);
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
       h('div', { class: 'vitals' }, this.cell, this.pips, this.micBox, this.rollBox, this.vitals.root),
@@ -73,12 +83,12 @@ export class Hud {
     if (!weak && this.markV > 0.35 && this.marker.classList.contains('weak')) return; // pellets of one shot: the weak spot wins
     cls(this.marker, 'weak', weak); this.markT = weak ? 0.42 : 0.2; this.markV = 1;
   }
-  /** The `stage` event, in the log's own words. */
-  stage(what: 'clear' | 'restart' | 'dawn') { this.say(what === 'clear' ? 'Stage clear. The dead are back on their feet' : what === 'dawn' ? 'Dawn. The dead are back on their feet' : 'Nobody was left standing. The stage starts again'); }
+  /** The `stage` event. */
+  stage(what: string) { if (STAGE[what]) this.say(STAGE[what]); }
   /** Lightning Rod: `seconds` until the pipe in this player's hand is struck. It leaves by itself once the pipe is away or the time is up; hum(0) ends it at once. */
   hum(seconds: number) {
     this.rodOn = seconds > 0; this.rodT = this.rodOn ? this.rodLen = seconds : 0; this.rodOut = this.rodOn ? RELEASE : 0; show(this.rod, this.rodOn);
-    if (this.rodOn) this.rod.style.opacity = '1';
+    if (this.rodOn) { this.rod.style.opacity = '1'; text(this.keyOne, settings.keyName('Digit1')); text(this.keyTwo, settings.keyName('Digit2')); }
   }
   /** True while the warning stands. When it turns false early, the hum in the ears has to stop too: StormSfx.hum(0). */
   get humming() { return this.rodOn; }
@@ -120,27 +130,31 @@ export class Hud {
     if (this.rodOn) { this.rodOut = RELEASE; show(this.rod, true); this.rod.style.opacity = '1'; }
     else if (this.rodOut > 0) { this.rodOut = alive ? this.rodOut - dt : 0; this.rod.style.opacity = String(Math.max(0, this.rodOut / RELEASE)); if (this.rodOut <= 0) show(this.rod, false); }
 
+    tap.after = Math.max(0, tap.after - dt); const bar = alive && !melee && (tap.on || tap.after > 0) && !me.jammed;
     let msg = '', p = -1, alarm = false;
     if (alive) {
       if (me.jammed) { alarm = me.clear_t <= 0; msg = me.clear_t > 0 ? 'Clearing the jam' : `Jammed. Hold ${settings.keyName('KeyR')}`; p = me.clear_t / JAM_CLEAR_SEC; }
+      else if (bar) msg = tap.res === 1 ? 'Locked in' : tap.res === 2 ? 'Fumbled' : this.learnt < TEACH && !tap.tried ? `Reloading. ${settings.keyName('Space')} in the light` : 'Reloading';
       else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
       else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
-      else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')} to revive ${v.canRevive.name}`; p = v.canRevive.revive; }
+      else if (v.canRevive) { msg = me.reviving ? v.canRevive.dead ? `Paddles on ${v.canRevive.name}` : `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')} to ${v.canRevive.dead ? 'put the paddles on' : 'revive'} ${v.canRevive.name}`; p = v.canRevive.revive; }
       else if (!melee && v.mag === 0 && me.ammo[1] === 0) { msg = 'Out of ammo'; alarm = true; }
       else if (!melee && v.mag === 0) { msg = `Press ${settings.keyName('KeyR')} to reload`; alarm = true; }
       else if (this.dark && !me.light) msg = `Press ${settings.keyName('KeyT')} for your torch`;
     }
     show(this.prompt, !!msg); if (msg) { cls(this.prompt, 'alarm', alarm); text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
+    this.reload(bar);
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
     if (!alive) {
-      text(this.downTitle, me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
+      const back = me.dead && me.revive > 0; cls(this.downBox, 'back', back);
+      text(this.downTitle, back ? 'Somebody has the paddles on you' : me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
       text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your own camera, still recording. Click for the next one' : 'Your own camera, still recording') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. ${v.cams ? 'Yell for help' : 'Nobody is coming'}`);
       show(this.downWhen, me.dead); show(this.downVoice, me.dead);
       if (me.dead) {
-        text(this.downWhen, v.survival ? 'You are back at dawn' : 'You are back when the stage is clear');
+        text(this.downWhen, jude.here ? 'A friend must fetch you with the paddles' : v.survival ? 'You are back at dawn' : 'You are back when the stage is clear');
         text(this.downVoice, v.mic !== 'on' ? 'Your mic is off, so nothing speaks for you' : me.haunts ? 'Your voice now comes out of the nearest monster' : 'No monster is near. Your voice stays with the body'); cls(this.downVoice, 'on', v.mic === 'on' && me.haunts > 0);
       }
-      this.downBar.style.setProperty('--p', String(me.dead ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / BLEEDOUT_SEC)));
+      this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / BLEEDOUT_SEC)));
     }
 
     // Who is with you, in one line; under it a name and the level of their microphone. More only when something is wrong with them.
@@ -152,5 +166,12 @@ export class Hud {
       text(r.name, o.name); text(r.st, !o.connected ? 'reconnecting' : o.dead ? 'dead' : o.downed ? 'down' : o.no_mic ? 'no mic' : o.radio_off ? 'walkie off' : ''); const level = o.dead ? this.lies.pip(o.id) : o.voice / 255; r.heard = Math.max(level, r.heard - dt * 3); r.pip.style.setProperty('--p', r.heard.toFixed(2)); show(r.bar.parentElement!, !o.dead && o.hp < HURT); r.bar.style.setProperty('--p', String(o.hp / MAX_HP)); cls(r.el, 'talking', !o.dead && o.voice > 12); cls(r.el, 'bad', o.downed || o.dead); cls(r.el, 'gone', !o.connected);
     }
     for (const [id, r] of this.squadRows) if (!seen.has(id)) { r.el.remove(); this.squadRows.delete(id); }
+  }
+  /** The bar of the active reload. Only what changed is written. */
+  private reload(on: boolean) {
+    show(this.tapBar, on); if (!on) { this.tapRes = 0; return; }
+    if (tap.lo !== this.tapLo || tap.hi !== this.tapHi) { this.tapLo = tap.lo; this.tapHi = tap.hi; this.tapWin.style.left = `${(tap.lo * 100).toFixed(2)}%`; this.tapWin.style.width = `${((tap.hi - tap.lo) * 100).toFixed(2)}%`; }
+    if (tap.res !== this.tapRes) { this.tapRes = tap.res; if (tap.res === 1) this.learnt++; }
+    if (tap.on) this.tapCur.style.left = `${(tap.at() * 100).toFixed(2)}%`; cls(this.tapBar, 'good', tap.res === 1); cls(this.tapBar, 'bad', tap.res === 2); cls(this.tapBar, 'spent', tap.tried && !tap.res);
   }
 }
