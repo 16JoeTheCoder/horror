@@ -133,3 +133,39 @@ export function announce(root: THREE.Object3D, touch: Touch, k: number, voice: n
   arm(root, touch, 'l', k, 0.10, 1.05, 0.50, 0.9, -0.5, -0.2); point(root, touch('hand_l'), k, 0, -0.35, 1);
   turn(touch('clavicle_r'), k, 0); arm(root, touch, 'r', k, -0.30, 0.98, 0.18, -0.5, -0.2, -1);
 }
+
+/** On the ground with both arms round the knees, rocking. The face comes up every few seconds, and goes down again. */
+export function huddle(root: THREE.Object3D, touch: Touch, k: number, t: number) {
+  const rock = 0.05 * Math.sin(t * 2.3), up = ease((Math.sin(t * 0.61) - 0.55) * 5), shiver = 0.012 * Math.sin(t * 37); hipsAt(root, touch('hips'), k, 0, 0.13, -0.10); turn(touch('hips'), k, -0.02 + rock);
+  for (const s of ['l', 'r'] as const) { const o = s === 'l' ? 1 : -1; leg(root, touch, s, k, o * 0.10, 0.085, 0.30 + o * 0.02, o * 0.12, 1, 0.3); face(root, touch(`foot_${s}`), k, 0, o * 0.12); }
+  turn(touch('spine_01'), k, 0.34 + rock * 0.5); turn(touch('spine_02'), k, 0.34 + shiver); turn(touch('neck'), k, 0.30 - 0.45 * up); turn(touch('head'), k, 0.34 - 0.75 * up, 0.55 * up * Math.sin(t * 1.9), shiver);
+  for (const s of ['l', 'r'] as const) { const o = s === 'l' ? 1 : -1; turn(touch(`clavicle_${s}`), k, 0); arm(root, touch, s, k, o * -0.03, o > 0 ? 0.33 : 0.28, 0.42, o, -0.1, 0.1); point(root, touch(`hand_${s}`), k, -o, -0.1, 0.05); }
+}
+/** Walks with you, but only just: shoulders up, hands kneading each other, eyes everywhere. `run` 0..1 gives the arms back to the legs. */
+export function nervous(root: THREE.Object3D, touch: Touch, k: number, run: number, t: number) {
+  const w = k * (1 - 0.85 * run), a = Math.sin(t * 1.3) + Math.sin(t * 2.17 + 1), knead = 0.018 * Math.sin(t * 9); nudge(touch('spine_01'), 0.08 * k); nudge(touch('spine_02'), 0.12 * k); nudge(touch('head'), -0.10 * k, 0.75 * Math.tanh(2.2 * a) * k);
+  for (const s of ['l', 'r'] as const) { const o = s === 'l' ? 1 : -1; turn(touch(`clavicle_${s}`), w, 0, 0, o * 0.16); arm(root, touch, s, w, o * 0.035, 1.14 + o * knead, 0.27, o * 0.8, -0.7, -0.3); point(root, touch(`hand_${s}`), w, -o * 0.7, 0.45, 0.3); }
+}
+/** Stands. No sway, no breath, arms along the seams. Only the head comes round, to `look`, and does not stop where a neck does; if it need not turn, it tips over. */
+export function odd(root: THREE.Object3D, touch: Touch, k: number, look: number, t: number) {
+  const f = ease((t - 0.5) / 1.8), y = clamp(look, -2.75, 2.75) * f, tip = 1.15 * f * (1 - Math.min(1, Math.abs(look) / 1.4)); hipsAt(root, touch('hips'), k, 0, 0.93, 0); turn(touch('hips'), k, 0);
+  for (const s of ['l', 'r'] as const) { const o = s === 'l' ? 1 : -1; leg(root, touch, s, k, o * 0.095, 0.085, 0); face(root, touch(`foot_${s}`), k, 0); turn(touch(`clavicle_${s}`), k, 0); }
+  turn(touch('spine_01'), k, 0); turn(touch('spine_02'), k, -0.02); turn(touch('neck'), k, 0.02, y * 0.35, tip * 0.4); turn(touch('head'), k, 0.06 * f, y * 0.65, tip * 0.6);
+  for (const s of ['l', 'r'] as const) { const o = s === 'l' ? 1 : -1; point(root, touch(`upperArm_${s}`), k, o * 0.09, -1, 0); point(root, touch(`forearm_${s}`), k, 0, -1, 0.02); turn(touch(`hand_${s}`), k, 0); }
+}
+/** On the back, for whoever comes when it is over. */
+export function lie(root: THREE.Object3D, touch: Touch, k: number) {
+  fall(root, touch, k, 0.40); const legs = (s: 'l' | 'r', x: number, z: number) => { point(root, touch(`thigh_${s}`), k, x, 0.06, z); point(root, touch(`shin_${s}`), k, x * 0.4, -0.05, z); }; legs('l', 0.32, 1); legs('r', -0.10, 1); turn(touch('neck'), k, 0); turn(touch('head'), k, -0.08, 0.7);
+}
+/** Where something has put a body. 1 = sat down against a wall, 2 = stood behind a window with one hand on the glass. Nothing in it moves. `o` 1 or -1 = which way it leans. */
+export function propped(root: THREE.Object3D, touch: Touch, how: number, o: number) {
+  const hips = touch('hips'); for (const s of ['l', 'r'] as const) turn(touch(`clavicle_${s}`), 1, 0);
+  const near = o > 0 ? 'l' : 'r', far = o > 0 ? 'r' : 'l'; if (how === 1) {
+    hipsAt(root, hips, 1, 0, 0.12, -0.10); turn(hips, 1, -0.16, 0, 0.03 * o); leg(root, touch, near, 1, o * 0.24, 0.07, 0.70, o * 0.5, 1, 0); face(root, touch(`foot_${near}`), 1, -0.45, 0, -0.7 * o); leg(root, touch, far, 1, o * -0.17, 0.085, 0.44, o * -0.6, 1, 0.2); face(root, touch(`foot_${far}`), 1, 0, -0.3 * o);
+    turn(touch('spine_01'), 1, 0.10, 0, -0.06 * o); turn(touch('spine_02'), 1, 0.20, 0, -0.10 * o); turn(touch('neck'), 1, 0.38, 0, -0.15 * o); turn(touch('head'), 1, 0.36, 0.12 * o, -0.42 * o);
+    arm(root, touch, near, 1, o * 0.36, 0.05, 0.14, o, 0.1, -0.5); point(root, touch(`hand_${near}`), 1, o * 0.2, -0.05, 1); arm(root, touch, far, 1, o * -0.06, 0.20, 0.22, -o, 0.1, -0.2); point(root, touch(`hand_${far}`), 1, o * 0.5, -0.2, 0.7); return;
+  }
+  hipsAt(root, hips, 1, 0, 0.91, 0.04); turn(hips, 1, -0.06, 0, 0.05 * o); leg(root, touch, near, 1, o * 0.08, 0.10, 0.02); face(root, touch(`foot_${near}`), 1, 0.45); leg(root, touch, far, 1, o * -0.12, 0.12, -0.12); face(root, touch(`foot_${far}`), 1, 0.75);
+  turn(touch('spine_01'), 1, 0.05, 0, -0.05 * o); turn(touch('spine_02'), 1, 0.10, 0, -0.06 * o); turn(touch('neck'), 1, 0.12); face(root, touch('head'), 1, 0.14, 0, -0.62 * o);
+  point(root, touch(`upperArm_${near}`), 1, o * 0.10, -1, 0.12); point(root, touch(`forearm_${near}`), 1, 0, -1, 0.10); turn(touch(`hand_${near}`), 1, 0.2); arm(root, touch, far, 1, o * -0.24, 1.44, 0.52, -o, -0.8, 0); point(root, touch(`hand_${far}`), 1, o * -0.12, 1, 0.12);
+}

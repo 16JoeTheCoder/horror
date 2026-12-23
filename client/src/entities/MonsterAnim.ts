@@ -1,24 +1,29 @@
-// Procedural poses for the five hosts. No clips: every frame a pose is derived from state, state_t, speed and voice.
+// Procedural poses for the five hosts and the two that end a chapter (their moves are in BossMoves.ts). No clips: every frame a pose is derived from state, state_t, speed and voice.
 // Rig frame: +X left, +Y up, +Z forward, identity at rest with every limb hanging along -Y, so rotating about X by a
 // negative angle swings a limb forward. Feet are placed by two-bone IK in the monster's own frame; that is what keeps
 // them on the ground at any speed. Everything eases in parameter space, nothing is allocated per frame.
 import * as THREE from 'three';
 import design from '../../../shared/game_design.json';
 import type { MonsterPose } from '../net/MonsterPose';
+import { BossMind, poseBoss, type BossKind } from './BossMoves';
 import { trunkNear, trunkRadius, woods } from '../world/terrain';
 
-export type HostKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute';
-export const HOSTS: readonly HostKind[] = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute'];
+export type HostKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | BossKind;
+export const HOSTS: readonly HostKind[] = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute', 'matriarch', 'abomination'];
+export const isBoss = (k: string): k is BossKind => k === 'matriarch' || k === 'abomination';
 
 /** Pose parameters. Pitches of head and arms are measured against the world, so a folded back does not drag them along. */
-const HY = 0, HZ = 1, HRX = 2, HRY = 3, HRZ = 4, SX = 5, SY = 6, SZ = 7, DX = 8, DY = 9, DZ = 10, JAW = 11, SWING = 12, REACH = 13, WIDE = 14, L = 15, R = 22;
+export const HY = 0, HZ = 1, HRX = 2, HRY = 3, HRZ = 4, SX = 5, SY = 6, SZ = 7, DX = 8, DY = 9, DZ = 10, JAW = 11, SWING = 12, REACH = 13, WIDE = 14, L = 15, R = 22; // for BossMoves as well
 /** Hips to the side; a hand on the bark, left and right; how much it squats on a branch, how much it falls. */
-const HX = 29, BARK = 30, SQUAT = 32, FALL = 33;
+export const HX = 29, BARK = 30, SQUAT = 32, FALL = 33;
 /** Neck of the shrieker (pitch against the world, yaw, roll); how much it twitches, 1 = as usual; how carefully it puts its feet; the lurker's short
  *  hand against its chest, and its long one trailing on the ground. */
-const NX = 34, NY = 35, NZ = 36, TWITCH = 37, CREEP = 38, TUCK = 39, DRAG = 40, N = 41;
+export const NX = 34, NY = 35, NZ = 36, TWITCH = 37, CREEP = 38, TUCK = 39, DRAG = 40;
+/** Bosses: how far throat or plates are open; the boom (upper, fore, hook against the world, and its yaw); how deep it still sits in the ground; the wrists, where
+ *  they are held (x, y, z in its own frame, weight), left and right; a lifted foot (the Matriarch's right one, both front ones of the other); feet drawn back. */
+export const OPEN = 41, BU = 42, BF = 43, BW = 44, BT = 45, SINK = 46, WL = 47, WR = 51, STOMP = 55, BACK = 56, N = 57;
 /** Offsets inside an arm block: upper pitch, twist, spread; forearm bend, roll; hand bend, roll. */
-const UX = 0, UY = 1, UZ = 2, FX = 3, FZ = 4, WX = 5, WZ = 6;
+export const UX = 0, UY = 1, UZ = 2, FX = 3, FZ = 4, WX = 5, WZ = 6;
 
 /** a, b, foot = joints; x, z = where the foot rests; bend = which way the knee points (0 forward, positive outward). A foot without a joint of its own
  *  turns with the shin: toe and heel say how far it reaches, so that the shin is lifted instead of driving them into the ground. */
@@ -33,13 +38,15 @@ const LEGS: Record<HostKind, Leg[]> = {
   mimic: pair('thigh', 'shin', undefined, 0.44, 0.44, 0.07, 0.10, 0, 0, 0.1, false, 0.17, 0.08),
   crawler: [...pair('thigh', 'shin', undefined, 0.30, 0.35, 0.01, 0.215, -0.225, 0.5, 1.30, false, 0.045), ...pair('upperArm', 'forearm', undefined, 0.28, 0.38, 0.01, 0.205, 0.175, 0, 1.60, true, 0.075)],
   brute: pair('thigh', 'shin', 'foot', 0.49, 0.49, 0.12, 0.27, 0, 0, 0.25),
+  matriarch: pair('thigh', 'shin', 'foot', 0.80, 0.76, 0.14, 0.36, 0, 0, 0.35),
+  abomination: [...pair('thigh', 'shin', 'foot', 0.60, 0.52, 0.10, 0.54, 0.38, 0, 0.45), ...pair('hind', 'hock', 'hoof', 0.60, 0.52, 0.10, 0.50, -0.50, 0.5, 0.75)],
 };
 /** Left upper arm and forearm, then the right ones. bend: the elbow points down and out. */
 const arms = (lu: number, lf: number, ru: number, rf: number, bend: number): Leg[] => [pair('upperArm', 'forearm', undefined, lu, lf, 0, 0, 0, 0, bend, true)[0], pair('upperArm', 'forearm', undefined, ru, rf, 0, 0, 0, 0, bend, true)[1]];
 /** The arms of those who hide behind trunks. */
 const HOLD: Partial<Record<HostKind, Leg[]>> = { lurker: arms(0.52, 0.54, 0.40, 0.42, 2.5), mimic: arms(0.37, 0.42, 0.37, 0.42, 2.6) };
 /** The arms that hold somebody, beat on things or try a handle, down to the wrist. */
-const ARMS: Partial<Record<HostKind, Leg[]>> = { ...HOLD, shrieker: arms(0.44, 0.52, 0.44, 0.52, 2.4), brute: arms(0.60, 0.72, 0.70, 0.62, 2.2) };
+const ARMS: Partial<Record<HostKind, Leg[]>> = { ...HOLD, shrieker: arms(0.44, 0.52, 0.44, 0.52, 2.4), brute: arms(0.60, 0.72, 0.70, 0.62, 2.2), matriarch: arms(1.02, 1.04, 1.02, 1.04, 2.1), abomination: arms(0.95, 0.95, 0.95, 0.95, 2.2) };
 /** Where the wrists go while they hold somebody (Grab.ts places the body to match), left and right in the monster's frame. Null = that arm is free. */
 type Wrist = readonly [number, number, number] | null;
 const CLUTCH: Record<HostKind, readonly [lift: readonly [Wrist, Wrist], drag: readonly [Wrist, Wrist]]> = {
@@ -48,6 +55,7 @@ const CLUTCH: Record<HostKind, readonly [lift: readonly [Wrist, Wrist], drag: re
   lurker: [[[0.20, 1.22, 0.62], [-0.03, 1.94, 0.40]], [null, [-0.14, 1.24, 0.42]]],
   mimic: [[[0.13, 1.60, 0.52], [-0.13, 1.60, 0.52]], [[0.13, 1.60, 0.52], [-0.13, 1.60, 0.52]]],
   brute: [[null, [-0.96, 0.98, 0.46]], [null, [-0.96, 0.98, 0.46]]], crawler: [[null, null], [null, null]],
+  matriarch: [[[0.24, 2.02, 1.34], [-0.24, 1.90, 1.34]], [null, null]], abomination: [[[0.30, 2.02, 1.44], [-0.30, 1.88, 1.44]], [null, null]],
 };
 /** Seconds one beat of a decoy is on its way down, and how long after it the arms come up again for the next (predator.rs beats every 1.3 s). */
 const BEAT = { down: 0.07, rest: 0.34, up: 1.15, end: 1.75 };
@@ -59,6 +67,8 @@ const GAIT: Record<HostKind, Gait> = {
   mimic: { hip: 0.93, step: 0.26, perSpeed: 0.045, max: 0.55, lift: 0.10, duty: [0.62, 0.40], top: 6.0, bob: 0.03, roll: 0.03 },
   crawler: { hip: 0.42, step: 0.10, perSpeed: 0.024, max: 0.24, lift: 0.09, duty: [0.58, 0.46], top: 9.0, bob: 0.012, roll: 0.05 },
   brute: { hip: 1.04, step: 0.28, perSpeed: 0.045, max: 0.48, lift: 0.15, duty: [0.66, 0.54], top: 4.0, bob: 0.045, roll: 0.07 },
+  matriarch: { hip: 1.60, step: 0.34, perSpeed: 0.065, max: 0.80, lift: 0.26, duty: [0.68, 0.46], top: 3.6, bob: 0.055, roll: 0.055 },
+  abomination: { hip: 1.04, step: 0.20, perSpeed: 0.040, max: 0.46, lift: 0.20, duty: [0.64, 0.48], top: 5.5, bob: 0.030, roll: 0.045 },
 };
 
 const _base = new THREE.Quaternion(), _j = { x: 0, y: 0, z: 0 }, _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _hip = new THREE.Quaternion(), _inv = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _head = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -71,7 +81,7 @@ const hash = (n: number) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
 const twitch = (t: number, every: number, snap: number, seed: number) => {
   const k = Math.floor(t / every), f = t - k * every, a = hash(k + seed) * 2 - 1, b = hash(k + 1 + seed) * 2 - 1; return a + (b - a) * ease((f - every + snap) / snap);
 };
-const p = new Float32Array(N);
+export const p = new Float32Array(N);
 /** Holds a value, forgets, and snaps to another after anything between `min` and `max` seconds, mostly sooner. One time in four a second jerk follows at once. */
 class Tic {
   v = 0; private a = 0; private b = 0; private f = 1; private wait: number;
@@ -91,6 +101,10 @@ export class MonsterAnim {
   hold: 1 | 2 = 1; held = 0;
   /** Seconds since it beat on something, since it last tried a handle, and which beat that was. Set by MonsterView.event. */
   beatT = 9; rattleT = 9; rattles = 0;
+  /** Bosses only. Set by MonsterView from the `boss` events. */
+  readonly mind: BossMind | null;
+  /** How bright what is behind the zip or the plates burns; and a torch is on it: only then does it do what no spine does. */
+  glow = 0; lit = false; private litT = 0; private wrongWait = 9; private wrong = 0; private wrongT = 0;
   /** Which way it moves in its own frame (left, forward), eased, and how sideways that is, 0..1. */
   private dx = 0; private dz = 1; private side = 0; private wx = NaN; private wz = NaN;
   private tics: { roll: Tic; yaw: Tic; arm: Tic; jaw: Tic }; private rnd: () => number;
@@ -116,7 +130,8 @@ export class MonsterAnim {
     this.holds = (HOLD[kind] ?? []).map(leg => ({ leg, a: index[leg.a], b: index[leg.b], hand: index[leg.side > 0 ? 'hand_l' : 'hand_r'] ?? -1 }));
     this.grips = (ARMS[kind] ?? []).map(leg => ({ leg, a: index[leg.a], b: index[leg.b], hand: index[leg.side > 0 ? 'hand_l' : 'hand_r'] ?? -1 }));
     let n = (id * 2654435761) >>> 0; this.rnd = () => { n = (Math.imul(n, 1664525) + 1013904223) >>> 0; return n / 4294967296; };
-    const fast = kind === 'crawler' ? 0.35 : kind === 'brute' ? 2 : 1, tic = (min: number, max: number, snap: number) => new Tic(this.rnd, min * fast, max * fast, snap);
+    this.mind = isBoss(kind) ? new BossMind(kind) : null; this.wrongWait = 6 + this.rnd() * 22;
+    const fast = kind === 'crawler' ? 0.35 : kind === 'brute' || this.mind ? 2 : 1, tic = (min: number, max: number, snap: number) => new Tic(this.rnd, min * fast, max * fast, snap);
     this.tics = { roll: tic(0.5, 5, 0.08), yaw: tic(0.8, 6, 0.10), arm: tic(1.2, 9, 0.07), jaw: tic(0.6, 7, 0.09) }; this.overWait = 3 + this.rnd() * 9;
     this.plants = LEGS[kind].map(() => ({ x: 0, z: 0, fx: 0, fz: 0, k: 1, on: false, sole: 0 }));
     this.follow = kind === 'crawler' ? [] : ['upperArm_l', 'upperArm_r', 'forearm_l', 'forearm_r', 'hand_l', 'hand_r'].filter(n => index[n] !== undefined).map(n => ({ i: index[n], q: new THREE.Quaternion() }));
@@ -125,22 +140,24 @@ export class MonsterAnim {
   /** gone = severed joints by JSON limb bit; eye = the viewer in the monster's own frame, or null. */
   update(m: MonsterPose, dt: number, legL: boolean, legR: boolean, eye: THREE.Vector3 | null) {
     this.t += dt; if (this.cry > 0) this.cry -= dt; this.beatT += dt; this.rattleT += dt; this.drift(m, dt);
-    p.fill(0); p[WIDE] = p[TWITCH] = 1; let rate = this[this.kind](m);
-    if (m.state === 'dead') { this.dead(); rate = 9; }
+    p.fill(0); p[WIDE] = p[TWITCH] = 1; const boss = this.mind, ph = boss ? 0 : m.phase; if (boss) { boss.held = this.held > 0; boss.step(m, dt); }
+    let rate = boss ? poseBoss(boss, m, this.t, this.cur) : this[this.kind as Exclude<HostKind, BossKind>](m);
+    if (boss) this.glow = boss.glow;
+    else if (m.state === 'dead') { this.dead(); rate = 9; }
     else if (m.phase > 3 && this.kind !== 'brute') rate = m.phase === 4 ? this.perched() : this.falling(m);
     else if (m.phase > 1 && this.holds.length) rate = this.peeking(m);
     else {
       if (this.beatT < BEAT.end) rate = this.beating(m); else if (this.rattleT < HANDLE + 0.4) rate = this.trying();
       if (!legL || !legR) this.lame(legL, legR); else if (this.side > 0.02 && m.state === 'chase') rate = Math.max(rate, this.darting());
     }
-    if (this.held > 0) { this.held--; rate = this.holding(m); }
+    if (this.held > 0) { this.held--; if (!boss) rate = this.holding(m); }
     if (m.phase !== 2 && m.phase !== 3) this.trunk.known = false;
-    if (m.phase > 1 || m.state === 'dead' || this.held > 0) p[TWITCH] *= 0.4;
+    if (ph > 1 || m.state === 'dead' || this.held > 0) p[TWITCH] *= 0.4;
     p[JAW] = Math.max(p[JAW], m.voice);
     const c = this.cur, k = this.fresh ? 1 : 1 - Math.exp(-rate * dt); this.fresh = false;
     for (let i = 0; i < N; i++) c[i] += (p[i] - c[i]) * k;
-    this.apply(m, dt, legL, legR, eye);
-    if (m.phase !== this.phaseWas) { const hid = (v: number) => v === 2 || v === 3; if (this.phaseWas >= 0) { this.soft = 1; this.fade = m.state !== 'chase' && (hid(m.phase) || hid(this.phaseWas)) ? 1.1 : 0.22; } this.phaseWas = m.phase; }
+    this.apply(m, dt, legL, legR, eye); this.unnatural(m, dt);
+    if (ph !== this.phaseWas) { const hid = (v: number) => v === 2 || v === 3; if (this.phaseWas >= 0) { this.soft = 1; this.fade = m.state !== 'chase' && (hid(ph) || hid(this.phaseWas)) ? 1.1 : 0.22; } this.phaseWas = ph; }
     const near = 1 - this.soft * Math.exp((this.fade > 0.5 ? -4.5 : -13) * dt); this.soft = Math.max(0, this.soft - dt / this.fade);
     for (const o of this.follow) { const q = this.joints[o.i].quaternion; if (near < 1) q.copy(o.q.slerp(q, near)); else o.q.copy(q); }
   }
@@ -152,6 +169,18 @@ export class MonsterAnim {
     const k = 1 - Math.exp(-14 * dt); this.dx += (lx - this.dx) * k; this.dz += (lz - this.dz) * k; const l = Math.hypot(this.dx, this.dz); if (l < 0.05) { this.dx = lx; this.dz = lz; } else { this.dx /= l; this.dz /= l; }
     const to = m.speed > 1.5 ? ease((Math.abs(this.dx) - 0.55) / 0.35) : 0; this.side += (to - this.side) * (1 - Math.exp(-(to > this.side ? 18 : 9) * dt)); this.lean += (this.side * Math.sign(this.dx) - this.lean) * (1 - Math.exp(-16 * dt));
   }
+
+  /** Rarely, and only with a torch on it: the head goes round to the back in one jerk, or the back grows by a third. Then nothing has happened. */
+  private unnatural(m: MonsterPose, dt: number) {
+    const spine = this.joints[this.at.spine_02], calm = this.held > 0 || m.state === 'dead' || m.state === 'grab' || (this.mind !== null && this.mind.mv !== 0); this.litT = this.lit ? this.litT + dt : 0;
+    if (this.wrong && (calm || !this.lit)) this.wrongT = Math.max(this.wrongT, 1.1);
+    if (!this.wrong) { if (calm || this.litT < 0.4 || (this.wrongWait -= dt) > 0) return; this.wrong = (this.kind === 'shrieker' || this.kind === 'mimic') && this.rnd() < 0.5 ? 2 : 1; this.wrongT = 0; this.wrongWait = 22 + 40 * this.rnd(); }
+    this.wrongT += dt; const t = this.wrongT, k = this.wrong === 1 ? ease(t / 0.07) * (1 - ease((t - 1.1) / 0.09)) : ease(t / 0.9) * (1 - ease((t - 1.1) / 0.08));
+    if (this.wrong === 1) this.joints[this.at.head].quaternion.multiply(_q.setFromAxisAngle(Y, Math.PI * k * this.hand)); else spine.scale.set(1 - 0.10 * k, 1 + 0.34 * k, 1 - 0.10 * k);
+    if (t > 1.2) { this.wrong = 0; spine.scale.set(1, 1, 1); }
+  }
+  /** Before this body changes hands. */
+  settle() { this.wrong = 0; this.joints[this.at.spine_02].scale.set(1, 1, 1); }
 
   // ---------- helpers that fill p ----------
   private hips(y: number, lean: number, z = 0) { p[HY] = y; p[HRX] = lean; p[HZ] = z; }
@@ -360,7 +389,7 @@ export class MonsterAnim {
   // ---------- parameters to joints ----------
   private apply(m: MonsterPose, dt: number, legL: boolean, legR: boolean, eye: THREE.Vector3 | null) {
     const c = this.cur, g = GAIT[this.kind], j = this.joints, at = this.at;
-    this.move += ((m.state === 'dead' || m.phase > 3 ? 0 : ease(m.speed / 0.35)) - this.move) * (1 - Math.exp(-12 * dt));
+    this.move += ((m.state === 'dead' || (!this.mind && m.phase > 3) ? 0 : ease(m.speed / 0.35)) - this.move) * (1 - Math.exp(-12 * dt));
     const hop = legL !== legR ? 2.2 : 1, mv = this.move, creep = c[CREEP] * (1 - ease((m.speed - 2.5) / 2.5)), lead = this.legs[0].leg, low = c[HY] + this.rest[this.legs[0].a].y - lead.ankle + g.bob, long = (lead.l1 + lead.l2) * 0.99;
     // No longer than the leg reaches from this height, or the foot would leave the ground early; sideways no longer than the gap to the other foot.
     const lat = Math.abs(this.dx), stride = Math.min(g.max, g.step + g.perSpeed * m.speed, Math.sqrt(Math.max(0.01, long * long - low * low)), lat > 0.3 ? (lead.x * c[WIDE] + 0.05) / lat : 9);
@@ -376,10 +405,10 @@ export class MonsterAnim {
     hips.quaternion.setFromEuler(_e.set(rx, c[HRY], c[HRZ] + mv * g.roll * Math.sin(w), 'YXZ')); _hip.copy(hips.quaternion);
     j[at.spine_02].quaternion.setFromEuler(_e.set(c[SX], c[SY] + mv * g.roll * 1.6 * Math.sin(w), c[SZ] - mv * g.roll * 1.3 * Math.sin(w) + tA * 0.04, 'YXZ'));
     const jerk = this.kind === 'crawler' ? 1.5 : 1; _j.x = tJ * 0.10; _j.y = tY * 0.38 * jerk + this.over; _j.z = tR * 0.30 * jerk; this.lookAt(c, back, eye, dt);
-    const jaw = j[at.jaw], open = c[JAW] + tJ * 0.18;
+    const jaw = j[at.jaw], open = c[JAW] + tJ * 0.18; if (this.mind) this.opens(c);
     // Shrieker: two halves, down and apart. Mimic: half the face, like the cover of a book. Crawler: it bites upwards.
     if (this.kind === 'shrieker') { const q = Math.min(1, open), x = 0.20 * q + 0.25 * Math.max(0, open - 1); jaw.quaternion.setFromEuler(_e.set(x, 0.55 * q, 0.62 * open, 'ZYX')); j[at.jaw_r].quaternion.setFromEuler(_e.set(x, -0.55 * q, -0.62 * open, 'ZYX')); }
-    else if (this.kind === 'mimic') { jaw.rotation.y = open * 1.7; } else jaw.rotation.x = open * (this.kind === 'crawler' ? -0.62 : this.kind === 'brute' ? 0.42 : 0.55);
+    else if (this.kind === 'mimic') { jaw.rotation.y = open * 1.7; } else if (jaw) jaw.rotation.x = open * (this.kind === 'crawler' ? -0.62 : this.kind === 'brute' ? 0.42 : 0.55);
 
     // Arms from parameters. IK below may take them over (front legs of the lurker and the crawler).
     if (this.kind !== 'crawler') for (let k = 0; k < 2; k++) {
@@ -391,7 +420,7 @@ export class MonsterAnim {
       const s = k ? -1 : 1, tap = Math.max(0, twitch(this.t, 0.55, 0.08, this.seed + k * 5)); j[at[k ? 'mid_r' : 'mid_l']].quaternion.setFromEuler(_e.set(0.35 * Math.sin(w + k * 3) * mv - 0.5 * tap, 0, s * (0.10 + 0.18 * tap - 0.35 * (0.66 - c[HY])), 'XZY'));
     }
 
-    const cy = Math.cos(m.yaw), sy = Math.sin(m.yaw), rooted = m.state !== 'dead' && c[SQUAT] < 0.01 && c[FALL] < 0.01 && legL && legR;
+    const cy = Math.cos(m.yaw), sy = Math.sin(m.yaw), rooted = m.state !== 'dead' && c[SINK] < 0.01 && c[SQUAT] < 0.01 && c[FALL] < 0.01 && legL && legR;
     for (let i = 0; i < this.legs.length; i++) {
       const { leg, a, b, foot } = this.legs[i], o = this.plants[i], cyc = (this.phase + leg.phase) % 1, sw = (cyc - duty) / (1 - duty), swing = sw > 0; let z = swing ? mix(-stride, stride, ease(sw)) : mix(stride, -stride, cyc / duty), lift = swing ? Math.sin(sw * Math.PI) * g.lift * (1 + 0.7 * creep) : 0;
       const alone = (leg.side > 0 ? legL : legR) && legL !== legR && !leg.front; if (alone) { z *= 0.35; lift = Math.max(0, Math.sin(w * 2)) * 0.10; }
@@ -407,7 +436,8 @@ export class MonsterAnim {
         }
       } else o.on = false;
       _t.set(x, leg.ankle + o.sole + lift, zz);
-      if (m.state === 'dead') _t.y += this.kind === 'crawler' ? 0.28 : 0;
+      if (this.mind) { const up = c[STOMP] * (this.kind === 'matriarch' ? leg.side < 0 ? 1 : 0 : i < 2 ? 1 : 0); _t.y += up - c[SINK]; _t.z += up * 0.35 - c[BACK]; }
+      if (m.state === 'dead' && !this.mind) _t.y += this.kind === 'crawler' ? 0.28 : 0;
       if (leg.front && this.kind === 'crawler' && c[REACH] > 0) { const k = c[REACH]; _t.x = mix(_t.x, leg.side * 0.13, k); _t.y = mix(_t.y, 0.56, k); _t.z = mix(_t.z, this.beatT < BEAT.end ? 0.34 : 0.66, k); }
       if (c[SQUAT] > 0.001) this.squat(leg, c[SQUAT]);
       if (c[FALL] > 0.001) { const k = c[FALL], h = c[HY], l = leg.l1 + leg.l2; _t.x = mix(_t.x, leg.side * (leg.x + 0.42 * l), k); _t.y = mix(_t.y, h - (leg.front ? 0.30 : 0.42) * l + 0.06 * Math.sin(this.t * 23 + leg.side), k); _t.z = mix(_t.z, leg.z + (leg.front ? 0.30 : -0.45) * l, k); }
@@ -417,12 +447,20 @@ export class MonsterAnim {
       if (leg.toe && rooted) { _d.copy(DOWN).applyQuaternion(_q2.copy(_base).multiply(j[a].quaternion).multiply(j[b].quaternion)); const need = Math.max(-_d.z * leg.toe, _d.z * leg.heel, 0) - leg.ankle * (1 + _d.y); o.sole += (Math.max(-0.02, need) - o.sole) * 0.6; } else o.sole = 0;
     }
     if (this.kind === 'lurker') this.idleHands(c, tA);
-    this.busy(m);
+    if (this.mind) for (let i = 0; i < 2; i++) { const o = this.grips[i], w = i ? WR : WL; if (c[w + 3] > 0.01) { _t.set(c[w], c[w + 1], c[w + 2]); this.ik(o.leg, o.a, o.b, -1, Math.min(1, c[w + 3]), 0); } } else this.busy(m);
     this.clutch = clamp(this.clutch + (this.held > 0 ? dt / 0.14 : -dt / 0.25), 0, 1);
     if (this.clutch > 0) for (let i = 0; i < this.grips.length; i++) { const o = this.grips[i], w = CLUTCH[this.kind][this.hold - 1][o.leg.side > 0 ? 0 : 1]; if (!w) continue; _t.set(w[0], w[1] + 0.012 * Math.sin(this.t * 33 + i), w[2]); this.ik(o.leg, o.a, o.b, -1, ease(this.clutch), 0); if (o.hand >= 0) this.lay(o, w, ease(this.clutch)); }
     for (let i = 0; i < this.holds.length; i++) { const k = c[BARK + (this.holds[i].leg.side > 0 ? 0 : 1)]; if (k > 0.01) this.grip(m, this.holds[i], k); }
   }
 
+  /** Zip or plates, the boom, and nine people who count, each at their own pace. */
+  private opens(c: Float32Array) {
+    const j = this.joints, at = this.at, t = this.t, o = c[OPEN];
+    if (this.kind === 'matriarch') { const hang = o * (1.95 + 0.10 * Math.sin(t * 2.3)), breath = 0.012 * (1 + Math.sin(t * 1.7)) * (1 - o); j[at.flap_l].rotation.set(0.10 * o, hang + breath, 0.22 * o); j[at.flap_r].rotation.set(0.10 * o, -hang * 0.94 - breath, -0.22 * o); const g = 1 + 0.16 * o * Math.sin(t * 4.1); j[at.gullet].scale.set(g, 1 + 0.10 * o * Math.sin(t * 4.1 + 0.6), g); return; }
+    const shut = 0.02 * Math.max(0, Math.sin(t * 5.3)); j[at.plate_l].rotation.set(0, 2.05 * o + shut, 0.05 * o); j[at.plate_r].rotation.set(0, -2.05 * o - shut, -0.05 * o); const g = 1 + 0.10 * o * Math.sin(t * 9); j[at.heart].scale.set(g, g, g); j[at.heart].rotation.set(0, 0, (t * 0.7) % 6.2832);
+    const back = c[HRX] + c[SX], sway = 0.06 * Math.sin(t * 0.8); j[at.upperArm_b].quaternion.setFromEuler(_e.set(c[BU] - back, c[BT] + sway, 0, 'YXZ')); j[at.forearm_b].quaternion.setFromEuler(_e.set(c[BF] - c[BU] + 0.04 * Math.sin(t * 1.3), 0, 0)); j[at.hand_b].quaternion.setFromEuler(_e.set(c[BW] - c[BF], 0.35 * twitch(t, 2.3, 0.10, this.seed), 0, 'YXZ'));
+    for (let k = 0; k < 2; k++) { const s = this.seed + k * 9; j[at[k ? 'choir_r' : 'choir_l']].quaternion.setFromEuler(_e.set(0.10 * twitch(t, 0.87 + k * 0.17, 0.07, s) + 0.05 * Math.sin(t * 13 + k) * c[JAW], 0.16 * twitch(t, 1.31 + k * 0.2, 0.08, s + 3), 0.10 * twitch(t, 1.09, 0.07, s + 5), 'YXZ')); }
+  }
   /** The short hand hangs from its wrist in front of the chest; the long one lies on the ground beside the foot, fingers forward. */
   private idleHands(c: Float32Array, jerk: number) {
     for (let i = 0; i < 2; i++) {
@@ -498,12 +536,16 @@ export class MonsterAnim {
     const F = this.joints[foot]; if (weight < 1) F.quaternion.slerp(_q, weight); else F.quaternion.copy(_q);
   }
 
-  private headQ = new THREE.Quaternion();
+  private headQ = new THREE.Quaternion(); private stare = 0;
   private lookAt(c: Float32Array, back: number, eye: THREE.Vector3 | null, dt: number) {
     const head = this.joints[this.at.head]; _q.setFromEuler(_e.set(c[DX] - back + _j.x, c[DY] + _j.y, c[DZ] + _j.z, 'YXZ'));
     if (this.kind === 'shrieker') {
       // The neck takes a third of every turn, and the rest happens above it.
       const n = this.joints[this.at.neck]; n.quaternion.setFromEuler(_e.set(c[NX] - back, c[NY] + _j.y * 0.33, c[NZ] - _j.z * 0.4, 'YXZ')); head.quaternion.copy(n.quaternion).invert().multiply(_q); return;
+    }
+    if (this.kind === 'matriarch') {
+      const n = this.joints[this.at.neck]; n.quaternion.setFromEuler(_e.set(c[NX] - back, c[NY], c[NZ], 'YXZ')); let yaw = 0; if (eye && !this.mind!.mv && c[SINK] < 0.01) yaw = clamp(Math.atan2(eye.x, eye.z), -0.9, 0.9); this.stare += (yaw - this.stare) * (1 - Math.exp(-4 * dt));
+      _q.premultiply(_q2.setFromAxisAngle(Y, this.stare)); head.quaternion.copy(n.quaternion).invert().multiply(_q); return;
     }
     if (this.kind === 'lurker') {
       // Always turned to you, further round than a neck goes.

@@ -96,7 +96,7 @@ pub(super) fn limb_of(e: &Enemy, up: f32, side: f32, front: f32) -> Option<&'sta
     if side.abs() < r * 0.5 && front > -r * 0.2 && up > weak.1 && up < weak.2 {
         return Some(weak.0);
     }
-    if e.kind == EnemyKind::Abomination && front < -r * 0.3 && up > 0.4 && e.has("arm_b") {
+    if e.kind == EnemyKind::Abomination && front < 0.0 && up > 0.4 && e.has("arm_b") {
         return Some("arm_b");
     }
     if up > 0.86 {
