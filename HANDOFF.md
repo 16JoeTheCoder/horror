@@ -20,7 +20,7 @@ docker compose up -d --build && curl localhost:2567/health
 - Voice uses STUN only. Two players behind strict NATs hear each other only through a TURN server: build with `VITE_ICE_SERVERS`.
 - Variables: `BIND`, `DEV_ACTIONS`, `MAX_ROOMS` (10), `RUST_LOG`, `DATA_DIR` (`data`), `OPENING` (1 or 0 overrides the films).
 
-**Watch:** `/health` gives `rooms`, `players`, `rss_mb`, `tick_p99_ms`. Alarm above 220 MB or 16 ms. The container restarts by itself when it is unhealthy three times.
+**Watch:** `/health` gives `rooms`, `players`, `rss_mb`, `tick_p99_ms`. Alarm above 220 MB or 16 ms. Docker marks the container unhealthy after three failed probes but does not restart it for that; it restarts only when the process ends.
 
 **Keep:** profiles are in the volume `horror-data` (`/app/data/horror.db`, WAL). Back up with
 ```bash
