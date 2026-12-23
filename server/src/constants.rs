@@ -96,6 +96,8 @@ constants! {
     // voice (CS10)
     RADIO_NEAR: f32 = 18.0;
     RADIO_FAR: f32 = 45.0;
+    OPENING_SEC: f32 = 42.0;
+    ARRIVAL_SEC: f32 = 12.0;
 }
 
 pub const DT: f32 = 1.0 / TICK_HZ as f32;

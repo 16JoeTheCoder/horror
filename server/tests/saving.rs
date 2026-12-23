@@ -148,3 +148,33 @@ fn every_modifier_does_what_it_says() {
     assert!(run(MOD_VOICES).1 > 0);
     assert!(run(MOD_STORM).2 > 0.99);
 }
+
+#[test]
+fn an_opening_holds_everybody_still_and_nothing_hunts_until_it_is_over() {
+    let (mut room, _rx) = squad(1);
+    room.films = true;
+    room.mode = Mode::Survival;
+    room.handle(1, 1, ClientMsg::LobbyStartMatch);
+    let at = room.sim.players[0].m.pos;
+    let day = room.snapshot(false).match_.timer;
+    let run = |room: &mut Room, n: u32, from: u32| {
+        for seq in from + 1..=from + n {
+            room.handle(1, 1, ClientMsg::InputFrame(InputFrame { seq, move_z: 1.0, sprint: true, yaw: 1.0, fire: true, ..Default::default() }));
+            room.tick();
+        }
+    };
+    let n = (OPENING_SEC * TICK_HZ as f32) as u32 - 5;
+    run(&mut room, n, 0);
+    let s = room.snapshot(false).match_;
+    assert!(s.opening > 0.0 && s.film < 2 && s.timer == day, "{s:?}");
+    assert!((room.sim.players[0].m.pos - at).length() < 0.2 && room.sim.players[0].m.yaw == 1.0);
+    assert!(room.enemies.list.is_empty());
+    run(&mut room, 60, n);
+    let s = room.snapshot(false).match_;
+    assert!(s.opening == 0.0 && s.timer < day);
+    assert!((room.sim.players[0].m.pos - at).length() > 1.0);
+    // Back in the lobby it is over at once.
+    room.start_match();
+    room.end_match(false);
+    assert_eq!(room.opening, 0.0);
+}

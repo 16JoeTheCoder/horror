@@ -88,3 +88,6 @@ export const HORN_NOISE = 60.0;
 // ---------- voice (CS10) ----------
 export const RADIO_NEAR = 18.0;
 export const RADIO_FAR = 45.0;
+// ---------- opening (CS13): the film, and the last seconds of it in which the squad arrives ----------
+export const OPENING_SEC = 42.0;
+export const ARRIVAL_SEC = 12.0;

@@ -534,11 +534,16 @@ pub struct MatchSnap {
     /// 0..1, -1 = no boss.
     #[serde(serialize_with = "r3")]
     pub boss_hp: f32,
+    /// Seconds until the match belongs to the players, 0 = it does. Until then: a film, then the squad arrives and talks.
+    #[serde(serialize_with = "r3")]
+    pub opening: f32,
+    /// Which film.
+    pub film: u8,
 }
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0 }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0 }
     }
 }
 

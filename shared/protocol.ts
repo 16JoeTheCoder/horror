@@ -262,6 +262,8 @@ export interface MatchSnap {
   night: number; campfire: number; enemies_left: number;
   /** 0..1, -1 = no boss. */
   boss_hp: number;
+  /** Seconds until the match belongs to the players, 0 = it does. It starts at OPENING_SEC: a film (`film` = which), then ARRIVAL_SEC in which the squad stands there and talks. */
+  opening: number; film: number;
 }
 export interface Snapshot {
   tick: number; phase: Phase; host_id: number;

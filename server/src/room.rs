@@ -100,6 +100,10 @@ pub struct Room {
     empty_since: Option<u64>,
     /// Seconds nobody has been standing.
     down_t: f32,
+    /// Seconds left of the opening, and whether matches have one: bots and tests want to start at once.
+    pub opening: f32,
+    film: u8,
+    pub films: bool,
 }
 
 impl Room {
@@ -130,6 +134,9 @@ impl Room {
             next_pid: 1,
             empty_since: Some(0),
             down_t: 0.0,
+            opening: 0.0,
+            film: 0,
+            films: !dev_actions,
         }
     }
 
@@ -351,6 +358,8 @@ impl Room {
                 }
             }
             ClientMsg::InputFrame(f) => {
+                // Nobody walks out of the film. They may look around, and talk.
+                let f = if self.opening > 0.0 { InputFrame { seq: f.seq, yaw: f.yaw, pitch: f.pitch, flashlight: f.flashlight, weapon_slot: f.weapon_slot, ..Default::default() } } else { f };
                 let p = &mut self.sim.players[i];
                 let newest = p.queue.back().map_or(p.ack, |q| q.seq);
                 if !lobby && f.seq > newest {
@@ -542,6 +551,7 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals });
         self.phase = Phase::Lobby;
+        self.opening = 0.0;
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
             self.settle(pid, Some(won));
         }
@@ -571,6 +581,9 @@ impl Room {
     pub fn start_match(&mut self) {
         self.tally = Tally::default();
         self.start_on(if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
+        if self.films {
+            (self.opening, self.film) = (OPENING_SEC, (self.sim.rng.next_u64() % FILMS) as u8);
+        }
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -661,7 +674,11 @@ impl Room {
         if self.conns.is_empty() {
             return true;
         }
-        if self.phase == Phase::Playing {
+        if self.phase == Phase::Playing && self.opening > 0.0 {
+            // Nothing hunts, no clock runs, and it cannot be skipped.
+            self.opening = (self.opening - DT).max(0.0);
+            self.sim.step(DT);
+        } else if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
             toys::step(&mut self.sim, &mut self.enemies, DT);
@@ -714,7 +731,7 @@ impl Room {
             return MatchSnap::default();
         }
         let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { self.story.snap() };
-        MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), ..m }
+        MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {
@@ -763,6 +780,9 @@ pub enum RoomCmd {
     Msg { pid: u32, conn_id: u64, msg: ClientMsg },
     Leave { pid: u32, conn_id: u64 },
 }
+
+/// Films there are of each map.
+const FILMS: u64 = 2;
 
 /// Rooms one address may have open.
 const ROOMS_EACH: usize = 2;
@@ -840,6 +860,10 @@ async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Recei
     // The checks of the earlier checkstones measure in the small camp.
     if !std::env::var("STORY_MAP").is_ok_and(|m| m == "camp") {
         room.story_map = MapId::Pinefall;
+    }
+    // OPENING=1 shows the films with the dev actions on too, 0 never.
+    if let Ok(v) = std::env::var("OPENING") {
+        room.films = v != "0";
     }
     tracing::info!(room = %handle.code, seed = room.sim.data.seed, "room open");
     let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / TICK_HZ as f64));
