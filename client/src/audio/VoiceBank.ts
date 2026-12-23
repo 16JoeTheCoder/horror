@@ -93,6 +93,12 @@ export class VoiceBank {
     for (let i = 0; i < d.length; i++) d[i] *= k * Math.min(1, i / fade, (d.length - 1 - i) / fade); return b;
   }
 
+  /** A phrase of anybody's, for a whisper that has no speaker of its own. null = nobody has said anything yet. */
+  any(seed: number): AudioBuffer | null {
+    const said: number[] = []; for (const [id, t] of this.taps) if (t.ring.phrases.length) said.push(id);
+    return said.length ? this.pick(said[mix(seed + 7) % said.length], seed) : null;
+  }
+
   private load(): Promise<boolean> {
     return this.ready ??= (async () => {
       if (!this.ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return false;

@@ -10,19 +10,19 @@ import { FlashGate, flashGeo } from '../fx/Effects';
 
 const ARM = /^(upperArm|forearm|hand)_[lr]$/;
 // Weapon grip position in camera space, hip and aimed. ADS y is derived from the sight height.
-const HIP = [new THREE.Vector3(0.17, -0.24, -0.47), new THREE.Vector3(0.14, -0.20, -0.68), new THREE.Vector3(0.24, -0.26, -0.60)];
+const HIP = [new THREE.Vector3(0.17, -0.24, -0.47), new THREE.Vector3(0.14, -0.20, -0.68), new THREE.Vector3(0.18, -0.145, -0.60)];
 const ADS_Z = [-0.56, -0.68, -0.60];
 // Both arms hang from shoulders of their own, just outside the picture: from the body's real one the left arm is as good as
 // straight when it reaches the handguard, and the right one shows its open end. Camera space; elbows bend towards ELBOW.
 const SHOULDER = [new THREE.Vector3(-0.17, -0.37, -0.36), new THREE.Vector3(-0.19, -0.36, -0.34), new THREE.Vector3(-0.17, -0.37, -0.36)];
 const ELBOW = new THREE.Vector3(-0.86, -0.50, 0.12).normalize(), TUCKED = new THREE.Vector3(-0.30, -0.95, 0.10).normalize(), STRETCH = 0.90;
-const RIGHT = new THREE.Vector3(0.34, -0.44, -0.30), ELBOW_R = new THREE.Vector3(0.55, -0.82, 0.10).normalize();
+const RIGHT = new THREE.Vector3(0.34, -0.44, -0.30), ELBOW_R = new THREE.Vector3(0.55, -0.82, 0.10).normalize(), SPREAD = new THREE.Vector3(0.72, -0.68, 0.10).normalize();
 /** Support hand in the weapon's own space: where the middle of the palm lies, the way back to the wrist, and where the back of the hand looks.
- *  Rifle: from below, fingers forward and across. Pistol: cupped round the other hand from the left. */
-const HOLDS = [{ palm: [0.004, 0.074, 0.285], wrist: [0.60, -0.40, -0.69], back: [0, -1, 0] }, { palm: [0.030, -0.030, 0.020], wrist: [0.42, -0.62, -0.66], back: [1, -0.15, 0.2] }];
+ *  Rifle: from below, fingers forward and across. Pistol: cupped round the other hand from the left. Pipe: at the end of it, below the right hand. */
+const HOLDS = [{ palm: [0.004, 0.074, 0.285], wrist: [0.60, -0.40, -0.69], back: [0, -1, 0] }, { palm: [0.021, -0.034, 0.016], wrist: [0.42, -0.62, -0.66], back: [1, -0.15, 0.2] }, { palm: [0, -0.118, 0], wrist: [0.22, -0.62, -0.75], back: [1, 0, 0.3] }];
 const IN_HAND = new THREE.Vector3(-0.030, -0.088, 0.006);
 const _t = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3(), _o = new THREE.Vector3(), _e = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
-const _m = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _ru = new THREE.Quaternion(), _rf = new THREE.Quaternion(), _w = new THREE.Quaternion();
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _ru = new THREE.Quaternion(), _rf = new THREE.Quaternion(), _w = new THREE.Quaternion();
 /** Rotation whose y runs along `y` and whose x is as near to `x` as that allows. */
 const frame = (x: THREE.Vector3, y: THREE.Vector3, out: THREE.Quaternion) => { _y.copy(y).normalize(); _x.copy(x).addScaledVector(_y, -x.dot(_y)).normalize(); return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y))); };
 
@@ -42,6 +42,11 @@ const KEYS = [[0, 0, 0, 0, 0], [0.15, 1, 0, 0, 0], [0.21, 1, 0, 0, 0], [0.33, 1,
 const OUT = 0.2, IN = 0.88, DONE = 1.34, AFTER = 0.25;
 /** How the gun is held meanwhile: x, y, z in metres, then pitch, yaw, roll. */
 const TIP = [[-0.06, 0.095, -0.05, 0.24, 0.38, -0.40], [-0.06, 0.09, -0.02, 0.38, 0.50, -0.30]], JOLT = [[-0.05, 0.055, -0.03, 0.10, 0.44, -0.50], [-0.05, 0.07, 0.02, 0.2, 0.45, -0.4]];
+/** The pipe in both hands: seconds since the blow, then the right hand from its hold in metres and where the tip points, in camera space.
+ *  Up over the right shoulder, through the middle of the picture, out low on the left and back underneath. */
+const SWING = [[0, 0, 0, 0, -0.32, 0.74, -0.59], [0.085, 0.08, 0.05, 0.10, 0.32, 0.92, 0.22], [0.165, -0.06, 0.02, -0.06, -0.16, 0.40, -0.90], [0.235, -0.21, -0.02, -0.03, -0.74, -0.06, -0.66], [0.32, -0.26, -0.06, 0.03, -0.88, 0.04, -0.44], [0.48, 0, 0, 0, -0.32, 0.74, -0.59]] as const, SWUNG = SWING[SWING.length - 1][0];
+/** The pipe lies across the right palm at a slant, or the wrist would have to break. */
+const SLANT = 0.75;
 const ramp = (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, a, b);
 
 /** Lower and upper end of the pipe in its own space, and its radius. */
@@ -67,7 +72,9 @@ export class Viewmodel {
   private key = new THREE.DirectionalLight(0xffb27a, 1.2); private hemi = new THREE.HemisphereLight(0x8b98f0, 0x2a2233, 1.25); private torch = new THREE.PointLight(0xfff0d0, 0, 3, 1.5);
   /** Seconds into the reload, -1 = none; how much of the jam is on, and for how long; seconds the gun still ignores its clip. */
   private at = -1; private stuck = 0; private stuckT = 0; private free = 0; private mags: { o: THREE.Object3D | undefined; p: THREE.Vector3; q: THREE.Quaternion; hold: Spot }[] = []; private readonly pose = [0, 0, 0, 0, 0, 0];
-  private reloading = false; private jammed = false; private t = 0; private readonly socket = new THREE.Vector3(); private readonly socketR = new THREE.Vector3(); private readonly clipR = ARM_R.map(() => new THREE.Quaternion()); private moved = false; private sleeve: THREE.Object3D[] = [];
+  /** Seconds into the blow, SWUNG = at rest; the pipe now, and where it was when the blow began. */
+  private blow: number = SWUNG; private club: number[] = [...SWING[0]]; private clubWas: number[] = [...SWING[0]];
+  private reloading = false; private jammed = false; private t = 0; private readonly socket = new THREE.Vector3(); private readonly socketR = new THREE.Vector3(); private readonly clipR = ARM_R.map(() => new THREE.Quaternion()); private moved = false;
   /** Current on the pipe, 0..1, and the light it throws on the hand. fx/PipeArcs.ts sets it; the light is always there, mostly at 0. */
   charge = 0; private spark = new THREE.PointLight(0x7fa6ff, 0, 1.6, 1.4);
   private batch = new PartBatch(this.scene);
@@ -75,7 +82,7 @@ export class Viewmodel {
   constructor(readonly assets: CharacterAssets) {
     this.scene.add(this.camera, this.hemi, this.key, this.torch, this.spark); this.camera.add(this.pivot); this.pivot.rotation.order = 'YXZ'; this.pivot.add(this.holder); this.holder.rotation.y = Math.PI; this.holder.add(this.align);
     this.align.matrixAutoUpdate = false; this.torch.position.set(0.1, 0.05, -0.9);
-    this.flash = new THREE.Mesh(flashGeo(), new THREE.MeshBasicMaterial({ color: 0xffcf80, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })); this.flash.visible = false;
+    this.flash = new THREE.Mesh(flashGeo(), new THREE.MeshBasicMaterial({ color: 0xffcf80, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })); this.flash.visible = false; this.scene.add(this.flash); // in the scene from the start, so BodycamPass.warm compiles it and the first shot does not
   }
 
   setCharacter(id: number) {
@@ -90,14 +97,11 @@ export class Viewmodel {
       for (let i = 0; i < 30; i++) this.ctrl.update(1 / 30);
       this.root.updateMatrixWorld(true);
       const w = this.weapons[s - 1], p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); w.matrixWorld.decompose(p, q, sc);
-      if (s === 3) q.identity();
       const local = new THREE.Box3(), inv = new THREE.Matrix4().copy(w.matrixWorld).invert();
       w.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.computeBoundingBox(); local.union(m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld))); } });
       this.rest.push({ inv: new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)).invert(), sight: local.max.y });
     }
     this.socket.copy(this.ctrl.bones['upperArm_l'].position); this.socketR.copy(this.ctrl.bones['upperArm_r'].position); this.moved = false;
-    // The pipe is swung from the real shoulder, whose open end shows while it is drawn: that sleeve runs on out of the picture.
-    this.sleeve = []; const ua = this.ctrl.bones['upperArm_r']; for (const o of [...ua.children]) if (o.userData.skinPart) for (const k of [1, 2]) { const more = o.clone(true); more.position.y += 0.27 * k; ua.add(more); this.sleeve.push(more); }
     this.mags = this.weapons.slice(0, 2).map((w, i) => { const o = w.getObjectByName('magSocket'), p = o?.position.clone() ?? new THREE.Vector3(); return { o, p, q: o?.quaternion.clone() ?? new THREE.Quaternion(), hold: spot(ON_MAG[i].map((v, k) => v + p.getComponent(k)), MAG_WRIST, BACK_OUT) }; });
     this.align.add(this.root); this.slot = 0; this.at = -1; this.stuck = this.free = 0; this.check = this.stow = 0; this.reloading = this.jammed = false;
     // Only the arms and what they hold belong in this picture. The rest of the body is a clone nobody else uses: take it out.
@@ -119,7 +123,7 @@ export class Viewmodel {
   get step() { return this.bob; }
 
   fire(slot: number) {
-    if (slot === 3) { this.ctrl.melee(); return; }
+    if (slot === 3) { this.blow = 0; for (let i = 1; i < 7; i++) this.clubWas[i] = this.club[i]; return; }
     this.ctrl.fire(); this.kick = 1; const chain = this.clock - this.shot < 0.3; this.shot = this.clock;
     if (this.flashT <= 0 && !this.gate.pass(this.clock)) return; this.flashT = chain ? 0.13 : 0.045; // full auto is one flame that dances, not ten that blink
     const m = this.weapons[slot - 1].getObjectByName('muzzleSocket'); if (m) { m.add(this.flash); this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar(slot === 1 ? 0.8 : 0.28); }
@@ -147,9 +151,23 @@ export class Viewmodel {
     if (loose) { this.hand(slot, _t, _hq); _w.copy(m.hold.q).invert(); m.o.position.copy(m.p).sub(m.hold.p).applyQuaternion(_w).applyQuaternion(_hq).add(_t); m.o.quaternion.copy(m.q).premultiply(_w).premultiply(_hq); }
     else { m.o.position.copy(m.p); m.o.quaternion.copy(m.q); }
   }
+  /** The pipe, held and swung. The clips have no say: they were made for people who watch from outside. */
+  private wield(dt: number) {
+    const c = this.club, w = this.weapons[2]; this.blow = Math.min(SWUNG, this.blow + dt); let i = 1; while (i < SWING.length - 1 && this.blow > SWING[i][0]) i++;
+    // A curve through the keys, so the hands never stop on the way; a new blow starts from wherever the last one had got to.
+    const a = SWING[i - 1], b = SWING[i], z = SWING[Math.max(0, i - 2)], n = SWING[Math.min(SWING.length - 1, i + 1)], h = b[0] - a[0], t = Math.min(1, (this.blow - a[0]) / h), t2 = t * t, t3 = t2 * t, on = ramp(0, 0.07, this.blow);
+    for (let k = 1; k < 7; k++) {
+      const ma = i > 1 ? (b[k] - z[k]) / (b[0] - z[0]) * h : 0, mb = i < SWING.length - 1 ? (n[k] - a[k]) / (n[0] - a[0]) * h : 0;
+      c[k] = (this.clubWas[k] * (1 - on)) + on * ((2 * t3 - 3 * t2 + 1) * a[k] + (t3 - 2 * t2 + t) * ma + (3 * t2 - 2 * t3) * b[k] + (t3 - t2) * mb);
+    }
+    // The holder looks back at the camera, so x and z change sign. Fingers forward and down, whichever way the tip points.
+    _y.set(-c[4], c[5], -c[6]).normalize(); _d.set(0.20, -0.45, 0.87); _z.copy(_d).addScaledVector(_y, -_d.dot(_y)).normalize(); _x.crossVectors(_y, _z);
+    w.quaternion.setFromAxisAngle(_e.set(1, 0, 0), SLANT); w.updateWorldMatrix(true, false); _m2.copy(this.root.matrixWorld).invert().multiply(w.matrixWorld).invert();
+    this.align.matrix.makeBasis(_x, _y, _z).setPosition(-c[1], c[2], -c[3]).multiply(_m2);
+  }
   /** Left hand in the weapon's space. */
   private hand(slot: number, p: THREE.Vector3, q: THREE.Quaternion) {
-    const g = GRIPS[slot - 1], m = this.mags[slot - 1].hold; p.copy(g.p); q.copy(g.q);
+    const g = GRIPS[slot - 1]; p.copy(g.p); q.copy(g.q); if (slot > 2) return; const m = this.mags[slot - 1].hold;
     if (this.at >= 0) {
       let i = 1; while (i < KEYS.length - 1 && this.at > KEYS[i][0]) i++; const a = KEYS[i - 1], b = KEYS[i], k = ramp(a[0], b[0], this.at), on = a[1] + (b[1] - a[1]) * k;
       p.lerp(m.p, on); q.slerp(m.q, on); p.x += a[2] + (b[2] - a[2]) * k; p.y += a[3] + (b[3] - a[3]) * k; p.z += a[4] + (b[4] - a[4]) * k;
@@ -160,17 +178,17 @@ export class Viewmodel {
 
   /**
    * The arms behind the gun, solved anew after the clips. The right hand stays where the clip put it, because the gun hangs
-   * from it; the left goes where the hold, the reload or the jam wants it. The pipe keeps its own swing.
+   * from it; the left goes where the hold, the reload or the jam wants it.
    */
   private support(slot: number) {
-    const c = this.ctrl, b = c.bones; if (slot > 2) return; this.camera.updateMatrixWorld(true);
+    const c = this.ctrl, b = c.bones; this.camera.updateMatrixWorld(true);
     if (!c.severed.has('upperArm_r') && !c.severed.has('forearm_r')) {
       ARM_R.forEach((n, i) => this.clipR[i].copy(b[n].quaternion)); this.moved = true;
-      b['hand_r'].matrixWorld.decompose(_t, _hq, _z); this.solve(b['upperArm_r'], b['forearm_r'], b['hand_r'], RIGHT, ELBOW_R, ELBOW_R);
+      b['hand_r'].matrixWorld.decompose(_t, _hq, _z); this.solve(b['upperArm_r'], b['forearm_r'], b['hand_r'], RIGHT, slot === 3 ? SPREAD : ELBOW_R, slot === 3 ? SPREAD : ELBOW_R);
     }
     if (!b['upperArm_l'].visible) return;
     this.hand(slot, _t, _hq); this.weapons[slot - 1].matrixWorld.decompose(_s, _w, _z); _t.applyQuaternion(_w).add(_s); _hq.premultiply(_w);
-    this.solve(b['upperArm_l'], b['forearm_l'], b['hand_l'], SHOULDER[slot - 1], ELBOW, TUCKED);
+    this.solve(b['upperArm_l'], b['forearm_l'], b['hand_l'], SHOULDER[slot - 1], slot === 3 ? TUCKED : ELBOW, TUCKED);
   }
   /** Two bones from `from` to the wrist in _t and _hq. The elbow leans towards `wide`, or `tight` when the hand is close. */
   private solve(ua: THREE.Object3D, fa: THREE.Object3D, hd: THREE.Object3D, from: THREE.Vector3, wide: THREE.Vector3, tight: THREE.Vector3) {
@@ -203,10 +221,9 @@ export class Viewmodel {
     // The clips were made for the real shoulders, and the mixer does not rewrite what it thinks it already wrote.
     c.bones['upperArm_l'].position.copy(this.socket); if (this.moved) { this.moved = false; c.bones['upperArm_r'].position.copy(this.socketR); ARM_R.forEach((n, i) => c.bones[n].quaternion.copy(this.clipR[i])); }
     c.update(dt);
-    // One-handed pipe and pistol check: the two-handed grip would put the left arm across the view.
-    if (!c.severed.has('upperArm_l')) c.bones['upperArm_l'].visible = s.slot !== 3 && this.load < 0.3 && !(s.slot === 2 && this.check > 0.2);
-    for (const o of this.sleeve) o.visible = s.slot === 3;
-    this.align.matrix.copy(this.rest[s.slot - 1].inv); this.align.matrixWorldNeedsUpdate = true; this.handle(dt, s.slot, s.reloading, s.jammed);
+    // Checking the pistol takes one hand: the other would hide the magazine.
+    if (!c.severed.has('upperArm_l')) c.bones['upperArm_l'].visible = this.load < 0.3 && !(s.slot === 2 && this.check > 0.2);
+    this.align.matrix.copy(this.rest[s.slot - 1].inv); this.align.matrixWorldNeedsUpdate = true; this.handle(dt, s.slot, s.reloading, s.jammed); if (s.slot === 3) this.wield(dt); else this.blow = SWUNG;
 
     this.raise *= Math.exp(-11 * dt); this.kick *= Math.exp(-17 * dt);
     for (let left = dt; left > 1e-5; left -= 1 / 60) { const h = Math.min(left, 1 / 60); for (let i = 0; i < 3; i++) { this.vel[i] += (-150 * this.pos[i] - 13 * this.vel[i]) * h; this.pos[i] += this.vel[i] * h; } }

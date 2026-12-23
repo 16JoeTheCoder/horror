@@ -74,7 +74,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 /* Lightning Rod: the pipe itself shows the current, this says what to press */
 .rod { position: absolute; inset: 0; }
 /* left of the pipe, which crosses the picture from the lower right to the top */
-.rod .call { position: absolute; left: 35%; top: 37%; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; white-space: nowrap; text-align: center; }
+.rod .call { position: absolute; left: 32%; top: 37%; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; white-space: nowrap; text-align: center; }
 .rod .call b { font-size: 62px; line-height: .95; text-shadow: 0 2px 10px rgb(6 9 26 / .95), 0 0 26px rgb(6 9 26 / .8); }
 .rod .call span { font-size: 26px; text-shadow: 0 1px 6px #000, 0 0 14px rgb(6 9 26 / .9); }
 .rod kbd { display: inline-grid; place-items: center; width: 38px; height: 38px; margin: 0 3px; border-radius: 6px; background: var(--ember); color: var(--ember-ink); font: inherit; font-weight: 700; text-shadow: none; }
@@ -82,9 +82,12 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
    is drawn by BodycamPass (TEXT_TOP, TEXT_RIGHT). */
 .vitals, .arms, .squad, .feed, .survival .lines { font-size: clamp(14px, 1.95vh, 22px); line-height: 1.15; letter-spacing: .02em; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .75); }
 .vitals { position: absolute; left: 24px; bottom: 18px; display: grid; justify-items: start; gap: 4px; }
-.hp { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 .4em; width: 6em; opacity: .7; } .hp span { color: var(--dim); }
-.hp b { font-size: 1.5em; line-height: 1; } .hp .track { grid-column: 1 / -1; height: 3px; margin-top: 3px; border-radius: 0; }
-.low .hp { color: var(--bad); opacity: 1; } .low .hp span { color: inherit; } .low .hp b { font-size: 2.1em; }
+/* Heart and health in one readout: the trace, its number, and a hair of a bar under both */
+.monitor { display: grid; grid-template-columns: auto auto; align-items: center; justify-content: start; gap: 2px .5em; opacity: .74; } .monitor canvas { width: 6.4em; height: 1.9em; display: block; }
+.monitor .rate { display: grid; justify-items: end; line-height: .9; min-width: 2em; } .monitor .rate b { font-size: 1.4em; } .monitor span { color: var(--dim); font-size: .86em; }
+.monitor .life { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1.9em 1fr; align-items: center; gap: .35em; line-height: 1; } .monitor .track { height: 3px; border-radius: 0; }
+.monitor.bad { opacity: 1; color: var(--bad); } .monitor.bad span { color: inherit; } .monitor.bad .rate b, .monitor.bad .life b { font-size: 1.6em; } .monitor.bad .life { grid-template-columns: auto 2.6em 1fr; } .monitor.bad .track { height: 4px; }
+.monitor.flat { opacity: .6; color: var(--dim); }
 .roll, .mic { display: grid; grid-template-columns: 3em 3em; align-items: center; color: var(--dim); opacity: .66; } .roll .track, .mic .track { height: 3px; border-radius: 0; }
 .roll .track { color: var(--ember); } .roll.ready { display: none; } .mic .track { color: var(--go); } .mic.off { grid-template-columns: auto; opacity: .5; } .mic.off .track { display: none; }
 .arms { position: absolute; right: 24px; bottom: 18px; display: grid; justify-items: end; gap: 3px; }

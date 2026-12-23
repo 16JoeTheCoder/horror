@@ -596,6 +596,35 @@ The owner may reorder or cut at any time. Keep the backlog alive rather than tre
 | Tools / pipeline | Map data tooling, custom lobby/modifier editor, faster asset pipeline, automated visual regression sheets |
 | World detail | More biome variation, weather/seasonal reskins, extra ambient wildlife, smarter cluttered props using the CS07 `Variation.ts` scatter pass |
 
+### Brainstorm log
+One pass after every checkstone. Value and work: L, M, H. "Fits" is where it would be cheapest, not a promise: only the owner reorders checkstones. Every idea must obey the scare rules of 2c (physical, shootable, nameable cause) and Reduced flashes.
+
+#### After CS06 (2026-12-23): it hides, it listens, it was already there
+| # | Idea | Builds on | Value | Work | Fits |
+|---|---|---|---|---|---|
+| B1 | **Head count.** Hold a key at the fire and everybody present calls a number in their own voice. The Extra answers too, late, with a borrowed one. A tool players invent for themselves today, made official and then unreliable | The Extra, `VoiceBank` | H | M | CS10 |
+| B2 | **Bark does not lie, but it does not hurry.** Fresh claw marks and bark litter lie under a perch that was used in the last two minutes. A careful player reads the ground before looking up | `Perches`, pooled bark bits | H | L | CS07 |
+| B3 | **The insects know first.** Crickets stop in the direction of a stalker within 20 m, not everywhere. Players who listen can point at it; `silence` pockets keep the global version | `Sfx.beds`, `Dread.hush` | H | L | CS07 |
+| B4 | **Night eyes.** Torch off for 20 s and the grade slowly opens up a little; one second of torch or muzzle flash ruins it for everyone who saw it. Darkness becomes a choice instead of a missing battery | `BodycamPass` exposure | H | M | CS08, with the crank torch |
+| B5 | **Your pulse gives you away.** Above 150 BPM inside a locker or behind a trunk, monsters within 4 m hear the heart. The monitor is already on the screen, so the rule needs no text | `Sfx.pulse` (server needs its own simple copy), lockers | H | M | CS08 |
+| B6 | **Buddy check.** Look at a teammate within 2 m and hold F: you wipe their lens or read their monitor out loud. Two people busy, two backs turned | lens damage, revive hold | M | L | CS10 |
+| B7 | **Wet footprints.** In rain, everything that walks leaves prints for 40 s, monsters on indoor floors too. The one set that has no shoes leads to the wardrobe | storm, decal pool | H | M | CS07, Oakhaven |
+| B8 | **Yoink rescue trail.** The dragged player's torch falls and stays lit, pointing the way they went; drag marks do the rest. Without it a rescue is guesswork | `grab.rs` drag, torch pool | H | L | CS07 |
+| B9 | **Camera left running.** A dead player's bodycam stays on the corpse. The living can pick it up and watch its last ten seconds on the spot, once | tape of CS11, Dead Air | H | H | CS11 |
+| B10 | **Dead man's knock.** A dead player may knock once a minute on any wood near their body. Useful warning, or the reason somebody opens the door | Dead Air, `knock` cue | M | L | CS08, morgue |
+| B11 | **False dawn.** Once in a survival run the sky brightens two minutes early, the birds start, and stop. The clock on the camera still tells the truth | `setDay`, camera clock | H | L | CS09 |
+| B12 | **Loudness you can see.** The mic pip fills towards the distance your voice carries right now, thunder and turbines included. Players learn the noise rule without a tutorial | `noise.rs`, HUD mic pip | M | L | CS10 |
+
+| # | Engineering idea | Why | Work | Fits |
+|---|---|---|---|---|
+| E1 | **Picture regression sheets.** Fixed seeds and poses, compared with the last accepted sheet by mean and edge difference per tile | Two workers' poses broke unseen for a day; a sheet would have shown it | M | CS07 |
+| E2 | **The gate owns the machine.** Warn when another browser or build is running, and mark frame times as contended instead of failed | Workers share one GPU with the gate | L | CS07 |
+| E3 | **First-room equals later-room test** for every map: whatever `maps::build` adds must be in the first `WorldInit` too | The first camp of a room had no perches, and nothing noticed | L | Done for camp; extend with each map |
+| E4 | **Listening list.** One page that plays every synthesised sound with a thumbs up or down for the owner | Sound is judged by numbers only; nobody has listened | L | CS07 |
+| E5 | **Scare telemetry in the soak bot:** time between scares, share real vs quiet, per map | CS12 has to tune a budget it cannot see yet | M | CS09, before CS12 |
+
+**Promoted straight away because they are small and serve planned work:** B8 and E2 go into CS07. B3 is the best follow-up to "where is it?" and is proposed for CS07 as well.
+
 ### Post-CS13 expansion epics (backlog only; no numbered CS until the owner reorders)
 | Theme | Scope |
 |---|---|
