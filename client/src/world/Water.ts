@@ -7,7 +7,7 @@ import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 import { inRoom, placesOf } from './Places';
 import { air } from './Zones';
-import { canyonX, FLOOD, isDam, outside, type WorldShape } from './terrain';
+import { canyonX, FLOOD, HILL, isDam, isHill, outside, type WorldShape } from './terrain';
 
 /** Somebody or something that moves. A MonsterPose is one. */
 export interface Body { x: number; y: number; z: number; speed: number }
@@ -48,7 +48,7 @@ if ( ! falling ) {
 export class Water {
   readonly mesh: THREE.Mesh; /** Height the picture shows now. */ level = -99;
   private u = { uLevel: { value: -99 }, uTime: { value: 0 }, uRain: weather.wet, uSky: { value: 1 }, uWaves: { value: null as THREE.Texture | null }, uFoot: { value: new THREE.Vector3() }, uRings: { value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, 0, 0)) } };
-  private pools: readonly (readonly number[])[] = []; private near = new Float64Array(RINGS); private has = false;
+  private pools: readonly (readonly number[])[] = []; private near = new Float64Array(RINGS); private has = false; private low = -Infinity;
   /** Who made which ring: rings stay with whoever wades, and die where they stood still. */
   private owner: (Body | null)[] = new Array(RINGS).fill(null); private want: (Body | null)[] = new Array(RINGS).fill(null);
 
@@ -79,7 +79,7 @@ export class Water {
         for (const t of [0, 3]) { const h = [0, 1, 2].map(k => w.heights[q[t + k][1] * n + q[t + k][0]]); if (Math.min(...h) >= top) continue; for (let k = 0; k < 3; k++) { const x = at(q[t + k][0]), z = at(q[t + k][1]); pos.push(x, FLOOD, z); wat.push(h[k], level, open(x, z), 0); } }
       }
     };
-    if (this.pools.length) cell((x, z) => this.pools.some(p => Math.hypot(x - p[0], z - p[1]) < p[2] + 1), FLOOD, -99);
+    const hill = isHill(w), flood = hill ? HILL.flood : FLOOD; this.low = hill ? HILL.bed : -Infinity; if (this.pools.length) cell((x, z) => hill ? Math.abs(Math.hypot(x, z) - HILL.ring) < HILL.rim : this.pools.some(p => Math.hypot(x - p[0], z - p[1]) < p[2] + 1), flood, -99);
     if (isDam(w)) cell((x, z) => Math.abs(x - canyonX(z)) < 19, RIVER, RIVER);
     for (const o of placesOf(w).ways) if (o.kind === 'waterfall') {
       // A film on the floor, too thin to slow anybody, and a veil down the long wall.
@@ -90,14 +90,15 @@ export class Water {
     this.has = pos.length > 0; this.mesh.visible = this.has; this.shape(this.has ? pos : [0, 0, 0, 0, 0, 0, 0, 0, 0], this.has ? wat : new Array(12).fill(0));
     // The falls face the room, everything else looks up.
     const nor = this.mesh.geometry.attributes.normal as THREE.BufferAttribute, a = this.mesh.geometry.attributes.aWater as THREE.BufferAttribute, f = placesOf(w).ways.find(o => o.kind === 'waterfall'); if (f) { const d = inRoom(f.room, 1, 0).sub(inRoom(f.room, 0, 0)); for (let i = 0; i < a.count; i++) if (a.getW(i) > 0.5) nor.setXYZ(i, d.x, 0, d.z); }
-    weather.pools.value.forEach((v, i) => { const p = this.pools[i]; if (p) v.set(p[0], p[1], p[2]); else v.set(0, 0, 0); }); weather.tide.value.set(-99, this.pools.length ? FLOOD : -99, 1, 1); this.level = -99; for (const r of this.u.uRings.value) r.set(0, 0, 0, 0); this.owner.fill(null);
+    weather.pools.value.forEach((v, i) => { const p = this.pools[i]; if (p) v.set(p[0], p[1], p[2]); else v.set(0, 0, 0); }); weather.tide.value.set(-99, this.pools.length ? flood : -99, hill ? 0 : 1, hill ? 0 : 1); this.level = -99; for (const r of this.u.uRings.value) r.set(0, 0, 0, 0); this.owner.fill(null);
   }
   /** How deep somebody with their feet at y stands in it. */
   depth(x: number, y: number, z: number): number { for (const p of this.pools) if ((x - p[0]) ** 2 + (z - p[1]) ** 2 < p[2] * p[2]) return Math.max(0, this.level - y); return 0; }
 
   /** Every frame. `height` = EnvSnap.water. The eight wading bodies nearest to `eye` make rings; `bodies` is only read. */
   update(dt: number, height: number, eye: THREE.Vector3, bodies: readonly Body[]): void {
-    if (!this.has) return; this.u.uSky.value = air.moon; this.u.uTime.value = (this.u.uTime.value + dt) % 3600; this.u.uLevel.value = weather.tide.value.x = this.level = this.level < -50 ? height : this.level + (height - this.level) * Math.min(1, dt * 8);
+    if (!this.has) return; this.mesh.visible = height > this.low || this.level > this.low; // a trench is dry until its night comes
+    this.u.uSky.value = air.moon; this.u.uTime.value = (this.u.uTime.value + dt) % 3600; this.u.uLevel.value = weather.tide.value.x = this.level = this.level < -50 ? height : this.level + (height - this.level) * Math.min(1, dt * 8);
     const near = this.near.fill(Infinity), want = this.want.fill(null); for (const b of bodies) {
       const wet = this.depth(b.x, b.y, b.z), d = (b.x - eye.x) ** 2 + (b.z - eye.z) ** 2; if (wet < 0.02 || d > 900) continue; let k = -1, worst = d; for (let i = 0; i < RINGS; i++) if (near[i] > worst) { worst = near[i]; k = i; } if (k >= 0) { near[k] = d; want[k] = b; }
     }

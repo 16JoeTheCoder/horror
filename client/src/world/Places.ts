@@ -2,9 +2,9 @@
 // cover, and where lamps hang. Kit.ts builds walls from it, Oakhaven.ts puts the things in, Forest.ts lights the ground.
 import * as THREE from 'three';
 import type { IndoorInit, SolidInit, ZoneInit, ZoneKind } from '../../../shared/protocol';
-import { CAGE, heightAt, isDam, outside, type WorldShape } from './terrain';
+import { CAGE, heightAt, isDam, isHill, outside, type WorldShape } from './terrain';
 
-export type HouseKind = 'cabin' | 'butcher' | 'clinic' | 'shack' | 'barn' | 'parson' | 'boathouse' | 'chapel' | 'pumphouse' | 'shed' | 'wheelhouse' | 'foreman' | 'company' | 'morgue' | 'security' | 'hall' | 'post' | 'bunker';
+export type HouseKind = 'cabin' | 'farm' | 'butcher' | 'clinic' | 'shack' | 'barn' | 'parson' | 'boathouse' | 'chapel' | 'pumphouse' | 'shed' | 'wheelhouse' | 'foreman' | 'company' | 'morgue' | 'security' | 'hall' | 'post' | 'bunker';
 export interface HouseAt { kind: HouseKind; room: IndoorInit; ground: number }
 /** A covered stretch of a passage. x and z of `room` are its middle, local z runs along it. */
 export interface Way { kind: ZoneKind; key: string; room: IndoorInit; floor: number; roof: number }
@@ -31,10 +31,16 @@ export function placesOf(w: WorldShape): Places {
   w.indoors.forEach(room => {
     const floor = room.p[1] - room.half[1];
     if (floor < -1.5) { const z = zoneOf(w, room.p[0], room.p[2]); p.ways.push({ kind: z?.kind ?? 'cave', key: z?.key ?? '', room, floor, roof: room.p[1] + room.half[1] }); return; }
+    if (isHill(w)) { p.houses.push({ kind: room.half[2] > 4 ? 'farm' : room.half[0] > 3 ? 'shed' : 'cabin', room, ground: floor }); return; }
     const t = w.interacts.find(t => OWNER[`${t.kind}:${t.key}`] && outside(room, t.p[0], t.p[2]) < 0.1); p.houses.push({ kind: t ? OWNER[`${t.kind}:${t.key}`] : !isDam(w) ? 'shed' : room.half[1] > 2 ? 'bunker' : 'company', room, ground: floor });
   });
   const lamp = (room: IndoorInit, x: number, y: number, z: number, line: 0 | 1 | 2, power: number, shape: LampAt['shape'], yaw = 0, far = 8) => { p.lamps.push({ p: inRoom(room, x, z, y), yaw: room.yaw + yaw, line, power, shape, room: w.indoors.indexOf(room), far }); };
   if (isDam(w)) { damLamps(p, w, lamp); return p; }
+  if (isHill(w)) {
+    // Each cabin has a line of its own, inside and over the door, so that one can go out before the other. Candles: the crypts, and one kitchen.
+    p.houses.filter(h => h.kind === 'cabin').forEach((h, i) => { const line = Math.min(i, 1) as 0 | 1, q = inRoom(h.room, 1.42, h.room.half[2] + 0.24 + 0.2, h.ground + 2.42); lamp(h.room, 0.5, h.ground + h.room.half[1] * 2 - 0.12, 0, line, 0.6, 'lantern'); p.lamps.push({ p: q, yaw: h.room.yaw, line, power: 1.5, shape: 'lantern', room: -1, far: 8 }); });
+    for (const h of p.houses) if (h.kind === 'farm' && h.room.p[2] > 0) lamp(h.room, 0.22, h.ground + 0.83, -1.16, 2, 0.6, 'candles'); for (const o of p.ways) lamp(o.room, o.room.half[0] - 0.09, o.floor + 0.365, o.room.half[2] * 0.35, 2, 0.34, 'candles', -Math.PI / 2); return p;
+  }
   for (const h of p.houses) {
     const [hx, hy, hz] = h.room.half, top = h.ground + hy * 2, r = h.room;
     if (h.kind === 'cabin') lamp(r, 0.5, top - 0.12, 0, 0, 0.55, 'lantern'); else if (h.kind === 'shack') lamp(r, 0, h.ground + 2.1, hz, 0, 0.42, 'cage', Math.PI); else if (h.kind === 'boathouse') lamp(r, 1.6, top - 0.35, 1.8, 0, 0.5, 'lantern');

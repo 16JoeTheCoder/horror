@@ -260,7 +260,7 @@ async function boot() {
         worldSfx.event(e, e.by === me ? _a.copy(fps.feet) : _a.copy(avatars.get(e.by)?.holder.position ?? fps.feet));
         if (e.by === me && e.what === 'note') note.open(e.key); else if (e.what === 'fuse') hud.say(`${nameOf(e.by)} has the fuse`); break;
       case 'grab': if (e.target === me) { const m = interp.enemies.find(m => m.id === e.by); if (m) fps.grab.start(e.by, m.kind, e.drag); } oak.event(e, avatars.get(e.target)?.holder.position ?? fps.feet); break;
-      case 'bell': oakhaven.ring(); if (world.map_id === 'endless') survivalHud.bell(); // falls through
+      case 'bell': oakhaven.ring(); if (world.map_id === 'endless') { survivalHud.bell(); endless.ring(); } // falls through
       case 'trap': case 'core': case 'trip': { const id = e.kind === 'trip' ? e.target : e.by; oak.event(e, avatars.get(id)?.holder.position ?? fps.feet); break; }
       case 'vehicle_crash': engine.event(e, fps.feet); break;
       case 'radio': radio.say(e.speaker, e.text); break;
@@ -331,7 +331,7 @@ async function boot() {
       mules.steer(fps.seat.wheel, fps.me!.vehicle && fps.me!.seat === 0 ? fps.me!.vehicle : 0); mules.update(now, dt); trolleys.update(now, dt); npcs.update(now, dt, camera.position); fps.cart = fps.me!.vehicle ? mules.cart(fps.me!.vehicle)?.root ?? null : null;
       fps.captor = fps.me!.grabbed_by ? interp.monsters(now).find(m => m.id === fps.me!.grabbed_by) ?? null : null; fps.jaw = fps.captor ? monsters.anchor(fps.captor.id) : null; fps.loud = voice.level / 255;
       fps.update(dt, world.characters, world.weapons, THREE.MathUtils.clamp(1 - fps.feet.distanceTo(forest.fireLight.position) / 15, 0, 1), fx.flashLight.intensity);
-      build.update(dt, fps, world, phys, s, built); if (s.mode === 'survival') { survivalHud.update(s.match, fps.me!); endless.setTier(s.match.campfire); }
+      build.update(dt, fps, world, phys, s, built); if (s.mode === 'survival') { survivalHud.update(s.match, fps.me!); endless.setTier(s.match.campfire); endless.night(s.match.night, s.match.stage === 'night'); }
       // Final camera first: labels below are projected with it.
       for (const [id, r] of [...active]) {
         const sp = s.players.find(p => p.id === id);
@@ -380,7 +380,7 @@ async function boot() {
     forest.lobbyKey.intensity = mode === 'playing' ? 0 : 1.1;
     if (qaCam) aimQaCamera(qaCam);
     labels.keep(seen); voice.update(dt, mode !== 'menu');
-    const env = mode === 'playing' && s ? s.env : CALM; forest.setBlackout(env.blackout); oakhaven.setBlackout(env.blackout); machines(mode === 'playing' && s ? s : null); zones.update(dt, camera.position); water.update(dt, env.water, camera.position, bodies); oakhaven.update(dt, camera.position, bodies); blackwater.update(dt, env, camera.position, bodies); lockers.update(dt, mode === 'playing' ? fps.me?.locker ?? 0 : 0); rockfall.update(dt); forest.update(dt, camera.position); perches.update(dt); landmarks.update(dt); breakables.update(dt, camera.position); structures.update(dt, camera.position); forest.setDay(mode === 'playing' && s?.mode === 'survival' && s.match.stage === 'day' ? 1 : 0); sky.update(env, camera.position, dt); storm.update(env, camera.position, dt); { const list = mode === 'playing' ? found : NOTHING; drops.sync(list, dt); finds.sync(list, dt); } fx.update(dt); flares.update(dt, camera.position); motes.update(dt); if (mode === 'playing' && s) cctv.update(dt, camera.position, s.match.elapsed);
+    const env = mode === 'playing' && s ? s.env : CALM; forest.setBlackout(env.blackout); oakhaven.setBlackout(env.blackout); machines(mode === 'playing' && s ? s : null); zones.update(dt, camera.position); water.update(dt, env.water, camera.position, bodies); oakhaven.update(dt, camera.position, bodies); endless.update(dt, camera.position, bodies); blackwater.update(dt, env, camera.position, bodies); lockers.update(dt, mode === 'playing' ? fps.me?.locker ?? 0 : 0); rockfall.update(dt); forest.update(dt, camera.position); perches.update(dt); landmarks.update(dt); breakables.update(dt, camera.position); structures.update(dt, camera.position); forest.setDay(mode === 'playing' && s?.mode === 'survival' && s.match.stage === 'day' ? 1 : 0); sky.update(env, camera.position, dt); storm.update(env, camera.position, dt); { const list = mode === 'playing' ? found : NOTHING; drops.sync(list, dt); finds.sync(list, dt); } fx.update(dt); flares.update(dt, camera.position); motes.update(dt); if (mode === 'playing' && s) cctv.update(dt, camera.position, s.match.elapsed);
     const my = mode === 'playing' ? fps.me : null; cine.fear = my && !my.dead ? my.fear : 0; cine.lens = my?.lens ?? 0; cine.flash = Math.min(1, Math.max(fx.flashLight.intensity / 26, storm.light)); cine.seconds = s?.match.elapsed ?? 0; cine.cam = my ? (spectate.watching || me) : 0; cine.hurt = my ? hud.blood : 0;
     // The recorder says whose picture this is, for anyone quick enough to read it.
     cine.cut = cut.amount; if (cut.active) cine.cam = 10 + cut.source % 90;
