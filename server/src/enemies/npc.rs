@@ -204,7 +204,12 @@ impl EnemySystem {
     /// Would anybody alive see something standing there?
     pub(super) fn in_view(&self, sim: &Sim, at: Vector) -> bool {
         let head = at + Vector::Y * 1.1;
-        sim.players.iter().filter(|p| huntable(p)).any(|p| dist2(p.m.pos, at) < 60.0 && (dist2(p.m.pos, at) < 3.0 || watched_by(p, head, 0.35)) && sees(sim, p.eye(), head))
+        sim.players.iter().filter(|p| huntable(p)).any(|p| dist2(p.m.pos, at) < 60.0 && (dist2(p.m.pos, at) < 3.0 || watched_by(p, head, 0.35)) && {
+            // A lamp post hides nobody: any part of them will do.
+            let eye = p.eye();
+            let side = Vector::new(eye.z - at.z, 0.0, at.x - eye.x).normalize_or_zero() * 0.4;
+            [head, at + Vector::Y * 0.25, at + Vector::Y * 1.7, head + side, head - side].into_iter().any(|to| sees(sim, eye, to))
+        })
     }
 
     fn stroll(&mut self, sim: &Sim, n: &mut Npc, want: Option<(Vector, f32)>, dt: f32) {
