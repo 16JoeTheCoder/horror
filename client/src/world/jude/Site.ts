@@ -4,6 +4,7 @@ import type { SolidInit, Vec3, WorldInit } from '../../../../shared/protocol';
 import { bumps, Mold } from '../Mold';
 import { heightAt, outside } from '../terrain';
 import type { Lamp, Plan } from './plan';
+import { Sight } from './Sight';
 import { V } from './make';
 
 export type Wing = 'hub' | 'a' | 'b' | 'c' | 'd' | 'deep' | 'yard';
@@ -19,14 +20,14 @@ function roleOf(s: SolidInit): Role {
 }
 
 export class Site {
-  readonly w: WorldInit; readonly slabs: Slab[]; private molds = new Map<string, { wing: Wing; circuit: number; m: Mold }>();
+  readonly w: WorldInit; readonly slabs: Slab[]; readonly sight: Sight; private molds = new Map<string, { wing: Wing; circuit: number; m: Mold }>();
   constructor(readonly plan: Plan) {
     this.w = plan.w; const q = new THREE.Quaternion();
     this.slabs = plan.w.solids.map((s, i) => {
       const yaw = 2 * Math.atan2(s.q[1], s.q[3]), quarter = yaw / (Math.PI / 2), straight = Math.abs(quarter - Math.round(quarter)) < 1e-3, turned = straight && Math.round(quarter) % 2 !== 0, h: Vec3 = turned ? [s.half[2], s.half[1], s.half[0]] : [...s.half], p = V(...s.p);
       const m = straight ? new THREE.Matrix4().makeTranslation(p) : new THREE.Matrix4().compose(p, q.fromArray(s.q).normalize(), V(1, 1, 1)), r = straight ? h : [Math.hypot(h[0], h[2]), h[1], Math.hypot(h[0], h[2])];
       return { i, s, m, h, lo: V(p.x - r[0], p.y - r[1], p.z - r[2]), hi: V(p.x + r[0], p.y + r[1], p.z + r[2]), straight, role: roleOf(s) };
-    });
+    }); this.sight = new Sight(plan, this.slabs);
   }
   /** Corners of `circuit` >= 0 glow with that lamp; -1 = whatever lamp is nearest. */
   mold(wing: Wing, circuit = -1): Mold { const key = `${wing}${circuit}`; let o = this.molds.get(key); if (!o) this.molds.set(key, o = { wing, circuit, m: new Mold() }); return o.m; }
@@ -54,9 +55,10 @@ export class Site {
       // One triangle hangs on one circuit: between two of them the number itself would be blended.
       const a = g.attributes.aLamp.array as Float32Array, at = g.attributes.position.array, nr = g.attributes.normal.array;
       if (circuit < 0) for (let i = 0; i < a.length; i += 9) { const x = (at[i] + at[i + 3] + at[i + 6]) / 3 + nr[i] * 0.12, y = (at[i + 1] + at[i + 4] + at[i + 7]) / 3 + nr[i + 1] * 0.12, z = (at[i + 2] + at[i + 5] + at[i + 8]) / 3 + nr[i + 2] * 0.12, l = nearest(P, x, y, z, this.room(x, y, z)); a[i + 1] = a[i + 4] = a[i + 7] = l ? l.circuit : 0; }
+      const flood = new Uint8Array(a.length / 3 * 4), n = V(); for (let i = 0; i < a.length / 3; i++) { n.fromArray(nr, i * 3); b.fromArray(at, i * 3).addScaledVector(n, 0.12); this.sight.floods(b, n, flood, i * 4); } g.setAttribute('aFlood', new THREE.BufferAttribute(flood, 4, true));
       const list = by.get(wing); if (list) list.push(g); else by.set(wing, [g]);
     }
-    yield* by;
+    this.sight.forget(); yield* by;
   }
 }
 const _d = new THREE.Vector3();

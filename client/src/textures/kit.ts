@@ -31,9 +31,9 @@ varying vec2 vKitUv; varying vec3 vInfo, vLamp; flat varying float vLayer; varyi
   uniform vec3 kitShaft;
 #endif
 #ifdef KIT_JUDE
-  uniform float judeTime;
+  uniform float judeTime; attribute vec4 aFlood; varying vec4 vFlood;
   #ifdef USE_INSTANCING
-    attribute vec3 aLampI;
+    attribute vec3 aLampI; attribute vec4 aFloodI;
   #endif
 #endif
 `;
@@ -44,6 +44,9 @@ const VERT = /* glsl */`
     { vec3 ip = instanceMatrix[3].xyz; float ph = ip.x * 1.7 + ip.z * 1.3, h = max( 0.0, - position.y ); transformed.x += sin( judeTime * 1.1 + ph ) * h * 0.035; transformed.z += sin( judeTime * 0.83 + ph * 1.9 ) * h * 0.03; }
   #endif
   vKitUv = aUv; vLayer = aInfo.x; vInfo = aInfo; vLamp = aLamp; vOpen = color.a;
+  #ifdef KIT_JUDE
+    vFlood = aFlood;
+  #endif
   vec4 kp = vec4( position, 1.0 );
   #ifdef USE_BATCHING
     kp = batchingMatrix * kp;
@@ -52,7 +55,7 @@ const VERT = /* glsl */`
   #ifdef USE_INSTANCING
     kp = instanceMatrix * kp;
     #ifdef KIT_JUDE
-      vLamp = aLampI;
+      vLamp = aLampI; vFlood = aFloodI;
     #endif
   #endif
   vKitP = ( modelMatrix * kp ).xyz;
@@ -68,7 +71,7 @@ uniform mediump sampler2DArray kitAlbedo, kitDetail; uniform vec2 kitTile[${LAYE
   uniform vec3 kitShaft;
 #endif
 #ifdef KIT_JUDE
-  uniform float judeCircuit[ 64 ];
+  uniform float judeCircuit[ 64 ]; varying vec4 vFlood;
 #endif
 ${TIDE_GLSL}
 `;
@@ -99,6 +102,8 @@ const LAMPS = /* glsl */`
   #ifdef KIT_JUDE
     // St. Jude: x = light of the nearest lamp, y = which circuit it hangs on, z = the warm light of fire and candles.
     float judeOn = judeCircuit[ int( vLamp.y + 0.5 ) ]; totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * judeOn + kitTones[2] * vLamp.z * kitLamps.z );
+    // The four floods, circuits 1 to 4, on top of it. The last is stored as 1 - x: a mesh without aFlood reads (0, 0, 0, 1) and gets nothing.
+    totalEmissiveRadiance += diffuseColor.rgb * kitTones[0] * 1.9 * dot( vec4( vFlood.xyz, 1.0 - vFlood.w ), vec4( judeCircuit[1], judeCircuit[2], judeCircuit[3], judeCircuit[4] ) );
   #else
     totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * kitLamps.x + kitTones[1] * vLamp.y * kitLamps.y + kitTones[2] * vLamp.z * kitLamps.z );
   #endif
@@ -135,7 +140,7 @@ function make(sinks: boolean): THREE.MeshStandardMaterial {
   };
   m.customProgramCacheKey = () => 'kit'; return m;
 }
-/** St. Jude (world/jude): each lamp on a circuit of its own, `judeCircuit[i]` 0..1. `sway` = hangs and swings; instanced meshes give aLampI per instance. */
+/** St. Jude (world/jude): each lamp on a circuit of its own, `judeCircuit[i]` 0..1. `sway` = hangs and swings; instanced meshes give aLampI per instance. aFlood / aFloodI: what the four floods add, see world/jude/Sight.ts. */
 export const jude = { circuit: { value: new Array<number>(64).fill(1) }, time: { value: 0 } };
 const judes = new Map<string, THREE.MeshStandardMaterial>();
 export function judeMaterial(sway = false): THREE.MeshStandardMaterial {

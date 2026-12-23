@@ -8,7 +8,8 @@ import type { Mold } from '../Mold';
 import { outside, rng } from '../terrain';
 import { DEEP, type Plan } from './plan';
 import { at, strokes, V } from './make';
-import { shine } from './Site';
+import type { Sight } from './Sight';
+import { shine, Site } from './Site';
 import * as shape from './shapes';
 
 const HALF = Math.PI / 2, FLOOR = 0.03, NONE = new THREE.Matrix4().makeScale(0, 0, 0), WHITE = new THREE.Color(1, 1, 1);
@@ -16,21 +17,32 @@ const HALF = Math.PI / 2, FLOOR = 0.03, NONE = new THREE.Matrix4().makeScale(0, 
 const JERK = 0.55, ZIP = 1.6, FLY = 1.1, TRUST = 1.0, SCRAPS = 26;
 const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _p = V(), _l = V(), _c = new THREE.Color();
 
-/** One batch. Slots are given out once, at build; afterwards only matrices change. */
+/** One batch. Places are given out once, at build; afterwards only matrices change. What the eye can see lies in front, then the
+ *  rest of the house, then the basement: each picture draws as many from the front as it needs. */
 class Crowd {
-  readonly mesh: THREE.InstancedMesh; n = 0; private lamp: Float32Array;
-  constructor(readonly plan: Plan, name: string, mold: Mold, readonly max: number, sway = false) {
-    const g = mold.finish((_p, _n, o) => { o.open = 0; }); this.lamp = new Float32Array(max * 3); g.setAttribute('aLampI', new THREE.InstancedBufferAttribute(this.lamp, 3));
-    this.mesh = new THREE.InstancedMesh(g, judeMaterial(sway), max); this.mesh.name = `jude_${name}`; this.mesh.receiveShadow = true; this.mesh.matrixAutoUpdate = false; this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
+  readonly mesh: THREE.InstancedMesh; n = 0; private pose: Float32Array; private tint: Float32Array; private lamp: Float32Array; private flood: Uint8Array; private spot: Int32Array; private slot: Int32Array; private dirty = true; private seen = 0; private house = 0; private shown = 0;
+  constructor(readonly plan: Plan, readonly sight: Sight, name: string, mold: Mold, readonly max: number, sway = false) {
+    this.pose = new Float32Array(max * 16); this.tint = new Float32Array(max * 3); this.lamp = new Float32Array(max * 3); this.flood = new Uint8Array(max * 4); this.spot = new Int32Array(max); this.slot = new Int32Array(max).fill(-1);
+    const g = mold.finish((_p, _n, o) => { o.open = 0; }); g.setAttribute('aLampI', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3)); g.setAttribute('aFloodI', new THREE.InstancedBufferAttribute(new Uint8Array(max * 4), 4, true));
+    const o = this.mesh = new THREE.InstancedMesh(g, judeMaterial(sway), max); o.name = `jude_${name}`; o.receiveShadow = true; o.matrixAutoUpdate = false; o.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
+    o.onBeforeRender = (_r, _s, eye) => { const p = eye.position; o.count = p.distanceToSquared(sight.eye) < 0.1 ? this.seen : p.y > -1 ? this.house : this.shown; };
   }
   /** `circuit` = the lamp it is a part of; otherwise it takes the light of the lamps round `up` metres over its origin. */
   put(m: THREE.Matrix4, o: { tint?: THREE.Color | number; up?: number; circuit?: number; hidden?: boolean } = {}): number {
-    if (this.n >= this.max) return -1; const i = this.n++; _p.setFromMatrixPosition(m); _p.y += o.up ?? 0.3; shine(this.plan, _p, null, this.plan.roomAt(_p.x, _p.y, _p.z, 0.3), _l); if (o.circuit !== undefined) { _l.x = Math.min(_l.x, 0.6); _l.y = o.circuit; } _l.toArray(this.lamp, i * 3);
-    this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i, typeof o.tint === 'number' ? _c.setScalar(o.tint) : o.tint ?? WHITE); return i;
+    if (this.n >= this.max) return -1; const i = this.n++; _p.setFromMatrixPosition(m); this.spot[i] = this.sight.spot(_p); _p.y += o.up ?? 0.3; shine(this.plan, _p, null, this.plan.roomAt(_p.x, _p.y, _p.z, 0.3), _l); if (o.circuit !== undefined) { _l.x = Math.min(_l.x, 0.6); _l.y = o.circuit; } _l.toArray(this.lamp, i * 3);
+    this.sight.floods(_p, null, this.flood, i * 4); m.toArray(this.pose, i * 16); (typeof o.tint === 'number' ? _c.setScalar(o.tint) : o.tint ?? WHITE).toArray(this.tint, i * 3); return i;
   }
   /** After the last `put`. The sphere is that of all who may ever show. */
-  close() { this.mesh.count = this.n; this.mesh.visible = this.n > 0; if (this.n) this.mesh.computeBoundingSphere(); }
-  set(i: number, m: THREE.Matrix4) { if (i < 0) return; this.mesh.setMatrixAt(i, m); this.mesh.instanceMatrix.needsUpdate = true; }
+  close() { const o = this.mesh; o.count = this.n; o.visible = this.n > 0; (o.instanceMatrix.array as Float32Array).set(this.pose); if (this.n) o.computeBoundingSphere(); this.sort(); }
+  private none(i: number) { return this.pose[i * 16 + 15] === 0 || this.pose[i * 16] === 0 && this.pose[i * 16 + 1] === 0 && this.pose[i * 16 + 2] === 0; }
+  set(i: number, m: THREE.Matrix4) { if (i < 0) return; const was = this.none(i); m.toArray(this.pose, i * 16); if (was !== this.none(i)) this.dirty = true; else if (this.slot[i] >= 0) { m.toArray(this.mesh.instanceMatrix.array as Float32Array, this.slot[i] * 16); this.mesh.instanceMatrix.needsUpdate = true; } }
+  /** It lies somewhere else now. */
+  move(i: number, p: THREE.Vector3) { this.spot[i] = this.sight.spot(p); this.dirty = true; }
+  settle(news: boolean) { if (news || this.dirty) this.sort(); }
+  private sort() {
+    this.dirty = false; const o = this.mesh, g = o.geometry.attributes, to = [o.instanceMatrix, o.instanceColor!, g.aLampI, g.aFloodI] as THREE.InstancedBufferAttribute[], from = [this.pose, this.tint, this.lamp, this.flood]; let n = 0;
+    for (let pass = 0; pass < 3; pass++) { for (let i = 0; i < this.n; i++) { if (this.none(i)) { this.slot[i] = -1; continue; } const s = this.spot[i], k = this.sight.sees(s) ? 0 : this.sight.spots[s].deep ? 2 : 1; if (k !== pass) continue; to.forEach((a, e) => { const w = a.itemSize; for (let c = 0; c < w; c++) a.array[n * w + c] = from[e][i * w + c]; }); this.slot[i] = n++; } if (pass === 0) this.seen = n; else if (pass === 1) this.house = n; } this.shown = n; for (const a of to) a.needsUpdate = true;
+  }
   dispose() { this.mesh.geometry.dispose(); this.mesh.dispose(); }
 }
 interface Body { home: THREE.Matrix4; kind: Crowd; i: number; open: number; smear: number; smearAt: THREE.Matrix4; gone: boolean; zipped: boolean; jerk: number; zip: number; trust: number }
@@ -48,11 +60,12 @@ export class Props {
   /** The telephone on the desk: what lies on it, and its lamp. Two plain meshes. */
   private phone: { set: THREE.Mesh; lamp: THREE.Mesh; home: THREE.Matrix4; moved: boolean } | null = null; private ring = false; private t = 0;
 
+  private sight: Sight;
   constructor(readonly plan: Plan) {
-    this.root.name = 'jude_props'; this.root.matrixAutoUpdate = false; const r = rng(plan.w.seed ^ 0x9e11);
-    this.tables(r); this.wards(r); this.lamps(); this.hanging(r); this.small(r); this.bones(r); this.telephone(); for (const c of this.crowds) c.close();
+    this.sight = new Site(plan).sight; this.root.name = 'jude_props'; this.root.matrixAutoUpdate = false; const r = rng(plan.w.seed ^ 0x9e11);
+    this.tables(r); this.wards(r); this.lamps(); this.hanging(r); this.small(r); this.bones(r); this.telephone(); this.sight.forget(); for (const c of this.crowds) c.close();
   }
-  private crowd(name: string, m: Mold, max: number, o: { sway?: boolean; clutter?: boolean } = {}) { const c = new Crowd(this.plan, name, m, max, o.sway); this.crowds.push(c); this.root.add(c.mesh); if (o.clutter) this.clutter.push(c.mesh); return c; }
+  private crowd(name: string, m: Mold, max: number, o: { sway?: boolean; clutter?: boolean } = {}) { const c = new Crowd(this.plan, this.sight, name, m, max, o.sway); this.crowds.push(c); this.root.add(c.mesh); if (o.clutter) this.clutter.push(c.mesh); return c; }
 
   private tables(r: () => number) {
     const P = this.plan, gurney = this.crowd('gurneys', shape.gurney(), 24), number = this.crowd('numbers', shape.stroke(), 320), bag = this.crowd('bags', shape.bag(false), 14), open = this.open = this.crowd('open_bags', shape.bag(true), 14), sheet = this.crowd('sheets', shape.shroud(), 12), corpse = this.crowd('corpses', shape.corpse(), 8), smears = this.smears = this.crowd('tracks', shape.smear(), 44), paint = new THREE.Color(1.5, 1.45, 1.2);
@@ -94,7 +107,7 @@ export class Props {
     const P = this.plan, jar = this.crowd('jars', shape.jar(), 72, { clutter: true }), pail = this.crowd('pails', shape.pail(), 26, { clutter: true }), litter = this.litter = this.crowd('litter', shape.scrap(), 100 + SCRAPS, { clutter: true });
     for (const l of P.all('cabinet')) for (const h of [0.592, 1.072, 1.552]) for (let i = 0; i < 10; i++) { if (r() < 0.12) continue; const s = 0.8 + r() * 0.45, t = [[0.75, 0.62, 0.30], [0.50, 0.62, 0.42], [0.72, 0.42, 0.30], [0.62, 0.62, 0.50]][Math.floor(r() * 4)]; jar.put(at(l.p[0], h, l.p[2], l.yaw).multiply(at(-0.95 + i * 0.21 + r() * 0.04, 0, -0.08 + r() * 0.16, r() * 6, 0, 0, s)), { tint: new THREE.Color(t[0], t[1], t[2]) }); }
     // A pail under every second table, for what comes through it.
-    for (let n = 1; n <= 20; n++) { const l = P.one(`body_${n}`); if (l && n % 3) pail.put(at(l.p[0] + (r() - 0.5) * 0.2, 0.025, l.p[2] + (n % 2 ? 0.55 : -0.5), r() * 6), { tint: 0.7 + r() * 0.4, up: 0.2 }); }
+    for (let n = 1; n <= 20; n++) { const l = P.one(`body_${n}`); if (l && n % 3) pail.put(at(l.p[0] + (r() - 0.5) * 0.2, 0.025, l.p[2] + (n % 2 ? 0.55 : -0.5), r() * 6, 0, 0, 0.8), { tint: 0.7 + r() * 0.4, up: 0.2 }); }
     for (const [x, z] of [[-8.5, -33], [8.6, -29], [-17, -6.9], [-44.8, -7.4], [66.9, -4.4], [12, 33.4]] as const) pail.put(at(x, 0.025, z, r() * 6), { tint: 0.8 });
     // Files, forms, tiles that came off the walls.
     const rooms = P.rooms.map((o, i) => ({ o, i })).filter(({ o }) => o.style !== 'bath' && o.style !== 'padded' && o.style !== 'fire'), area = rooms.reduce((s, { o }) => s + Math.sqrt(o.r.half[0] * o.r.half[2]), 0);
@@ -131,10 +144,10 @@ export class Props {
   /** Puts it on its table, moved by `extra`. An opened bag is a thing of its own. */
   private lay(o: Body, extra?: THREE.Matrix4) { const m = o.gone ? NONE : extra ? _m.multiplyMatrices(o.home, extra) : o.home; o.kind.set(o.i, o.zipped ? NONE : m); if (o.open >= 0) this.open.set(o.open, o.zipped ? m : NONE); }
   private burst(o: Body) {
-    for (let k = 0; k < 13; k++) { const s = this.scraps[this.nextScrap++ % SCRAPS], a = k * 2.4, e = 0.5 + (k * 0.37 % 1); s.p.setFromMatrixPosition(o.home).add(V(Math.cos(a) * 0.2, 0.15, Math.sin(a) * 0.6)); s.v.set(Math.cos(a) * e * 2.2, 1.6 + e * 2.4, Math.sin(a) * e * 2.2); s.spin = a; s.t = FLY;
+    for (let k = 0; k < 13; k++) { const s = this.scraps[this.nextScrap++ % SCRAPS], a = k * 2.4, e = 0.5 + (k * 0.37 % 1); s.p.setFromMatrixPosition(o.home).add(V(Math.cos(a) * 0.2, 0.15, Math.sin(a) * 0.6)); s.v.set(Math.cos(a) * e * 2.2, 1.6 + e * 2.4, Math.sin(a) * e * 2.2); s.spin = a; s.t = FLY; this.litter.move(s.i, s.p);
       if (this.gentle) { s.p.add(V(Math.cos(a) * 0.9 * e, 0, Math.sin(a) * 0.9 * e)); s.p.y = FLOOR + 0.01; s.t = 0; this.litter.set(s.i, at(s.p.x, s.p.y, s.p.z, a, 0, 0, 0.9)); } }
   }
-  update(dt: number, _camera: THREE.Vector3): void {
+  update(dt: number, camera: THREE.Vector3): void {
     this.t += dt; this.tremble();
     for (const o of this.bodies) {
       if (!o) continue; if (o.trust > 0) o.trust -= dt; if (o.jerk <= 0 && o.zip <= 0) continue;
@@ -143,6 +156,7 @@ export class Props {
       o.jerk -= dt; if (o.jerk <= 0) { o.jerk = 0; this.lay(o); continue; } const long = this.gentle ? JERK * 3 : JERK, k = 1 - o.jerk / long, e = this.gentle ? Math.sin(k * Math.PI) * 0.35 : Math.exp(-k * 4) * Math.abs(Math.sin(k * 21)); this.lay(o, _r.makeRotationFromEuler(new THREE.Euler(-0.035 * e, 0.05 * e, 0.06 * e)).setPosition(0, 0.03 * e, 0));
     }
     for (const s of this.scraps) { if (s.t <= 0) continue; s.t -= dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); s.v.multiplyScalar(1 - 1.6 * dt); const low = this.plan.ground(s.p.x, s.p.z) + FLOOR + 0.01, down = s.p.y <= low || s.t <= 0; if (down) { s.p.y = low; s.t = 0; } this.litter.set(s.i, down ? at(s.p.x, low, s.p.z, s.spin, 0, 0, 0.9) : at(s.p.x, s.p.y, s.p.z, s.spin + s.t * 7, s.t * 9, s.t * 5, 0.9)); }
+    const news = this.sight.update(dt, camera); for (const c of this.crowds) c.settle(news);
   }
   dispose(): void { this.root.removeFromParent(); for (const c of this.crowds) c.dispose(); if (this.phone) for (const o of [this.phone.set, this.phone.lamp]) o.geometry.dispose(); this.phone = null; this.crowds.length = this.clutter.length = this.bodies.length = this.scraps.length = 0; }
 }
