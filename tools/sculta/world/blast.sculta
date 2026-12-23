@@ -1,0 +1,9 @@
+# Blast door at the end of the road, 4.4 x 3.2 m, 0.24 deep, origin bottom centre, front -Y. It sinks into the ground (Breakables.ts).
+def stage(m)=m | group("stage0", pivot=(0,0,0))
+def iron(m,n="a",k=1.0)=m | flat() | mat("steel_"+n, (0.23*k,0.27*k,0.27*k), metallic=0.4, roughness=0.65)
+a = stage(iron(box(4.4,0.15,3.2,at=(0,0,1.6))))
+b = stage(iron([box(4.4,0.045,0.24,at=(0,s*0.0975,z)) for (s,z) in [(-1,0.12),(-1,1.10),(-1,2.10),(-1,3.08),(1,0.12),(1,1.10),(1,2.10),(1,3.08)]]+[box(0.24,0.045,3.2,at=(x,s*0.0975,1.6)) for (s,x) in [(-1,-2.08),(-1,-0.12),(-1,0.12),(-1,2.08),(1,-2.08),(1,2.08),(1,0)]],"rib",0.72))
+c = stage([box(0.20,0.006,0.24,at=(-1.8+0.40*k,-0.1215,1.10),rot=(0,24,0)) for k in range(10)] | flat() | mat("sign_yellow", (0.85,0.58,0.06), roughness=0.6))
+d = stage(iron([cyl(0.045,0.03,6,axis="y",at=(-2.08+0.52*(k%9),-0.13,0.12+2.96*(k//9))) for k in range(18)],"bolt",1.7))
+e = stage(text3d("9",height=0.62,depth=0.02) | rot(90,0,0) | align(x,center,-1.1) | align(y,max,-0.06) | align(z,center,1.60) | flat() | mat("sign_white", (0.72,0.74,0.70), roughness=0.7))
+f = stage([torus(0.20,0.022,18,rings=6,rot=(90,0,0),at=(1.1,-0.085,1.60)),box(0.38,0.03,0.035,at=(1.1,-0.085,1.60)),box(0.035,0.03,0.38,at=(1.1,-0.085,1.60))] | flat() | mat("rust_wheel", (0.55,0.10,0.05), metallic=0.3, roughness=0.6))

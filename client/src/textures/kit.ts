@@ -27,6 +27,9 @@ export const shaft = { value: new THREE.Vector3(0, -7, 0.45) };
 const VERT_PARS = /* glsl */`
 attribute vec2 aUv; attribute vec3 aInfo, aLamp;
 varying vec2 vKitUv; varying vec3 vInfo, vLamp; flat varying float vLayer; varying vec3 vKitP; varying float vOpen;
+#ifdef KIT_SHAFT
+  uniform vec3 kitShaft;
+#endif
 `;
 const VERT = /* glsl */`
 {

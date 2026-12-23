@@ -101,7 +101,7 @@ fn canyon(w: &mut WorldData) {
         let x = |z: f32| CANYON_X + (z * 0.045).sin() * 4.0;
         w.open.push([x(a), a, x(b), b, 20.0]);
     }
-    Cut { pts: &[[CREST[0], 0.0, CREST_Z], [CREST[1], 0.0, CREST_Z]], r: 3.4, blend: 1.4 }.apply(w);
+    Cut { pts: &[[CREST[0], 0.0, CREST_Z], [CREST[1], 0.0, CREST_Z]], r: 4.1, blend: 1.4 }.apply(w);
 }
 
 fn door(side: u8, at: f32) -> Opening {

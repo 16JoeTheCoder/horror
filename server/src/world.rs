@@ -92,6 +92,8 @@ pub struct WorldData {
     pub avoid: Vec<usize>,
     /// Solids (by index) level with the ground beside a dug way. Whoever walks below them does not notice them.
     pub shelves: Vec<usize>,
+    /// Middle lines and half widths of the ways dug below ground.
+    pub dug: Vec<(Vec<[f32; 3]>, f32)>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
@@ -142,6 +144,7 @@ impl WorldData {
             open: vec![],
             avoid: vec![],
             shelves: vec![],
+            dug: vec![],
             spawns: vec![],
             spots: vec![],
         }
