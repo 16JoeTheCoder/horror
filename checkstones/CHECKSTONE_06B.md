@@ -1,6 +1,6 @@
 # CHECKSTONE 06 part 2: Scarify I, darkness and quiet dread
 
-**Status: IN PROGRESS.** Server done and tested on `feat/cs06-scarify` (stacked on part 1). Source: `SCARIFY_AMENDMENT.md`, amendment 1.
+**Status: DONE.** All eleven gates pass, measured below. Source: `SCARIFY_AMENDMENT.md`, amendment 1.
 
 ## Server
 - `dread.rs`, one mind per player. Quiet = nothing hunting within 24 m, no gunshot within 24 m, not hurt, more than 11 m from the fire, at night.
@@ -36,3 +36,26 @@ Hud: keys only after H, health and ammo small and quiet
 
 ## Accept
 Server: `server/tests/dread.rs`. Client: `scripts/verify/dread.mjs`, criteria in `MASTER_PLAN.md`.
+
+## Built beyond the contract
+- `Sfx`: `pulse(me, speed, dt)`, `bpm`, `beat`; gunshots rebuilt in layers (crack, body, low tail, echo from the valley). `ui/Vitals.ts` joins heart and health in one readout. There is no stamina bar.
+- `scripts/verify/audio.mjs` renders sounds offline and measures them. It is the eleventh gate.
+- `Room::new` builds the camp through `maps::build`: the first match of a room had no perches.
+- The camera stops down for its own torch within 6 m of a surface (playtest P1). R pressed up to 0.3 s before a jam clears counts as the next reload.
+
+## Measured
+| What | Value |
+|---|---|
+| Outer woods, before and after | scene 75% darker, screen 83% darker; monsters 12 m away in the beam at least as bright |
+| Draw calls, triangles | at most 51 and 451k |
+| Tick with 35 monsters and five players | p50 0.88 ms, p99 3.25 ms, worst 6.4 ms; 17.5 MB; 218 KB/s per player |
+| Rifle | peak -0.9 dB; 6.3 dB louder than the old shot on the same chain, 5.0 dB louder than what shipped, because digital full scale ends there |
+| Low end of the shot | +16 dB |
+| Whisper | 15 dB between the ears, stops about 20 ms after you turn |
+
+## Gaps
+- Nobody has listened to any of it. The numbers say loud, low and on one side; they do not say frightening.
+- Dead Air and remote gunshots with two people in different rooms were not tried.
+- The owner's setting for audio in clips does not exist: there are no clips before CS11.
+- First-person arms, pistol sights and the pipe are replaced in CS07. The tickets for them are there.
+- Playtest: `qa/cs06b/REPORT.md`.

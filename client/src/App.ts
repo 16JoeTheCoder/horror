@@ -1,9 +1,14 @@
 // Client composition root: owns the renderer, the frame loop and the wiring between net, world, FPS,
 // physics, audio and UI. MAIN owns this file; features live in their own folders.
 import * as THREE from 'three';
-import type { BuildKind, StructureSnap, BreakableSnap, GameEvent, PickupSnap, PlayerSnap, Snapshot, Vec3, WorldInit } from '../../shared/protocol';
+import type { BuildKind, StructureSnap, BreakableSnap, GameEvent, PickupSnap, PlayerSnap, Snapshot, TrapSnap, Vec3, WorldInit } from '../../shared/protocol';
 import { CARRY_LIFT, REVIVE_RANGE } from '../../shared/protocol';
 import { perk } from '../../shared/characters';
+import { Dread } from './audio/Dread';
+import { EngineSfx } from './audio/Engine';
+import { OakhavenSfx } from './audio/Oakhaven';
+import { Speakers } from './audio/Speakers';
+import { ZoneSfx } from './audio/Zones';
 import { MimicVoice } from './audio/MimicVoice';
 import { MonsterSfx } from './audio/MonsterSfx';
 import { Score } from './audio/Score';
@@ -15,6 +20,12 @@ import { Avatar } from './entities/Avatar';
 import { CharacterAssets } from './entities/Characters';
 import { Disguise } from './entities/Disguise';
 import { MonsterView } from './entities/Monsters';
+import { WATER_HIGH, WATER_LOW } from '../../shared/constants';
+import { Finds } from './entities/Finds';
+import { Grabs } from './entities/Grab';
+import { Mules } from './entities/Mule';
+import { Toys } from './entities/Toys';
+import { Traps } from './entities/Traps';
 import { PartBatch } from './entities/PartBatch';
 import { BodycamPass } from './fps/BodycamPass';
 import { CarryView } from './fps/CarryView';
@@ -22,9 +33,12 @@ import { reach } from './fps/Reach';
 import { FpsController } from './fps/FpsController';
 import { Spectate, type SpectateMate } from './fps/Spectate';
 import { Input } from './fps/Input';
+import { depthAt } from './fps/Prediction';
 import { Effects } from './fx/Effects';
 import { FeedCut } from './fx/FeedCut';
 import { Lightning } from './fx/Lightning';
+import { LensWeather } from './fx/LensWeather';
+import { PipeArcs } from './fx/PipeArcs';
 import { LobbyView } from './lobby/LobbyView';
 import { Interp, type Pose } from './net/Interp';
 import type { MonsterPose } from './net/MonsterPose';
@@ -36,7 +50,9 @@ import { h, show } from './ui/dom';
 import { Hud } from './ui/Hud';
 import { Labels } from './ui/Labels';
 import { Note } from './ui/Note';
+import { Objective } from './ui/Objective';
 import { Prompt } from './ui/Prompt';
+import { Radio } from './ui/Radio';
 import { settings } from './ui/Settings';
 import { SurvivalHud } from './ui/Survival';
 import { BuildMode } from './build/BuildMode';
@@ -46,11 +62,16 @@ import { Breakables } from './world/Breakables';
 import { Drops } from './world/Drops';
 import { Endless } from './world/Endless';
 import { Forest } from './world/Forest';
+import { Kit } from './world/Kit';
 import { Landmarks } from './world/Landmarks';
+import { Oakhaven } from './world/Oakhaven';
+import { Perches } from './world/Perches';
 import { Sky } from './world/Sky';
 import { CALM, Storm } from './world/Storm';
 import { Structures } from './world/Structures';
 import { heightAt, menuWorld } from './world/terrain';
+import { Water, type Body } from './world/Water';
+import { Zones } from './world/Zones';
 
 const qa = new URLSearchParams(location.search).has('qa');
 const canvas = document.getElementById('view') as HTMLCanvasElement, ui = document.getElementById('ui')!;
@@ -62,11 +83,11 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.info.autoReset = false; // counted over a whole frame: shadows, scene, viewmodel and post together
 const pass = new BodycamPass(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
-const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGraded(pass.enabled);
+const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGraded(pass.enabled); pass.backdrop = scene;
 
-const NOTHING: readonly PickupSnap[] = [];
+const NOTHING: readonly PickupSnap[] = [], PUMP_SEC = 90;
 const HOSTS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute'] as const;
-const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ['N / B', 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / ;', 'dev: die / stage clear'], [', / .', 'dev: lightning / blackout'], ['[ / ]', 'dev: lose a leg / other map']];
+const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ['N / B', 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / ;', 'dev: die / stage clear'], [', / .', 'dev: lightning / blackout'], ['[ / ]', 'dev: lose a leg / other map'], ['8 / 9 / 0', 'dev: silence / something on a branch / behind a trunk']];
 
 type Mode = 'menu' | 'lobby' | 'playing';
 let mode: Mode = 'menu', world: WorldInit | null = null, phys: Physics | null = null, dolls: RagdollSystem | null = null, me = 0;
@@ -75,22 +96,23 @@ const clock = () => performance.now() / 1000;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 
 async function boot() {
-  const [assets, hosts, , auth] = await Promise.all([CharacterAssets.load(), MonsterView.load(), initPhysics(), authId()]);
+  const [assets, hosts, , auth] = await Promise.all([CharacterAssets.load(), MonsterView.load(), initPhysics(), authId()]); const toys = await Toys.load(assets.weapon(1));
   const sfx = new Sfx(); camera.add(sfx.listener); scene.add(camera);
   const fx = new Effects(scene), labels = new Labels(document.getElementById('labels')!), input = new Input(canvas, qa), spectate = new Spectate(), mates: SpectateMate[] = [], aimAt = new THREE.Vector2(); labels.warp = v => pass.warp(v);
   const parts = new PartBatch(scene), monsters = new MonsterView(scene, hosts), disguise = new Disguise(scene, assets, parts), growl = new MonsterSfx(sfx), mimic = new MimicVoice(sfx), cut = new FeedCut(), sky = new Sky(scene), storm = new Storm(scene, forest), drops = new Drops(scene), bolt = new Lightning(scene), stormSfx = new StormSfx(sfx), score = new Score(sfx);
-  const landmarks = new Landmarks(scene), breakables = new Breakables(scene), worldSfx = new WorldSfx(sfx), prompt = new Prompt(), note = new Note();
+  const mules = new Mules(scene, toys, parts), snares = new Traps(scene, toys, parts), finds = new Finds(scene, toys, parts), grabs = new Grabs(monsters), perches = new Perches(scene), landmarks = new Landmarks(scene), breakables = new Breakables(scene), worldSfx = new WorldSfx(sfx), prompt = new Prompt(), note = new Note();
+  const zones = new Zones(), kit = new Kit(scene), oakhaven = new Oakhaven(scene), water = new Water(scene), bodies: Body[] = [], walkers: Body[] = []; await oakhaven.ready;
   const structures = new Structures(scene), endless = new Endless(scene), survivalHud = new SurvivalHud();
-  let found: readonly PickupSnap[] = [], used: readonly number[] = [], broken: readonly BreakableSnap[] = [], built: readonly StructureSnap[] = [], debris: Debris | null = null;
+  let found: readonly PickupSnap[] = [], used: readonly number[] = [], broken: readonly BreakableSnap[] = [], built: readonly StructureSnap[] = [], traps: readonly TrapSnap[] = [], debris: Debris | null = null;
   /** Corpses and limbs that MonsterView draws; everything else a ragdoll system shows belongs to `parts`. */
   const husks = new Set<THREE.Object3D>(), extras: { pose: MonsterPose; worn: PlayerSnap }[] = [], eye = { pos: new THREE.Vector3(), dir: new THREE.Vector3() }, own = new THREE.Vector3();
   // Camera faults are bursts of static, so reduced flashes rule them out as well.
-  const comfort = (v: typeof settings) => { cut.enabled = v.feedCut && !v.softFlash; storm.gentle = bolt.gentle = fx.gentle = v.softFlash; };
-  comfort(settings); settings.onChange = comfort;
+  const comfort = (v: typeof settings) => { cut.enabled = v.feedCut && !v.softFlash; storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = v.softFlash; };
   let hud = new Hud(false), nextHost = 0;
 
+  const zoneSfx = new ZoneSfx(sfx), oak = new OakhavenSfx(sfx), engine = new EngineSfx(sfx), goal = new Objective(), radio = new Radio(), glass = new LensWeather();
   const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, link: up => show(banner, !up) });
-  const voice = new VoiceChat(sfx, m => net.send(m));
+  const voice = new VoiceChat(sfx, m => net.send(m)), speakers = new Speakers(sfx, id => voice.source(id)); radio.onLine = () => sfx.play('signal');
   const banner = h('div', { class: 'banner', role: 'alert', hidden: true }, 'Connection lost. Reconnecting');
   const lobby = new LobbyView({
     create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), gesture: () => sfx.unlock(),
@@ -100,22 +122,24 @@ async function boot() {
   /** Muted players are easier prey, so the server needs to know; repeated after every join. */
   const sendMic = () => net.send({ type: 'MicState', on: voice.mic === 'on' });
   const fps = new FpsController(camera, assets, input, {
-    send: f => net.send({ type: 'InputFrame', ...f }), step: () => sfx.play('step'), roll: () => sfx.play('roll'),
+    send: f => net.send({ type: 'InputFrame', ...f }), step: () => { if (!oak.wade(fps.depth, null)) sfx.play('step'); else sfx.steps++; }, roll: () => sfx.play('roll'),
     shot: slot => { cut.stop(); sfx.play(slot === 1 ? 'rifle' : slot === 2 ? 'pistol' : 'swing'); if (slot !== 3) { fps.vm.muzzle(camera, _a); fx.flash(_a, _b.set(0, 0, 1), slot === 1 ? 1 : 0.35, false); } },
   });
-  const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
+  const arcs = new PipeArcs(fps.vm), dread = new Dread(sfx, voice.bank); comfort(settings); settings.onChange = comfort;
+  fps.hands.give(toys.core()); const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
   input.onKey = c => {
-    if (c === 'KeyM') voice.toggleMute(); if (c === 'KeyH') hud.toggleHelp(); if (c === 'KeyP') { pass.enabled = !pass.enabled; forest.setPostGraded(pass.enabled); }
+    if (c === 'KeyM') voice.toggleMute(); if (c === 'KeyH' && !fps.me?.vehicle) hud.toggleHelp(); if (c === 'KeyP') { pass.enabled = !pass.enabled; forest.setPostGraded(pass.enabled); }
     if (c === 'KeyK') net.send({ type: 'DevAction', kind: 'ammo' }); if (c === 'KeyJ') net.send({ type: 'DevAction', kind: 'ragdoll' });
     if (c === 'KeyU') net.send({ type: 'DevAction', kind: 'hit' }); if (c === 'KeyL') net.send({ type: 'DevAction', kind: 'end' });
     if (c === 'KeyN') net.send({ type: 'DevAction', kind: `spawn_${HOSTS[nextHost++ % HOSTS.length]}` }); if (c === 'KeyB') net.send({ type: 'DevAction', kind: 'horde' });
     if (c === 'KeyO') net.send({ type: 'DevAction', kind: 'extra' }); if (c === 'KeyI') net.send({ type: 'DevAction', kind: 'feed_cut' });
     if (c === 'Comma') net.send({ type: 'DevAction', kind: 'strike' }); if (c === 'Period') net.send({ type: 'DevAction', kind: 'blackout' });
     if (c === 'KeyY') net.send({ type: 'DevAction', kind: 'die' }); if (c === 'Semicolon') net.send({ type: 'DevAction', kind: 'stage_clear' });
+    if (c === 'Digit8') net.send({ type: 'DevAction', kind: 'hush' }); if (c === 'Digit9') net.send({ type: 'DevAction', kind: 'perch' }); if (c === 'Digit0') net.send({ type: 'DevAction', kind: 'peek' });
     if (c === 'BracketLeft') net.send({ type: 'DevAction', kind: 'legless' }); if (c === 'BracketRight') net.send({ type: 'DevAction', kind: world?.map_id === 'pinefall' ? 'map_camp' : 'map_pinefall' });
   };
   input.onButton = b => { if (b === 0 && fps.me?.dead) spectate.next(mates); };
-  ui.append(build.root, survivalHud.root, prompt.root, note.root, lobby.root, banner); show(prompt.root, false); show(survivalHud.root, false); bindHud(hud); loading.remove();
+  ui.append(build.root, survivalHud.root, goal.root, radio.root, prompt.root, note.root, lobby.root, banner); show(prompt.root, false); show(survivalHud.root, false); bindHud(hud); loading.remove();
   canvas.addEventListener('click', () => { if (mode === 'playing') input.lock(); });
   void voice.resumeMic();
   // Title screen: the whole squad waits by the fire.
@@ -124,7 +148,7 @@ async function boot() {
   function bindHud(n: Hud) { hud.root.remove(); hud = n; ui.append(n.root); n.resume.onclick = () => { sfx.unlock(); input.lock(); }; }
   function addAvatar(id: number, char: number) { const a = new Avatar(assets, id, char); scene.add(a.holder); parts.adopt(a.holder); avatars.set(id, a); return a; }
   function dropAvatar(id: number) { endDoll(id); const a = avatars.get(id); if (a) { parts.release(a.holder); a.dispose(); avatars.delete(id); } }
-  function clearMonsters() { cut.stop(); bolt.clear(); stormSfx.clear(); score.clear(); monsters.clear(); disguise.clear(); growl.clear(); mimic.clear(); for (const id of voice.haunting) voice.haunt(id, null); }
+  function clearMonsters() { bodies.length = 0; grabs.clear(); oak.clear(); engine.clear(); speakers.clear(); zoneSfx.clear(); goal.clear(); radio.clear(); glass.clear(); cut.stop(); bolt.clear(); stormSfx.clear(); score.clear(); dread.clear(); arcs.clear(); forest.torchStrobe(0); monsters.clear(); disguise.clear(); growl.clear(); mimic.clear(); for (const id of voice.haunting) voice.haunt(id, null); }
   /** Where a monster's voice comes from, whoever it looks like. */
   const mouth = (id: number) => monsters.anchor(id) ?? disguise.anchor(id);
   function endDoll(id: number) { const r = active.get(id); if (r) { dolls?.remove(r.d); active.delete(id); } const a = avatars.get(id); if (a) a.hidden = false; }
@@ -133,9 +157,9 @@ async function boot() {
     interp.reset(); fps.end(); spectate.reset(); me = w.player_id; lobby.setRoom(w.room_code);
     for (const id of [...avatars.keys()]) dropAvatar(id);
     if (!world || world.seed !== w.seed || world.map_id !== w.map_id || !phys) {
-      dolls?.dispose(); dolls = null; debris?.dispose(); debris = null; phys?.dispose(); forest.build(w); landmarks.build(w); breakables.build(w); endless.build(w); storm.roofs(w.indoors); phys = new Physics(w);
+      dolls?.dispose(); dolls = null; debris?.dispose(); debris = null; phys?.dispose(); forest.build(w); perches.build(w); landmarks.build(w); breakables.build(w); endless.build(w); zones.build(w); kit.build(w); water.build(w); oakhaven.build(w, kit.panes); storm.roofs(w.indoors); phys = new Physics(w);
     }
-    debris?.dispose(); debris = new Debris(phys, scene); worldSfx.build(w); note.close(); used = []; broken = []; structures.sync(built = []);
+    mules.build(w); snares.build(w); finds.clear(); grabs.clear(); fps.pools = w.pools; traps = []; debris?.dispose(); debris = new Debris(phys, scene); worldSfx.build(w); zoneSfx.build(w.zones); oak.build(w); speakers.build(w.landmarks); note.close(); used = []; broken = []; structures.sync(built = []);
     dolls?.dispose(); dolls = new RagdollSystem(phys, scene); // no blood or limbs carried over from the last match
     dolls.onAdd = o => { if (!husks.has(o)) parts.adopt(o); };
     dolls.onGone = o => { if (husks.delete(o)) monsters.release(o); else parts.release(o); };
@@ -154,7 +178,7 @@ async function boot() {
 
   function onSnapshot(s: Snapshot) {
     if (!world || !phys) return;
-    interp.push(s, clock()); forest.setProps(s.props, false); phys.setProps(s.props); if (s.breakables) { phys.syncBreakables(broken = s.breakables); breakables.sync(broken); } if (s.used) landmarks.sync(used = s.used); if (s.pickups) found = s.pickups; if (s.structures) { phys.syncStructures(built = s.structures); structures.sync(built); }
+    { const at = clock(); interp.push(s, at); mules.push(s, at); } fps.water = s.env.water; if (s.traps) snares.sync(traps = s.traps); forest.setProps(s.props, false); phys.setProps(s.props); if (s.breakables) { phys.syncBreakables(broken = s.breakables); breakables.sync(broken); } if (s.used) landmarks.sync(used = s.used); if (s.pickups) found = s.pickups; if (s.structures) { phys.syncStructures(built = s.structures); structures.sync(built); }
     const mine = s.players.find(p => p.id === me); if (!mine) return; if (qaFear !== null) mine.fear = qaFear;
     if (s.phase === 'playing') {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); }
@@ -173,14 +197,14 @@ async function boot() {
   const nameOf = (id: number) => interp.latest?.players.find(p => p.id === id)?.name ?? 'Someone';
   function startDoll(id: number, impulse: Vec3, sec: number, steer: boolean) {
     const a = avatars.get(id), s = interp.latest?.players.find(p => p.id === id); if (!a || !s || !dolls) return;
-    endDoll(id); if (id === me) poseSelf(a, s, 0);
+    endDoll(id); if (id === me) poseSelf(a, s, 0); a.letGo();
     const d = dolls.spawn(a.root, _a.fromArray(s.v), impulse, a.ctrl.severed); active.set(id, { d, until: clock() + sec, steer }); a.hidden = true; a.root.visible = false;
   }
   /** The local avatar is invisible in first person but must be posed before it becomes a ragdoll. */
   function poseSelf(a: Avatar, s: PlayerSnap, dt: number) { a.updatePlaying(dt, fps.feet.x, fps.feet.y + 0.02, fps.feet.z, input.yaw, input.pitch, s); }
 
   function onEvent(e: GameEvent) {
-    if (mode !== 'playing' || !world || !phys || !dolls) return;
+    if (mode !== 'playing' || !world || !phys || !dolls) return; grabs.event(e); snares.event(e);
     switch (e.kind) {
       case 'shot_fx': {
         const own = e.by === me, a = avatars.get(e.by), eye = _a.fromArray(e.p), dir = _b.fromArray(e.dir), at = eye.clone();
@@ -206,9 +230,15 @@ async function boot() {
       case 'wave': worldSfx.event(e, _a.copy(fps.feet)); survivalHud.wave(e.night, e.day); break;
       case 'carry': endDoll(e.target); worldSfx.event(e, e.by === me ? _a.copy(fps.feet) : _a.copy(avatars.get(e.by)?.holder.position ?? fps.feet)); if (e.on && e.target === me) hud.say(`${nameOf(e.by)} is carrying you`); break;
       case 'interact':
+        if (e.what === 'seat') engine.event(e, avatars.get(e.by)?.holder.position ?? fps.feet); if (e.what === 'gate') oak.event(e, fps.feet); if (e.what === 'radio') radio.call(e.key, interp.latest?.match.stage ?? '');
         if (e.what === 'door') phys.setBreakable(e.id, e.key === 'shut');
         worldSfx.event(e, e.by === me ? _a.copy(fps.feet) : _a.copy(avatars.get(e.by)?.holder.position ?? fps.feet));
         if (e.by === me && e.what === 'note') note.open(e.key); else if (e.what === 'fuse') hud.say(`${nameOf(e.by)} has the fuse`); break;
+      case 'grab': if (e.target === me) { const m = interp.enemies.find(m => m.id === e.by); if (m) fps.grab.start(e.by, m.kind, e.drag); } oak.event(e, avatars.get(e.target)?.holder.position ?? fps.feet); break;
+      case 'bell': oakhaven.ring(); // falls through
+      case 'trap': case 'core': case 'trip': { const id = e.kind === 'trip' ? e.target : e.by; oak.event(e, avatars.get(id)?.holder.position ?? fps.feet); break; }
+      case 'vehicle_crash': engine.event(e, fps.feet); break;
+      case 'radio': radio.say(e.speaker, e.text); break;
       case 'jam_click': sfx.play('jam', e.by === me ? null : avatars.get(e.by)?.holder.position.clone() ?? null); break;
       case 'hit_impulse':
         if (e.ragdoll) startDoll(e.target, e.impulse, 2.6, false);
@@ -242,8 +272,11 @@ async function boot() {
       case 'mimic_broadcast': { // every client picks the same phrase, from its own memory of that voice
         const at = mouth(e.monster_id); if (at) mimic.play(voice.bank.pick(e.victim_id, e.clip_seed), at, { pitch: 0.84 + (e.clip_seed % 17) / 100, static: 0.3 + (e.clip_seed % 5) / 10 }); break;
       }
-      case 'lightning': storm.flash(e.p, e.power); bolt.strike(e.p, e.power, e.delay === 0); stormSfx.thunder(e.power, e.delay); break;
-      case 'rod_hum': if (e.target === me) { hud.hum(e.seconds); stormSfx.hum(e.seconds); } break;
+      case 'scare': if (e.target === me && fps.alive) dread.scare(e.what, e.side); break;
+      case 'silence': if (e.target === me) dread.silence(e.seconds); break;
+      case 'perch_drop': perches.drop(e.p); dread.bark(e.p); break;
+      case 'lightning': storm.flash(e.p, e.power); if (!settings.softFlash) pass.silhouette(0.12); bolt.strike(e.p, e.power, e.delay === 0); stormSfx.thunder(e.power, e.delay); break;
+      case 'rod_hum': if (e.target === me) { hud.hum(e.seconds); stormSfx.hum(e.seconds); arcs.set(1); } break;
       case 'blackout': hud.blackout(e.on); sfx.play(e.on ? 'blackout' : 'power'); break;
       case 'pickup': hud.pickup(e.item, e.by === me ? null : nameOf(e.by)); sfx.play('ammo', e.by === me ? null : avatars.get(e.by)?.holder.position.clone() ?? null); break;
       case 'feed_cut': if (e.target === me && fps.alive) { cut.start(e.source, e.seconds); if (cut.active) sfx.play('signal'); } break;
@@ -270,6 +303,8 @@ async function boot() {
       phys.update(dt); debris?.update(dt); carryView.update(fps.me!, fps.me!.carrying ? s.players.find(p => p.id === fps.me!.carrying) ?? null : null, dt);
       const bearer = fps.me?.carried_by ? interp.sample(fps.me.carried_by, now) : null;
       if (bearer) fps.ride.set(bearer.x - Math.sin(bearer.yaw) * 0.3, bearer.y + CARRY_LIFT, bearer.z - Math.cos(bearer.yaw) * 0.3);
+      mules.steer(fps.seat.wheel, fps.me!.vehicle && fps.me!.seat === 0 ? fps.me!.vehicle : 0); mules.update(now, dt); fps.cart = fps.me!.vehicle ? mules.cart(fps.me!.vehicle)?.root ?? null : null;
+      fps.captor = fps.me!.grabbed_by ? interp.monsters(now).find(m => m.id === fps.me!.grabbed_by) ?? null : null; fps.jaw = fps.captor ? monsters.anchor(fps.captor.id) : null; fps.loud = voice.level / 255;
       fps.update(dt, world.characters, world.weapons, THREE.MathUtils.clamp(1 - fps.feet.distanceTo(forest.fireLight.position) / 15, 0, 1), fx.flashLight.intensity);
       build.update(dt, fps, world, phys, s, built); if (s.mode === 'survival') { survivalHud.update(s.match, fps.me!); endless.setTier(s.match.campfire); }
       // Final camera first: labels below are projected with it.
@@ -279,20 +314,20 @@ async function boot() {
         if (now > r.until) endDoll(id);
       }
       dolls.update(dt);
-      hosted(s, now, dt);
+      grabs.update(dt); hosted(s, now, dt); snares.update(dt);
       mates.length = 0; for (const p of s.players) { if (p.id === me || !p.connected || p.dead) continue; const q = interp.sample(p.id, now); if (q) mates.push({ id: p.id, x: q.x, y: q.y, z: q.z, yaw: q.yaw, pitch: q.pitch, crouch: p.crouch, downed: p.downed }); }
       if (fps.me!.dead) spectate.update(dt, camera, phys, active.get(me)?.d.root ?? null, mates); else orbitSelf(dt);
-      own.copy(camera.position);
+      own.copy(camera.position); nape.position.set(0, 0, 0.6).applyQuaternion(camera.quaternion).add(own);
       const foreign = cut.apply(camera, cut.active && monsters.eye(cut.source, eye.pos, eye.dir, fps.feet) ? eye : null, dt);
-      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players); prompt.set(can, nameOf, s.match, fps.me); note.near(fps.feet);
+      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found }); prompt.set(can, nameOf, s.match, fps.me); note.near(fps.feet);
       for (const r of can) if (r.act === 'revive') revive = s.players.find(p => p.id === r.id) ?? null;
       for (const p of s.players) {
         const a = avatars.get(p.id); if (!a) continue;
         a.holder.visible = p.connected;
-        if (p.id === me) { a.hidden = !foreign || active.has(me); if (foreign) poseSelf(a, p, dt); a.root.visible = !a.hidden; a.ring.visible = false; a.holder.position.copy(fps.feet); if (p.limbs !== maskOf(a)) a.syncLimbs(p.limbs); if (p.light && fps.alive) torch(forest.flashlights[0], own, fps.aimDir, p); continue; }
+        if (p.id === me) { a.mount(grabs.mount(p) ?? mules.mount(p)); a.snare(snares.under(p)); a.hidden = !foreign || active.has(me); if (foreign) poseSelf(a, p, dt); a.root.visible = !a.hidden; a.ring.visible = false; a.holder.position.copy(fps.feet); if (p.limbs !== maskOf(a)) a.syncLimbs(p.limbs); if (p.light && fps.alive) { const l = forest.flashlights[0]; if (p.vehicle && p.seat === 0 && mules.headlight(p.vehicle, _c, _b)) torch(l, _c, _b, p, false); else torch(l, own, fps.aimDir, p); } continue; }
         const q = interp.sample(p.id, now); if (!q || !p.connected) continue;
-        a.setVoice(p.voice); a.updatePlaying(dt, q.x, q.y, q.z, q.yaw, q.pitch, q.s); voice.anchor(p.id, a.holder); footsteps(p.id, q, dt);
-        if (q.s.light && !q.s.downed && !q.s.dead && lightSlot < forest.flashlights.length) { _b.set(Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), Math.cos(q.yaw) * Math.cos(q.pitch)); torch(forest.flashlights[lightSlot++], a.muzzle(_c), _b, p); }
+        a.mount(grabs.mount(q.s) ?? mules.mount(q.s)); a.snare(snares.under(q.s)); a.setVoice(p.voice); a.updatePlaying(dt, q.x, q.y, q.z, q.yaw, q.pitch, q.s); voice.anchor(p.id, a.holder); footsteps(p.id, q, dt);
+        if (q.s.light && !q.s.downed && !q.s.dead && lightSlot < forest.flashlights.length) { _b.set(Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), Math.cos(q.yaw) * Math.cos(q.pitch)); if (!(q.s.vehicle && q.s.seat === 0 && mules.headlight(q.s.vehicle, _c, _b))) a.muzzle(_c); torch(forest.flashlights[lightSlot++], _c, _b, p); }
         // Somebody on your own back would hang in front of the lens; CarryView shows them instead.
         const other = p.carrying || p.carried_by; a.carry(p.carrying ? 'carrier' : other ? 'rider' : null, other ? avatars.get(other) : undefined); if (!active.has(p.id)) a.root.visible = !(a.hidden = p.carried_by === me);
         const d = Math.hypot(q.x - fps.feet.x, q.z - fps.feet.z);
@@ -301,17 +336,21 @@ async function boot() {
         seen.add(p.id); const r = active.get(p.id); if (r) r.d.hips(_a).setY(_a.y + 0.6); else _a.set(q.x, q.y + (p.downed ? 0.95 : p.crouch ? 1.55 : 2.08), q.z);
         labels.set(p.id, _a, camera, { name: p.name, tag: p.downed ? `${Math.ceil(p.bleedout)} s` : '', tone: p.downed || p.dead ? 'down' : '', talking: p.voice > 12, revive: p.downed ? p.revive : 0, fade: p.downed ? 1 : THREE.MathUtils.clamp((30 - d) / 14, 0, 1) });
       }
-      sfx.fear(fps.me!.dead ? 0 : fps.me!.fear, dt);
+      sfx.pulse(fps.me!, Math.hypot(fps.me!.v[0], fps.me!.v[2]), dt);
       const weapon = world.weapons[fps.me!.weapon - 1];
-      hud.update(dt, fps.me!, s.players.filter(p => p.id !== me), { ads: fps.ads, spread: weapon.spread * (1 - fps.ads * 0.7), mic: voice.mic, level: voice.level, canRevive: fps.alive ? revive : null, mag: fps.me!.ammo[0], rollCd: fps.rollCd, rollMult: world.characters[fps.me!.char_id].roll_cooldown, aim: pass.warp(aimAt.copy(fps.aim)), cams: mates.length, watching: fps.me!.dead && spectate.watching ? nameOf(spectate.watching) : '', survival: s.mode === 'survival' });
-      if (!hud.humming) stormSfx.hum(0);
+      hud.update(dt, fps.me!, s.players.filter(p => p.id !== me), { ads: fps.ads, spread: weapon.spread * (1 - fps.ads * 0.7), mic: voice.mic, level: voice.level, canRevive: fps.alive ? revive : null, mag: fps.me!.ammo[0], rollCd: fps.rollCd, rollMult: world.characters[fps.me!.char_id].roll_cooldown, aim: pass.warp(aimAt.copy(fps.aim)), cams: mates.length, watching: fps.me!.dead && spectate.watching ? nameOf(spectate.watching) : '', survival: s.mode === 'survival', bpm: sfx.bpm, beat: sfx.beat });
+      if (!hud.humming) { stormSfx.hum(0); arcs.set(0); } arcs.update(dt);
+      dread.update(dt, camera, fps.feet, Math.hypot(fps.me!.v[0], fps.me!.v[2]) > 0.6);
+      { const c = camera.position, open = !sfx.indoors(c.x, c.y, c.z) && zoneSfx.here?.kind !== 'crypt' && zoneSfx.here?.kind !== 'cave' && zoneSfx.here?.kind !== 'waterfall', m = interp.monsters(now);
+        zoneSfx.update(c.x, c.y, c.z); oak.update(s, found, m, c, dt); engine.update(s.vehicles, c.x, c.y, c.z, dt); speakers.update(s.players, c.x, c.y, c.z); goal.update(s.match, dt, fps.alive); radio.update(dt);
+        glass.update(dt, { rain: s.env.rain, open, spray: zoneSfx.here?.kind === 'waterfall' ? 1 : 0, pitch: camera.rotation.x, air: fps.me!.dead ? 0 : Math.max(fps.me!.fear, (sfx.bpm - 90) / 80) }); cine.rain = glass.rain; cine.fog = glass.fog; }
       stormSfx.update(s.env, dt); score.update(s.env.tension, dt); bolt.update(dt);
       show(hud.resume, !input.locked);
     }
     forest.lobbyKey.intensity = mode === 'playing' ? 0 : 1.1;
     if (qaCam) aimQaCamera(qaCam);
     labels.keep(seen); voice.update(dt, mode !== 'menu');
-    const env = mode === 'playing' && s ? s.env : CALM; forest.setBlackout(env.blackout); forest.update(dt, camera.position); landmarks.update(dt); breakables.update(dt, camera.position); structures.update(dt, camera.position); forest.setDay(mode === 'playing' && s?.mode === 'survival' && s.match.stage === 'day' ? 1 : 0); sky.update(env, camera.position, dt); storm.update(env, camera.position, dt); drops.sync(mode === 'playing' ? found : NOTHING, dt); fx.update(dt);
+    const env = mode === 'playing' && s ? s.env : CALM; forest.setBlackout(env.blackout); oakhaven.setBlackout(env.blackout); machines(mode === 'playing' && s ? s : null); zones.update(dt, camera.position); water.update(dt, env.water, camera.position, bodies); oakhaven.update(dt, camera.position, bodies); forest.update(dt, camera.position); perches.update(dt); landmarks.update(dt); breakables.update(dt, camera.position); structures.update(dt, camera.position); forest.setDay(mode === 'playing' && s?.mode === 'survival' && s.match.stage === 'day' ? 1 : 0); sky.update(env, camera.position, dt); storm.update(env, camera.position, dt); { const list = mode === 'playing' ? found : NOTHING; drops.sync(list, dt); finds.sync(list, dt); } fx.update(dt);
     const my = mode === 'playing' ? fps.me : null; cine.fear = my && !my.dead ? my.fear : 0; cine.lens = my?.lens ?? 0; cine.flash = Math.min(1, Math.max(fx.flashLight.intensity / 26, storm.light)); cine.seconds = s?.match.elapsed ?? 0; cine.cam = my ? (spectate.watching || me) : 0; cine.hurt = my ? hud.blood : 0;
     // The recorder says whose picture this is, for anyone quick enough to read it.
     cine.cut = cut.amount; if (cut.active) cine.cam = 10 + cut.source % 90;
@@ -323,11 +362,27 @@ async function boot() {
     const poses = interp.monsters(now); extras.length = 0;
     for (const p of poses) if (p.phase === 1 && p.kind === 'mimic') { const worn = s.players.find(q => q.id === p.target); if (worn) { extras.push({ pose: p, worn }); stride(-p.id, p.x, p.y, p.z, p.speed * dt); } }
     for (const p of s.players) if (p.haunts) { const m = poses.find(m => m.id === p.haunts); if (m) m.voice = Math.max(m.voice, p.voice / 255); }
-    monsters.sync(poses, dt); disguise.sync(extras, dt);
-    for (const p of s.players) if (p.id !== me) voice.haunt(p.id, p.haunts ? monsters.anchor(p.haunts) : null);
-    growl.update(poses, camera.position, dt); mimic.update();
+    bodies.length = 0; for (const m of poses) bodies.push(m);
+    for (const p of s.players) if (p.connected && !p.dead) { const b = walkers[p.slot] ??= { x: 0, y: 0, z: 0, speed: 0 }; [b.x, b.y, b.z] = p.p; b.speed = Math.hypot(p.v[0], p.v[2]); bodies.push(b); }
+    monsters.sync(poses, dt); disguise.sync(extras, dt, s.players);
+    // Dead Air: out of the nearest monster, but straight behind the neck of the last one standing.
+    const last = fps.alive && !s.players.some(p => p.id !== me && p.connected && !p.dead && !p.downed);
+    for (const p of s.players) if (p.id !== me) voice.haunt(p.id, p.haunts ? last ? nape : monsters.anchor(p.haunts) : null);
+    growl.update(poses, camera.position, dt); mimic.update(); torchFails(poses);
   }
-  const cine = { fear: 0, lens: 0, flash: 0, seconds: 0, cam: 0, hurt: 0, cut: 0 };
+  /** Pumps and sluice follow the chapter, so somebody who joins late sees them as they are. */
+  function machines(s: Snapshot | null) {
+    const m = s?.match, k = m ? ['pumps', 'sluice', 'cross'].indexOf(m.stage) : -1;
+    oakhaven.pumps(k > 0 ? 1 : k === 0 ? 0.12 + 0.8 * (1 - m!.timer / PUMP_SEC) : 0); oakhaven.sluice(s ? (WATER_HIGH - s.env.water) / (WATER_HIGH - WATER_LOW) : 0);
+  }
+  /** 0.6 m behind the lens. Never drawn. */
+  const nape = new THREE.Object3D(); scene.add(nape);
+  /** The own torch gives out when something hunts within 10 m of a frightened player. What still hides (phase 1 to 4) never gives itself away like this. */
+  function torchFails(poses: readonly MonsterPose[]) {
+    let d = 10; if (fps.alive && fps.me!.light) for (const m of poses) if (!(m.phase >= 1 && m.phase <= 4)) d = Math.min(d, Math.hypot(m.x - fps.feet.x, m.z - fps.feet.z));
+    forest.torchStrobe(THREE.MathUtils.smoothstep(10 - d, 0, 5) * THREE.MathUtils.smoothstep(fps.me!.fear, 0.55, 0.85));
+  }
+  const cine = { fear: 0, lens: 0, flash: 0, seconds: 0, cam: 0, hurt: 0, cut: 0, rain: 0, fog: 0 };
   const draw = () => {
     renderer.clear(); renderer.render(scene, camera);
     if (mode === 'playing' && fps.alive && !active.has(me) && !qaCam && !cut.active) { renderer.clearDepth(); fps.vm.camera.updateProjectionMatrix(); renderer.render(fps.vm.scene, fps.vm.camera); }
@@ -347,15 +402,18 @@ async function boot() {
     camera.position.set(_a.x + Math.sin(yaw) * q.dist, _a.y + q.h, _a.z + Math.cos(yaw) * q.dist); camera.fov = 45; camera.updateProjectionMatrix(); camera.lookAt(_a); camera.updateMatrixWorld(true);
   }
   const maskOf = (a: Avatar) => a.ctrl.severed.size ? -1 : 0;
-  function torch(l: THREE.SpotLight, at: THREE.Vector3, dir: THREE.Vector3, p: PlayerSnap) {
+  /** The camera stops down for its own torch: a wall that fills the picture is no brighter than a tree across the clearing. */
+  let stop = 1;
+  function torch(l: THREE.SpotLight, at: THREE.Vector3, dir: THREE.Vector3, p: PlayerSnap, hand = true) {
     const range = perk(assets.skinId(p.char_id), 'flashlightRange'); l.intensity = 95 * range; l.distance = 34 * range;
-    l.position.copy(at); if (p.id === me) l.position.addScaledVector(_c.set(0, -1, 0), 0.16); l.target.position.copy(l.position).addScaledVector(dir, 5); l.target.updateMatrixWorld();
+    if (p.id === me) { const near = THREE.MathUtils.smoothstep(phys!.ray(at, dir, 6), 0.4, 6); stop += (0.3 + 0.7 * near - stop) * 0.12; l.intensity *= stop; }
+    l.position.copy(at); if (p.id === me && hand) l.position.addScaledVector(_c.set(0, -1, 0), 0.16); l.target.position.copy(l.position).addScaledVector(dir, 5); l.target.updateMatrixWorld();
   }
   function footsteps(id: number, q: Pose, dt: number) {
     if (q.s.grounded && !q.s.downed) stride(id, q.x, q.y, q.z, Math.hypot(q.s.v[0], q.s.v[2]) * dt);
   }
   function stride(id: number, x: number, y: number, z: number, walked: number) {
-    const d = (strides.get(id) ?? 0) + walked; if (d > 2.1) { strides.set(id, 0); sfx.play('step', _c.set(x, y, z)); } else strides.set(id, d);
+    const d = (strides.get(id) ?? 0) + walked; if (d > 2.1) { strides.set(id, 0); _c.set(x, y, z); if (!world || !oak.wade(depthAt(world.pools, fps.water, x, y, z), _c)) sfx.play('step', _c); } else strides.set(id, d);
   }
   /** Third-person view of your own ragdoll: you earned the replay. */
   const orbit = new THREE.Vector3(); let orbiting = false;
@@ -382,7 +440,7 @@ async function boot() {
   fps.vm.setCharacter(0); pass.warm(fps.vm.scene, fps.vm.camera); pass.warm(scene, camera);
 
   if (qa) Object.assign(window, { __game: {
-    get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, disguise, storm, sky, drops, bolt, stormSfx, score, fx, hud: () => hud, settings, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, get world() { return world; }, get used() { return used; }, get broken() { return broken; }, get debris() { return debris; }, get built() { return built; }, structures, endless, build, survivalHud, wouldBuild, landmarks, breakables, prompt, note, worldSfx, carryView, net, THREE,
+    get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, disguise, storm, sky, drops, bolt, stormSfx, score, fx, hud: () => hud, settings, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, get world() { return world; }, get used() { return used; }, get broken() { return broken; }, get debris() { return debris; }, get built() { return built; }, structures, endless, build, survivalHud, wouldBuild, landmarks, breakables, prompt, note, worldSfx, dread, perches, arcs, nape, carryView, net, zoneSfx, oak, engine, speakers, goal, radio, glass, mules, snares, finds, grabs, zones, water, oakhaven, THREE,
   } });
 }
 export const start = () => boot().catch(e => { console.error(e); loading.textContent = 'Could not start. This game needs WebGL 2. Reload to try again.'; if (!loading.isConnected) ui.append(loading); });
