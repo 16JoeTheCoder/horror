@@ -15,6 +15,8 @@ pub enum NoiseKind {
     Fall,
     /// Jaws closing.
     Trap,
+    /// Crank or fist on a torch.
+    Torch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

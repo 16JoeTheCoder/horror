@@ -106,7 +106,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let w = p.weapon;
     let def = &WEAPONS[w];
     let perks = characters::def(p.char_id);
-    let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0 || p.core != 0;
+    let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0 || p.core != 0 || input.crank;
 
     // One press is one look at the magazine. Hands are busy until it ends; a roll ends it early.
     p.mag_t = if busy { 0.0 } else { (p.mag_t - dt).max(0.0) };

@@ -8,6 +8,7 @@ use crate::dread::Dread;
 use crate::enemies::{EnemySystem, dist2, huntable};
 use crate::protocol::{EnemyKind, GameEvent, PickupKind};
 use crate::sim::Sim;
+use crate::torch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Beat {
@@ -37,13 +38,18 @@ pub struct Director {
     blackout_cd: f32,
     jammed: Vec<u32>,
     pub dread: Dread,
+    pub faults: torch::Faults,
+    bait_t: f32,
 }
 
 impl Default for Director {
     fn default() -> Self {
-        Director { on: true, beat: Beat::Calm, tension: 0.0, left: GRACE + DESIGN.director.calm_sec[0], age: 0.0, buy_t: GRACE, blackout_t: 0.0, blackout_cd: 0.0, jammed: vec![], dread: Dread::default() }
+        Director { on: true, beat: Beat::Calm, tension: 0.0, left: GRACE + DESIGN.director.calm_sec[0], age: 0.0, buy_t: GRACE, blackout_t: 0.0, blackout_cd: 0.0, jammed: vec![], dread: Dread::default(), faults: torch::Faults::default(), bait_t: BAIT[0] }
     }
 }
+
+/// Seconds between two torches left lying as bait.
+const BAIT: [f32; 2] = [100.0, 190.0];
 
 /// Share of a full starter load the living squad still has, rifle and pistol together.
 pub fn ammo_share(sim: &Sim) -> f32 {
@@ -88,6 +94,15 @@ impl Director {
         self.hush(sim, enemies, true, dt);
         self.jams(sim);
         self.light(sim, dt);
+        self.faults.tick(sim, self.beat == Beat::Peak || self.tension > 0.6, dt);
+        self.bait_t -= dt;
+        if self.bait_t <= 0.0 && self.beat != Beat::Peak {
+            self.bait_t = sim.rng.range(BAIT[0], BAIT[1]);
+            if let Some(i) = self.pick(sim) {
+                let at = sim.players[i].m.pos;
+                enemies.bait(sim, at);
+            }
+        }
     }
 
     /// Survival buys its own monsters; mood, jams and the lights still work the same.
@@ -222,6 +237,8 @@ pub enum Loot {
     Scrap(u16),
     /// What was left in it, for that gun only.
     Mag { weapon: u8, rounds: u16 },
+    /// A burning torch: charge for your own, and perhaps for somebody else a chance.
+    Torch,
     /// A fuse core. Taken with F, both hands.
     Core,
 }
@@ -233,11 +250,13 @@ impl Drop {
             Loot::Scrap(_) => PickupKind::Scrap,
             Loot::Mag { .. } => PickupKind::Mag,
             Loot::Core => PickupKind::Core,
+            Loot::Torch => PickupKind::Torch,
         }
     }
     fn life(&self) -> f32 {
         match self.what {
             Loot::Ammo => 60.0,
+            Loot::Torch => 90.0,
             Loot::Scrap(_) | Loot::Core => f32::INFINITY,
             Loot::Mag { .. } => 30.0,
         }
@@ -280,6 +299,7 @@ pub fn drops(sim: &mut Sim, dt: f32) {
                 Loot::Scrap(n) => p.scrap = p.scrap.saturating_add(n),
                 Loot::Ammo => p.restock(),
                 Loot::Mag { weapon, rounds } => p.reserve[weapon as usize] += rounds,
+                Loot::Torch => p.torch = torch::Torch::new(),
                 Loot::Core => {}
             }
             p.pid

@@ -41,6 +41,8 @@ pub struct InputFrame {
     /// Pulse.
     pub carry: bool,
     pub horn: bool,
+    /// Hold T: crank the torch. A press on a failing one is a smack.
+    pub crank: bool,
     /// Pulse: 1 flare, 2 frag.
     pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
@@ -105,8 +107,15 @@ wire_enum! {
     BreakableKind { Door, Floodlight, Fusebox, Window }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Door, Seat }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
-    PickupKind { Ammo, Mag, Core, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
+    TorchFault { None, Dim, Flicker, Dead }
+    PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
+}
+
+impl Default for TorchFault {
+    fn default() -> Self {
+        TorchFault::None
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -286,6 +295,13 @@ pub struct PlayerSnap {
     #[serde(serialize_with = "r3")]
     pub clear_t: f32,
     pub light: bool,
+    /// Light that really comes out of the torch, 0..1, its charge, and what is wrong with it.
+    #[serde(serialize_with = "r3")]
+    pub beam: f32,
+    #[serde(serialize_with = "r3")]
+    pub charge: f32,
+    pub fault: TorchFault,
+    pub cranking: bool,
     pub voice: u8,
     pub mic: bool,
     pub limbs: u16,
@@ -669,6 +685,13 @@ pub enum GameEvent {
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],
     },
+    Torch { target: u32, what: &'static str },
+    Decoy {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Rattle { id: u32, door: u32, beat: u8 },
     Bell {
         by: u32,
         #[serde(serialize_with = "r3a")]

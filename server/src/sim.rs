@@ -100,6 +100,7 @@ pub struct PlayerState {
     pub clear_commit: bool,
 
     pub light: bool,
+    pub torch: crate::torch::Torch,
     pub voice_level: u8,
     /// False while muted or without a microphone.
     pub mic: bool,
@@ -225,6 +226,10 @@ impl PlayerState {
             reload_t: self.reload_t,
             clear_t: self.clear_t,
             light: self.light,
+            beam: self.torch.beam,
+            charge: self.torch.charge,
+            fault: self.torch.fault,
+            cranking: self.torch.cranking,
             voice: self.voice_level,
             mic: self.mic,
             limbs: self.limb_mask,
@@ -365,6 +370,7 @@ impl Sim {
             clear_t: 0.0,
             clear_commit: false,
             light: false,
+            torch: crate::torch::Torch::new(),
             voice_level: 0,
             mic: false,
             limb_mask: 0,
@@ -462,6 +468,7 @@ impl Sim {
         p.trip_t = 0.0;
         p.snare_t = 0.0;
         p.core = 0;
+        p.torch = crate::torch::Torch::new();
         p.refill();
     }
 
@@ -482,6 +489,7 @@ impl Sim {
         interact::step(self);
         toys::desks(self);
         crate::story::step(self);
+        crate::torch::step(self, dt);
         crate::trip::step(self, dt);
         combat::step_life(self, dt);
         for p in &self.players {

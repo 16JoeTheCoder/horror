@@ -24,6 +24,7 @@ pub mod sim;
 pub mod storm;
 pub mod story;
 pub mod survival;
+pub mod torch;
 pub mod toys;
 pub mod trip;
 pub mod vehicle;

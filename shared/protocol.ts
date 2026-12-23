@@ -27,9 +27,10 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   | 'door'
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
   | 'seat';
+export type TorchFault = 'none' | 'dim' | 'flicker' | 'dead';
 export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
 /** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
-export type PickupKind = 'ammo' | 'mag' | 'core' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
+export type PickupKind = 'ammo' | 'mag' | 'core' | 'torch' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
 export interface InputFrame {
@@ -43,6 +44,8 @@ export interface InputFrame {
   /** Hold F: revive, else use the nearest interactable, else board or leave the cart. */
   revive: boolean;
   flashlight: boolean;
+  /** Hold T: crank the torch. A press on a failing one is a smack. */
+  crank: boolean;
   /** V. */
   mag_check: boolean;
   /** G pulse: hoist a downed or legless teammate, or put them down. */
@@ -138,7 +141,10 @@ export interface PlayerSnap {
   /** 0..1 */
   revive: number; reviving: boolean;
   weapon: WeaponSlot; ammo: [number, number]; jammed: boolean; reload_t: number; clear_t: number;
-  light: boolean; voice: number; mic: boolean;
+  light: boolean;
+  /** Light that really comes out of the torch 0..1, its charge 0..1, and what is wrong with it. */
+  beam: number; charge: number; fault: TorchFault; cranking: boolean;
+  voice: number; mic: boolean;
   /** Bit i set = CHOP_JOINTS[i] is severed. */
   limbs: number;
   /** 0..1 */
@@ -288,6 +294,12 @@ export type GameEvent =
   | { kind: 'trip'; target: number; over: 'corpse' | 'limb' | 'crate'; p: Vec3 }
   /** Fuse core: taken with F, put down with G or by falling, seated in a pump. Lying ones are pickups of the kind `core`. */
   | { kind: 'core'; id: number; what: 'take' | 'drop' | 'seat'; by: number; p: Vec3 }
+  /** fail: this torch begins to fail. crank, smack: heard by everybody near. */
+  | { kind: 'torch'; target: number; what: 'fail' | 'crank' | 'smack' }
+  /** The loud one of a pack beats on whatever is near, so that you look at it. */
+  | { kind: 'decoy'; id: number; p: Vec3 }
+  /** A hand on the handle of a shut door. After the third beat it breaks in, or goes away. */
+  | { kind: 'rattle'; id: number; door: number; beat: number }
   /** The chapel bell rings. by 0 = nobody. */
   | { kind: 'bell'; by: number; p: Vec3 }
   /** Bear trap. snap: it closed on `target` (player or monster id, 0 = shot). arm, take, lay: what `by` did with it. */

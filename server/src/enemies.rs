@@ -1,5 +1,7 @@
 //! Monsters: senses, states, attacks, limb health, The Extra, Dead Air and Wrong Camera. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
+pub mod predator;
+
 use std::collections::HashMap;
 
 use rapier3d::prelude::*;
@@ -120,6 +122,7 @@ pub struct Enemy {
     loose_t: f32,
     perch: Perch,
     grip: Option<Grip>,
+    wit: predator::Cunning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -164,7 +167,7 @@ impl Enemy {
     }
     fn phase(&self) -> u8 {
         match (self.perch, self.cover) {
-            _ if self.disguised => 1,
+            _ if self.disguised => if self.wit.torch { 6 } else { 1 },
             (Perch::Fall(..), _) => 5,
             (Perch::Sit | Perch::Tell(_), _) => 4,
             (_, Some((at, side))) if self.state == S::Stalk && dist2(at, self.pos) < 0.45 => if side > 0 { 2 } else { 3 },
@@ -223,11 +226,12 @@ pub struct EnemySystem {
     age: f32,
     /// Seconds until each player may see through a monster again.
     cuts: HashMap<u32, f32>,
+    plans: predator::Plans,
 }
 
 impl EnemySystem {
     pub fn new(world: &WorldData) -> Self {
-        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new() }
+        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new() }
     }
 
     /// A new stage or match on the same map. Ids keep counting, so clients never confuse two monsters.
@@ -236,6 +240,7 @@ impl EnemySystem {
         self.trails = Trails::default();
         self.age = 0.0;
         self.cuts.clear();
+        self.plans.clear();
     }
 
     /// Another map: other paths, no monsters left over.
@@ -310,6 +315,7 @@ impl EnemySystem {
             loose_t: 0.0,
             perch: Perch::No,
             grip: None,
+            wit: Default::default(),
         });
         Some(id)
     }
@@ -364,6 +370,8 @@ impl EnemySystem {
         let id = self.spawn(sim, EnemyKind::Mimic, pos)?;
         let e = self.list.last_mut().unwrap();
         (e.pos, e.yaw, e.target, e.disguised) = (pos, yaw, pid, true);
+        // Two in three have a light of their own. It bobs a little too evenly.
+        e.wit.torch = !id.is_multiple_of(3);
         e.set(S::Stalk);
         Some(id)
     }
@@ -381,6 +389,7 @@ impl EnemySystem {
         for h in std::mem::take(&mut sim.enemy_hits) {
             self.hit(sim, h);
         }
+        self.packs(sim, dt);
         let mut list = std::mem::take(&mut self.list);
         let mut shrieks = vec![];
         for e in &mut list {
@@ -390,6 +399,8 @@ impl EnemySystem {
             }
             if e.disguised {
                 self.step_extra(sim, e, dt);
+            } else if e.waits() {
+                self.step_bait(sim, e);
             } else if e.perched() {
                 self.step_perched(sim, e, dt);
             } else {
@@ -624,6 +635,7 @@ impl EnemySystem {
             }
             S::Dead => return,
         }
+        self.wits(sim, e, prey, &mut want, dt);
         self.walk(sim, e, want, face, dt);
     }
 
@@ -690,12 +702,22 @@ impl EnemySystem {
         e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
         let speed = go.length();
         // Nobody opens a door for it.
-        if e.state == S::Chase
+        let visiting = e.state == S::Stalk && e.kind == EnemyKind::Lurker;
+        if (e.state == S::Chase || visiting)
             && speed > 0.0
             && e.attack_cd <= 0.0
             && let Some(id) = self.nav.door(p, e.def.radius)
             && let Some(k) = sim.breakables.iter().position(|b| b.id == id && b.collider.is_some())
         {
+            if self.try_handle(sim, e, id) {
+                return;
+            }
+            if visiting {
+                // It only wanted you to know.
+                e.flee_from = e.pos + Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+                e.set(S::Flee);
+                return;
+            }
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
             breakables::damage(sim, k, e.def.dmg, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
             e.attack_cd = e.def.cooldown;
@@ -1070,7 +1092,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
         .filter(|(_, p)| huntable(p))
         .filter_map(|(i, p)| {
             let d = dist2(p.m.pos, e.pos);
-            let light = if p.light { e.def.light_aggro } else { 1.0 };
+            let light = if p.torch.beam > 0.3 { e.def.light_aggro } else { 1.0 };
             let range = e.def.sight * light * if p.m.crouched() { 0.55 } else { 1.0 };
             let front = forward.dot(p.m.pos - e.pos) > -0.17 * d;
             // Keeps its prey unless somebody else is much closer.
