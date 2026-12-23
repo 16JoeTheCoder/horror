@@ -113,7 +113,7 @@ export class Hud {
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
     if (!alive) {
       text(this.downTitle, me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
-      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your own camera, still recording. Click for the next one' : 'Your own camera, still recording') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. Yell for help`);
+      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your own camera, still recording. Click for the next one' : 'Your own camera, still recording') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. ${v.cams ? 'Yell for help' : 'Nobody is coming'}`);
       show(this.downWhen, me.dead); show(this.downVoice, me.dead);
       if (me.dead) {
         text(this.downWhen, v.survival ? 'You are back at dawn' : 'You are back when the stage is clear');

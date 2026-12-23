@@ -118,8 +118,8 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .survival .lines { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; color: var(--dim); white-space: nowrap; opacity: .76; } .survival .lines:has(.soon) { opacity: 1; }
 .survival .lines > div { display: flex; gap: 14px; } .survival .lines b { color: var(--text); font-size: 1.2em; } .survival .lines b.soon { color: var(--ember); }
 .survival em { font-style: normal; font-weight: 700; color: var(--go); margin-left: -8px; } .survival span:empty { display: none; }
-.turn { position: absolute; left: 50%; top: 21%; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; white-space: nowrap; color: var(--dim); font-size: 21px; animation: turn 5.5s both; }
-.turn b { font-size: 40px; line-height: 1; color: var(--text); } @keyframes turn { 0%, 100% { opacity: 0; } 8%, 78% { opacity: 1; } }
+.turn { position: absolute; left: 50%; top: 21%; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; white-space: nowrap; color: var(--text); font-size: 21px; animation: turn 5.5s both; }
+.turn b { font-size: 40px; line-height: 1; color: var(--text); } .turn span { text-shadow: 0 0 3px rgb(0 0 0 / .95), 0 1px 8px rgb(0 0 0 / .8); } @keyframes turn { 0%, 100% { opacity: 0; } 8%, 78% { opacity: 1; } }
 
 /* building: a reason by the crosshair, the keys above the two lines */
 .build { position: absolute; inset: 0; text-shadow: 0 1px 4px rgb(0 0 0 / .9); }

@@ -112,6 +112,8 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **A pocket that something real interrupts ends without a scare.** The monster is the scare.
 - **Phantom steps answer 3 stops in 10.** Answering every one made them two thirds of all scares.
 - **A drop is aimed when the bark falls, not when it lands.** The tell is only worth something if moving helps.
+- **The torch is dimmed by the camera, not by a shorter falloff.** A falloff that spares a wall at arm's length also blinds you to what stands 12 m away, and that is the distance that matters.
+- **The gunshot stops at digital full scale.** Asked for much louder, it became 5 dB louder and far lower. The rest has to come from everything else being quieter.
 - **Looking at a peeking stalker still protects you.** It runs when you look away, not while you stare, so the Lurker's old rule holds.
 - **Something on a branch does not raise fear.** The heartbeat would give it away.
 

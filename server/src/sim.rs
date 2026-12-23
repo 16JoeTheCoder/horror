@@ -95,6 +95,8 @@ pub struct PlayerState {
     pub fire_cd: f32,
     pub reload_t: f32,
     pub clear_t: f32,
+    /// Seconds a press of R is remembered while the hands are still on a jam.
+    pub reload_ask: f32,
     pub clear_commit: bool,
 
     pub light: bool,
@@ -314,6 +316,7 @@ impl Sim {
             fire_cd: 0.0,
             reload_t: 0.0,
             clear_t: 0.0,
+            reload_ask: 0.0,
             clear_commit: false,
             light: false,
             voice_level: 0,

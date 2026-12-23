@@ -233,6 +233,21 @@ fn ads_tightens_spread_by_seventy_percent() {
     assert!(ads > 0.3 && ads <= WEAPONS[0].spread * 0.3 + 0.2, "ads {ads}");
 }
 
+/// Playtest CS06: R tapped in the moment the bolt comes free did nothing.
+#[test]
+fn a_reload_asked_for_as_the_jam_clears_is_not_lost() {
+    let (mut room, mut c) = playing(1);
+    room.sim.players[0].refill();
+    (room.sim.players[0].jammed, room.sim.players[0].mag[0]) = (true, 9);
+    let r = |reload: bool| move |_: usize| InputFrame { reload, ..Default::default() };
+    run(&mut room, &mut c, 1, |_| InputFrame { clear_jam: true, ..Default::default() });
+    run(&mut room, &mut c, (JAM_CLEAR_SEC * TICK_HZ as f32) as usize - 4, r(false));
+    assert!(room.sim.players[0].jammed);
+    run(&mut room, &mut c, 1, r(true));
+    run(&mut room, &mut c, 8, r(false));
+    assert!(!room.sim.players[0].jammed && room.sim.players[0].reload_t > 0.0, "the press was swallowed");
+}
+
 #[test]
 fn rifle_jams_only_after_three_shots_and_clears_both_ways() {
     let (mut room, mut c) = playing(1);

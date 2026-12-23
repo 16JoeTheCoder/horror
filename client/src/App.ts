@@ -364,8 +364,11 @@ async function boot() {
     camera.position.set(_a.x + Math.sin(yaw) * q.dist, _a.y + q.h, _a.z + Math.cos(yaw) * q.dist); camera.fov = 45; camera.updateProjectionMatrix(); camera.lookAt(_a); camera.updateMatrixWorld(true);
   }
   const maskOf = (a: Avatar) => a.ctrl.severed.size ? -1 : 0;
+  /** The camera stops down for its own torch: a wall that fills the picture is no brighter than a tree across the clearing. */
+  let stop = 1;
   function torch(l: THREE.SpotLight, at: THREE.Vector3, dir: THREE.Vector3, p: PlayerSnap) {
     const range = perk(assets.skinId(p.char_id), 'flashlightRange'); l.intensity = 95 * range; l.distance = 34 * range;
+    if (p.id === me) { const near = THREE.MathUtils.smoothstep(phys!.ray(at, dir, 6), 0.4, 6); stop += (0.3 + 0.7 * near - stop) * 0.12; l.intensity *= stop; }
     l.position.copy(at); if (p.id === me) l.position.addScaledVector(_c.set(0, -1, 0), 0.16); l.target.position.copy(l.position).addScaledVector(dir, 5); l.target.updateMatrixWorld();
   }
   function footsteps(id: number, q: Pose, dt: number) {
