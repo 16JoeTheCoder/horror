@@ -618,7 +618,7 @@ impl Room {
             return MatchSnap::default();
         }
         let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { self.story.snap() };
-        MatchSnap { elapsed: self.sim.tick as f32 * DT, ..m }
+        MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {

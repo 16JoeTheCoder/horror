@@ -7,7 +7,7 @@ use horror_server::breakables;
 use horror_server::combat;
 use horror_server::constants::*;
 use horror_server::director::Loot;
-use horror_server::maps::pinefall;
+use horror_server::maps::{pinefall, site09};
 use horror_server::nav::Nav;
 use horror_server::protocol::*;
 use horror_server::room::Room;
@@ -232,6 +232,20 @@ impl Game {
                     let p = self.thing(InteractKind::Gate, "sluice");
                     self.press(0, p, |g| g.stage() != "sluice");
                 }
+                "matriarch" => {
+                    while self.room.sim.water > WATER_LOW {
+                        self.tick(|_| Default::default());
+                    }
+                    self.nav.tide(WATER_LOW);
+                    let goals: Vec<_> = (0..n).map(|i| [-71.0 - (i % 2) as f32 * 1.4, -71.0 - (i / 2) as f32 * 1.4]).collect();
+                    self.go(&goals);
+                    self.fight(EnemyKind::Matriarch, pinefall::ARENA, &goals);
+                }
+                "array" => {
+                    let goals: Vec<_> = (0..n).map(|i| [94.0, -112.0 + i as f32 * 1.4]).collect();
+                    self.go(&goals);
+                    self.fight(EnemyKind::Abomination, site09::ARENA, &goals);
+                }
                 "cross" => {
                     while self.room.sim.water > WATER_LOW {
                         self.tick(|_| Default::default());
@@ -305,6 +319,117 @@ impl Game {
             }
         }
     }
+    /// Shoots at what can be hurt, keeps its distance, walks out of circles, jumps over rings and picks up its friends.
+    fn fight(&mut self, kind: EnemyKind, [ax, az, ar]: [f32; 3], start: &[[f32; 2]]) {
+        let mut tries = 1;
+        let n = self.c.len();
+        let (from, stage, seen) = (self.room.sim.tick, self.stage(), self.log.len());
+        let (mut tells, mut read, mut boxes): (Vec<(Vector, f32, u64)>, usize, usize) = (vec![], seen, 0);
+        let mut ring = (Vector::ZERO, 0u64);
+        let mut charge = (Vector::ZERO, 0u64);
+        while self.stage() == stage && self.room.phase == Phase::Playing {
+            let now = self.room.sim.tick;
+            assert!(now - from < 900 * TICK_HZ as u64, "{kind:?} is still alive: {} {:?}", self.room.enemies.boss_hp(), self.log[seen..].iter().filter(|e| e["kind"] == "player_downed").count());
+            for e in &self.log[read..] {
+                if e["kind"] != "boss" {
+                    continue;
+                }
+                let p = Vector::new(e["p"][0].as_f64().unwrap() as f32, e["p"][1].as_f64().unwrap() as f32, e["p"][2].as_f64().unwrap() as f32);
+                let at = now + (e["t"].as_f64().unwrap() * TICK_HZ as f64) as u64;
+                match e["what"].as_str().unwrap() {
+                    "slam" | "throw" => tells.push((p, e["r"].as_f64().unwrap() as f32, at)),
+                    "ring" => ring = (p, at),
+                    "charge" => charge = (p, at + 42),
+                    _ => {}
+                }
+            }
+            read = self.log.len();
+            tells.retain(|t| t.2 + 3 > now);
+            let Some(b) = self.room.enemies.list.iter().find(|e| e.is_boss()).map(|e| (e.pos, e.yaw, e.limbs, e.bare(), e.height())) else {
+                // They all fell, and come back at the edge of it.
+                for _ in 0..30 {
+                    self.tick(|_| Default::default());
+                }
+                if self.stage() == stage && self.room.sim.players.iter().all(|p| p.alive()) && self.room.enemies.boss_hp() < 0.0 {
+                    tries += 1;
+                    self.way.clear();
+                    self.go(start);
+                }
+                continue;
+            };
+            let sim = &mut self.room.sim;
+            for p in sim.players.iter_mut().filter(|p| p.reserve[0] == 0 && p.mag[0] == 0) {
+                p.refill();
+                boxes += 1;
+            }
+            let f: Vec<InputFrame> = (0..n)
+                .map(|i| {
+                    let p = &sim.players[i];
+                    let me = p.m.pos;
+                    let (s, c) = b.1.sin_cos();
+                    let local = |x: f32, y: f32, z: f32| b.0 + Vector::new(x * c + z * s, y * b.4, -x * s + z * c);
+                    // Bit 1 and 2 are the arms, 3 what is under them, or the third arm.
+                    let aim = if b.2 & 2 == 0 { local(0.95, 0.55, 0.0) } else if b.2 & 4 == 0 { local(-0.95, 0.55, 0.0) } else if kind == EnemyKind::Abomination && b.2 & 8 == 0 { local(0.0, 0.55, -1.1) } else if kind == EnemyKind::Abomination { local(0.0, 0.56, 0.6) } else { local(0.0, 0.76, 0.6) };
+                    let to = aim - p.eye();
+                    // Hands shake, and nobody holds the trigger all the time.
+                    let w = now as f32 * 0.11 + i as f32 * 2.0;
+                    let (yaw, pitch) = (to.x.atan2(to.z) + (w.sin() + (w * 2.3).sin()) * 0.05, to.y.atan2(to.x.hypot(to.z)) + (w * 1.7).sin() * 0.04);
+                    let trigger = (now + i as u64 * 17) % 60 < 33;
+                    let off = Vector::new(me.x - b.0.x, 0.0, me.z - b.0.z);
+                    let d = off.length().max(0.1);
+                    let turn = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let mut go = Vector::new(off.z, 0.0, -off.x) / d * turn + off / d * ((8.0 - d) * 0.5).clamp(-1.0, 1.0);
+                    let out = (me.x - ax).hypot(me.z - az);
+                    if out > ar - 3.0 {
+                        go = Vector::new(ax - me.x, 0.0, az - me.z) / out;
+                    }
+                    let friend = sim.players.iter().filter(|q| q.downed).min_by(|a, b| (a.m.pos - me).length().total_cmp(&(b.m.pos - me).length())).map(|q| q.m.pos);
+                    let mut revive = false;
+                    if let Some(q) = friend {
+                        go = (q - me).normalize_or_zero();
+                        revive = (q - me).length() < 1.3;
+                    }
+                    let mut run = false;
+                    for t in &tells {
+                        let away = Vector::new(me.x - t.0.x, 0.0, me.z - t.0.z);
+                        if away.length() < t.1 + 0.8 {
+                            (go, run, revive) = (if away.length() > 0.1 { away.normalize() } else { off / d }, true, false);
+                        }
+                    }
+                    if now < charge.1 {
+                        // Out of its line, not away from it.
+                        let line = Vector::new(charge.0.x - b.0.x, 0.0, charge.0.z - b.0.z).normalize_or_zero();
+                        let side = off.x * line.z - off.z * line.x;
+                        if side.abs() < 3.5 && off.dot(line) > -1.0 {
+                            (go, run, revive) = (Vector::new(line.z, 0.0, -line.x) * if side >= 0.0 { 1.0 } else { -1.0 }, true, false);
+                        }
+                    }
+                    let near = ((me.x - ring.0.x).hypot(me.z - ring.0.z) - (now.saturating_sub(ring.1)) as f32 * DT * 10.0).abs();
+                    let jump = now > ring.1 && now < ring.1 + 60 && near < 1.6;
+                    if run {
+                        return InputFrame { yaw: go.x.atan2(go.z), move_z: 1.0, sprint: true, jump, ..Default::default() };
+                    }
+                    let (sin, cos) = yaw.sin_cos();
+                    let hold = if revive { 0.0 } else { 1.0 };
+                    InputFrame { yaw, pitch, move_x: (-cos * go.x + sin * go.z) * hold, move_z: (sin * go.x + cos * go.z) * hold, fire: trigger && !revive && (b.3 || b.2 & 14 != if kind == EnemyKind::Abomination { 14 } else { 6 }), revive, jump, reload: p.mag[0] == 0 && now % 2 == 0, clear_jam: p.jammed, weapon_slot: 1, ..Default::default() }
+                })
+                .collect();
+            self.tick(|i| f[i].clone());
+            if std::env::var("TRACE").is_ok() && now % 150 == 0 {
+                let p = &self.room.sim.players[0];
+                let e = self.room.enemies.list.iter().find(|e| e.is_boss());
+                eprintln!("{:.0} s: {:?} | {:?} hp {:.0} mag {:?}/{:?} jam {} fire {} | hits {}", (now - from) as f32 * DT, e.map(|e| (e.pos, e.state, e.boss.mv, e.limbs, e.boss.phase, e.hp)), p.m.pos, p.hp, p.mag[0], p.reserve[0], p.jammed, f[0].fire, self.log[seen..].iter().filter(|e| e["kind"] == "enemy_hit").count());
+            }
+        }
+        let sec = (self.room.sim.tick - from) as f32 * DT;
+        let count = |k: &str| self.log[seen..].iter().filter(|e| e["kind"] == k).count();
+        let died = self.log[seen..].iter().any(|e| e["kind"] == "enemy_died" && e["enemy"].as_str().is_some_and(|k| k == "matriarch" || k == "abomination"));
+        eprintln!("{kind:?}, {n} bots: {sec:.0} s, {} downed, {} died, {boxes} times out of ammo, try {tries}", count("player_downed"), count("player_died"));
+        assert!(died && self.room.phase == Phase::Playing, "{kind:?} won");
+        assert!((45.0..360.0).contains(&sec), "{kind:?} took {sec} s");
+        self.room.enemies.clear();
+        self.way.clear();
+    }
     fn wipe(&mut self) {
         for i in 0..self.c.len() {
             combat::down(&mut self.room.sim, i, 0, Vector::Y);
@@ -320,18 +445,18 @@ impl Game {
 fn two_and_five_bots_play_the_chapter_to_the_end() {
     for (n, seed) in [(2, 5), (5, 11)] {
         let mut g = Game::new(n, seed);
-        for s in ["arrive", "radio", "cores", "pumps", "sluice", "cross"] {
+        for s in ["arrive", "radio", "cores", "pumps", "sluice", "matriarch", "cross"] {
             g.play_to(s);
             assert_eq!(g.stage(), s);
         }
         g.play_to("the end");
         assert_eq!(g.room.phase, Phase::Lobby);
-        assert_eq!(g.log.iter().filter(|e| e["kind"] == "stage" && e["what"] == "clear").count(), 5);
+        assert_eq!(g.log.iter().filter(|e| e["kind"] == "stage" && e["what"] == "clear").count(), 6);
         assert_eq!(g.log.iter().filter(|e| e["kind"] == "core" && e["what"] == "seat").count(), 2);
     }
 }
 
-const DAM: [&str; 8] = ["town", "code", "crest", "breaker", "mine", "lift", "blast", "drive"];
+const DAM: [&str; 9] = ["town", "code", "crest", "breaker", "mine", "lift", "array", "blast", "drive"];
 
 #[test]
 fn bots_play_the_dam_to_the_end_and_a_wipe_restarts_any_stage() {
@@ -362,7 +487,7 @@ fn bots_play_the_dam_to_the_end_and_a_wipe_restarts_any_stage() {
 #[test]
 fn a_wipe_in_any_stage_starts_that_stage_again() {
     let mut g = Game::new(2, 5);
-    for s in ["arrive", "radio", "cores", "pumps", "sluice", "cross"] {
+    for s in ["arrive", "radio", "cores", "pumps", "sluice", "matriarch", "cross"] {
         g.play_to(s);
         if s == "cores" {
             // One in somebody's arms, one still where it was.
@@ -456,7 +581,7 @@ fn water_is_one_number_and_wading_costs_speed() {
     };
     let (dry, wet) = (run(&mut g, -84.0, 78.0), run(&mut g, -6.0, 26.0));
     assert!(wet < dry * 0.92 && wet > dry * 0.5, "dry {dry}, wet {wet}");
-    g.play_to("cross");
+    g.play_to("matriarch");
     let mut last = g.room.sim.water;
     let mut ticks = 0;
     while last > WATER_LOW {
@@ -466,5 +591,5 @@ fn water_is_one_number_and_wading_costs_speed() {
     }
     assert!((570..=630).contains(&ticks), "{ticks} ticks");
     g.tick(|_| Default::default());
-    assert_eq!(g.room.enemies.alive(), 3, "guards on the causeway");
+    assert_eq!(g.room.enemies.boss_hp(), -1.0, "she waits until somebody comes");
 }

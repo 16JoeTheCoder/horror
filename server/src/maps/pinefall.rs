@@ -10,6 +10,9 @@ use InteractKind as I;
 pub const QUAY: [f32; 3] = [-12.0, 34.0, 22.0];
 pub const MOAT: [f32; 3] = [-98.0, -98.0, 42.0];
 /// From the sluice to the landing: the top of the causeway.
+/// The Matriarch's ground, and where she lies under the water until it is gone.
+pub const ARENA: [f32; 3] = [-98.0, -98.0, 34.0];
+pub const NEST: [f32; 2] = [-79.0, -79.0];
 pub const CAUSEWAY: [[f32; 3]; 4] = [[-68.0, 0.0, -68.0], [-72.5, -2.1, -72.5], [-85.0, -2.1, -85.0], [-90.0, 0.0, -90.0]];
 /// Where the two cores lie at the start: in the ossuary and in the boathouse.
 pub const CORES: [[f32; 2]; 2] = [[98.0, 94.0], [-14.0, 37.0]];

@@ -17,6 +17,9 @@ pub const CREST: [f32; 2] = [-14.0, 42.0];
 pub const CORE: [f32; 2] = [66.0, -42.0];
 /// The cage of the lift: middle, and how far from it you still ride along.
 pub const CAGE: [f32; 3] = [78.0, -84.5, 3.4];
+/// The basin below the spillway, and where the array stands in it.
+pub const ARENA: [f32; 3] = [104.0, -110.0, 17.0];
+pub const NEST: [f32; 2] = [112.0, -112.0];
 /// The room at the end of the road.
 pub const EXIT: [f32; 2] = [122.0, 4.0];
 const DEEP: f32 = -4.0;
@@ -56,6 +59,7 @@ pub fn build(seed: u32) -> WorldData {
     canyon(&mut w);
     dig(&mut w, &below());
     w.pit = PIT;
+    Cut { pts: &[[ARENA[0], 0.0, ARENA[1]]], r: ARENA[2] + 1.0, blend: 6.0 }.apply(&mut w);
     for road in [
         &[[-70.0, 82.0], [-52.0, 80.0]][..],
         &[[-30.0, 76.0], [-16.0, 60.0]],

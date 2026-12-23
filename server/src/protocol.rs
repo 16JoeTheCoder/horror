@@ -377,7 +377,8 @@ pub struct EnemySnap {
     pub hp: f32,
     pub limbs: u8,
     pub target: u32,
-    /// Boss phase. 1 on a mimic: The Extra, disguised as `target`.
+    /// On a boss: 16 + 16 per phase + its move (1 slam, 2 throw, 3 call, 4 ring, 5 charge, 6 vent, 7 rise), and `state_t` runs
+    /// with the move. 1 on a mimic: The Extra, disguised as `target`.
     pub phase: u8,
 }
 
@@ -756,6 +757,18 @@ pub enum GameEvent {
         p: [f32; 3],
         #[serde(serialize_with = "r3")]
         v: f32,
+    },
+    /// A boss announces where it will hit (`t` seconds from now, `r` metres), and says what it does. What: rise, slam,
+    /// throw, land, call, ring, charge, crash, vent, phase (`r` = which).
+    Boss {
+        id: u32,
+        what: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        r: f32,
+        #[serde(serialize_with = "r3")]
+        t: f32,
     },
     Explosion {
         #[serde(serialize_with = "r3a")]

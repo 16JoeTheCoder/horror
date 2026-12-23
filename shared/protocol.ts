@@ -324,6 +324,8 @@ export type GameEvent =
   | { kind: 'collapse'; id: number; p: Vec3; done: boolean }
   /** The trolley hit somebody (player id), or the end of the line (0). */
   | { kind: 'trolley_hit'; id: number; target: number; p: Vec3; v: number }
+  /** A boss announces where it will hit, `t` seconds from now, `r` metres wide. phase: `r` = which. */
+  | { kind: 'boss'; id: number; what: 'rise' | 'slam' | 'throw' | 'land' | 'call' | 'ring' | 'charge' | 'crash' | 'vent' | 'phase'; p: Vec3; r: number; t: number }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }
