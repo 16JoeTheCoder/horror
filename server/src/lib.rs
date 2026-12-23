@@ -1,3 +1,4 @@
+pub mod arms;
 pub mod auth;
 pub mod breakables;
 pub mod build;
@@ -32,5 +33,6 @@ pub mod torch;
 pub mod toys;
 pub mod trip;
 pub mod vehicle;
+pub mod voices;
 pub mod world;
 pub mod zones;

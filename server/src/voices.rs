@@ -1,0 +1,64 @@
+//! What a voice gives away: at the mouth, at the PA, and out of every walkie somebody else carries. And holding your breath.
+use crate::constants::*;
+use crate::noise::{NoiseEvent, NoiseKind};
+use crate::sim::{PlayerState, Sim};
+use crate::toys;
+
+/// Nearer than this one hears the voice itself, further away the walkie. Mirrors the client's blend.
+pub const RADIO_FROM: f32 = 18.0;
+/// Share of the speaker's own radius that comes out of a walkie, and seconds between two of those per listener.
+const LEAK: f32 = 0.4;
+const LEAK_EVERY: f32 = 0.5;
+const LOUDEST: f32 = 30.0;
+/// Seconds of air, and how many times faster it comes back.
+const AIR: f32 = 9.0;
+const RECOVER: f32 = 1.6;
+/// Holding on to the last gives you away for this long, this far.
+const GASP: f32 = 1.4;
+const GASP_NOISE: f32 = 9.0;
+
+impl PlayerState {
+    /// Not a sound out of this one.
+    pub fn holding(&self) -> bool {
+        self.input.hold && self.alive() && self.gasp_t <= 0.0
+    }
+}
+
+pub fn step(sim: &mut Sim, dt: f32) {
+    for i in 0..sim.players.len() {
+        let p = &mut sim.players[i];
+        p.leak_cd = (p.leak_cd - dt).max(0.0);
+        p.gasp_t = (p.gasp_t - dt).max(0.0);
+        p.breath = if p.holding() { p.breath + dt / AIR } else { (p.breath - dt * RECOVER / AIR).max(0.0) };
+        if p.breath >= 1.0 {
+            (p.breath, p.gasp_t) = (1.0, GASP);
+            let e = NoiseEvent { tick: sim.tick, kind: NoiseKind::Voice, source: p.pid, pos: p.eye().into(), radius: GASP_NOISE };
+            sim.noise.push(e);
+        }
+        // Clients report loudness only when it changes, so a steady scream has to be repeated here.
+        speak(sim, i);
+        toys::broadcast(sim, i);
+    }
+}
+
+pub fn speak(sim: &mut Sim, i: usize) {
+    let p = &sim.players[i];
+    if !p.connected || p.dead || p.voice_level <= VOICE_NOISE_MIN || p.holding() {
+        return;
+    }
+    let (tick, kind, from) = (sim.tick, NoiseKind::Voice, p.m.pos);
+    let (radius, on) = (p.voice_level as f32 / 255.0 * LOUDEST, !p.radio_off);
+    sim.noise.push(NoiseEvent { tick, kind, source: p.pid, pos: p.eye().into(), radius });
+    if !on {
+        return;
+    }
+    // Open channel: a voice in your pocket is as good as your own.
+    for k in 0..sim.players.len() {
+        let q = &mut sim.players[k];
+        if k != i && q.connected && q.alive() && !q.radio_off && q.leak_cd <= 0.0 && (q.m.pos - from).length() > RADIO_FROM {
+            q.leak_cd = LEAK_EVERY;
+            let e = NoiseEvent { tick, kind, source: q.pid, pos: q.eye().into(), radius: radius * LEAK };
+            sim.noise.push(e);
+        }
+    }
+}

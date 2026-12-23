@@ -162,6 +162,7 @@ fn village(w: &mut WorldData) {
     let clinic = House { x: -40.0, z: 78.0, turn: 0, half: [3.6, 1.35, 2.6] };
     clinic.raise(w, &[door(2, 1.5), window(2, -1.4), window(1, 0.0)]);
     put(w, &clinic, I::Note, "waiver", [-3.0, 0.9, 1.8], 0.4);
+    arm(w, &clinic, Loot::Part(3), -2.4, -1.4);
     let shack = House { x: -27.0, z: 74.0, turn: 0, half: [2.0, 1.25, 2.0] };
     shack.raise(w, &[door(2, 0.5), window(3, 0.4)]);
     put(w, &shack, I::Radio, "parish", [-1.4, 0.95, 1.5], 0.0);
@@ -174,12 +175,15 @@ fn village(w: &mut WorldData) {
     let perch = barn.inside(w, -1.5, 2.9, -2.6);
     w.perches.push(perch);
     put(w, &barn, I::Note, "taxidermist", [3.2, 1.0, 3.8], 0.0);
+    arm(w, &barn, Loot::Shotgun, 2.6, 2.6);
     let parson = House { x: -26.0, z: 60.0, turn: 0, half: [3.0, 1.35, 2.6] };
     parson.raise(w, &[door(3, -0.5), door(1, 0.5), window(0, 0.6)]);
     put(w, &parson, I::Note, "parson", [-1.8, 0.9, -2.0], 0.0);
+    arm(w, &parson, Loot::Part(0), 1.8, -1.4);
     let boat = House { x: -14.0, z: 36.0, turn: 0, half: [3.6, 1.6, 4.6] };
     boat.raise(w, &[gate(3, 0.5), door(0, 1.5), window(1, -1.5)]);
     put(w, &boat, I::Note, "ranger2", [3.0, 1.1, 3.6], 0.0);
+    arm(w, &boat, Loot::Part(1), -2.4, 3.2);
     for (x, z, yaw) in [(-46.0, 66.0, 0.8), (-18.0, 48.0, 2.6), (52.0, 52.0, 3.9), (-52.0, -12.0, 0.4)] {
         let y = w.height_at(x, z);
         w.landmarks.push(LandmarkInit { key: "speaker".into(), p: [x, q(y + 4.2), z], yaw });
@@ -219,6 +223,7 @@ fn works(w: &mut WorldData, [px, pz, _]: [f32; 3], [sx, sz, _]: [f32; 3]) {
     w.breakable(Fusebox, fuse, [0.3, 0.4, 0.12], shed.yaw() + std::f32::consts::FRAC_PI_2);
     put(w, &shed, I::FuseSlot, "generator", [-1.7, 1.2, -1.0], 0.0);
     put(w, &shed, I::Switch, "floodlights", [1.9, 1.3, -1.6], 0.0);
+    arm(w, &shed, Loot::Part(2), 1.0, 1.6);
     for (dx, dz) in [(-1.0, 11.0), (-12.0, 8.0), (3.0, -10.0)] {
         w.breakable(Floodlight, [px + dx, 0.0, pz + dz], [0.35, 1.6, 0.35], f32::atan2(-dx, -dz));
     }

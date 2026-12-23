@@ -174,8 +174,8 @@ fn a_nearly_dry_squad_finds_rounds_on_the_dead() {
     };
     kill(&mut g);
     assert!(g.room.sim.drops.is_empty(), "rich squads get nothing");
-    g.room.sim.players[0].mag = [2, 1, 0];
-    g.room.sim.players[0].reserve = [0; 3];
+    g.room.sim.players[0].mag = [2, 1, 0, 0];
+    g.room.sim.players[0].reserve = [0; 4];
     assert!(director::ammo_share(&g.room.sim) < DESIGN.director.ammo_mercy);
     let at = kill(&mut g);
     assert_eq!(g.room.sim.drops.len(), 1);
@@ -183,7 +183,7 @@ fn a_nearly_dry_squad_finds_rounds_on_the_dead() {
     g.room.sim.teleport(0, (at.into(), 0.0));
     g.room.tick();
     g.room.tick();
-    assert_eq!(g.room.sim.players[0].reserve, [24, 12, 0]);
+    assert_eq!(g.room.sim.players[0].reserve, [24, 12, 0, 0]);
     assert!(g.room.sim.drops.is_empty());
     let mut heard = false;
     while let Ok(t) = g.rx.try_recv() {

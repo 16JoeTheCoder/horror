@@ -8,6 +8,8 @@ use axum::extract::ws::Utf8Bytes;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
+use crate::voices;
+use crate::arms;
 use crate::auth::Identity;
 use crate::build;
 use crate::characters::CHARACTERS;
@@ -79,6 +81,8 @@ pub struct Room {
     /// Where a story match starts.
     pub story_map: MapId,
     pub dev_actions: bool,
+    /// Nobody gets ready without a microphone or saying so. Off with the dev actions: bots have neither.
+    pub mic_gate: bool,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
     conns: HashMap<u32, Conn>,
@@ -106,6 +110,7 @@ impl Room {
             modifiers: 0,
             unlocked: 0,
             dev_actions,
+            mic_gate: !dev_actions,
             clock: 0,
             conns: HashMap::new(),
             next_pid: 1,
@@ -239,12 +244,14 @@ impl Room {
                 }
             }
             ClientMsg::LobbyToggleReady => {
-                if lobby {
+                let p = &self.sim.players[i];
+                if lobby && (p.ready || !self.mic_gate || p.mic || p.no_mic) {
                     self.sim.players[i].ready ^= true;
                 }
             }
             ClientMsg::LobbyStartMatch => {
-                if lobby && pid == self.host {
+                let p = &self.sim.players[i];
+                if lobby && pid == self.host && (!self.mic_gate || p.mic || p.no_mic) {
                     self.start_match();
                 }
             }
@@ -265,6 +272,11 @@ impl Room {
                     p.voice_level = 0;
                 }
             }
+            ClientMsg::NoMic { on } => {
+                self.sim.players[i].no_mic = on;
+                self.sim.players[i].ready &= !lobby || on || self.sim.players[i].mic || !self.mic_gate;
+            }
+            ClientMsg::Radio { on } => self.sim.players[i].radio_off = !on,
             // Contract reserved in CS01; clip telemetry lands in CS12.
             ClientMsg::ClipCaptured { .. } => {}
             ClientMsg::Build { kind, p, yaw } => {
@@ -287,7 +299,7 @@ impl Room {
             ClientMsg::VoiceLevel { level } => {
                 self.sim.players[i].voice_level = level;
                 if !lobby {
-                    self.sim.voice_noise(i);
+                    voices::speak(&mut self.sim, i);
                 }
             }
             ClientMsg::RtcSignal { to_id, kind, payload } => {
@@ -370,7 +382,7 @@ impl Room {
             "storm" => self.storm.peak(),
             "drop" => {
                 let p = &mut self.sim.players[i];
-                p.reserve = [0; 3];
+                p.reserve = [0; 4];
                 let to = p.m.pos + combat::aim_dir(p.m.yaw, 0.0) * 4.0;
                 let at = Vector::new(to.x, self.sim.data.height_at(to.x, to.z), to.z);
                 director::leave(&mut self.sim, at, director::Loot::Ammo);
@@ -508,6 +520,7 @@ impl Room {
         } else {
             self.story.start(&mut self.sim);
         }
+        arms::stock(&mut self.sim);
         self.send_world_to_all();
     }
 

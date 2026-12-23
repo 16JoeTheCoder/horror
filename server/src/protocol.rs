@@ -47,6 +47,8 @@ pub struct InputFrame {
     pub horn: bool,
     /// Hold T: crank the torch. A press on a failing one is a smack.
     pub crank: bool,
+    /// Hold B: hold your breath.
+    pub hold: bool,
     /// Pulse: 1 flare, 2 frag.
     pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
@@ -85,6 +87,8 @@ pub enum ClientMsg {
     InputFrame(InputFrame),
     VoiceLevel { level: u8 },
     MicState { on: bool },
+    NoMic { on: bool },
+    Radio { on: bool },
     Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
     Demolish { id: u32 },
     ClipCaptured { reason: ClipReason },
@@ -380,6 +384,16 @@ pub struct PlayerSnap {
     pub atts: u8,
     #[serde(skip_serializing_if = "zero")]
     pub has_shotgun: bool,
+    /// Has said that they have no microphone.
+    #[serde(skip_serializing_if = "zero")]
+    pub no_mic: bool,
+    #[serde(skip_serializing_if = "zero")]
+    pub radio_off: bool,
+    /// 0 fresh .. 1 out of air.
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub breath: f32,
+    #[serde(skip_serializing_if = "zero")]
+    pub holding: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

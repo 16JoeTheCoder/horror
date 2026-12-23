@@ -269,7 +269,7 @@ fn a_whole_run_lasts_about_an_hour() {
     let mut ticks = 0;
     while g.room.phase == Phase::Playing && ticks < 30 * 60 * 80 {
         for p in &mut g.room.sim.players {
-            (p.hp, p.downed, p.mag, p.reserve) = (MAX_HP, false, [24, 12, 0], [96, 60, 0]);
+            (p.hp, p.downed, p.mag, p.reserve) = (MAX_HP, false, [24, 12, 0, 0], [96, 60, 0, 0]);
         }
         let away = |_: &Room, i: usize| i;
         g.tick(|room, i| soldier(room, away(room, i), [(i as f32 * PI / 2.0).sin() * 3.0, (i as f32 * PI / 2.0).cos() * 3.0]));

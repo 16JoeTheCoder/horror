@@ -380,8 +380,8 @@ fn dead_air_haunts_the_nearest_monster_and_moves_when_it_dies() {
 #[test]
 fn story_revives_only_on_stage_clear_whole_and_with_starter_ammo() {
     let mut g = Game::new(2, 7, Mode::Story1);
-    g.room.sim.players[1].reserve = [0; 3];
-    g.room.sim.players[1].mag = [0; 3];
+    g.room.sim.players[1].reserve = [0; 4];
+    g.room.sim.players[1].mag = [0; 4];
     combat::sever_random(&mut g.room.sim, 1, Vector::ZERO);
     g.room.sim.players[0].reserve[0] = 5;
     g.dev(1, "die");
@@ -393,7 +393,7 @@ fn story_revives_only_on_stage_clear_whole_and_with_starter_ammo() {
     g.run(1, |_, _| idle());
     let p = &g.room.sim.players[1];
     assert!(p.alive() && p.hp == MAX_HP && p.limb_mask == 0);
-    assert_eq!((p.mag, p.reserve), ([24, 12, 0], [96, 60, 0]));
+    assert_eq!((p.mag, p.reserve), ([24, 12, 0, 0], [96, 60, 0, 0]));
     assert_eq!(g.room.sim.players[0].reserve[0], 5, "the living keep what they have");
     assert_eq!((g.count("player_respawned"), g.count("stage")), (1, 1));
 }

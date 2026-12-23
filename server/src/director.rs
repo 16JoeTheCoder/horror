@@ -2,6 +2,7 @@
 //! waves. It buys them with a budget, sends them after whoever strayed, and eases off a beaten squad.
 use rapier3d::prelude::Vector;
 
+use crate::arms;
 use crate::combat::WEAPONS;
 use crate::design::DESIGN;
 use crate::dread::Dread;
@@ -241,6 +242,9 @@ pub enum Loot {
     Torch,
     /// A fuse core. Taken with F, both hands.
     Core,
+    Shotgun,
+    /// A part for a gun, by its place in `arms::PARTS`.
+    Part(u8),
 }
 
 impl Drop {
@@ -251,13 +255,15 @@ impl Drop {
             Loot::Mag { .. } => PickupKind::Mag,
             Loot::Core => PickupKind::Core,
             Loot::Torch => PickupKind::Torch,
+            Loot::Shotgun => PickupKind::Shotgun,
+            Loot::Part(k) => arms::PARTS[k as usize].1,
         }
     }
     fn life(&self) -> f32 {
         match self.what {
             Loot::Ammo => 60.0,
             Loot::Torch => 90.0,
-            Loot::Scrap(_) | Loot::Core => f32::INFINITY,
+            Loot::Scrap(_) | Loot::Core | Loot::Shotgun | Loot::Part(_) => f32::INFINITY,
             Loot::Mag { .. } => 30.0,
         }
     }
@@ -293,13 +299,15 @@ pub fn drops(sim: &mut Sim, dt: f32) {
             continue;
         }
         let ready = !matches!(d.what, Loot::Mag { .. }) || d.age > MAG_REST;
-        let by = sim.players.iter_mut().find(|p| ready && huntable(p) && (p.m.pos - d.pos).length() < DROP_REACH);
+        let by = sim.players.iter_mut().find(|p| ready && huntable(p) && p.wants(d.what) && (p.m.pos - d.pos).length() < DROP_REACH);
         let taken = by.map(|p| {
             match d.what {
                 Loot::Scrap(n) => p.scrap = p.scrap.saturating_add(n),
                 Loot::Ammo => p.restock(),
                 Loot::Mag { weapon, rounds } => p.reserve[weapon as usize] += rounds,
                 Loot::Torch => p.torch = torch::Torch::new(),
+                Loot::Shotgun => p.take_gun(),
+                Loot::Part(k) => p.fit(k),
                 Loot::Core => {}
             }
             p.pid

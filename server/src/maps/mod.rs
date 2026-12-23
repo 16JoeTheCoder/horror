@@ -2,6 +2,7 @@
 //! from one `WorldData`; size, grid and zones come from `game_design.json`.
 use crate::constants::*;
 use crate::design::{DESIGN, MapDef};
+use crate::director::Loot;
 use crate::protocol::*;
 use crate::world::{Rng, WorldData, edge, q, smoothstep};
 
@@ -24,6 +25,12 @@ pub fn build(map: MapId, seed: u32) -> WorldData {
         w.perches.extend(perches(&w));
     }
     w
+}
+
+/// A gun or a part for one on the floor of a house.
+fn arm(w: &mut WorldData, h: &House, what: Loot, x: f32, z: f32) {
+    let p = h.inside(w, x, 0.0, z);
+    w.arms.push((p, what));
 }
 
 /// Up to this many, and this far from each other.

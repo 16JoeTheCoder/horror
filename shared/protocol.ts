@@ -51,6 +51,8 @@ export interface InputFrame {
   flashlight: boolean;
   /** Hold T: crank the torch. A press on a failing one is a smack. */
   crank: boolean;
+  /** Hold B: hold your breath. 9 s of air, then a gasp everything near hears. */
+  hold: boolean;
   /** V. */
   mag_check: boolean;
   /** G pulse: hoist a downed or legless teammate, or put them down. */
@@ -80,6 +82,10 @@ export type ClientMsg =
   | { type: 'VoiceLevel'; level: number }
   /** Muted or micless players are easier prey for the director. */
   | { type: 'MicState'; on: boolean }
+  /** "I have no microphone." Without one of the two nobody gets ready, and everybody sees which it is. */
+  | { type: 'NoMic'; on: boolean }
+  /** N: the walkie. Off: you hear nobody by radio, and no voice comes out of your pocket. */
+  | { type: 'Radio'; on: boolean }
   | { type: 'Build'; kind: BuildKind; p: Vec3; yaw: number }
   | { type: 'Demolish'; id: number }
   /** Telemetry only: a highlight was captured locally. No media ever leaves the client. */
@@ -192,6 +198,11 @@ export interface PlayerSnap {
   /** ATT bits on the held weapon. */
   atts: number;
   has_shotgun: boolean;
+  /** Has said that they have no microphone. */
+  no_mic: boolean;
+  radio_off: boolean;
+  /** 0 fresh .. 1 out of air. */
+  breath: number; holding: boolean;
 }
 /** weapon: 1..4 = WeaponSlot, 5 flare, 6 frag. */
 export interface ProjectileSnap { id: number; owner: number; weapon: number; p: Vec3; v: Vec3 }

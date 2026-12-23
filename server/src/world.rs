@@ -102,6 +102,8 @@ pub struct WorldData {
     pub spots: Vec<[f32; 3]>,
     /// Where the best of it lies, behind a gate.
     pub treasure: Vec<[f32; 3]>,
+    /// Guns and parts for them.
+    pub arms: Vec<([f32; 3], crate::director::Loot)>,
 }
 
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -153,6 +155,7 @@ impl WorldData {
             spawns: vec![],
             spots: vec![],
             treasure: vec![],
+            arms: vec![],
         }
     }
 

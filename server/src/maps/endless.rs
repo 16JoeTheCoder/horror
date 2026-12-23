@@ -145,6 +145,13 @@ pub fn build(seed: u32) -> WorldData {
         w.landmarks.push(LandmarkInit { key: "crypt".into(), p: [gate[0], FOOT - 3.0, gate[1]], yaw: if s > 0.0 { std::f32::consts::PI } else { 0.0 } });
     }
 
+    arm(&mut w, &farms[0], Loot::Part(1), 2.4, 2.4);
+    arm(&mut w, &farms[1], Loot::Part(3), 2.4, 2.4);
+    for (k, what) in [(0, Loot::Shotgun), (1, Loot::Part(0)), (1, Loot::Part(2))] {
+        let [x, z] = CRYPTS[k].1;
+        let side = if what == Loot::Part(2) { 0.9 } else { -0.9 };
+        w.arms.push(([x + side, FOOT - 3.0, z - 1.6 * (z - CRYPTS[k].0[1]).signum()], what));
+    }
     let mut spots = vec![];
     for h in &farms {
         spots.extend([(-2.4, 2.6), (2.0, 3.0)].map(|(px, pz)| h.inside(&w, px, 0.0, pz)));

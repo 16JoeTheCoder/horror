@@ -11,6 +11,8 @@ const WHISPER: u8 = 45;
 /// Something this near that saw you climb in opens it.
 const KNOWN: f32 = 16.0;
 const DRAG_OUT: f32 = 2.0;
+/// It hears you breathe from here.
+const BREATH: f32 = 3.0;
 /// From the middle of the locker to the free floor in front of it.
 pub const STEP_OUT: f32 = 0.95;
 /// From its middle to its door, where a hand takes hold of it.
@@ -49,7 +51,10 @@ pub fn step(sim: &mut Sim, enemies: &EnemySystem) {
         }
         let (pid, at, gone) = (p.pid, p.m.pos, !p.connected || !p.alive());
         let found = p.found.unwrap_or_else(|| seen(enemies, pid, at));
-        let shows = p.voice_level > WHISPER || p.torch.beam > 0.0 || p.torch.cranking || found;
+        // Who has no microphone still breathes: hold it while one stands outside.
+        let breath = p.no_mic && !p.holding() && enemies.list.iter().any(|e| e.hp > 0.0 && dist2(e.pos, at) < BREATH);
+        let voice = p.voice_level > WHISPER && !p.holding() || p.gasp_t > 0.0 || breath;
+        let shows = voice || p.torch.beam > 0.0 || p.torch.cranking || found;
         (sim.players[i].shows, sim.players[i].found) = (shows, Some(found));
         if gone {
             leave(sim, i);

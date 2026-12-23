@@ -7,6 +7,8 @@ use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterCo
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::voices;
+use crate::arms;
 use crate::breakables::Breakable;
 use crate::build::Structure;
 use crate::carry;
@@ -18,7 +20,7 @@ use crate::director::Drop;
 use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
 use crate::interact;
-use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
+use crate::noise::NoiseEventBus;
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
 use crate::toys;
 use crate::vehicle::{self, Cart};
@@ -90,8 +92,11 @@ pub struct PlayerState {
 
     /// 0 rifle, 1 pistol, 2 pipe (wire slots are 1-based).
     pub weapon: usize,
-    pub mag: [u16; 3],
-    pub reserve: [u16; 3],
+    pub mag: [u16; 4],
+    pub reserve: [u16; 4],
+    /// Parts on each gun, see `arms.rs`.
+    pub atts: [u8; 4],
+    pub has_shotgun: bool,
     pub jammed: bool,
     pub shots: u32,
     pub fire_cd: f32,
@@ -106,6 +111,14 @@ pub struct PlayerState {
     pub voice_level: u8,
     /// False while muted or without a microphone.
     pub mic: bool,
+    /// Said in the lobby that they have none. Everybody sees it.
+    pub no_mic: bool,
+    /// Walkie switched off, and seconds until it can give them away again. See `voices.rs`.
+    pub radio_off: bool,
+    pub leak_cd: f32,
+    /// 0 fresh .. 1 out of air, and seconds of gasping after that.
+    pub breath: f32,
+    pub gasp_t: f32,
     pub limb_mask: u16,
 
     /// 0..1, see `fear.rs`.
@@ -183,18 +196,19 @@ impl PlayerState {
         self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
     }
     pub fn wants_ammo(&self) -> bool {
-        WEAPONS[..2].iter().enumerate().any(|(i, w)| self.reserve[i] < w.reserve)
+        WEAPONS.iter().enumerate().any(|(i, w)| self.owns(i) && self.reserve[i] < w.reserve)
     }
     /// One magazine per gun.
     pub fn restock(&mut self) {
-        for (i, w) in WEAPONS[..2].iter().enumerate() {
+        for (i, w) in WEAPONS.iter().enumerate().filter(|(i, _)| *i != arms::SHOTGUN || self.has_shotgun) {
             self.reserve[i] = (self.reserve[i] + w.mag).min(w.reserve);
         }
     }
     pub fn refill(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate() {
-            self.mag[i] = w.mag;
-            self.reserve[i] = w.reserve;
+            let full = self.owns(i);
+            self.mag[i] = if full { self.cap(i) } else { 0 };
+            self.reserve[i] = if full { w.reserve } else { 0 };
         }
         self.jammed = false;
         self.shots = 0;
@@ -264,8 +278,12 @@ impl PlayerState {
             seat: self.seat,
             scrap: self.scrap,
             nades: self.nades,
-            atts: 0,
-            has_shotgun: false,
+            atts: self.atts[self.weapon],
+            has_shotgun: self.has_shotgun,
+            no_mic: self.no_mic,
+            radio_off: self.radio_off,
+            breath: self.breath,
+            holding: self.holding(),
         }
     }
 }
@@ -390,8 +408,15 @@ impl Sim {
             revive: 0.0,
             reviving: false,
             weapon: 0,
-            mag: [0; 3],
-            reserve: [0; 3],
+            mag: [0; 4],
+            reserve: [0; 4],
+            no_mic: false,
+            radio_off: false,
+            leak_cd: 0.0,
+            breath: 0.0,
+            gasp_t: 0.0,
+            atts: [0; 4],
+            has_shotgun: false,
             jammed: false,
             shots: 0,
             fire_cd: 0.0,
@@ -535,7 +560,7 @@ impl Sim {
         self.mask_t = (self.mask_t - dt).max(0.0);
         self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
         if self.tick.is_multiple_of(10) {
-            self.voices();
+            voices::step(self, dt);
         }
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
@@ -559,22 +584,6 @@ impl Sim {
         fear::step(self, dt);
     }
 
-    /// Clients report loudness only when it changes, so a steady scream has to be repeated here.
-    fn voices(&mut self) {
-        for i in 0..self.players.len() {
-            self.voice_noise(i);
-            toys::broadcast(self, i);
-        }
-    }
-
-    pub fn voice_noise(&mut self, i: usize) {
-        let p = &self.players[i];
-        if p.connected && !p.dead && p.voice_level > VOICE_NOISE_MIN {
-            let e = NoiseEvent { tick: self.tick, kind: NoiseKind::Voice, source: p.pid, pos: p.eye().into(), radius: p.voice_level as f32 / 255.0 * 30.0 };
-            self.noise.push(e);
-        }
-    }
-
     /// A clean world with the same people in it: props back in place, no bullets in the air.
     /// Everyone keeps their identity and connection and stands at their campfire slot.
     pub fn reset(&mut self) {
@@ -589,6 +598,7 @@ impl Sim {
             n.disconnected_tick = p.disconnected_tick;
             n.voice_level = p.voice_level;
             n.mic = p.mic;
+            (n.no_mic, n.radio_off) = (p.no_mic, p.radio_off);
         }
     }
 

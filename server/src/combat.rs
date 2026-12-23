@@ -2,6 +2,7 @@
 use rapier3d::prelude::*;
 use serde::Serialize;
 
+use crate::arms;
 use crate::breakables;
 use crate::characters;
 use crate::constants::*;
@@ -33,11 +34,16 @@ pub struct WeaponDef {
     pub pellets: u8,
 }
 
-pub const WEAPONS: [WeaponDef; 3] = [
+pub const WEAPONS: [WeaponDef; 4] = [
     WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 96, dmg: 28.0, speed: 95.0, interval: 0.1, auto: true, spread: 3.2, jam: 0.14, noise: 45.0, knock: 1.6, pellets: 1 },
     WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 60, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.0, noise: 8.0, knock: 0.6, pellets: 1 },
     WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0, pellets: 1 },
+    WeaponDef { slot: 4, key: "shotgun_pump", mag: 5, reserve: 25, dmg: 17.0, speed: 85.0, interval: 0.9, auto: false, spread: 4.6, jam: 0.0, noise: 55.0, knock: 1.5, pellets: 8 },
 ];
+/// Shot loses its bite: from here on, over this many metres, down to this share.
+const SPENT: [f32; 3] = [7.0, 13.0, 0.18];
+/// Aiming a shotgun helps, but shot still spreads.
+const SHOT_ADS: f32 = 0.7;
 /// How long a press of R that came too early for a reload still counts.
 const RELOAD_ASK: f32 = 0.3;
 /// The first three shots after a reload or a cleared jam never jam.
@@ -62,9 +68,18 @@ pub struct Projectile {
     pub pos: Vector,
     pub vel: Vector,
     pub life: f32,
+    /// What the parts on the gun make of its damage.
+    pub power: f32,
 }
 
 impl Projectile {
+    fn dmg(&self) -> f32 {
+        let def = &WEAPONS[self.weapon];
+        let far = (PROJECTILE_LIFE - self.life) * def.speed;
+        let bite = if def.pellets > 1 { (1.0 - (far - SPENT[0]) / SPENT[1]).clamp(SPENT[2], 1.0) } else { 1.0 };
+        def.dmg * self.power * bite
+    }
+
     pub fn snap(&self) -> ProjectileSnap {
         ProjectileSnap { id: self.id, owner: self.owner, weapon: self.weapon as u8 + 1, p: self.pos.into(), v: self.vel.into() }
     }
@@ -77,7 +92,7 @@ pub fn aim_dir(yaw: f32, pitch: f32) -> Vector {
 }
 
 pub fn spread_deg(weapon: usize, ads: bool) -> f32 {
-    WEAPONS[weapon].spread * if ads { ADS_SPREAD_MULT } else { 1.0 }
+    WEAPONS[weapon].spread * if !ads { 1.0 } else if WEAPONS[weapon].pellets > 1 { SHOT_ADS } else { ADS_SPREAD_MULT }
 }
 
 /// Uniform direction inside a cone.
@@ -97,7 +112,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     }
     // One hand holds the teammate, the other the pistol.
     let slot = if p.carrying != 0 { 2 } else { input.weapon_slot };
-    if (1..=3).contains(&slot) && slot as usize - 1 != p.weapon {
+    if (1..=4).contains(&slot) && slot as usize - 1 != p.weapon && p.owns(slot as usize - 1) {
         p.weapon = slot as usize - 1;
         p.reload_t = 0.0;
         p.clear_t = 0.0;
@@ -146,7 +161,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     if p.reload_t > 0.0 {
         p.reload_t = (p.reload_t - dt).max(0.0);
         if p.reload_t == 0.0 {
-            let n = (def.mag - p.mag[w]).min(p.reserve[w]);
+            let n = p.cap(w).saturating_sub(p.mag[w]).min(p.reserve[w]);
             p.mag[w] += n;
             p.reserve[w] -= n;
             p.shots = 0;
@@ -155,7 +170,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     }
     let asked = std::mem::take(&mut p.reload_ask) > 0.0;
     let wants_reload = asked || (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
-    if def.mag > 0 && wants_reload && p.mag[w] < def.mag && p.reserve[w] > 0 && !busy {
+    if def.mag > 0 && wants_reload && p.mag[w] < p.cap(w) && p.reserve[w] > 0 && !busy {
         p.reload_t = RELOAD_SEC;
         // At a run nobody puts the old magazine away: what is left in it falls to the ground.
         let running = input.sprint && input.move_z > 0.0 && p.m.vel.x.hypot(p.m.vel.z) > WALK_SPEED + 0.5;
@@ -191,12 +206,19 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     p.shots += 1;
     p.mag[w] -= 1;
     let (pid, eye) = (p.pid, p.eye());
-    let dir = scatter(aim_dir(p.m.yaw, p.m.pitch), spread_deg(w, input.ads), sim.rng.f(), sim.rng.f());
-    let id = sim.next_projectile;
-    sim.next_projectile = sim.next_projectile.wrapping_add(1);
-    sim.projectiles.push(Projectile { id, owner: pid, weapon: w, pos: eye, vel: dir * def.speed, life: PROJECTILE_LIFE });
+    let (aim, atts) = (aim_dir(p.m.yaw, p.m.pitch), p.atts[w]);
+    let spread = spread_deg(w, input.ads) * arms::mult(atts, |a| a.spread) * if input.ads { arms::mult(atts, |a| a.ads_spread) } else { 1.0 };
+    let power = arms::mult(atts, |a| a.dmg);
+    let mut dir = aim;
+    for _ in 0..def.pellets {
+        dir = scatter(aim, spread, sim.rng.f(), sim.rng.f());
+        let id = sim.next_projectile;
+        sim.next_projectile = sim.next_projectile.wrapping_add(1);
+        sim.projectiles.push(Projectile { id, owner: pid, weapon: w, pos: eye, vel: dir * def.speed, life: PROJECTILE_LIFE, power });
+    }
+    let dir = if def.pellets > 1 { aim } else { dir };
     sim.events.push(GameEvent::ShotFx { by: pid, weapon: def.slot, p: eye.into(), dir: dir.into() });
-    make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise);
+    make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise * arms::mult(atts, |a| a.noise));
 }
 
 /// Source 0 = nobody made it. Monsters only follow a noise to somebody, so it then counts as whoever is nearest.
@@ -303,7 +325,7 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         let monster = sim.targets.iter().filter_map(|t| ray_target(b.pos, step, t).map(|k| (k, t.id))).filter(|m| m.0 < wall).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((k, id)) = monster {
             let (at, dir, def) = (b.pos + step * k, step.normalize_or_zero(), &WEAPONS[b.weapon]);
-            sim.enemy_hits.push(Hit { id, by: b.owner, weapon: def.slot, dmg: def.dmg, at, dir, knock: def.knock });
+            sim.enemy_hits.push(Hit { id, by: b.owner, weapon: def.slot, dmg: b.dmg(), at, dir, knock: def.knock });
             sim.events.push(GameEvent::Impact { p: at.into(), n: (-dir).into(), surface: "enemy" });
             return false;
         }
@@ -315,18 +337,18 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         let dir = step.normalize_or_zero();
         let def = &WEAPONS[b.weapon];
         let surface = if let Some(t) = sim.players.iter().position(|p| p.collider == h) {
-            damage(sim, t, b.owner, def.slot, def.dmg, at, dir, def.knock, 0.0);
+            damage(sim, t, b.owner, def.slot, b.dmg(), at, dir, def.knock, 0.0);
             "player"
         } else if sim.structures.iter().any(|s| s.collider == Some(h)) {
             "wood"
         } else if let Some(k) = breakables::index_of(sim, h) {
             let kind = sim.breakables[k].kind;
-            breakables::damage(sim, k, def.dmg, at, dir * def.knock);
+            breakables::damage(sim, k, b.dmg(), at, dir * def.knock);
             breakables::surface(kind)
         } else if let Some(body) = sim.phys.colliders[h].parent() {
-            sim.phys.bodies[body].apply_impulse_at_point(dir * (def.dmg * 3.5), at, true);
+            sim.phys.bodies[body].apply_impulse_at_point(dir * (b.dmg() * 3.5), at, true);
             if let Some(c) = sim.carts.iter_mut().find(|c| c.collider == h) {
-                c.hp = (c.hp - def.dmg).max(0.0);
+                c.hp = (c.hp - b.dmg()).max(0.0);
             }
             "prop"
         } else {
