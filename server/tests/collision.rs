@@ -4,6 +4,8 @@
 use axum::extract::ws::Utf8Bytes;
 use horror_server::auth::Identity;
 use horror_server::constants::*;
+use horror_server::design::DESIGN;
+use horror_server::maps;
 use horror_server::protocol::*;
 use horror_server::room::Room;
 use horror_server::vehicle;
@@ -274,4 +276,13 @@ fn pits(map: MapId) {
         }
     }
     assert!(stuck.is_empty(), "{map:?}: {} of {tried} places hold whoever falls in: {:.1?}", stuck.len(), stuck.iter().step_by(stuck.len().div_ceil(24)).collect::<Vec<_>>());
+}
+
+#[test]
+fn every_note_has_something_on_it() {
+    for map in MAPS {
+        for t in maps::build(map, 7).interacts.iter().filter(|t| t.kind == InteractKind::Note) {
+            assert!(DESIGN.notes.get(&t.key).is_some_and(|n| !n.text.is_empty()), "{map:?}: {} is blank", t.key);
+        }
+    }
 }

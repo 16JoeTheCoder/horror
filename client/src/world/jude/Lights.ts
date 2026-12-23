@@ -8,6 +8,8 @@ import { CIRCUITS, DEEP, FLOOD0, TUBE0, type Lamp, type Plan } from './plan';
 
 /** Seconds from one tube of a cascade to the next, how long each stays dead (the server waits 14 s between two), and how long a breach announces itself. */
 const STEP = 0.4, DEAD = 7, TELEGRAPH = 3.5;
+/** Three o'clock: seconds in which the dark runs from the far ends to the hub (the blow on the glass falls at 4.4), how long it stays, and how long the light takes to come back out. */
+const WAVE = 4.1, NIGHT = 6, RETURN = 3.6;
 /** Old tubes: more green than white, and never teal, which belongs to the dam. */
 const TUBE = new THREE.Vector3(2.75, 3.05, 2.30), WHITE = new THREE.Color(0.90, 1, 0.76), WARM = new THREE.Color(1, 0.56, 0.24), RED = new THREE.Color(1, 0.05, 0.025);
 /** Turns of the red lamps in rad/s, their reach (textures/kit.ts), and below how much power the light sags. */
@@ -25,7 +27,7 @@ export class Lights {
   /** The one that was built last, for the cameras: they borrow its lamp for a picture. */
   static now: Lights | null = null;
   private plan: Plan | null = null; private list: Circuit[] = []; private rows: { at: number; circuits: number[] }[][] = [];
-  private t = 0; private power = 100; private floods = 0; private red = 0; private breach = 0; private warm = 0.9;
+  private asked: [number, number, number][] = []; private t = 0; private power = 100; private floods = 0; private red = 0; private breach = 0; private warm = 0.9;
   private lamp = new THREE.PointLight(0xffffff, 0, 13, 1.5); private hung: Lamp | null = null; private next: Lamp | null = null; private fade = 0; private look = 0;
   private kept = { p: new THREE.Vector3(), c: new THREE.Color(), i: 0, b: [0, 1, 2, 3].map(() => new THREE.Vector4()) }; private slots: number[] = [-1, -1, -1, -1];
 
@@ -41,21 +43,29 @@ export class Lights {
     });
   }
   clear(): void {
-    this.plan = null; this.list = []; this.rows = []; this.power = 100; this.floods = this.red = this.breach = this.fade = this.look = 0; this.hung = this.next = null; this.slots.fill(-1); this.lamp.intensity = 0; this.lamp.position.set(0, -60, 0);
+    this.plan = null; this.list = []; this.rows = []; this.asked = []; this.power = 100; this.floods = this.red = this.breach = this.fade = this.look = 0; this.hung = this.next = null; this.slots.fill(-1); this.lamp.intensity = 0; this.lamp.position.set(0, -60, 0);
     jude.circuit.value.fill(1); for (const b of kitLight.beacons.value) b.set(0, 0, 0, 0); kitLight.spin.value.set(0, 0);
   }
   cue(id: number, b: Uint8Array): void {
-    if (id === CUE.cascade) this.cascade(b[0], b[1], b[2] > 127 ? -1 : 1); else if (id === CUE.breach) this.breach = TELEGRAPH;
+    if (id === CUE.cascade) this.asked.push([b[0], b[1], b[2] > 127 ? -1 : 1]); else if (id === CUE.breach) this.breach = TELEGRAPH;
+  }
+  /** All four wings at once is not four cascades but one: whatever hangs furthest out goes first, whichever wing it is in, and the hall round the booth last. */
+  private begin() {
+    const asked = this.asked; if (!asked.length) return; if (new Set(asked.map(a => a[0])).size < 4) for (const a of asked) this.cascade(...a);
+    else {
+      const all = this.rows.slice(0, 4).flat().map(r => ({ at: r.at, circuits: r.circuits })), hub = this.plan!.lamps.filter(l => l.wing < 0 && l.circuit >= TUBE0); all.push({ at: 13, circuits: hub.map(l => l.circuit) });
+      const far = Math.max(...all.map(r => r.at)); for (const r of all) { const k = (r.at - 13) / (far - 13); r.circuits.forEach((c, i) => { const o = this.list[c]; o.dies = this.t + (1 - k) * WAVE + i * 0.03; o.back = this.t + WAVE + NIGHT + k * RETURN + i * 0.05; }); }
+    } asked.length = 0;
   }
   /** `start` counts in 4.5 m from the door of the wing (watch.rs). From there one after another, and each comes back by itself. */
   private cascade(wing: number, start: number, dir: number) {
-    const rows = this.rows[wing]; if (!rows?.length) return; const at = 17 + (start + 0.5) * 4.5; let i = 0; rows.forEach((r, k) => { if (Math.abs(r.at - at) < Math.abs(rows[i].at - at)) i = k; });
+    const rows = this.rows[wing]; if (!rows?.length) return; const at = 17 + (start + 0.5) * 4.5; let i = 0; if (start >= 9 && dir < 0) i = rows.length - 1; else rows.forEach((r, k) => { if (Math.abs(r.at - at) < Math.abs(rows[i].at - at)) i = k; });
     for (let n = 0; rows[i]; i += dir, n++) for (const c of rows[i].circuits) { const o = this.list[c], dies = this.t + n * STEP; o.dies = dies; o.back = dies + DEAD + o.seed * 0.8; }
   }
   sync(s: WatchSnap): void { this.power = s.power; this.floods = s.lights; }
 
   update(dt: number, camera: THREE.Vector3, blackout: boolean): void {
-    const plan = this.plan; if (!plan) return; const t = this.t += dt, soft = this.gentle, out = jude.circuit.value, sag = blackout ? 0 : smoothstep(LOW - this.power, 0, LOW - 3); jude.time.value = t; this.breach = Math.max(0, this.breach - dt);
+    const plan = this.plan; if (!plan) return; const t = this.t += dt, soft = this.gentle, out = jude.circuit.value, sag = blackout ? 0 : smoothstep(LOW - this.power, 0, LOW - 3); jude.time.value = t; this.begin(); this.breach = Math.max(0, this.breach - dt);
     for (let c = 0; c < this.list.length; c++) { const o = this.list[c]; this.run(o, c, dt, !blackout && !(t >= o.dies && t < o.back) && (o.flood < 0 || (this.floods >> o.flood & 1) === 1), sag); out[c] = o.level; }
     // Fire needs no grid. A candle is never still, except for those who asked for it.
     this.warm = soft ? 0.9 : 0.82 + 0.13 * Math.sin(t * 8.3) * Math.sin(t * 3.1 + 1) + 0.07 * Math.sin(t * 23); this.red += clamp((blackout ? 1 : 0) - this.red, -dt / (soft ? 1.6 : 0.12), dt / (soft ? 1.6 : 0.12));
