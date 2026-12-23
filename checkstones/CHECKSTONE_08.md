@@ -1,6 +1,6 @@
 # CHECKSTONE 08: Blackwater Dam, monster terror, faulty light
 
-**Status: GATE_STATUS**
+**Status: DONE. All twelve gate parts pass on an RTX 3060, for CS07 and CS08 together.**
 
 ## Server
 - `maps/site09.rs`, `story.rs`: worker town, morgue chapel, crest, security room, turbine hall, mine, lift, spillway.
@@ -22,7 +22,14 @@
 - `client/qa/contact.mjs` puts many screenshots on one sheet.
 
 ## Measured
-MEASURED
+| What | Value |
+|---|---|
+| Four rooms of five, 34 monsters each | p50 2 ms, p99 6 ms, worst 7.9 ms; 35.4 MB |
+| Traffic per player | 168 KB/s (242 before empty fields were left out) |
+| Oakhaven, worst view with the full horde | 46 draw calls, 565k triangles, 60 fps |
+| Blackwater, worst view with the full horde | 55 draw calls, 310k triangles, 60 fps |
+| Lift, everybody inside | no snap, no correction |
+| Turbine hall after the breaker | at least 25 dB quieter |
 
 ## Gaps
 - Nobody has listened to it, and no human squad has played either map. How long a chapter takes is unknown.
