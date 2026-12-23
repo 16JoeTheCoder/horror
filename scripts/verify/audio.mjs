@@ -1,6 +1,6 @@
 // Offline audio check: gunshots, heartbeat, whisper and silence, measured at the output of the master bus.
 // Everything is rendered by the game's own code on an OfflineAudioContext, so the numbers are the same with or without speakers.
-// Needs on __game: sfx (its class carries the static `bench`), dread. Part of the dread gate.
+// Needs on __game: sfx, voice, gear and zoneSfx (their classes carry a static `bench`), dread. Part of the dread gate.
 import { boot } from '../../client/qa/lib.mjs';
 const q = await boot({ seed: 7 }), p = await q.page('Ear'); let passed = 0, failed = 0;
 const check = (name, ok, info = '') => { ok ? passed++ : failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info === '' ? '' : `  (${info})`}`); };
@@ -51,6 +51,26 @@ const m = await p.evaluate(async () => {
   const stop = async (side, turn) => { const { x, turnedAt } = await scene(2, 'whisper', side, { voice: true, turnAt: 0.5, turn }), top = peak(x, 0, turnedAt || 1); let last = 0; for (const d of x) for (let i = d.length - 1; i > last; i--) if (Math.abs(d[i]) > top * 0.01) { last = i; break; } return { ms: (last / RATE - turnedAt) * 1000, turnedAt, last: last / RATE }; };
   out.stopR = await stop(1, 1.75); out.stopL = await stop(-1, 1.75); out.stays = await stop(1, 1.4);
   const w = await scene(9, 'twig', 1, { beds: true, silence: 20, at: 4 }), at = t => w.hush.find(h => h[0] >= t)[1]; out.silence = { before: db(rms(w.x, 0.1, 0.5)), deep: db(rms(w.x, 2.5, 3.9)), back: db(rms(w.x, 8.2, 9)), h15: at(2.02), h5: at(8.9), scare: at(4.0) };
+
+  // --- CS10. The walkie: the same voice, straight and through it, by bands of its spectrum.
+  const { handset, squelch } = g.voice.constructor.bench, { ringing, deafness, RING } = g.gear.constructor.bench, { ZoneMix } = g.zoneSfx.constructor.bench;
+  const band = (d, from, lo, hi) => { const N = 65536, re = new Float64Array(N), im = new Float64Array(N); for (let i = 0; i < N; i++) re[i] = (d[from + i] || 0) * (0.5 - 0.5 * Math.cos(6.283185307 * i / N));
+    for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; } }
+    for (let L = 2; L <= N; L <<= 1) { const a = -6.283185307 / L; for (let k = 0; k < L / 2; k++) { const c = Math.cos(a * k), s = Math.sin(a * k); for (let i = k; i < N; i += L) { const j = i + L / 2, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; } } }
+    let e = 0; for (let i = Math.max(1, Math.round(lo * N / RATE)); i < hi * N / RATE; i++) e += re[i] * re[i] + im[i] * im[i]; return 10 * Math.log10(e + 1e-12); };
+  const man = c => { const b = phrase(c), s = c.createBufferSource(), warm = c.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 260; warm.gain.value = 9; s.buffer = b; s.loop = true; s.connect(warm); s.start(); return warm; }; // a voice with a chest
+  const straight = await render(2.2, (c, s, bus) => { man(c).connect(bus.mix); }), wire = await render(2.2, (c, s, bus) => { man(c).connect(handset(c, bus.mix)); }), spec = x => ({ low: band(x[0], 24000, 40, 300), mid: band(x[0], 24000, 500, 3000), high: band(x[0], 24000, 4500, 12000), rms: db(rms(x, 0.5, 2)) });
+  out.straight = spec(straight); out.wire = spec(wire); const click = await render(0.8, (c, s, bus) => { squelch(s, s.gain(0.24, bus.mix), true); squelch(s, s.gain(0.24, bus.mix), false, 0.4); }); out.squelch = { open: db(peak(click, 0, 0.1)), close: db(peak(click, 0.4, 0.6)), end: db(rms(click, 0.65, 0.8)) };
+
+  // --- Tinnitus: a steady world under it, the zones driven like Gear.ts drives them.
+  const deaf = (tone, gentle) => render(5.2, (c, s, bus) => { const ear = c.createGain(), n = c.createBufferSource(), v = c.createGain(), z = new ZoneMix(c, ear, bus); n.buffer = g.sfx.noise; n.loop = true; v.gain.value = 0.08; n.connect(v).connect(ear); n.start(); let hit = false; stepped(c, 5.2, t => { if (t > 1 && !hit) { hit = true; if (tone) ringing(s, bus.mix, 1, gentle); } z.set('forest', t > 1 ? deafness(t - 1) : 0); }); });
+  const world = await deaf(false), both = await deaf(true);
+  const seg = (x, a, b, hz) => db(rms(hz ? cut(x, hz, true) : x, a, b)), base = seg(world, 0.3, 0.9), top = seg(world, 0.3, 0.9, 3000); out.deaf = { sec: RING, down: base - seg(world, 1.1, 1.35), dull: top - seg(world, 1.1, 1.35, 3000), half: base - seg(world, 2.6, 2.9), back: base - seg(world, 4.65, 5.1), backTop: top - seg(world, 4.65, 5.1, 3000), tone: band(both[0], 57600, 5150, 5300) - band(world[0], 57600, 5150, 5300) };
+
+  // --- The shotgun: heavier than the rifle, and another gun indoors. The suppressed rifle, and the breath that is held.
+  out.shotgun = await shot('shotgun', false); out.shotgunIn = await shot('shotgun', true); out.quiet = await shot('rifle_suppressed', false);
+  const lungs = async held => { const x = await render(6, (c, s, bus) => { const h = chest(c, s, bus), out2 = []; h.play = () => {}; h.held = false; stepped(c, 6, t => { const on = held && t > 2; h.pulse({ fear: 0.8, hp: 100, downed: false, dead: false, bleedout: 0, holding: on, breath: on ? Math.min(0.9, (t - 2) / 9) : 0 }, 0, 1 / 60); out2.push(h.bpm); }); out.lungBpm = out2; }); return { air: db(rms(cut(x, 900, true), 3, 6)), heart: db(rms(cut(x, 160), 3, 6)), bpm: out.lungBpm.at(-1) }; };
+  out.free = await lungs(false); out.held = await lungs(true); const all = await render(3.2, (c, s, bus) => recipe(s, 'gasp', v => s.gain(v, bus.mix))), knock = await render(3.4, (c, s, bus) => g.gear.constructor.bench.gearRecipe(s, 'knuckles', v => s.gain(v, bus.mix))); out.gasp = db(peak(all)); out.knuckles = [0, 0.92, 1.90].map(t => db(peak(knock, t, t + 0.3))); out.between = db(rms(knock, 0.65, 0.88));
   return out;
 });
 const f = v => v.toFixed(1), dB = v => `${f(v)} dB`;
@@ -70,5 +90,14 @@ for (const [n, e] of [['right', m.stopR], ['left', m.stopL]]) check(`whisper on 
 check('and not before 90 degrees', m.stays.turnedAt === 0 && m.stays.last > 1.2, `still there at ${f(m.stays.last)} s`);
 check('silence is there in 1.5 s and takes the woods down at least 20 dB', m.silence.h15 > 0.9 && m.silence.before - m.silence.deep >= 20, `hush ${m.silence.h15.toFixed(2)}, ${dB(m.silence.before)} -> ${dB(m.silence.deep)}`);
 check('the woods are back 5 s after the scare', m.silence.h5 < 0.2 && m.silence.before - m.silence.back < 2.5, `hush ${m.silence.h5.toFixed(2)}, ${dB(m.silence.back)}`);
+check('radio: at least 20 dB less below 300 Hz than the same voice beside you', m.straight.low - m.wire.low >= 20, `${dB(m.straight.low - m.wire.low)} less, and ${dB(m.straight.mid - m.wire.mid)} between 500 and 3000 Hz`);
+check('  and still a voice, thin and as loud as it needs to be', m.wire.mid - m.wire.low > 25 && m.straight.rms - m.wire.rms < 12, `${dB(m.straight.rms)} -> ${dB(m.wire.rms)}`);
+check('  the channel clicks open and shut, then nothing', m.squelch.open > -30 && m.squelch.close > -34 && m.squelch.end < -60, `${dB(m.squelch.open)}, ${dB(m.squelch.close)}, ${dB(m.squelch.end)}`);
+check('tinnitus: the world goes under at once', m.deaf.sec === 3.5 && m.deaf.down > 10 && m.deaf.dull > 25, `${dB(m.deaf.down)} down, above 3 kHz ${dB(m.deaf.dull)}`);
+check('  is on its way back in the middle and whole after 3.5 s', m.deaf.half < m.deaf.down && m.deaf.back < 1 && m.deaf.backTop < 1, `${dB(m.deaf.half)} at 1.7 s, ${dB(m.deaf.back)} and ${dB(m.deaf.backTop)} after it`); check('  a tone stands over it', m.deaf.tone > 12, dB(m.deaf.tone));
+check('shotgun: more low end than the rifle', m.shotgun.low - m.rifle.low >= 3, `${dB(m.rifle.low)} -> ${dB(m.shotgun.low)}, peak ${dB(m.shotgun.peak)}`); check('  rolls away outdoors, slams indoors', m.shotgun.late - m.shotgunIn.late >= 10 && m.shotgunIn.early > m.shotgun.early, `late ${dB(m.shotgun.late)} / ${dB(m.shotgunIn.late)}, early ${dB(m.shotgun.early)} / ${dB(m.shotgunIn.early)}`);
+check('a suppressor takes at least 8 dB off the rifle', m.rifle.hit - m.quiet.hit >= 8, `${dB(m.rifle.hit)} -> ${dB(m.quiet.hit)}`);
+check('held breath: the air stops, the heart does not', m.free.air - m.held.air > 20 && m.held.heart > m.free.heart && m.held.bpm > m.free.bpm, `air ${dB(m.free.air)} -> ${dB(m.held.air)}, heart ${dB(m.free.heart)} -> ${dB(m.held.heart)}, ${Math.round(m.free.bpm)} -> ${Math.round(m.held.bpm)} bpm`);
+check('three knuckles, silence between them, and a gasp', Math.min(...m.knuckles) > -20 && m.between < m.knuckles[0] - 30 && m.gasp > -18, `${m.knuckles.map(dB).join(', ')}, between ${dB(m.between)}, gasp ${dB(m.gasp)}`);
 check('no console errors', q.errors.length === 0, q.errors.slice(0, 3).join(' | '));
 await q.close(); console.log(`AUDIO ${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

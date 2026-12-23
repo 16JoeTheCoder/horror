@@ -1,6 +1,7 @@
 // Builds the weapons: node tools/sculta/weapons/build.mjs [name...]. Sculta writes the geometry; this adds what it cannot
 // express, without touching a triangle: every socket of the character rig with its exact turn (from rig_manifest.json, which the
-// clips and arms were made for), the empty nodes of the `#:` lines, and contact shade as COLOR_0. It then measures the
+// clips and arms were made for), the empty nodes of the `#:` lines (`name@group` hangs in a
+// group and moves with it), and contact shade as COLOR_0. `#= ar_rust` borrows the rifle's sockets, `#= none` is a part that goes on a gun. It then measures the
 // result and writes client/public/assets/weapons/manifest.json from the GLBs. Fails when a sight line is blocked.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -58,18 +59,19 @@ function build(name) {
   const src = join(here, `${name}.sculta`), out = join(dist, `${name}.glb`), text = readFileSync(src, 'utf8');
   execFileSync(process.execPath, [join(root, 'client/node_modules/sculta-3d/bin/sculta.mjs'), 'eval', '--strict', '--scene', '--size', '1200', '--out', out, '--render', join(here, `${name}.png`), src], { stdio: ['ignore', 'ignore', 'inherit'] });
   const g = open(out), { j } = g, find = n => j.nodes.find(o => o.name === n), top = j.scenes[0].nodes; shade(g);
-  const put = (key, p, q) => { let o = find(key); if (!o) { j.nodes.push(o = { name: key }); top.push(j.nodes.length - 1); } else if (o.translation?.some((v, k) => Math.abs(v - p[k]) > 1e-4) ?? p.some(v => Math.abs(v) > 1e-4)) throw new Error(`${name}: group ${key} hinges at ${o.translation}, the rig wants ${p}`); o.translation = p; if (q && Math.abs(q[3]) < 0.99999) { if (o.children) throw new Error(`${key} is turned and has parts`); o.rotation = q; } };
-  const sockets = Object.keys(rig[name].sockets); for (const k of sockets) put(k, rig[name].sockets[k].pos, rig[name].sockets[k].quat_xyzw);
-  const extra = [...text.matchAll(/^#: (\w+) (.+)$/gm)].map(m => { put(m[1], m[2].trim().split(/\s+/).map(Number)); return m[1]; });
+  const put = (key, p, q, into) => { const base = into ? find(into)?.translation ?? [0, 0, 0] : [0, 0, 0], at = sub(p, base); let o = find(key); if (!o) { j.nodes.push(o = { name: key }); if (into) (find(into).children ??= []).push(j.nodes.length - 1); else top.push(j.nodes.length - 1); } else if (o.translation?.some((v, k) => Math.abs(v - at[k]) > 1e-4) ?? at.some(v => Math.abs(v) > 1e-4)) throw new Error(`${name}: group ${key} hinges at ${o.translation}, the rig wants ${p}`); o.translation = at; if (q && Math.abs(q[3]) < 0.99999) { if (o.children) throw new Error(`${key} is turned and has parts`); o.rotation = q; } };
+  const like = text.match(/^#= (\w+)/m)?.[1] ?? name, base = like === 'none' ? {} : rig[like].sockets, sockets = Object.keys(base), own = new Map([...text.matchAll(/^#: (\w+)(?:@(\w+))? (.+)$/gm)].map(m => [m[1], { p: m[3].trim().split(/\s+/).map(Number), into: m[2] }]));
+  for (const k of sockets) put(k, own.get(k)?.p ?? base[k].pos, base[k].quat_xyzw, own.get(k)?.into);
+  const extra = [...own.keys()].filter(k => !sockets.includes(k)); for (const k of extra) put(k, own.get(k).p, undefined, own.get(k).into);
   j.nodes.push({ name, children: [...top] }); j.scenes[0].nodes = [j.nodes.length - 1]; save(out, j, g.bin);
   return { sockets, extra };
 }
 
 /** What the manifest says comes from the file on disk. */
 function measure(name, { sockets, extra }) {
-  const g = open(join(dist, `${name}.glb`)), list = prims({ ...g, j: { ...g.j, nodes: g.j.nodes.map(n => n.mesh === undefined ? { ...n, rotation: undefined } : n) } }), node = k => g.j.nodes.find(n => n.name === k), lo = [9, 9, 9], hi = [-9, -9, -9]; let tris = 0;
+  const g = open(join(dist, `${name}.glb`)), list = prims({ ...g, j: { ...g.j, nodes: g.j.nodes.map(n => n.mesh === undefined ? { ...n, rotation: undefined } : n) } }), node = k => g.j.nodes.find(n => n.name === k), where = n => { const i = g.j.nodes.indexOf(n), up = g.j.nodes.find(o => o.children?.includes(i)), at = n.translation ?? [0, 0, 0]; return up ? where(up).map((v, k) => v + at[k]) : at; }, lo = [9, 9, 9], hi = [-9, -9, -9]; let tris = 0;
   for (const { P, I } of list) { tris += I.length / 3; P.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); }); }
-  const at = ks => Object.fromEntries(ks.map(k => { const n = node(k); return [k, { pos: mm(n.translation ?? [0, 0, 0]), quat_xyzw: n.rotation ?? [0, 0, 0, 1] }]; })), mounts = extra.filter(k => k.endsWith('Mount')), sights = extra.filter(k => k.startsWith('sight'));
+  const at = ks => Object.fromEntries(ks.map(k => { const n = node(k); return [k, { pos: mm(where(n)), quat_xyzw: n.rotation ?? [0, 0, 0, 1] }]; })), mounts = extra.filter(k => k.endsWith('Mount')), sights = extra.filter(k => k.startsWith('sight'));
   if (sockets.includes('flashlightMount')) mounts.push('flashlightMount');
   const row = { file: `weapons/${name}.glb`, tris, size: mm(sub(hi, lo)), top: mm([hi[1]])[0], sockets: at(sockets), mounts: at(mounts) };
   if (sights.length) {

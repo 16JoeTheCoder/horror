@@ -127,7 +127,7 @@ export class MonsterView {
 
   static load(): Promise<MonsterAssets> { return MonsterAssets.load(); }
   constructor(private scene: THREE.Object3D, readonly assets: MonsterAssets) {
-    this.batch.name = 'monsters'; this.batch.shadowRange = 26; scene.add(this.batch);
+    this.batch.name = 'monsters'; this.batch.shadowRange = 26; this.batch.coarseFrom = 20; this.batch.grain = 0.05; scene.add(this.batch);
     // Uploaded now, not when the first host walks out of the trees.
     for (const set of [assets.rigs, assets.close]) for (const k of HOSTS) for (const j of set[k].joints) this.batch.geometryId(j.geometry);
     this.face = new GrabFace(this); this.omens = new Omens(scene); this.shine = new Eyeshine(scene); this.shots = new BossShots(this.batch, (id, at) => { const u = this.units.get(id), k = u && (!this.isLost(u, 'upperArm_r') ? 'hand_r' : !this.isLost(u, 'upperArm_l') ? 'hand_l' : ''); if (!u || !k) return false; u.joints[u.rig.index[k]].getWorldPosition(at); return true; });

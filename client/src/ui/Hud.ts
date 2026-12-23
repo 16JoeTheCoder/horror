@@ -2,12 +2,15 @@ import type { PickupKind, PlayerSnap } from '../../../shared/protocol';
 import { BLEEDOUT_SEC, JAM_CLEAR_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
 import type { MicState } from '../audio/VoiceChat';
 import { cls, h, show, text } from './dom';
+import { Lies } from './Lies';
 import { settings } from './Settings';
 import { Vitals } from './Vitals';
 
+/** `{KeyR}` is whatever key does that now. */
+const named = (s: string) => s.replace(/\{(\w+)\}/g, (_, c: string) => settings.keyName(c));
 const KEYS: [string, string][] = [
-  ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['Z', 'throw a flare'], ['X', 'throw a grenade'], ['F', 'use, or hold to revive'], ['G', 'carry or put down'], ['B', 'build, in Camp Endless'], ['T', 'flashlight, or hit it when it fails'], ['Hold T', 'wind the flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'show or hide this list'],
+  ['{KeyW} {KeyA} {KeyS} {KeyD}', 'move'], ['{ShiftLeft}', 'sprint'], ['{Space}', 'jump'], ['{KeyC}', 'crouch'], ['{KeyQ} / {KeyE}', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
+  ['{Digit1} {Digit2} {Digit3} {Digit4}', 'weapons'], ['{KeyR}', 'reload'], ['Hold {KeyR}', 'clear a jam (or tap twice)'], ['{KeyV}', 'check the magazine'], ['{KeyZ}', 'throw a flare'], ['{KeyX}', 'throw a grenade'], ['{KeyF}', 'use, or hold to revive'], ['{KeyG}', 'carry or put down'], ['Hold {KeyB}', 'hold your breath'], ['{KeyB}', 'build, in Camp Endless'], ['{KeyT}', 'flashlight, or hit it when it fails'], ['Hold {KeyT}', 'wind the flashlight'], ['{KeyN}', 'walkie on / off'], ['{KeyM}', 'mute'], ['{KeyP}', 'bodycam picture on / off'], ['{KeyH}', 'show or hide this list'],
 ];
 /** Only while the server allows dev actions. App.ts owns the keys, so it can pass its own list. */
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match']];
@@ -18,7 +21,11 @@ const LOW_CELL = 0.22;
 /** Whether the key list stands, remembered between matches. null = never touched: hidden, and mentioned once. */
 const KEEP = 'horror.keys';
 const wanted = (): boolean | null => { try { const v = localStorage.getItem(KEEP); return v === null ? null : v === '1'; } catch { return null; } };
-const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe'];
+const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe', 'Pump shotgun'];
+/** What lies in a tray in the woods, and what the log calls it. */
+const FOUND: Partial<Record<PickupKind, string>> = { flare: 'a flare', frag: 'a grenade', shotgun: 'a shotgun', att_suppressor: 'a suppressor', att_extmag: 'a longer magazine', att_reddot: 'a red dot sight', att_torch: 'a stronger gun light' };
+/** A teammate's health is worth a line below this. */
+const HURT = 60;
 
 export class Hud {
   readonly root = h('div', { class: 'hud', hidden: true });
@@ -29,8 +36,12 @@ export class Hud {
   private gear = h('button', { class: 'gear', type: 'button', 'data-qa': 'settings-open', onclick: () => settings.open() }, 'Settings');
   private vitals = new Vitals(); private ammo!: HTMLElement;
   private mag = h('b'); private reserve = h('span'); private wname = h('span', { class: 'wname' });
-  private slots = [1, 2, 3].map(n => h('span', { class: 'slot' }, String(n)));
+  private slots = [1, 2, 3, 4].map(n => h('span', { class: 'slot' }, String(n)));
   private mic = h('i'); private micBox = h('div', { class: 'mic' }, h('span', {}, 'Mic'), h('div', { class: 'track' }, this.mic)); private micText = this.micBox.firstChild as HTMLElement;
+  /** The walkie and the battery of the recorder: two words, small. */
+  private walkie = h('span', { 'data-qa': 'walkie' }); private batt = h('span', { 'data-qa': 'batt' }); private pips = h('div', { class: 'pips' }, this.walkie, this.batt);
+  /** What the recorder gets wrong now and then. App asks it for the clock, see BodycamState.seconds. */
+  readonly lies = new Lies(); private tally = h('div', { class: 'tally', 'data-qa': 'squad' });
   /** The recorder's own warning about the torch, there only while it needs winding or a blow. */
   private cell = h('div', { class: 'cell', 'data-qa': 'torch', hidden: true }, h('i'), h('span')); private cellText = this.cell.lastChild as HTMLElement;
   private flares = h('span'); private frags = h('span');
@@ -40,23 +51,23 @@ export class Hud {
   private rod = h('div', { class: 'rod', hidden: true }, h('div', { class: 'call', role: 'alert' }, h('b', {}, 'Put the pipe away'), h('span', {}, h('kbd', {}, '1'), ' or ', h('kbd', {}, '2'), ' before lightning hits it')));
   private rodOn = false; private rodT = 0; private rodLen = 1; private rodOut = 0; private dark = false;
   private downBox = h('div', { class: 'downed', hidden: true }); private downTitle = h('b'); private downSub = h('span'); private downBar = h('i'); private downWhen = h('span'); private downVoice = h('span', { class: 'air' });
-  private squad = h('div', { class: 'squad' });
-  private squadRows = new Map<number, { el: HTMLElement; name: HTMLElement; bar: HTMLElement; st: HTMLElement }>();
+  private squad = h('div', { class: 'squad' }, this.tally);
+  private squadRows = new Map<number, { el: HTMLElement; name: HTMLElement; bar: HTMLElement; st: HTMLElement; pip: HTMLElement; heard: number }>();
   private feed = h('div', { class: 'feed', role: 'log' });
-  private help = h('dl', { class: 'help', 'data-qa': 'keys', hidden: true }, ...KEYS.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
-  private hurtV = 0; private markV = 0; private markT = 0.2; private bloodV = 0;
+  private help = h('dl', { class: 'help', 'data-qa': 'keys', hidden: true }, ...KEYS.map(([k, v]) => h('div', {}, h('dt', { 'data-key': k }, named(k)), h('dd', {}, v))));
+  private readonly seen = new Set<number>(); private hurtV = 0; private markV = 0; private markT = 0.2; private bloodV = 0;
 
   constructor(dev: boolean, devKeys: readonly [string, string][] = DEV_KEYS) {
     if (dev) this.help.append(...devKeys.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))); show(this.help, wanted() === true);
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
-      h('div', { class: 'vitals' }, this.cell, this.micBox, this.rollBox, this.vitals.root),
+      h('div', { class: 'vitals' }, this.cell, this.pips, this.micBox, this.rollBox, this.vitals.root),
       h('div', { class: 'arms' }, h('div', { class: 'kit nades', 'data-qa': 'nades' }, this.flares, this.frags), h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
   }
   /** H. The choice holds until it is made again, in later matches too. */
-  toggleHelp() { this.help.hidden = !this.help.hidden; try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
-  private told = false; private had = [-1, -1];
+  toggleHelp() { this.help.hidden = !this.help.hidden; for (const e of this.help.querySelectorAll<HTMLElement>('dt[data-key]')) text(e, named(e.dataset.key!)); try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
+  private cells = -1; private told = false; private had = [-1, -1];
   /** Your shot landed. weak = where it hurts: a larger, ember-coloured mark that stays twice as long. */
   hit(weak = false) {
     if (!weak && this.markV > 0.35 && this.marker.classList.contains('weak')) return; // pellets of one shot: the weak spot wins
@@ -74,7 +85,7 @@ export class Hud {
   /** The `blackout` event, or env.blackout every frame: it speaks only when that changes. */
   blackout(on: boolean) { if (on === this.dark) return; this.dark = on; this.say(on ? 'The power is out. Torches still work' : 'The power is back'); }
   /** The `pickup` event. by = the teammate who took it, null = you. */
-  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Picked up one magazine per gun' : `${by} picked up the ammo`); else if (item === 'flare' || item === 'frag') this.say(`${by ?? 'You'} found a ${item === 'flare' ? 'flare' : 'grenade'}`); }
+  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Picked up one magazine per gun' : `${by} picked up the ammo`); else if (FOUND[item]) this.say(`${by ?? 'You'} found ${FOUND[item]}${by === null && item === 'shotgun' ? `. Press ${settings.keyName('Digit4')}` : ''}`); }
   damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); this.bloodV = Math.min(1, this.bloodV + 0.15 + n / 50); }
   /** Blood on the lens, 0..1, for BodycamPass. Fades over about ten seconds. */
   get blood() { return this.bloodV; }
@@ -84,14 +95,17 @@ export class Hud {
     /** Muzzle position on screen in NDC. */ aim?: { x: number; y: number };
     /** Living teammates whose camera a dead player can switch to, and the one on screen ('' = own body). */ cams?: number; watching?: string;
     /** Survival brings the dead back at dawn, story when the stage is clear. */ survival?: boolean;
-    /** Sfx.bpm and Sfx.beat. Without them the monitor makes up a pulse from fear. */ bpm?: number; beat?: number }) {
+    /** Sfx.bpm and Sfx.beat. Without them the monitor makes up a pulse from fear. */ bpm?: number; beat?: number;
+    /** For what the recorder gets wrong: the monsters as drawn, the match clock, and what the own torch gives, 0..1. Without monsters it never lies. */ monsters?: readonly { kind: string; phase: number; x: number; y: number; z: number }[]; elapsed?: number; light?: number }) {
     const alive = !me.downed && !me.dead;
-    if (!this.told) { this.told = true; if (wanted() === null) this.say('H shows the keys'); }
+    if (!this.told) { this.told = true; if (wanted() === null) this.say(`${settings.keyName('KeyH')} shows the keys`); }
+    if (v.monsters) this.lies.update(dt, me, others, v.monsters, v.elapsed ?? 0, v.light ?? 0);
     this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);
-    const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.ammo, 'few', !melee && v.mag <= 5); cls(this.ammo, 'out', !melee && v.mag === 0); text(this.wname, NAMES[me.weapon - 1]);
-    const [flares, frags] = me.nades; show(this.flares, flares > 0); show(this.frags, frags > 0); if (flares !== this.had[0]) text(this.flares, `Z  ${flares === 1 ? 'flare' : `${flares} flares`}`); if (frags !== this.had[1]) text(this.frags, `X  ${frags === 1 ? 'grenade' : `${frags} grenades`}`); this.had[0] = flares; this.had[1] = frags;
-    const bad = me.fault !== 'none', weak = alive && !me.vehicle && !me.locker && (bad || me.charge < LOW_CELL); show(this.cell, weak); if (weak) { cls(this.cell, 'bad', bad); this.cell.style.setProperty('--p', String(me.charge)); text(this.cellText, bad ? 'T' : 'Hold T'); }
-    this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1));
+    const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.ammo, 'few', !melee && v.mag <= (me.weapon === 4 ? 2 : 5)); cls(this.ammo, 'out', !melee && v.mag === 0); text(this.wname, NAMES[me.weapon - 1]);
+    const [flares, frags] = me.nades; show(this.flares, flares > 0); show(this.frags, frags > 0); if (flares !== this.had[0]) text(this.flares, `${settings.keyName('KeyZ')}  ${flares === 1 ? 'flare' : `${flares} flares`}`); if (frags !== this.had[1]) text(this.frags, `${settings.keyName('KeyX')}  ${frags === 1 ? 'grenade' : `${frags} grenades`}`); this.had[0] = flares; this.had[1] = frags;
+    const bad = me.fault !== 'none', weak = alive && !me.vehicle && !me.locker && (bad || me.charge < LOW_CELL); show(this.cell, weak); if (weak) { cls(this.cell, 'bad', bad); this.cell.style.setProperty('--p', String(me.charge)); text(this.cellText, bad ? settings.keyName('KeyT') : `Hold ${settings.keyName('KeyT')}`); }
+    show(this.pips, !me.dead); const charge = this.lies.battery ? 0 : Math.ceil(me.charge * 20) * 5; if (charge !== this.cells) { this.cells = charge; text(this.batt, `Batt ${charge}%`); cls(this.batt, 'low', charge <= 20); } text(this.walkie, me.radio_off ? 'Walkie off' : 'Walkie'); cls(this.walkie, 'off', me.radio_off);
+    this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1)); show(this.slots[3], me.has_shotgun);
     this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult)))); cls(this.rollBox, 'ready', v.rollCd <= 0);
     this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');
     this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check && !me.locker ? Math.max(0, 1 - v.ads * 1.3) : 0);
@@ -108,13 +122,13 @@ export class Hud {
 
     let msg = '', p = -1, alarm = false;
     if (alive) {
-      if (me.jammed) { alarm = me.clear_t <= 0; msg = me.clear_t > 0 ? 'Clearing the jam' : 'Jammed. Hold R'; p = me.clear_t / JAM_CLEAR_SEC; }
+      if (me.jammed) { alarm = me.clear_t <= 0; msg = me.clear_t > 0 ? 'Clearing the jam' : `Jammed. Hold ${settings.keyName('KeyR')}`; p = me.clear_t / JAM_CLEAR_SEC; }
       else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
       else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
-      else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold F to revive ${v.canRevive.name}`; p = v.canRevive.revive; }
+      else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')} to revive ${v.canRevive.name}`; p = v.canRevive.revive; }
       else if (!melee && v.mag === 0 && me.ammo[1] === 0) { msg = 'Out of ammo'; alarm = true; }
-      else if (!melee && v.mag === 0) { msg = 'Press R to reload'; alarm = true; }
-      else if (this.dark && !me.light) msg = 'Press T for your torch';
+      else if (!melee && v.mag === 0) { msg = `Press ${settings.keyName('KeyR')} to reload`; alarm = true; }
+      else if (this.dark && !me.light) msg = `Press ${settings.keyName('KeyT')} for your torch`;
     }
     show(this.prompt, !!msg); if (msg) { cls(this.prompt, 'alarm', alarm); text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
@@ -129,11 +143,13 @@ export class Hud {
       this.downBar.style.setProperty('--p', String(me.dead ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / BLEEDOUT_SEC)));
     }
 
-    const seen = new Set<number>();
+    // Who is with you, in one line; under it a name and the level of their microphone. More only when something is wrong with them.
+    let up = alive ? 1 : 0, all = 1; for (const o of others) if (o.connected) { all++; if (!o.dead && !o.downed) up++; } text(this.tally, `Squad ${up + this.lies.extra}/${all}`); show(this.tally, all > 1 || this.lies.extra > 0);
+    const seen = this.seen; seen.clear();
     for (const o of others) {
       seen.add(o.id); let r = this.squadRows.get(o.id);
-      if (!r) { const name = h('b'), st = h('span'), bar = h('i'); r = { el: h('div', {}, name, st, h('div', { class: 'track' }, bar)), name, bar, st }; this.squadRows.set(o.id, r); this.squad.append(r.el); }
-      text(r.name, o.name); text(r.st, !o.connected ? 'reconnecting' : o.dead ? 'dead' : o.downed ? 'down' : ''); r.bar.style.setProperty('--p', String(o.hp / MAX_HP)); cls(r.el, 'talking', o.voice > 12); cls(r.el, 'bad', o.downed || o.dead); cls(r.el, 'gone', !o.connected);
+      if (!r) { const name = h('b'), st = h('span'), bar = h('i'), pip = h('i', { class: 'pip' }); r = { el: h('div', {}, pip, name, st, h('div', { class: 'track' }, bar)), name, bar, st, pip, heard: 0 }; this.squadRows.set(o.id, r); this.squad.append(r.el); }
+      text(r.name, o.name); text(r.st, !o.connected ? 'reconnecting' : o.dead ? 'dead' : o.downed ? 'down' : o.no_mic ? 'no mic' : o.radio_off ? 'walkie off' : ''); const level = o.dead ? this.lies.pip(o.id) : o.voice / 255; r.heard = Math.max(level, r.heard - dt * 3); r.pip.style.setProperty('--p', r.heard.toFixed(2)); show(r.bar.parentElement!, !o.dead && o.hp < HURT); r.bar.style.setProperty('--p', String(o.hp / MAX_HP)); cls(r.el, 'talking', !o.dead && o.voice > 12); cls(r.el, 'bad', o.downed || o.dead); cls(r.el, 'gone', !o.connected);
     }
     for (const [id, r] of this.squadRows) if (!seen.has(id)) { r.el.remove(); this.squadRows.delete(id); }
   }

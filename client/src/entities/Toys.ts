@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PartBatch } from './PartBatch';
 import { KINDS, paintOf } from './partMaterial';
+import { arsenal } from './Weapons';
 
 const _c = new THREE.Color(), _m = new THREE.Matrix4();
 /** The third axle and the rear one wear the front wheels' geometry. */
@@ -44,7 +45,7 @@ export class Toys {
     return new Toys(bake(mule.scene, MULE, paint), bake(trap.scene, TRAP, paint), bake(core.scene, CORE, paint), clip);
   }
   /** Puts every shape into the batch while the title card is up. The first cart of a match must not grow a vertex buffer in play. */
-  upload(parts: PartBatch) { for (const g of [this.mule, this.trap, this.cell, this.clip]) g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) parts.batch.geometryId(m.geometry); }); parts.batch.geometryId(this.dead); }
+  upload(parts: PartBatch) { for (const g of [this.mule, this.trap, this.cell, this.clip, ...arsenal()]) g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) parts.batch.geometryId(m.geometry); }); parts.batch.geometryId(this.dead); }
 
   cart(): THREE.Object3D { return this.mule.clone(true); }
   jaws(): THREE.Object3D { return this.trap.clone(true); }

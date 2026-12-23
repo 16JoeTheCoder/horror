@@ -1,5 +1,6 @@
-// What lies on the ground to be picked up: open ammunition cans (yellow tape) and heaps of scrap (bare metal, a red and a
-// white reflector). One instanced call draws both: every instance carries both shapes and folds away the one it is not.
+// What lies on the ground to be picked up: open ammunition cans (yellow tape), heaps of scrap (bare metal, a red and a white
+// reflector) and the flat trays with taped corners that guns and gun parts lie in (Finds.ts puts the things into them).
+// One instanced call draws all of it: every instance carries every shape and folds away those it is not.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PickupSnap } from '../../../shared/protocol';
@@ -10,7 +11,8 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vect
 /** The reflective bands are brighter than white: like road signs they throw the torch straight back, and stay dull without it. */
 const OLIVE = [0.10, 0.115, 0.06], DARK = [0.035, 0.04, 0.03], TAPE = [1.15, 0.78, 0.07], BRASS = [0.62, 0.33, 0.07], TIP = [0.42, 0.13, 0.05];
 /** Scrap: pale bare metal reads at 15 m where rust would not; the reflectors come off a car. */
-const TIN = [0.25, 0.29, 0.32], PLATE = [0.12, 0.17, 0.18], RUST = [0.17, 0.070, 0.035], RED = [0.80, 0.018, 0.012], WHITE = [0.62, 0.70, 0.80], BOARD = [0.24, 0.17, 0.10];
+const TIN = [0.25, 0.29, 0.32], PLATE = [0.12, 0.17, 0.18], RUST = [0.17, 0.070, 0.035], RED = [0.80, 0.018, 0.012], WHITE = [0.62, 0.70, 0.80], BOARD = [0.24, 0.17, 0.10], CLOTH = [0.16, 0.155, 0.13];
+const kindOf = (k: PickupSnap['kind']) => k === 'ammo' ? 0 : k === 'scrap' ? 1 : k === 'shotgun' || k.startsWith('att_') ? 2 : -1;
 type Add = (g: THREE.BufferGeometry, x: number, y: number, z: number, c: number[], shine?: number) => void;
 /** Shine: 0 matt, 1 = a glint now and then, 2 = a reflector that throws the torch straight back as well. */
 function shape(kind: number, build: (add: Add) => void): THREE.BufferGeometry {
@@ -33,6 +35,12 @@ const heap = () => shape(1, add => {
   // Two discs at right angles per post, so one of them always looks at the player.
   for (const [x, z, y, c] of [[0.30, 0.16, 0.62, RED], [-0.30, -0.10, 0.54, WHITE]] as [number, number, number, number[]][]) { add(new THREE.BoxGeometry(0.022, y, 0.022), x, y / 2, z, RUST); add(new THREE.CylinderGeometry(0.062, 0.062, 0.03, 10).rotateX(Math.PI / 2).rotateY(0.3), x, y, z, c, 2); add(new THREE.CylinderGeometry(0.062, 0.062, 0.03, 10).rotateZ(Math.PI / 2).rotateY(0.3), x, y, z, c, 2); }
 });
+/** A crate lid with an oily cloth in it. Its x is stretched for the shotgun. */
+const tray = () => shape(2, add => {
+  add(new THREE.BoxGeometry(0.44, 0.018, 0.30), 0, 0.009, 0, BOARD); add(new THREE.PlaneGeometry(0.40, 0.26, 5, 4).rotateX(-Math.PI / 2), 0, 0.028, 0, CLOTH);
+  for (const z of [-0.15, 0.15]) add(new THREE.BoxGeometry(0.46, 0.055, 0.016), 0, 0.028, z, BOARD); for (const x of [-0.22, 0.22]) add(new THREE.BoxGeometry(0.016, 0.055, 0.30), x, 0.028, 0, BOARD);
+  for (const x of [-0.19, 0.19]) for (const z of [-0.15, 0.15]) add(new THREE.BoxGeometry(0.055, 0.057, 0.020), x, 0.029, z, TAPE, 1);
+});
 const can = () => shape(0, add => {
   add(new THREE.BoxGeometry(0.42, 0.22, 0.24), 0, 0.11, 0, OLIVE);
   for (const x of [-0.15, 0.15]) add(new THREE.BoxGeometry(0.05, 0.226, 0.248), x, 0.112, 0, TAPE, 1);
@@ -51,14 +59,14 @@ const RETRO = /* glsl */`#include <lights_fragment_end>
   #if NUM_SPOT_LIGHTS > 0
     if ( vTint.a > 1.5 ) for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
       IncidentLight torch; getSpotLightInfo( spotLights[ i ], geometryPosition, torch );
-      totalEmissiveRadiance += vTint.rgb * torch.color * min( 0.5, length( vViewPosition ) * 0.05 ) * pow( max( dot( torch.direction, geometryViewDir ), 0.0 ), 60.0 );
+      totalEmissiveRadiance += vTint.rgb * torch.color * 0.5 * smoothstep( 1.5, 9.0, length( vViewPosition ) ) * pow( max( dot( torch.direction, geometryViewDir ), 0.0 ), 60.0 );
     }
   #endif`;
 
 export class Drops {
   readonly mesh: THREE.InstancedMesh;
   private time = { value: 0 };
-  /** id and position per instance, as last written; the lowest bit of the id says scrap. */
+  /** id and position per instance, as last written; the id is times four plus the kind. */
   private was = new Float64Array(MAX * 4); private what = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1);
 
   constructor(scene: THREE.Object3D) {
@@ -68,13 +76,13 @@ export class Drops {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aTint; attribute float aKind, aWhat; varying vec4 vTint; varying vec2 vSweep;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nif ( aKind != aWhat ) transformed = vec3( 0.0 );\nvTint = aTint; vSweep = vec2( position.x + position.y * 0.6, float( gl_InstanceID ) );');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vTint; varying vec2 vSweep; uniform float uTime;')
-        .replace('#include <color_fragment>', 'diffuseColor.rgb *= vTint.rgb;')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb *= vTint.rgb * mix( 1.0, 0.30 + 0.70 * smoothstep( 1.0, 7.0, length( vViewPosition ) ), step( 0.5, vTint.a ) );') // bare metal glares at arm's length
         // A glint runs over tape and brass every few seconds, just enough to catch an eye in the dark.
         .replace('#include <emissivemap_fragment>', 'float glint = ( fract( uTime * 0.36 + vSweep.y * 0.37 ) * 3.2 - 0.9 - vSweep.x ) * 9.0;\ntotalEmissiveRadiance += vTint.rgb * min( vTint.a, 1.0 ) * ( 0.012 + 0.30 * exp( - glint * glint ) );')
         .replace('#include <lights_fragment_end>', RETRO);
     };
     m.customProgramCacheKey = () => 'drops';
-    const parts = [can(), heap()], g = mergeGeometries(parts)!; for (const p of parts) p.dispose(); g.setAttribute('aWhat', this.what);
+    const parts = [can(), heap(), tray()], g = mergeGeometries(parts)!; for (const p of parts) p.dispose(); g.setAttribute('aWhat', this.what);
     this.mesh = new THREE.InstancedMesh(g, m, MAX); this.mesh.name = 'drops'; this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; scene.add(this.mesh);
   }
 
@@ -82,12 +90,12 @@ export class Drops {
   sync(list: readonly PickupSnap[], dt: number) {
     this.time.value = (this.time.value + dt) % 1000;
     const was = this.was; let n = 0, changed = false;
-    for (let i = 0; i < list.length && n < MAX; i++) if (list[i].kind === 'ammo' || list[i].kind === 'scrap') { const o = n * 4, d = list[i], id = d.id * 2 + +(d.kind === 'scrap'); if (was[o] !== id || was[o + 1] !== d.p[0] || was[o + 2] !== d.p[1] || was[o + 3] !== d.p[2]) { was[o] = id; was[o + 1] = d.p[0]; was[o + 2] = d.p[1]; was[o + 3] = d.p[2]; changed = true; } n++; }
+    for (let i = 0; i < list.length && n < MAX; i++) { const o = n * 4, d = list[i], k = kindOf(d.kind), id = d.id * 4 + k; if (k < 0) continue; if (was[o] !== id || was[o + 1] !== d.p[0] || was[o + 2] !== d.p[1] || was[o + 3] !== d.p[2]) { was[o] = id; was[o + 1] = d.p[0]; was[o + 2] = d.p[1]; was[o + 3] = d.p[2]; changed = true; } n++; }
     if (!changed && n === this.mesh.count) return;
     this.mesh.count = n; n = 0;
     for (let i = 0; i < list.length && n < MAX; i++) {
-      const d = list[i]; const scrap = d.kind === 'scrap'; if (!scrap && d.kind !== 'ammo') continue; this.what.setX(n, +scrap);
-      this.mesh.setMatrixAt(n++, _m.compose(_p.fromArray(d.p), _q.setFromAxisAngle(UP, d.id * 2.4), _s.setScalar(scrap ? 1.05 + 0.15 * (d.id * 0.618 % 1) : 1.15)));
+      const d = list[i], k = kindOf(d.kind); if (k < 0) continue; this.what.setX(n, k);
+      this.mesh.setMatrixAt(n++, _m.compose(_p.fromArray(d.p), _q.setFromAxisAngle(UP, d.id * 2.4), k === 2 ? _s.set(d.kind === 'shotgun' ? 2.7 : 1, 1.15, 1) : _s.setScalar(k ? 1.05 + 0.15 * (d.id * 0.618 % 1) : 1.15)));
     }
     this.mesh.instanceMatrix.needsUpdate = this.what.needsUpdate = true;
   }

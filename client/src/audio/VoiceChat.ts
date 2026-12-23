@@ -1,16 +1,21 @@
-// P2P voice mesh. Lobby: every voice at full, centred volume. Playing: attached to the speaker's head.
+// P2P voice mesh. Lobby: every voice at full, centred volume. Playing: attached to the speaker's head, and with the distance more and more
+// out of the walkie on your chest (Walkie.ts). The dead have no walkie.
 import * as THREE from 'three';
-import type { ClientMsg } from '../../../shared/protocol';
+import type { ClientMsg, PlayerSnap } from '../../../shared/protocol';
 import { VOICE_NOISE_MIN } from '../../../shared/protocol';
 import type { Sfx } from './Sfx';
-import { Spot, shaper } from './Synth';
+import { Breaths } from './Breaths';
+import { Dial, Spot, Synth, shaper } from './Synth';
 import { VoiceBank } from './VoiceBank';
+import { Walkie, handset, share, squelch, thumb } from './Walkie';
 
 type Signal = (m: ClientMsg) => void;
 /** bus carries the peer's voice to all three places it can come out of. It outlives every reconnect, so they do too. */
-interface Peer { pc: RTCPeerConnection | null; sid: string; ice: RTCIceCandidateInit[]; bus: GainNode; src: AudioNode | null; audio: THREE.PositionalAudio; direct: GainNode; throat: Throat | null; el: HTMLAudioElement | null }
+interface Peer { pc: RTCPeerConnection | null; sid: string; ice: RTCIceCandidateInit[]; bus: GainNode; src: AudioNode | null; audio: THREE.PositionalAudio; /** Loudness at the mouth. */ body: Dial; walkie: Walkie; /** 0..1, how much of the voice has gone over to the walkie. */ away: number; direct: GainNode; throat: Throat | null; el: HTMLAudioElement | null }
 /** Dead Air: the voice leaves the body and comes out of a monster. Built when first needed, then kept. */
 interface Throat { gain: GainNode; spot: Spot; at: THREE.Object3D | null; /** Seconds until a faded-out voice moves to `at`. */ hop: number; /** When it last fell silent, ms. */ left: number }
+/** So loud and so near that it hurts, 0..255 and metres. */
+const SCREAM = 215, IN_THE_EAR = 1.4;
 const BODY = 1.6, HAUNT = 1.9, HOP = 0.07;
 export type MicState = 'off' | 'on' | 'muted' | 'denied' | 'missing';
 
@@ -33,7 +38,15 @@ export class VoiceChat {
   /** What teammates said lately, and the local player under their own id. In memory only. */
   readonly bank: VoiceBank;
   private mine: AudioNode | null = null; private haunts = new Map<number, THREE.Object3D>(); private sentT = 0;
-  constructor(private sfx: Sfx, private send: Signal) { this.bank = new VoiceBank(sfx.ctx); }
+  /** For scripts/verify: the walkie on an OfflineAudioContext. */
+  static readonly bench = { handset, share, squelch, thumb, Synth };
+  /** Somebody screamed into your ear. App hands it to `Gear.deafen`. */
+  onScream?: () => void;
+  private readonly breaths: Breaths; private ear = 0;
+  /** 0..1: how loud friends are, wherever their voices come out. What the woods remember of them is not touched. */
+  set volume(v: number) { this.loud = Math.min(1, Math.max(0, v)); for (const p of this.peers.values()) p.bus.gain.setTargetAtTime(this.loud, this.sfx.ctx.currentTime, 0.02); }
+  private loud = 1; private band: AudioNode | null = null; private off = false;
+  constructor(private sfx: Sfx, private send: Signal) { this.bank = new VoiceBank(sfx.ctx); this.breaths = new Breaths(sfx); addEventListener('pagehide', () => this.bank.wipe()); }
 
   /** Call from a click: unlocks audio and asks for the microphone. */
   async enableMic(): Promise<MicState> {
@@ -69,7 +82,7 @@ export class VoiceChat {
   }
   private bankMine() { if (this.me && this.mine) this.bank.attach(this.me, this.mine); }
   anchor(id: number, obj: THREE.Object3D) { const p = this.peers.get(id); if (p && p.audio.parent !== obj) obj.add(p.audio); }
-  setSpatial(on: boolean) { if (on !== this.spatial) { this.spatial = on; for (const p of this.peers.values()) this.mix(p); } }
+  setSpatial(on: boolean) { if (on !== this.spatial) { this.spatial = on; if (!on) this.bank.wipe(); for (const p of this.peers.values()) this.mix(p); } }
   get connectedPeers() { return [...this.peers.values()].filter(p => p.pc?.connectionState === 'connected').length; }
   get receiving() { return [...this.peers.values()].filter(p => p.el).length; }
 
@@ -100,16 +113,34 @@ export class VoiceChat {
     return { gain, spot, at: null, hop: 0, left: -1e9 };
   }
 
+  /**
+   * Every frame of a match, before `update`. ears = the camera; storm 0..1. A dead player neither talks nor hears on the radio, a voice
+   * that comes out of a monster has left it, and either walkie may be switched off. What the living say is kept for the Mimics meanwhile.
+   */
+  radio(me: PlayerSnap, players: readonly PlayerSnap[], ears: { x: number; y: number; z: number }, storm: number, dt: number): void {
+    const s = this.sfx.running ? this.sfx.synth : null; this.off = me.radio_off; let close = false;
+    for (const q of players) {
+      this.bank.alive(q.id, this.spatial && !q.dead); if (q.id === me.id) continue; close ||= !q.dead && !q.haunts && q.voice >= SCREAM && Math.hypot(q.p[0] - ears.x, q.p[2] - ears.z) < IN_THE_EAR; const p = this.peers.get(q.id); if (!p) continue;
+      const d = Math.hypot(q.p[0] - ears.x, q.p[1] + 1.5 - ears.y, q.p[2] - ears.z), on = this.spatial && !me.dead && !q.dead && !me.radio_off && !q.radio_off && !p.throat?.at, k = on ? share(d) : 0;
+      p.away = k; if (this.spatial && !p.throat?.at) p.body.to(BODY * (1 - k)); p.walkie.update(k, d, q.holding ? 0 : q.voice, storm, dt, s);
+    }
+    this.breaths.update(me, players, ears, dt); this.ear = close && !me.dead ? this.ear + dt : Math.min(0, this.ear); if (this.ear > 0.3) { this.ear = -25; this.onScream?.(); } else if (this.ear < 0) this.ear = Math.min(0, this.ear + dt);
+  }
+  /** N. Turns your own walkie on or off, with the click of it. Returns true when it is on now. */
+  toggleRadio(): boolean { this.off = !this.off; this.send({ type: 'Radio', on: !this.off }); if (this.sfx.running) thumb(this.sfx.synth, this.sfx.synth.gain(0.3), !this.off); return !this.off; }
+  /** Of one teammate: 0..1 over the radio, and whether their channel is open right now. For the HUD and the tests. */
+  channel(id: number) { const p = this.peers.get(id); return p ? { away: p.away, open: p.walkie.open } : null; }
+
   private mix(p: Peer) {
     const t = this.sfx.ctx.currentTime, v = p.throat, out = this.spatial && !!v?.at, to = (g: AudioParam, x: number, tau: number) => { g.cancelScheduledValues(t); g.setTargetAtTime(x, t, tau); };
-    to(p.audio.gain.gain, this.spatial && !out ? BODY : 0, 0.02); to(p.direct.gain, this.spatial ? 0 : 1, 0.02); if (v) to(v.gain.gain, out && v.hop <= 0 ? HAUNT : 0, v.hop > 0 ? 0.012 : 0.03);
+    p.body.to(this.spatial && !out ? BODY * (1 - p.away) : 0); to(p.direct.gain, this.spatial ? 0 : 1, 0.02); if (v) to(v.gain.gain, out && v.hop <= 0 ? HAUNT : 0, v.hop > 0 ? 0.012 : 0.03);
   }
   private open(id: number): Peer {
     const audio = new THREE.PositionalAudio(this.sfx.listener); audio.setRefDistance(2.5); audio.setRolloffFactor(1.4); audio.setMaxDistance(60); audio.setDistanceModel('inverse');
-    const c = this.sfx.ctx, direct = c.createGain(), bus = c.createGain(); direct.connect(this.sfx.listener.getInput()); direct.gain.value = audio.gain.gain.value = 0; bus.connect(direct); audio.setNodeSource(bus as unknown as AudioBufferSourceNode);
-    const p: Peer = { pc: null, sid: '', ice: [], bus, src: null, audio, direct, throat: null, el: null }; this.peers.set(id, p); this.possess(p, this.haunts.get(id) ?? null); this.mix(p); return p;
+    const c = this.sfx.ctx, direct = c.createGain(), bus = c.createGain(); bus.gain.value = this.loud; direct.connect(this.sfx.listener.getInput()); direct.gain.value = audio.gain.gain.value = 0; bus.connect(direct); audio.setNodeSource(bus as unknown as AudioBufferSourceNode); this.band ??= Walkie.bed(c);
+    const p: Peer = { pc: null, sid: '', ice: [], bus, src: null, audio, body: new Dial(c, audio.gain.gain, 0.02, 0.01), walkie: new Walkie(c, bus, this.sfx.listener.getInput(), this.band), away: 0, direct, throat: null, el: null }; this.peers.set(id, p); this.possess(p, this.haunts.get(id) ?? null); this.mix(p); return p;
   }
-  private close(id: number) { const p = this.peers.get(id); if (!p) return; this.hangup(p); this.bank.detach(id); p.audio.removeFromParent(); p.bus.disconnect(); p.audio.gain.disconnect(); p.audio.panner.disconnect(); p.direct.disconnect(); p.throat?.gain.disconnect(); p.throat?.spot.panner.disconnect(); this.peers.delete(id); }
+  private close(id: number) { const p = this.peers.get(id); if (!p) return; this.hangup(p); this.bank.forget(id); p.walkie.close(); p.audio.removeFromParent(); p.bus.disconnect(); p.audio.gain.disconnect(); p.audio.panner.disconnect(); p.direct.disconnect(); p.throat?.gain.disconnect(); p.throat?.spot.panner.disconnect(); this.peers.delete(id); }
   private hangup(p: Peer) {
     p.pc?.close(); p.pc = null; p.ice = [];
     p.src?.disconnect(); p.src = null;

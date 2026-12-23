@@ -16,7 +16,7 @@ b { font-weight: 700; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--line); background: rgb(190 205 255 / .08); border-radius: 6px; padding: 10px 16px; min-height: 44px; font-weight: 700; transition: background .12s, border-color .12s; }
 button:hover:not(:disabled) { background: rgb(190 205 255 / .18); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, dialog:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 button:disabled { cursor: not-allowed; opacity: .4; }
 button.main { background: var(--ember); border-color: var(--ember); color: var(--ember-ink); }
 button.main:hover:not(:disabled) { background: #ffb170; }
@@ -165,14 +165,34 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .resume:not([hidden]) ~ .gear { display: block; }
 
 /* settings */
-.settings { width: min(440px, calc(100vw - 32px)); padding: 24px 28px; color: var(--text); background: rgb(11 16 40 / .96); border: 1px solid var(--line); border-radius: 10px; }
+.settings { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 24px 28px; color: var(--text); background: rgb(11 16 40 / .96); border: 1px solid var(--line); border-radius: 10px; scrollbar-color: var(--dim) transparent; }
 .settings::backdrop { background: rgb(6 9 26 / .6); }
 .settings h2 { margin: 0 0 14px; font-size: 34px; line-height: 1; font-weight: 700; }
-.settings label { display: grid; grid-template-columns: 1fr auto; gap: 2px 18px; align-items: center; min-height: 44px; cursor: pointer; }
-.settings label + label { margin-top: 14px; } .settings label b { font-size: 21px; } .settings label span { color: var(--dim); line-height: 1.25; }
-.settings input { grid-column: 2; grid-row: 1 / span 2; appearance: none; width: 52px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 13px 50%, var(--dim) 9px, transparent 10px) rgb(4 7 22 / .6); cursor: pointer; }
-.settings input:checked { background: radial-gradient(circle at 37px 50%, #04210f 9px, transparent 10px) var(--go); border-color: var(--go); }
-.settings button { margin-top: 20px; width: 100%; }
+.settings label, .settings .opt { display: grid; grid-template-columns: 1fr auto; gap: 2px 18px; align-items: center; min-height: 44px; } .settings label { cursor: pointer; }
+.settings :is(label, .opt) + :is(label, .opt), .settings details { margin-top: 14px; } .settings :is(label, .opt) b { font-size: 21px; } .settings :is(label, .opt) > span { color: var(--dim); line-height: 1.25; }
+.settings input, .settings .seg { grid-column: 2; grid-row: 1 / span 2; }
+.settings input[type=checkbox] { appearance: none; width: 52px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 13px 50%, var(--dim) 9px, transparent 10px) rgb(4 7 22 / .6); cursor: pointer; }
+.settings input[type=checkbox]:checked { background: radial-gradient(circle at 37px 50%, #04210f 9px, transparent 10px) var(--go); border-color: var(--go); }
+.settings input[type=range] { width: 168px; accent-color: var(--ember); cursor: pointer; }
+.settings > button, .settings details > button { margin-top: 20px; width: 100%; } .settings .seg button { padding: 8px 12px; }
+.settings summary { font-size: 21px; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; } .settings summary::before { content: ''; border: 6px solid transparent; border-left-color: var(--dim); margin-right: -4px; } .settings [open] summary::before { transform: rotate(90deg) translate(2px, 2px); } .settings summary:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.settings .caps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; } .settings .caps button { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; font-weight: 500; text-align: left; }
+.settings kbd { font: inherit; font-weight: 700; min-width: 30px; padding: 3px 8px; border-radius: 5px; text-align: center; background: rgb(190 205 255 / .16); white-space: nowrap; } .settings .on kbd { background: rgb(4 33 15 / .2); } .settings [role=status] { min-height: 1.3em; margin: 12px 0 0; color: var(--dim); }
+
+/* what the lobby keeps in its spare corner: modifiers, your record, the tapes */
+.mods, .file, .shelf { pointer-events: auto; padding: 14px 16px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+:is(.mods, .file, .shelf, .debrief) h2 { margin: 0 0 8px; font-size: 22px; line-height: 1; } :is(.mods, .file) p { margin: 0; color: var(--dim); line-height: 1.3; }
+.four { display: grid; gap: 6px; } .four:not(:has(button:not([hidden]))) { display: none; }
+.four button { display: grid; gap: 1px; padding: 7px 12px 8px; text-align: left; line-height: 1.2; } .four span { font-weight: 500; color: var(--dim); font-size: 16px; } .four .mine { border-color: var(--ember); background: rgb(255 154 74 / .2); } .four .mine span { color: var(--text); }
+.four .locked { cursor: not-allowed; border-style: dashed; background: none; } .four .locked b { color: var(--dim); } .four .fixed { cursor: default; }
+.file ul { display: flex; flex-wrap: wrap; gap: 5px; margin: 9px 0 0; padding: 0; list-style: none; } .file li { padding: 1px 8px 2px; border: 1px solid var(--ember); border-radius: 4px; color: #ffc391; font-size: 16px; }
+.shelf { display: grid; gap: 6px; } .shelf.sitting ~ :is(.mods, .file) { display: none; } .shelf > div { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; min-height: 44px; } .shelf span { color: var(--dim); line-height: 1.15; overflow-wrap: anywhere; } .shelf button { padding: 6px 14px; }
+
+/* after a match: on the left, above the bar, so the buttons for the next one stay free */
+.debrief { z-index: 1; pointer-events: auto; position: absolute; left: clamp(16px, 2vw, 40px); top: 20px; width: min(470px, calc(100vw - 32px)); max-height: calc(100vh - 300px); min-height: 200px; overflow-y: auto; display: grid; gap: 12px; align-content: start; padding: 18px 20px; background: rgb(11 16 40 / .9); border: 1px solid var(--line); border-radius: 10px; scrollbar-color: var(--dim) transparent; }
+.debrief h2 { margin: 0; font-size: 38px; } .debrief h2.won { color: var(--go); } .debrief h2.lost { color: var(--bad); } .debrief > p { margin: -6px 0 0; color: var(--dim); }
+.debrief ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; } .debrief li { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; line-height: 1.2; } .debrief li b { color: #ffc391; } .debrief li i { grid-column: 1 / -1; font-style: normal; color: var(--dim); }
+.debrief table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; } .debrief caption { text-align: left; font-weight: 700; padding-bottom: 3px; } .debrief :is(th, td) { padding: 3px 5px; text-align: right; } .debrief th:first-child { text-align: left; padding-left: 0; max-width: 8.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .debrief thead th { color: var(--dim); font-weight: 500; } .debrief tbody tr { border-top: 1px solid var(--line); } .debrief .me th { color: var(--ember); } .debrief .wide { overflow-x: auto; }
 .banner { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: var(--bad); color: #240300; font-weight: 700; padding: 8px 16px; border-radius: 6px; }
 .load { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); font-size: 22px; background: var(--night); }
 @media (max-height: 640px) { .reach { font-size: 19px; } .prompt.alarm { font-size: 28px; } }
@@ -184,13 +204,23 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .goal b { white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; } .goal b:empty { display: none; }
 .goal.large { top: 15vh; font-size: clamp(22px, 3.7vh, 40px); color: var(--text); opacity: 1; font-weight: 700; } .goal.soon { opacity: 1; } .goal.soon b { color: var(--ember); }
 /* the man on the radio */
-.radio { position: absolute; left: 50%; bottom: 15.5vh; transform: translateX(-50%); max-width: min(60vw, 820px); padding: 6px 14px 8px; border-radius: 4px; text-align: center; text-wrap: balance; line-height: 1.25; font-size: clamp(17px, 2.5vh, 28px); background: rgb(4 6 14 / .62); text-shadow: 0 1px 3px #000; }
+.radio { position: absolute; left: 50%; bottom: 15.5vh; transform: translateX(-50%); max-width: min(60vw, 820px); padding: 6px 14px 8px; border-radius: 4px; text-align: center; text-wrap: balance; line-height: 1.25; font-size: calc(clamp(17px, 2.5vh, 28px) * var(--say, 1)); background: rgb(4 6 14 / .62); text-shadow: 0 1px 3px #000; }
 .radio b { color: #cfe3a6; margin-right: .5em; } .radio b::after { content: ':'; }
 /* somebody who stands next to you, or did */
-.said { position: absolute; left: 50%; bottom: 24vh; transform: translateX(-50%); max-width: min(54vw, 760px); text-align: center; text-wrap: balance; line-height: 1.25; font-size: clamp(17px, 2.4vh, 27px); text-shadow: 0 0 3px #000, 0 1px 6px rgb(0 0 0 / .95), 0 0 14px rgb(0 0 0 / .7); }
-.said b { color: #e8cfa6; margin-right: .5em; } .said b::after { content: ':'; } .said.after { color: var(--dim); } .said.after b, .said.wrong b { display: none; } .said.wrong { color: #ffb4ab; }
+.said { position: absolute; left: 50%; bottom: 24vh; transform: translateX(-50%); max-width: min(54vw, 760px); text-align: center; text-wrap: balance; line-height: 1.25; font-size: calc(clamp(17px, 2.4vh, 27px) * var(--say, 1)); text-shadow: 0 0 3px #000, 0 1px 6px rgb(0 0 0 / .95), 0 0 14px rgb(0 0 0 / .7); }
+html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; margin-right: .5em; } .said b::after { content: ':'; } .said.after { color: var(--dim); } .said.after b, .said.wrong b { display: none; } .said.wrong { color: #ffb4ab; }
 @media (prefers-reduced-motion: reduce) { .goal { transition: none; } }
 
 /* the crest terminal: what your fingers just typed, where the prompt was */
 .keypad { position: absolute; left: 50%; top: calc(62% + 52px); transform: translateX(-50%); display: flex; gap: .34em; padding: .2em .5em .26em; border: 2px solid rgb(120 150 120 / .35); border-radius: 3px; background: rgb(6 16 9 / .84); color: #8fe39a; font: 700 clamp(24px, 3.6vh, 38px)/1 ui-monospace, 'DejaVu Sans Mono', Consolas, monospace; text-shadow: 0 0 10px rgb(110 255 140 / .6); }
 .keypad b { min-width: .7em; text-align: center; } .keypad.open { color: #d7ffdc; } #ui:has(.keypad:not([hidden])) .reach { visibility: hidden; }
+
+/* CS10, what the recorder says about the others and itself: a count, a level per name, two words about walkie and battery. Hud.ts */
+.squad .tally { display: block; font-weight: 700; color: var(--text); }
+.squad > div:not(.tally) { grid-template-columns: 5px auto 1fr; align-items: center; font-size: .92em; opacity: .74; } .squad > .bad, .squad > .talking { opacity: 1; } .squad > div > span { justify-self: end; color: var(--dim); font-size: .9em; }
+.squad .pip { width: 4px; height: .95em; background: linear-gradient(0deg, var(--go) calc(var(--p, 0) * 100%), rgb(190 205 255 / .2) 0); }
+.pips { display: flex; gap: .9em; color: var(--dim); opacity: .62; font-size: .92em; } .pips .off { text-decoration: line-through; } .pips .low { color: var(--ember); }
+/* CS10 lobby: who has no microphone, what is missing to get ready, and the free corner */
+.gate { flex-basis: 100%; color: #ffc38f; font-weight: 700; } .gate.nope { animation: nope .28s; color: var(--bad); }
+.actions button.on { border-color: var(--go); } .pick button.silent span { color: #ffc38f; }
+.extra { position: absolute; right: clamp(16px, 2vw, 40px); top: 20px; width: min(330px, calc(100vw - 32px)); max-height: calc(100vh - 290px); overflow-y: auto; pointer-events: auto; scrollbar-color: var(--dim) transparent; display: grid; align-content: start; gap: 12px; } .extra:empty { display: none; }
