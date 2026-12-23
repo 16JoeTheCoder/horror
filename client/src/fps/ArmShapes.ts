@@ -97,20 +97,6 @@ export function hand(from: THREE.Mesh | THREE.Material, side: 'l' | 'r', curl: C
   return s.build(side === 'r');
 }
 
-/** The Lurker's hand, for the inside of GrabView: far too long, each finger its own mesh turning at the knuckle. Fingers along -Y, the back of it away from the lens. */
-export function grasp(): { palm: THREE.Mesh; fingers: THREE.Mesh[] } {
-  const m = new THREE.MeshStandardMaterial({ color: 0xc9cdbd, roughness: 0.5 }); m.name = 'pale'; const Z = new THREE.Vector3(1, 0, 0), IN = new THREE.Vector3(0, 0, 1), s = new Skin(); s.use(m, 'hand', 0.80);
-  s.rings(12, 18, (i, a, o) => { const y = 0.085 - i / 11 * 0.115, w = [0.034, 0.036, 0.040, 0.046, 0.051, 0.055, 0.058, 0.059, 0.058, 0.056, 0.051, 0.040][i], c = Math.cos(a), z = Math.sin(a); o.set(Math.sign(c) * Math.abs(c) ** 0.7 * w, y, Math.sign(z) * Math.abs(z) ** 0.7 * (0.017 - 0.004 * i / 11)); return 0.72 + 0.16 * Math.cos(o.x * 210) + 0.12 * z; });
-  const palm = new THREE.Mesh(s.build(false), m), fingers: THREE.Mesh[] = [];
-  for (const [x, y, len, r, lean] of [[-0.042, -0.018, 0.88, 0.0118, -0.10], [-0.014, -0.024, 1.04, 0.0124, -0.03], [0.015, -0.024, 1.0, 0.0122, 0.03], [0.042, -0.016, 0.80, 0.0112, 0.10], [0.052, 0.040, 0.62, 0.0136, 0.75]]) {
-    const f = new Skin(), pts: THREE.Vector3[] = []; f.use(m, 'hand', 0.86); let bend = -0.10, px = 0, py = 0.012, pz = 0; for (let k = 0; k <= 15; k++) { pts.push(new THREE.Vector3(px, py, pz)); const j = k === 5 || k === 10 ? 0.26 : 0.018; bend += j; const step = 0.0152 * len; px += Math.sin(lean) * step; py -= Math.cos(lean) * Math.cos(bend) * step; pz += Math.sin(bend) * step; }
-    finger(f, pts, r, r * 0.62, Z, IN); // the nail: long, split, darker than the rest
-    const e = pts[pts.length - 1], d = new THREE.Vector3().subVectors(e, pts[pts.length - 2]).normalize(); f.flat(0.10, 0.075, 0.05, 11.35); f.rings(6, 8, (i, a, o) => { const w = [0.0062, 0.0066, 0.006, 0.0048, 0.003, 0.0006][i] * r / 0.012; o.copy(e).addScaledVector(d, -0.010 + i * 0.0062); o.x += Math.cos(a) * w; o.z += Math.sin(a) * 0.0026 - 0.0045; return 1 - i * 0.08; });
-    const g = new THREE.Mesh(f.build(false), m); g.position.set(x, y, 0); fingers.push(g);
-  }
-  return { palm, fingers };
-}
-
 /** Puts the new shapes on the arms of a rig that nobody else uses. Hands come back with every way they can close. */
 export function dress(bones: Record<string, THREE.Object3D>): Record<'l' | 'r', { mesh: THREE.Mesh; as: Record<Curl, THREE.BufferGeometry> } | null> {
   const shell = (b: string) => bones[b]?.children.find(o => (o as THREE.Mesh).isMesh && o.visible && /_shell_/.test(o.name)) as THREE.Mesh | undefined, out = { l: null, r: null } as ReturnType<typeof dress>;

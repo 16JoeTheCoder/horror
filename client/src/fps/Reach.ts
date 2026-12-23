@@ -20,6 +20,8 @@ const LEGS = 0b1_1110_0000;
 /** Traps one person can carry (toys.rs). */
 export const POCKET = 2;
 const [HX, HY, HZ] = design.vehicle.half, SEATS = design.vehicle.seats, NONE: Around = { vehicles: [], traps: [], pickups: [] };
+/** A locker is used at its door, not in its middle: there it is a solid that no reach goes through. */
+const FRONT = 0.36;
 type Who = 'revive' | 'carry' | 'drop' | 'climb';
 const out: Reach[] = [], hold = { act: 'revive' as Who, id: 0 }, lift = { act: 'carry' as Who, id: 0 };
 const use: { act: 'use'; at: InteractInit; missing: boolean } = { act: 'use', at: null as unknown as InteractInit, missing: false };
@@ -69,7 +71,7 @@ export function reach(w: WorldInit, used: readonly number[], doors: readonly Bre
     else if (aboard || me.locker) out.push(LEAVE);
     else {
       let best = Infinity, pick: Reach | null = null, d = 0;
-      for (const t of w.interacts) if (!used.includes(t.id) && (!me.core || isCoreSlot(t)) && (d = dist(t.p[0], t.p[1], t.p[2], best)) < best) { best = d; pick = use; use.at = t; }
+      for (const t of w.interacts) { const f = t.kind === 'locker' ? FRONT : 0; if (!used.includes(t.id) && (!me.core || isCoreSlot(t)) && (d = dist(t.p[0] + Math.sin(t.yaw) * f, t.p[1], t.p[2] + Math.cos(t.yaw) * f, best)) < best) { best = d; pick = use; use.at = t; } }
       // Doors: at eye height in the middle of the frame, open or shut.
       for (const b of w.breakables) {
         if (b.kind !== 'door') continue; const s = doors.find(s => s.id === b.id); if (!s || s.hp <= 0) continue;
