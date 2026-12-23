@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
 import type { CharacterInit, GameEvent, InputFrame, InteractInit, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
-import { CARRY_SPEED_MULT, CORE_SPEED_MULT, DRUM_ID, DRUM_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
+import { CARRY_SPEED_MULT, CUE, CORE_SPEED_MULT, DRUM_ID, DRUM_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
 import type { CharacterAssets } from '../entities/Characters';
 import type { Physics } from '../physics/World';
 import { Input } from './Input';
@@ -14,6 +14,8 @@ import { beamOf } from './Torch';
 import { VehicleView } from './VehicleView';
 import type { MonsterPose } from '../net/MonsterPose';
 import { Viewmodel } from './Viewmodel';
+import { tap } from './Tap';
+import { SLAM_AFTER } from '../audio/StJude';
 
 const HIP_FOV = 75, ADS_FOV = 58, ROLL_DIP = 0.52, ROLL_BANK = 15 * Math.PI / 180;
 /** Free aim: the muzzle may lead the camera by this many radians from the hip. */
@@ -29,7 +31,9 @@ const BLOW = [0.75, 24], STAMP = [0.85, 30], WALL = [0.7, 30], FOOT = 0.17, WAVE
 const AGAIN = 0.7;
 /** When the knuckles land, seconds: `knuckles` in audio/Gear.ts. */
 const KNOCKS = [0, 0.92, 1.90];
-export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void; /** What the hands do to the gun: a magazine, one shell, the pump after the last. */ sound?(kind: 'reload' | 'shell' | 'pump'): void }
+/** The glass room of St. Jude (maps/st_jude.rs GLASS, CORE): only who stands in it feels a pane taken. */
+const GLASS = 7, CORE = 2.4;
+export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void; /** What the hands do to the gun: a magazine, one shell, the pump after the last; an active reload that locked or fumbled, at = whose (null = own). */ sound?(kind: 'reload' | 'shell' | 'pump' | 'lock' | 'clatter', at?: THREE.Vector3 | null): void }
 
 export class FpsController {
   readonly vm: Viewmodel;
@@ -57,8 +61,17 @@ export class FpsController {
   /** With every WorldInit. */
   build(w: { interacts: readonly InteractInit[] }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = this.stamps.length = 0; }
   /** `torch`, `explosion`, what a boss does to the ground, and the blow that opens a locker; everything else is ignored. */
-  /** A byte cue (`CUE`): 8 answers this player's one try at a faster reload. */
-  cue(_id: number, _b: Uint8Array, _me: number): void {}
+  /** Where a teammate stands, by the low byte of the id as cues carry it. App sets it; null = not drawn. */
+  where: (pid: number) => THREE.Vector3 | null = () => null;
+  /** A byte cue (`CUE`): 8 answers somebody's one try at a faster reload, 7 is a pane of the booth taken. */
+  cue(id: number, b: Uint8Array, me: number): void {
+    if (id === CUE.reload) {
+      const jam = b[1] !== 0, mine = b[0] === (me & 255);
+      if (mine) { tap.answer(jam); if (jam) this.vm.fumble(); else this.vm.snap(); }
+      const at = mine ? null : this.where(b[0]); if (mine || at) this.hooks.sound?.(jam ? 'clatter' : 'lock', at);
+    } else if (id === CUE.slam) { const c = this.camera.position; if (Math.hypot(c.x, c.z) < GLASS && c.y > CORE) this.slam = this.t + SLAM_AFTER; }
+  }
+  private slam = 0; private prevR = false; private prevPull = false;
   event(e: GameEvent): void {
     const m = this.me; if (!m) return;
     if (e.kind === 'torch') { if (e.target === m.id && e.what === 'smack') this.hands.smack(); }
@@ -87,7 +100,7 @@ export class FpsController {
 
   begin(phys: Physics, me: PlayerSnap) {
     this.pred = new Predictor(phys, me); this.me = me; this.flood(); this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true; this.input.lower(false);
-    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.hoist.set(0, 0, 0); this.load = 0; this.knocks = 9; this.air = 1; this.reloads = false; this.input.slots = me.has_shotgun ? 4 : 3;
+    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.slam = 0; tap.stop(); tap.after = 0; this.hoist.set(0, 0, 0); this.load = 0; this.knocks = 9; this.air = 1; this.reloads = false; this.input.slots = me.has_shotgun ? 4 : 3;
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
@@ -115,7 +128,8 @@ export class FpsController {
     I.winds = this.alive && !this.held && !me.reviving && !me.core && !me.carrying && p.cur.rollT <= 0 && me.trip_t <= 0; I.failing = me.light && me.fault !== 'none'; this.throwCd -= dt;
     this.acc = Math.min(this.acc + dt, DT * 5);
     while (this.acc >= DT) {
-      this.acc -= DT; const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c);
+      this.acc -= DT; I.reloading = tap.on; I.armed = tap.on && !tap.tried;
+      const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c); this.reloadFrame(f, weapons);
       if (f.throw_kind && I.winds && this.throwCd <= 0 && me.nades[f.throw_kind - 1] > 0) { this.throwCd = AGAIN; this.hands.throw(f.throw_kind === 1 ? 'flare' : 'frag'); }
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
@@ -163,6 +177,7 @@ export class FpsController {
     this.lag.yaw = aimYaw - camYaw; this.lag.pitch = aimPitch - camPitch;
     // A blast: up, then a shudder that dies away. It moves the picture, never the muzzle.
     for (let i = this.stamps.length - 1; i >= 0; i--) { const s = this.stamps[i]; if (t < s.at) continue; this.stamps.splice(i, 1); if (!s.wave) this.quake(s.p, STAMP); else if (this.off(s.p) < WAVE_R + 1) this.shock = Math.max(this.shock, 0.42); }
+    if (this.slam && t >= this.slam) { this.slam = 0; this.shock = Math.max(this.shock, 0.95); } // the pane takes it, the room shudders: nothing is hurt
     if (this.knocks < 3) { const was = this.knocks; this.knocks += dt; for (const k of KNOCKS) if (was <= k && this.knocks > k) this.shock = Math.max(this.shock, 0.22); }
     this.shock *= Math.exp(-SETTLE * dt); if (this.shock < 0.004) this.shock = 0; const hit = this.shock * (this.calm ? 0.2 : 1) * KICK, jx = hit * (Math.sin(t * 57) + 0.6 * Math.sin(t * 91 + 1)), jy = hit * (0.7 * this.shock + Math.sin(t * 63 + 2) + 0.5 * Math.sin(t * 103)), jz = hit * 0.8 * Math.sin(t * 49 + 3);
     this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
@@ -177,6 +192,14 @@ export class FpsController {
     const reloads = me.reload_t > 0 && this.alive; if (reloads && !this.reloads && me.weapon !== 4) this.hooks.sound?.('reload'); this.reloads = reloads;
     this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
     this.vm.aim(this.camera, _d);
+  }
+
+  /** Counts the frames of a reload as combat.rs does, from the one that carried R, so the window on the bar is where the server has it. */
+  private reloadFrame(f: InputFrame, weapons: WeaponInit[]) {
+    const me = this.me!, w = weapons[me.weapon - 1], rose = f.reload && !this.prevR, pulled = f.fire && !this.prevPull; this.prevR = f.reload; this.prevPull = f.fire;
+    if (tap.on) { if (f.tap) tap.tried = true; tap.frame(me.reload_t > 0); if (f.weapon_slot !== me.weapon || !this.alive) tap.stop(); return; }
+    const busy = !this.alive || this.held || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.core !== 0 || f.crank || me.mag_check || me.jammed || me.reload_t > 0;
+    if (!busy && w.mag > 0 && me.ammo[1] > 0 && f.weapon_slot === me.weapon && (rose || (pulled && me.ammo[0] === 0))) tap.start(me.fear);
   }
 
   /** Immediate muzzle feedback; ammo, hits and jams stay with the server. */

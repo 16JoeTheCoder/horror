@@ -169,7 +169,8 @@ function coverOf(b: BreakableInit, houses: readonly IndoorInit[]): number {
 }
 
 /** Dirty night glass: nearly nothing head-on, a pale sheen at a flat angle, bright lines where it cracked. */
-function paneMaterial(): THREE.Material {
+/** Also the booth glass of St. Jude (world/jude/Shell.ts). */
+export function paneMaterial(): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.16, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }); m.name = 'pane'; // or three draws every pane twice
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCrack; attribute vec2 aHalf; varying vec2 vAt; flat varying vec4 vCrack; varying vec2 vEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = position.xy; vAt = position.xy * aHalf * vec2( 0.92, 0.89 ); vCrack = aCrack;');

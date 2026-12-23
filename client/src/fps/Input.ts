@@ -21,6 +21,10 @@ export class Input {
   onKey?: (code: string) => void;
   /** BuildMode. */
   grab: Grab | null = null;
+  /** The desk in St. Jude (ui/Watch.ts): asked before anybody else, true = the key turned a screen and is nothing more. */
+  desk: ((code: string) => boolean) | null = null;
+  /** Active reload, FpsController sets both: while the magazine goes in Space never jumps, and while armed its press is the one `tap`. */
+  reloading = false; armed = false;
   /** The gun is down: `lower` sets it. No shot and no aiming leaves this class, whatever is pressed. */
   building = false;
   /** Mouse button pressed while the game has the mouse: 0 left, 2 right. */
@@ -77,7 +81,7 @@ export class Input {
   lower(on: boolean) { if (on === this.building) return; this.building = on; this.fire = this.firePulse = this.ads = false; }
 
   private press(c: string) {
-    if (this.grab?.key(c)) return;
+    if (this.desk?.(c) || this.grab?.key(c)) return;
     this.down.add(c); this.pulse.add(c);
     const now = performance.now(), twice = now - (this.lastTap[c] ?? -1e9) < DOUBLE_TAP; this.lastTap[c] = twice ? -1e9 : now;
     if (c === 'KeyQ' || (c === 'KeyA' && twice)) this.roll = -1;
@@ -101,8 +105,8 @@ export class Input {
     const f: InputFrame = {
       seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
       yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),
-      jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads && !this.building, fire: (this.fire || this.firePulse) && !this.building,
-      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, crank: this.winding, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'), hold: k('KeyB'), tap: false,
+      jump: k('Space') && !this.reloading, sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads && !this.building, fire: (this.fire || this.firePulse) && !this.building,
+      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, crank: this.winding, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'), hold: k('KeyB'), tap: this.armed && this.pulse.has('Space'),
       throw_kind: this.pulse.has('KeyZ') ? 1 : this.pulse.has('KeyX') ? 2 : 0, roll_dir: this.roll, weapon_slot: this.weapon,
     };
     this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = this.blow = false; return f;

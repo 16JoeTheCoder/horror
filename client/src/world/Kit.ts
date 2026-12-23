@@ -69,7 +69,7 @@ export class Kit {
   /** After every world build. On a map without zones it draws nothing; its walls are Landmarks.ts' then. */
   build(w: WorldShape): void {
     this.w = w; this.p = placesOf(w); this.pieces = []; this.tall = []; this.panes = []; this.r = rng((w.seed ?? 7) ^ 0x4b17);
-    if (dressed(w)) {
+    if (dressed(w) && w.map_id !== 'st_jude') { // St. Jude dresses its own walls: world/jude
       const homes = this.p.houses.map(h => ({ h, m: new Mold() })), rest: SolidInit[] = [];
       for (const s of w.solids) {
         if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what)) continue;
