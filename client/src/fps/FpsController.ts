@@ -27,7 +27,9 @@ const FELT = 4.5, KICK = 0.085, SETTLE = 4.2;
 const BLOW = [0.75, 24], STAMP = [0.85, 30], WALL = [0.7, 30], FOOT = 0.17, WAVE = 10, WAVE_R = 17;
 /** Seconds between two throws, as throw.rs has it. */
 const AGAIN = 0.7;
-export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void }
+/** When the knuckles land, seconds: `knuckles` in audio/Gear.ts. */
+const KNOCKS = [0, 0.92, 1.90];
+export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void; /** What the hands do to the gun: a magazine, one shell, the pump after the last. */ sound?(kind: 'reload' | 'shell' | 'pump'): void }
 
 export class FpsController {
   readonly vm: Viewmodel;
@@ -49,7 +51,7 @@ export class FpsController {
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
   private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private rocking = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
-  constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(); this.locker = new LockerView(this.vm); }
+  constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(); this.locker = new LockerView(this.vm); this.vm.onShell = last => { if (last) this.hooks.sound?.('pump'); else this.hooks.sound?.('shell'); }; }
   /** Reduced flashes or motion: no head wrenched round, no lean on the Mule, no fall that spins. */
   set gentle(on: boolean) { this.calm = this.grab.gentle = this.seat.gentle = this.locker.gentle = on; } private calm = false;
   /** With every WorldInit. */
@@ -66,7 +68,7 @@ export class FpsController {
     } else if ((e.kind === 'enemy_sever' || e.kind === 'enemy_died') && this.stamps.length) this.stamps = this.stamps.filter(s => s.id !== e.id); // broken off
     else if (e.kind === 'collapse') { const c = this.camera.position, k = Math.max(0, 1 - Math.hypot(e.p[0] - c.x, e.p[1] - c.y, e.p[2] - c.z) / 30); this.shock = Math.max(this.shock, k * (e.done ? 0.8 : 0.3)); }
     else if (e.kind === 'hit_impulse' && e.target === m.id && e.by === 0 && (this.locker.active || this.t - this.stepped < 0.25)) this.locker.rip();
-    else if (e.kind === 'interact' && e.what === 'locker' && e.by === m.id) this.stepped = e.key === 'out' ? this.t : -9;
+    else if (e.kind === 'interact' && e.what === 'locker' && e.by === m.id) { if (e.key === 'knock') this.knocks = 0; else { this.knocks = 9; this.stepped = e.key === 'out' ? this.t : -9; if (e.key === 'found') { this.locker.rip(); this.shock = Math.max(this.shock, 0.8); } } }
   }
   private stamps: { id: number; p: Vec3; at: number; wave: boolean }[] = [];
   private off(p: Vec3) { const c = this.camera.position; return Math.hypot(p[0] - c.x, p[1] - c.y, p[2] - c.z); }
@@ -74,6 +76,8 @@ export class FpsController {
   /** Something heavy put a foot down. k 0..1 = how near. */
   jolt(k: number): void { this.shock = Math.max(this.shock, k * FOOT); }
   private stepped = -9;
+  /** Seconds since something knocked. The door touches your forehead three times. */
+  private air = 1; private knocks = 9; private reloads = false;
   /** Something else decides where this body is. */
   private get held() { const m = this.me!; return m.carried_by !== 0 || m.vehicle !== 0 || m.grabbed_by !== 0 || m.locker !== 0; }
   /** Metres of water above the feet. */
@@ -81,7 +85,7 @@ export class FpsController {
 
   begin(phys: Physics, me: PlayerSnap) {
     this.pred = new Predictor(phys, me); this.me = me; this.flood(); this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true; this.input.lower(false);
-    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.hoist.set(0, 0, 0); this.load = 0;
+    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.hoist.set(0, 0, 0); this.load = 0; this.knocks = 9; this.air = 1; this.reloads = false; this.input.slots = me.has_shotgun ? 4 : 3;
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
@@ -92,7 +96,7 @@ export class FpsController {
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full
-    this.me = me; this.flood(); this.pred?.reconcile(me, this.ctx(chars[me.char_id]));
+    this.me = me; this.input.slots = me.has_shotgun ? 4 : 3; if (this.input.weapon === 4 && !me.has_shotgun) this.input.weapon = 1; this.flood(); this.pred?.reconcile(me, this.ctx(chars[me.char_id]));
   }
   /** True when this shot's flash and sound already played locally. */
   consumePredicted() { if (this.predicted > 0) { this.predicted--; return true; } return false; }
@@ -149,12 +153,15 @@ export class FpsController {
     const lead = Math.hypot(this.leadYaw, this.leadPitch), k = lead > zone ? zone / lead : 1; this.leadYaw *= k; this.leadPitch *= k;
     // Sway: breathing, plus a fast quiver that grows with fear.
     this.fear += (me.fear - this.fear) * (1 - Math.exp(-6 * dt));
-    this.sway = (0.0021 + 0.0012 * Math.min(1, speed / 5)) * (1 - this.ads * 0.45) * (1 + 2.6 * this.fear);
+    // Held breath: the picture stands still, until there is no air left and it shakes.
+    this.air += ((me.holding ? 0.25 + 1.5 * me.breath ** 3 : 1 + 0.9 * me.breath) - this.air) * (1 - Math.exp(-5 * dt));
+    this.sway = this.air * (0.0021 + 0.0012 * Math.min(1, speed / 5)) * (1 - this.ads * 0.45) * (1 + 2.6 * this.fear);
     const t = this.t, f = this.fear, still = 1 - 0.45 * f, sx = this.sway * (still * Math.sin(t * 0.83) + 0.45 * f * Math.sin(t * 31) * Math.sin(t * 2.3)), sy = this.sway * (still * Math.sin(t * (1.6 + f * 2.6)) + 0.45 * f * Math.sin(t * 37 + 1));
     const camYaw = aimYaw - this.leadYaw - I.punchY * 0.35 * (1 - this.ads) + sx, camPitch = THREE.MathUtils.clamp(aimPitch - this.leadPitch - I.punchX * 0.35 * (1 - this.ads) + sy + this.seat.pitch + this.fall * (SKY - Math.max(0, aimPitch) * 0.6), -1.55, 1.55);
     this.lag.yaw = aimYaw - camYaw; this.lag.pitch = aimPitch - camPitch;
     // A blast: up, then a shudder that dies away. It moves the picture, never the muzzle.
     for (let i = this.stamps.length - 1; i >= 0; i--) { const s = this.stamps[i]; if (t < s.at) continue; this.stamps.splice(i, 1); if (!s.wave) this.quake(s.p, STAMP); else if (this.off(s.p) < WAVE_R + 1) this.shock = Math.max(this.shock, 0.42); }
+    if (this.knocks < 3) { const was = this.knocks; this.knocks += dt; for (const k of KNOCKS) if (was <= k && this.knocks > k) this.shock = Math.max(this.shock, 0.22); }
     this.shock *= Math.exp(-SETTLE * dt); if (this.shock < 0.004) this.shock = 0; const hit = this.shock * (this.calm ? 0.2 : 1) * KICK, jx = hit * (Math.sin(t * 57) + 0.6 * Math.sin(t * 91 + 1)), jy = hit * (0.7 * this.shock + Math.sin(t * 63 + 2) + 0.5 * Math.sin(t * 103)), jz = hit * 0.8 * Math.sin(t * 49 + 3);
     this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
     const fov = HIP_FOV + (ADS_FOV - HIP_FOV) * this.ads + this.grab.wide; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
@@ -165,7 +172,8 @@ export class FpsController {
     _d.copy(this.aimDir).applyQuaternion(_iq.copy(this.camera.quaternion).invert()); const h = Math.tan(this.camera.fov * Math.PI / 360) * Math.max(0.05, -_d.z);
     this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
     const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
-    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
+    const reloads = me.reload_t > 0 && this.alive; if (reloads && !this.reloads && me.weapon !== 4) this.hooks.sound?.('reload'); this.reloads = reloads;
+    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
     this.vm.aim(this.camera, _d);
   }
 
@@ -179,7 +187,7 @@ export class FpsController {
     this.fireCd = w.slot === 3 ? w.interval / c.melee_speed : w.interval - 1e-3;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);
     if (w.slot === 3) return;
-    const kick = (w.slot === 1 ? 0.013 : 0.009) * (CHARACTERS[SQUAD_ORDER[me.char_id]].perks.recoilKick ?? 1) * (1 - this.ads * 0.35);
+    const kick = (w.slot === 4 ? 0.040 : w.slot === 1 ? 0.013 : 0.009) * (CHARACTERS[SQUAD_ORDER[me.char_id]].perks.recoilKick ?? 1) * (1 - this.ads * 0.35);
     this.input.punchX += kick; this.input.punchY += (Math.random() - 0.5) * kick * 0.8;
   }
 }

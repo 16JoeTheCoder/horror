@@ -5,6 +5,7 @@ import { CARRY_LIFT, KCC_OFFSET, SPRINT_SPEED } from '../../../shared/protocol';
 import { CHOP_JOINTS, type CharacterAnimController } from './CharacterAnimController';
 import { STANCES, type CharacterAssets } from './Characters';
 import { holdRider, ride } from './Carry';
+import { dress, pumpAt, rack } from './Weapons';
 import { announce, CORE_AT, fall, FALL_SEC, hang, huddle, hug, lie, nervous, newMount, odd, propped, sit, snared, type Mount } from './Poses';
 import { applyPersonality } from './Personality';
 
@@ -39,7 +40,7 @@ export class Avatar {
   private lobby = false;
   private rollKey = 0; private wasRolling = false;
   private air = false; private reloading = false; private jammed = false; private full: string | null = null;
-  private twist = 0; private voice = 0; private blow = SWING;
+  private twist = 0; private voice = 0; private blow = SWING; private pumped = 9;
   private saved: { b: THREE.Object3D; q: THREE.Quaternion }[] = []; private kept = 0;
   /** Carrying: the part played last, how far into its pose (0..1), how limp a rider hangs (0..1), and the other one. */
   private part: 'carrier' | 'rider' = 'carrier'; private carried = false; private carryK = 0; private limp = 0; private mate: Avatar | null = null;
@@ -60,7 +61,7 @@ export class Avatar {
     if (charId === this.charId) return;
     this.hold(false); this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
     const c = this.assets.spawn(charId); this.root = c.root; this.ctrl = c.ctrl; this.holder.add(this.root);
-    this.weapons = [1, 2, 3].map(s => this.assets.weapon(s));
+    this.weapons = [1, 2, 3, 4].map(s => this.assets.weapon(s));
     this.weaponSlot = 0; this.full = null; this.air = this.reloading = this.jammed = this.wasRolling = false; this.lobby = false;
   }
 
@@ -112,7 +113,8 @@ export class Avatar {
     this.hold(s.core !== 0 && !s.downed && !s.dead && !gone); this.coreK = near(this.coreK, !!this.core && !down, dt, 0.2);
     const slack = s.downed || s.dead; this.limp = this.carryK === 0 ? +slack : THREE.MathUtils.clamp(this.limp + (slack ? dt : -dt) / 0.3, 0, 1);
     this.syncLimbs(s.limbs);
-    if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; }
+    if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; this.pumped = 9; rack(this.weapons[3], 0); }
+    if (s.weapon) dress(this.weapons[s.weapon - 1], s.atts); if (this.pumped < 1) { this.pumped += dt; rack(this.weapons[3], pumpAt(this.pumped)); }
 
     // One behaviour fades out before the next fades in, and a dead one is where it was put, at once.
     if (this.playing !== this.act && this.actK === 0) { this.playing = this.act; this.actT = 0; } this.actK = near(this.actK, this.playing !== null && this.playing === this.act, dt, this.playing === 'lie' ? 0.01 : 0.45); this.actT += dt; const put = s.dead && s.propped > 0 && !gone && !(rider && this.carried);
@@ -132,7 +134,7 @@ export class Avatar {
     let dir = speed > 0.3 ? Math.atan2(left, fwd) : 0, back = 1;
     if (Math.abs(dir) > 1.75) { dir -= Math.sign(dir) * Math.PI; back = -1; }
     this.twist += (THREE.MathUtils.clamp(dir, -1.2, 1.2) - this.twist) * (1 - Math.exp(-12 * dt));
-    c.open = s.weapon === 1 ? 0.06 + 0.10 * Math.max(0, this.twist) / 1.2 : s.weapon === 3 ? 0.11 * Math.max(0, this.twist) / 1.2 : 0;
+    c.open = s.weapon === 1 || s.weapon === 4 ? 0.06 + 0.10 * Math.max(0, this.twist) / 1.2 : s.weapon === 3 ? 0.11 * Math.max(0, this.twist) / 1.2 : 0;
     const moving = speed > 0.3, name = s.crouch && !gone ? (moving ? 'crouch_walk' : 'crouch_idle') : !moving ? 'idle' : speed > 2.4 ? 'run' : 'walk';
     const clip = s.crouch && !gone ? CROUCH_CLIP : speed > 2.4 ? RUN_CLIP : WALK_CLIP;
     c.gaitRate = moving ? back * THREE.MathUtils.clamp(speed / clip, 0.5, SPRINT_SPEED / RUN_CLIP) : 1;
@@ -170,7 +172,7 @@ export class Avatar {
     });
   }
 
-  fire(slot: number) { if (slot === 3) { this.ctrl.melee(); this.blow = 0; } else this.ctrl.fire(); }
+  fire(slot: number) { if (slot === 3) { this.ctrl.melee(); this.blow = 0; } else { this.ctrl.fire(); if (slot === 4) this.pumped = 0; } }
   /** The arm that holds the pipe leads: the chest winds up and turns through, the right arm reaches out, the left hand lets go and swings back against it. */
   private strike(t: number) {
     let i = 1; while (BLOW[i][0] < t) i++; const a = BLOW[i - 1], b = BLOW[i], f = (t - a[0]) / (b[0] - a[0]), k = f * f * (3 - 2 * f), at = (n: number) => a[n] + (b[n] - a[n]) * k, bones = this.ctrl.bones;
