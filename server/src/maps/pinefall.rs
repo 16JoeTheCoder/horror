@@ -50,7 +50,7 @@ pub fn build(seed: u32) -> WorldData {
     // The ground: a bank round each water, then its bed, then the causeway on top of that.
     let [qx, qz, qr] = QUAY;
     Cut { pts: &[[qx, 0.0, qz]], r: qr, blend: 6.0 }.apply(&mut w);
-    Cut { pts: &[[qx, QUAY_Y, qz]], r: qr - 6.0, blend: 5.0 }.apply(&mut w);
+    Cut { pts: &[[qx, QUAY_Y, qz]], r: qr - 7.0, blend: 4.0 }.apply(&mut w);
     let ring: Vec<[f32; 3]> = (0..=40)
         .map(|k| {
             let a = k as f32 / 40.0 * std::f32::consts::TAU;
