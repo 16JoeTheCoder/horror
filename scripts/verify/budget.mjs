@@ -14,7 +14,7 @@ process.once('exit', () => srv.kill());
 const health = () => fetch(`http://127.0.0.1:${port}/health`).then(r => r.json());
 for (let i = 0; ; i++) { try { await health(); break; } catch { if (i > 50) throw new Error('server did not start'); await sleep(100); } }
 
-const modes = ['story1', 'survival', 'story2', 'survival'], bots = [], url = `ws://127.0.0.1:${port}/ws`;
+const modes = ['watch', 'survival', 'story2', 'survival'], bots = [], url = `ws://127.0.0.1:${port}/ws`;
 for (let r = 0; r < ROOMS; r++) {
   let code; for (let i = 0; i < 5; i++) { const b = new Bot(url, `L${i}`); b.drive = chaos(i); code = await b.join(code); bots.push(b); }
   const host = bots[r * 5]; host.send({ type: 'LobbySetMode', mode: modes[r % 4] }); host.send({ type: 'LobbyStartMatch' });

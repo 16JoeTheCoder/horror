@@ -1,4 +1,4 @@
-// Gate 4h, from CS07 on: all three maps in one session. Every tour stop with the horde, its boss and the storm (budget, pace, no late
+// Gate 4h, from CS07 on: all four maps in one session. Every tour stop with the horde, its boss and the storm (budget, pace, no late
 // shader, a picture), then the things in them with real keys: Mule, bell, water, locker, flare, grenade, collapse, trolley,
 // lift. Rules are in server/tests; this checks what a player gets. Usage: maps.mjs [tag]
 import { boot, create, look, me, root, sleep } from '../../client/qa/lib.mjs';
@@ -9,7 +9,7 @@ const check = (name, ok, info = '') => { ok ? passed++ : failed++; console.log(`
 const until = async (f, ms = 8000) => { const t = performance.now(); for (;;) { const v = await f(); if (v) return v; if (performance.now() - t > ms) return null; await sleep(40); } };
 const r2 = v => Math.round(v * 100) / 100, gpu = process.env.REQUIRE_GPU === '1';
 /** Which way to look at each stop, from TOUR in server/src/maps. */
-const YAW = { pinefall: [], site09: [0.3, 0, 1.57, 2.4, 0, 0.2, 3.14, 3.14, 3.14, 3.14, 0.8, 0.05], endless: [] }, STOPS = { endless: 8 }, BOSS = { pinefall: 'matriarch', site09: 'abomination', endless: 'matriarch' }, PITCH = { site093: -0.75 };
+const YAW = { pinefall: [], site09: [0.3, 0, 1.57, 2.4, 0, 0.2, 3.14, 3.14, 3.14, 3.14, 0.8, 0.05], endless: [], st_jude: [0, 0, 0, 1.57, 1.57, 0, 3.14, 3.14, -1.57, -1.57, -1.57, 1.57] }, STOPS = { endless: 8 }, BOSS = { pinefall: 'matriarch', site09: 'abomination', endless: 'matriarch' }, PITCH = { site093: -0.75 };
 if (gpu) check('WebGL runs on a hardware GPU', q.gpu.hardware, q.gpu.renderer);
 try {
   const a = await q.page('Paul', { w: 1280, h: 720 }), k = a.keyboard, game = (f, x) => a.evaluate(f, x), dev = kind => game(kind => window.__game.net.send({ type: 'DevAction', kind }), kind);
@@ -23,13 +23,13 @@ try {
   const pace = () => game(async () => { const g = window.__game, d = []; let calls = 0, tris = 0, last = await new Promise(requestAnimationFrame); for (let i = 0; i < 110; i++) { const t = await new Promise(requestAnimationFrame); d.push(t - last); last = t; calls = Math.max(calls, g.renderer.info.render.calls); tris = Math.max(tris, g.renderer.info.render.triangles); } d.sort((x, y) => x - y); return { calls, tris, mid: d[55], p95: d[104] }; });
   const programs = () => game(() => window.__game.renderer.info.programs.length);
 
-  for (const map of process.env.ONLY ? [process.env.ONLY] : ['pinefall', 'site09', 'endless']) {
+  for (const map of process.env.ONLY ? [process.env.ONLY] : ['pinefall', 'site09', 'endless', 'st_jude']) {
     const stops = STOPS[map] ?? 12;
-    await dev(`map_${map}`); check(`${map} loads`, await until(() => game(m => window.__game.mode === 'playing' && window.__game.world.map_id === m, map), 20000)); await sleep(1500); await dev('storm');
+    await dev(map === 'st_jude' ? 'map_watch' : `map_${map}`); check(`${map} loads`, await until(() => game(m => window.__game.mode === 'playing' && window.__game.world.map_id === m, map), 20000)); await sleep(1500); await dev('storm');
     nurse = setInterval(() => { void dev('heal').catch(() => {}); b.send({ type: 'DevAction', kind: 'heal' }); }, 400);
     const all = []; let first = 0; for (let i = 0; i < stops; i++) {
       await dev(`tour_${i}`); await sleep(350); if (YAW[map][i] !== undefined) await look(a, YAW[map][i], PITCH[map + i] ?? -0.03); await sleep(450); await a.screenshot({ path: shot(`${map}_${String(i).padStart(2, '0')}`) });
-      await dev(`spawn_${BOSS[map]}`); await dev('horde'); await sleep(500); all.push({ i, ...await pace(), n: await game(() => window.__game.interp.enemies.length) }); await dev('clear_enemies'); if (!i) first = await programs();
+      if (BOSS[map]) await dev(`spawn_${BOSS[map]}`); await dev('horde'); await sleep(500); all.push({ i, ...await pace(), n: await game(() => window.__game.interp.enemies.length) }); await dev('clear_enemies'); if (!i) first = await programs();
     }
     clearInterval(nurse); const top = f => all.reduce((x, y) => f(y) > f(x) ? y : x), c = top(s => s.calls), t = top(s => s.tris), m = top(s => s.mid), p = top(s => s.p95);
     check('  under 120 draw calls at every stop', c.calls < 120, `worst ${c.calls} at ${c.i}`); check('  under 600k triangles', t.tris < 600e3, `worst ${Math.round(t.tris / 1000)}k at ${t.i}, horde ${Math.max(...all.map(s => s.n))}`);
@@ -44,6 +44,13 @@ try {
       await dev('night_5'); await dev('tour_0'); await calm(); await sleep(400); await dev('spawn_matriarch'); const boss = () => game(() => window.__game.interp.enemies.find(m => m.kind === 'matriarch')); check('the Matriarch stands on the hill', await until(boss, 3000));
       const say = b.events.filter(e => e.kind === 'boss').length; await until(async () => { await dev('heal'); const m = await boss(); if (m) await face(m.p[0], m.p[1] + 2, m.p[2]); return b.events.filter(e => e.kind === 'boss' && e.what === 'slam').length; }, 25000); await a.screenshot({ path: shot('matriarch') });
       check('  she says where she will hit before she does', b.events.filter(e => e.kind === 'boss').length > say && b.events.filter(e => e.kind === 'boss' && ['slam', 'throw'].includes(e.what)).every(e => e.t > 0.3 && e.r > 0), [...new Set(b.events.filter(e => e.kind === 'boss').map(e => e.what))].join(' '));
+    } else if (map === 'st_jude') {
+      // --- the desk: both screens live, a door from the booth, and the crank that opens it from the wrong side ---
+      await dev('tour_0'); await calm(); await sleep(900); const w = () => game(() => window.__game.watch()), cams = () => game(() => [...window.__game.shift.cams]); check('the desk is yours', (await cams()).every(n => n > 0), (await cams()).join(' ')); const c0 = await cams(); await k.press('KeyE', { delay: 60 }); await sleep(200); check('  E steps screen A and nobody rolls', (await cams())[0] !== c0[0] && (await me(a)).roll_t <= 0);
+      await a.screenshot({ path: shot('desk') }); const sw = await thing('switch', 'door_1'), leaf = await game(() => window.__game.world.breakables.filter(b => b.kind === 'shutter').sort((x, y) => Math.hypot(x.p[0] - 17.36, x.p[2]) - Math.hypot(y.p[0] - 17.36, y.p[2]))[0].id), shut = () => a.evaluate(id => window.__game.snap.breakables?.find(x => x.id === id)?.on, leaf);
+      await walk(sw.p[0] - 0.9, sw.p[2], 0.35, 6000); await face(...sw.p); await sleep(250); await k.press('KeyF', { delay: 60 }); check('F shuts wing B', await until(async () => await shut() === false, 3500)); check('  and it costs power', (await w()).power < 100, r2((await w()).power));
+      await dev('tour_4'); const cr = await thing('crank', 'crank_1'); await sleep(400); await walk(cr.p[0] + Math.sin(cr.yaw) * 0.9, cr.p[2] + Math.cos(cr.yaw) * 0.9, 0.35, 6000); await face(...cr.p); await sleep(250); await k.down('KeyF'); await sleep(2500); await a.screenshot({ path: shot('crank') }); check('the crank turns while F is held', (await w()).holds.some(h => h.id === cr.id && h.k > 0.2)); const up = await until(async () => await shut() === true, 6500); await k.up('KeyF'); check('  six seconds, and the door is up', !!up);
+      await dev('tour_10'); b.send({ type: 'DevAction', kind: 'tour_10' }); await dev('watch_dark'); await sleep(500); check('the dark comes', ((await w()).flags & 1) === 1); await a.screenshot({ path: shot('dark') });
     } else {
       // --- the hall: lockers ---
       await dev('tour_5'); await calm(); await sleep(500); const at = (await me(a)).p, lock = await game(p => window.__game.world.interacts.filter(t => t.kind === 'locker').sort((x, y) => Math.hypot(x.p[0] - p[0], x.p[2] - p[2]) - Math.hypot(y.p[0] - p[0], y.p[2] - p[2]))[0], at);
