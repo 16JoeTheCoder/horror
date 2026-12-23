@@ -8,7 +8,7 @@ export class Bot {
       const ws = this.ws = new WebSocket(this.url); ws.onerror = () => rej(new Error('bot socket failed'));
       ws.onopen = () => this.send({ type: 'JoinRoom', room_code: code, auth_id: this.auth ??= `bot-${Math.random().toString(36).slice(2)}-xx`, name: this.name });
       ws.onmessage = e => {
-        this.bytes += e.data.length; if (typeof e.data !== 'string') { this.cues += 1; return; } const m = JSON.parse(e.data);
+        this.bytes += e.data.length ?? e.data.size ?? e.data.byteLength; if (typeof e.data !== 'string') { this.cues += 1; return; } const m = JSON.parse(e.data);
         if (m.type === 'WorldInit') { this.world = m; this.id = m.player_id; res(m.room_code); }
         else if (m.type === 'Snapshot') { this.snaps++; this.maxSnap = Math.max(this.maxSnap, e.data.length); this.onSnap(m); }
         else if (m.type === 'Events') { this.events.push(...m.list); if (this.events.length > 4000) this.events.splice(0, 2000); }
