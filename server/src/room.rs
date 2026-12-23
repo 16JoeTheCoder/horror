@@ -20,7 +20,7 @@ use crate::protocol::*;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
-use crate::vehicle;
+use crate::{trip, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -361,7 +361,7 @@ impl Room {
                 p.reserve = [0; 3];
                 let to = p.m.pos + combat::aim_dir(p.m.yaw, 0.0) * 4.0;
                 let at = Vector::new(to.x, self.sim.data.height_at(to.x, to.z), to.z);
-                director::leave(&mut self.sim, at, 0);
+                director::leave(&mut self.sim, at, director::Loot::Ammo);
             }
             "map_camp" => self.start_on(MapId::Camp),
             "map_pinefall" => self.start_on(MapId::Pinefall),
@@ -565,6 +565,7 @@ impl Room {
             }
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
+            trip::watch(&mut self.sim, |id| self.enemies.get(id).map(|e| e.pos), DT);
             self.check_wipe();
         }
         self.flush_events();

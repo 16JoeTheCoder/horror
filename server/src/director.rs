@@ -204,60 +204,83 @@ impl Director {
     }
 }
 
-/// Something to walk over: rounds left by a dead host while the squad is nearly dry, or a pile of scrap.
+/// Something to walk over: rounds left by a dead host while the squad is nearly dry, a pile of scrap, or the magazine
+/// somebody threw away at a run.
 #[derive(Debug, Clone, Copy)]
 pub struct Drop {
     pub id: u32,
     pub pos: Vector,
-    /// 0 = ammunition, which rots away. Scrap waits.
-    pub scrap: u16,
+    pub what: Loot,
     pub age: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loot {
+    /// One magazine per gun, for everybody. Rots away.
+    Ammo,
+    /// Waits for ever.
+    Scrap(u16),
+    /// What was left in it, for that gun only.
+    Mag { weapon: u8, rounds: u16 },
 }
 
 impl Drop {
     pub fn kind(&self) -> PickupKind {
-        if self.scrap > 0 { PickupKind::Scrap } else { PickupKind::Ammo }
+        match self.what {
+            Loot::Ammo => PickupKind::Ammo,
+            Loot::Scrap(_) => PickupKind::Scrap,
+            Loot::Mag { .. } => PickupKind::Mag,
+        }
+    }
+    fn life(&self) -> f32 {
+        match self.what {
+            Loot::Ammo => 60.0,
+            Loot::Scrap(_) => f32::INFINITY,
+            Loot::Mag { .. } => 30.0,
+        }
     }
 }
 
-const DROP_LIFE: f32 = 60.0;
 const DROP_MAX: usize = 4;
 const DROP_REACH: f32 = 1.3;
+/// A magazine that just left the hand is not picked up by the same step.
+const MAG_REST: f32 = 1.2;
 
 /// Leaves a drop on the ground.
-pub fn leave(sim: &mut Sim, pos: Vector, scrap: u16) {
+pub fn leave(sim: &mut Sim, pos: Vector, what: Loot) {
     sim.next_drop += 1;
-    sim.drops.push(Drop { id: sim.next_drop, pos, scrap, age: 0.0 });
+    sim.drops.push(Drop { id: sim.next_drop, pos, what, age: 0.0 });
     sim.drops_changed = true;
 }
 
-/// Mercy ammo: walk over it for one magazine per gun.
+/// Mercy ammo, scrap and lost magazines: walk over them.
 pub fn drops(sim: &mut Sim, dt: f32) {
     let mercy = ammo_share(sim) < DESIGN.director.ammo_mercy;
     for i in 0..sim.events.len() {
         if let GameEvent::EnemyDied { p, .. } = sim.events[i]
             && mercy
-            && sim.drops.iter().filter(|d| d.scrap == 0).count() < DROP_MAX
+            && sim.drops.iter().filter(|d| d.what == Loot::Ammo).count() < DROP_MAX
         {
-            leave(sim, p.into(), 0);
+            leave(sim, p.into(), Loot::Ammo);
         }
     }
     for k in (0..sim.drops.len()).rev() {
         sim.drops[k].age += dt;
         let d = sim.drops[k];
-        let by = sim.players.iter_mut().find(|p| huntable(p) && (p.m.pos - d.pos).length() < DROP_REACH);
+        let ready = !matches!(d.what, Loot::Mag { .. }) || d.age > MAG_REST;
+        let by = sim.players.iter_mut().find(|p| ready && huntable(p) && (p.m.pos - d.pos).length() < DROP_REACH);
         let taken = by.map(|p| {
-            if d.scrap > 0 {
-                p.scrap = p.scrap.saturating_add(d.scrap);
-            } else {
-                p.restock();
+            match d.what {
+                Loot::Scrap(n) => p.scrap = p.scrap.saturating_add(n),
+                Loot::Ammo => p.restock(),
+                Loot::Mag { weapon, rounds } => p.reserve[weapon as usize] += rounds,
             }
             p.pid
         });
         if let Some(by) = taken {
             sim.events.push(GameEvent::Pickup { id: d.id, by, item: d.kind() });
         }
-        if taken.is_some() || d.scrap == 0 && d.age > DROP_LIFE {
+        if taken.is_some() || d.age > d.life() {
             sim.drops.remove(k);
             sim.drops_changed = true;
         }

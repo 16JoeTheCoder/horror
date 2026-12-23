@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::breakables;
 use crate::characters;
 use crate::constants::*;
+use crate::director::{self, Loot};
 use crate::enemies::{Hit, Target};
 use crate::fear;
 use crate::noise::{NoiseEvent, NoiseKind};
@@ -105,7 +106,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let w = p.weapon;
     let def = &WEAPONS[w];
     let perks = characters::def(p.char_id);
-    let busy = p.m.roll_t > 0.0 || p.reviving;
+    let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0;
 
     // One press is one look at the magazine. Hands are busy until it ends; a roll ends it early.
     p.mag_t = if busy { 0.0 } else { (p.mag_t - dt).max(0.0) };
@@ -148,6 +149,13 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let wants_reload = (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
     if def.mag > 0 && wants_reload && p.mag[w] < def.mag && p.reserve[w] > 0 && !busy {
         p.reload_t = RELOAD_SEC;
+        // At a run nobody puts the old magazine away: what is left in it falls to the ground.
+        let running = input.sprint && input.move_z > 0.0 && p.m.vel.x.hypot(p.m.vel.z) > WALK_SPEED + 0.5;
+        let rounds = if running { std::mem::take(&mut p.mag[w]) } else { 0 };
+        if rounds > 0 {
+            let at = p.m.pos;
+            director::leave(sim, at, Loot::Mag { weapon: w as u8, rounds });
+        }
         return;
     }
 

@@ -1,7 +1,7 @@
 //! Camp Endless: short warm days to scavenge and build, long nights that buy monsters with a growing budget.
 use crate::constants::*;
 use crate::design::{DESIGN, SurvivalDef};
-use crate::director::{ammo_share, leave};
+use crate::director::{Loot, ammo_share, leave};
 use crate::enemies::{EnemySystem, huntable};
 use crate::protocol::{EnemyKind, GameEvent, MatchSnap};
 use crate::sim::Sim;
@@ -65,7 +65,7 @@ impl Survival {
     }
 
     fn scatter(&self, sim: &mut Sim) {
-        sim.drops.retain(|d| d.scrap == 0);
+        sim.drops.retain(|d| !matches!(d.what, Loot::Scrap(_)));
         let mut spots = sim.data.spots.clone();
         for _ in 0..PILES * (Self::squad(sim) + 1) {
             if spots.is_empty() {
@@ -73,7 +73,7 @@ impl Survival {
             }
             let at = spots.swap_remove((sim.rng.next_u64() % spots.len() as u64) as usize);
             let n = sim.rng.range(PILE[0], PILE[1] + 1.0) as u16;
-            leave(sim, at.into(), n);
+            leave(sim, at.into(), Loot::Scrap(n));
         }
     }
 

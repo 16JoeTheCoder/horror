@@ -23,5 +23,6 @@ pub mod room;
 pub mod sim;
 pub mod storm;
 pub mod survival;
+pub mod trip;
 pub mod vehicle;
 pub mod world;

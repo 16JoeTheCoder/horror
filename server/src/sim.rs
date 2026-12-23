@@ -126,6 +126,10 @@ pub struct PlayerState {
     /// Monster that holds this player, and seconds until one may lift or drag them again. See `grab.rs`.
     pub grabbed_by: u32,
     pub grab_cd: [f32; 2],
+    /// Seconds left on the ground after falling over something, until it can happen again, and where the last look was. See `trip.rs`.
+    pub trip_t: f32,
+    pub trip_cd: f32,
+    pub trip_from: Vector,
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -223,6 +227,7 @@ impl PlayerState {
             haunts: self.haunts,
             carried_by: self.carried_by,
             grabbed_by: self.grabbed_by,
+            trip_t: self.trip_t,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
@@ -248,6 +253,8 @@ pub struct Sim {
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
     pub drops: Vec<Drop>,
+    /// What lies around to fall over.
+    pub litter: Vec<crate::trip::Litter>,
     /// Counts up over the life of the room, so clients never confuse two drops.
     pub next_drop: u32,
     pub drops_changed: bool,
@@ -287,7 +294,7 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -351,6 +358,9 @@ impl Sim {
             seat: 0,
             grabbed_by: 0,
             grab_cd: [0.0; 2],
+            trip_t: 0.0,
+            trip_cd: 0.0,
+            trip_from: Vector::ZERO,
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -412,6 +422,7 @@ impl Sim {
         p.vehicle = 0;
         p.seat = 0;
         p.grabbed_by = 0;
+        p.trip_t = 0.0;
         p.refill();
     }
 
@@ -430,6 +441,7 @@ impl Sim {
         vehicle::drive(self, dt);
         carry::step(self);
         interact::step(self);
+        crate::trip::step(self, dt);
         combat::step_life(self, dt);
         for p in &self.players {
             self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
@@ -505,6 +517,9 @@ impl Sim {
         let p = &mut self.players[i];
         // Nobody aims down sights while hanging from a jaw.
         input.ads &= p.grabbed_by == 0;
+        // On the ground: low, and going nowhere. The client does the same with its own frames.
+        let fallen = p.trip_t > 0.0;
+        input.crouch |= fallen;
         p.ack = input.seq;
         let prev = std::mem::replace(&mut p.input, input.clone());
         if p.dead {
@@ -515,7 +530,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

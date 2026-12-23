@@ -25,7 +25,8 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   | 'door'
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
   | 'seat';
-export type PickupKind = 'ammo' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
+/** mag = a half-full magazine somebody dropped by reloading at a run. */
+export type PickupKind = 'ammo' | 'mag' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
 export interface InputFrame {
@@ -141,6 +142,8 @@ export interface PlayerSnap {
   carried_by: number; carrying: number;
   /** Monster id that has this player in its hands, 0 = none. `p` is then where it holds them. */
   grabbed_by: number;
+  /** Seconds left on the ground after a fall, 0 = up. Low, no weapon, no steps. */
+  trip_t: number;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -259,6 +262,8 @@ export type GameEvent =
   /** A monster lifts somebody (`seconds` until they are down) or drags them off into the woods. 60 damage frees them. */
   | { kind: 'grab'; target: number; by: number; drag: boolean; seconds: number }
   | { kind: 'grab_end'; target: number; by: number; saved: boolean }
+  /** Fell over it while running backwards; `PlayerSnap.trip_t` counts the seconds on the ground. */
+  | { kind: 'trip'; target: number; over: 'corpse' | 'limb' | 'crate'; p: Vec3 }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

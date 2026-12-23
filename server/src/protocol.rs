@@ -104,7 +104,7 @@ wire_enum! {
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door, Seat }
-    PickupKind { Ammo, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
+    PickupKind { Ammo, Mag, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
 }
 
@@ -279,6 +279,7 @@ pub struct PlayerSnap {
     pub haunts: u32,
     pub carried_by: u32,
     pub grabbed_by: u32,
+    pub trip_t: f32,
     pub carrying: u32,
     pub vehicle: u32,
     pub seat: u8,
@@ -614,6 +615,7 @@ pub enum GameEvent {
         seconds: f32,
     },
     GrabEnd { target: u32, by: u32, saved: bool },
+    Trip { target: u32, over: &'static str, p: [f32; 3] },
     Explosion {
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],

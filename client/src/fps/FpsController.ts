@@ -39,7 +39,7 @@ export class FpsController {
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving, held: m.carried_by !== 0, loaded: m.carrying !== 0, speedMult: m.carrying ? CARRY_SPEED_MULT : 1, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0, held: m.carried_by !== 0 || m.vehicle !== 0 || m.grabbed_by !== 0, loaded: m.carrying !== 0, speedMult: m.carrying ? CARRY_SPEED_MULT : 1, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full
@@ -59,7 +59,7 @@ export class FpsController {
     const c = chars[me.char_id], ctx = this.ctx(c), I = this.input; this.t += dt;
     this.acc = Math.min(this.acc + dt, DT * 5);
     while (this.acc >= DT) {
-      this.acc -= DT; const f = I.sample(); this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c);
+      this.acc -= DT; const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c);
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
     const m = p.cur, held = me.carried_by !== 0; _was.copy(this.feet);
@@ -117,7 +117,7 @@ export class FpsController {
     // The server refuses to fire while the magazine is out. Hold back from the key press on, not only from its answer.
     this.checking = f.mag_check && !this.prevCheck && w.slot !== 3 ? 0.35 : Math.max(0, this.checking - DT); this.prevCheck = f.mag_check;
     const pull = f.fire && (w.auto || !this.prevFire); this.prevFire = f.fire;
-    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
+    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
     this.fireCd = w.slot === 3 ? w.interval / c.melee_speed : w.interval - 1e-3;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);
     if (w.slot === 3) return;

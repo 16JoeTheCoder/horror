@@ -8,6 +8,8 @@ pub enum NoiseKind {
     Door,
     Engine,
     Horn,
+    /// A body hitting the ground.
+    Fall,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
