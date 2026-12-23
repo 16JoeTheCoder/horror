@@ -123,16 +123,16 @@ const FIRST_WORD = 0.7, stands = (n: number) => 0.9 + n * 0.052;
 /** One call, from the first hiss to the click, seconds. An honest line is a bad one: it hisses, it crackles, it loses half a word. The
  *  other is as quiet as a cupboard, and there is breath in it, not through the wire but at your ear, while the voice goes on talking. */
 export function line(s: Synth, o: AudioNode, text: string, honest: boolean, phone: boolean): number {
-  const c = s.ctx, t = c.currentTime, voice = c.createGain(), wire = handset(c, o); voice.gain.value = honest ? 1.5 : 1.25; voice.connect(wire); const end = Math.max(FIRST_WORD + stands(text.length), talk(s, voice, text, honest ? DAY : NOBODY, FIRST_WORD) + 0.35);
+  const c = s.ctx, t = c.currentTime, voice = c.createGain(), wire = handset(c, o); voice.gain.value = honest ? 1.5 : 0.85; voice.connect(wire); const end = Math.max(FIRST_WORD + stands(text.length), talk(s, voice, text, honest ? DAY : NOBODY, FIRST_WORD) + 0.35);
   if (!phone) squelch(s, s.gain(0.24, o), true, 0.25); const hum = honest ? 0.06 : 0.0035; s.burst(o, 'bandpass', 1900, 1900, end, hum, 0.6, { delay: 0.2, attack: 0.02, hold: end - 0.26 });
   if (honest) { s.tone(o, 'triangle', 100, 100, end, 0.012, { delay: 0.2, attack: 0.05, hold: end - 0.3 }); s.ticks(o, Math.round(end * 5), end - 0.4, 1400, 3400, 0.16, 5, 0.3); for (let at = 1.4 + r() * 1.5; at < end - 0.8; at += 1.3 + r() * 2.2) { voice.gain.setTargetAtTime(0.16, t + at, 0.008); voice.gain.setTargetAtTime(1.5, t + at + 0.07 + r() * 0.12, 0.012); } }
-  else for (let at = 0.12; at < end + 0.4; at += 2.35 + r() * 0.5) breath(s, o, at, at > end - 1.2 ? 1.15 : 0.8);
+  else { for (let at = 0.05; at < end - 1.9; at += 2.35 + r() * 0.5) breath(s, o, at, 0.8); breath(s, o, end + 0.45, 1.15); } // once more, when there is no line any more
   if (phone) { s.burst(o, 'bandpass', 1500, 800, 0.03, 0.55, 2.4, { delay: end }); s.tone(o, 'triangle', 240, 190, 0.06, 0.25, { delay: end }); } else squelch(s, s.gain(0.24, o), false, end); return end;
 }
 /** In through the teeth, out over the microphone. Everything a telephone cannot carry is in it. */
 function breath(s: Synth, o: AudioNode, at: number, k: number) {
-  s.burst(o, 'bandpass', 1100, 3200, 0.72, 0.17 * k, 0.9, { delay: at, attack: 0.5 }); s.burst(o, 'highpass', 5200, 7400, 0.6, 0.05 * k, 0.7, { delay: at + 0.08, attack: 0.42 });
-  s.burst(o, 'bandpass', 760, 330, 1.05, 0.23 * k, 0.8, { delay: at + 0.92, attack: 0.16 }); s.burst(o, 'lowpass', 190, 80, 0.8, 0.30 * k, 0.8, { delay: at + 0.94, attack: 0.12 }); s.burst(o, 'bandpass', 2400, 3300, 0.03, 0.10 * k, 8, { delay: at + 0.86 }); // lips
+  s.burst(o, 'bandpass', 1100, 3200, 0.72, 0.42 * k, 0.9, { delay: at, attack: 0.5 }); s.burst(o, 'highpass', 5200, 7400, 0.6, 0.24 * k, 0.7, { delay: at + 0.08, attack: 0.42 });
+  s.burst(o, 'bandpass', 760, 330, 1.05, 0.50 * k, 0.8, { delay: at + 0.92, attack: 0.16 }); s.burst(o, 'lowpass', 190, 80, 0.8, 0.45 * k, 0.8, { delay: at + 0.94, attack: 0.12 }); s.burst(o, 'bandpass', 2400, 3300, 0.03, 0.22 * k, 8, { delay: at + 0.86 }); // lips
 }
 
 type Wing = 'hub' | 'cold' | 'fire' | 'hall' | 'ward' | 'bath' | 'boiler' | 'deep' | '';
