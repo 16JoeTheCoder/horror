@@ -19,6 +19,8 @@ const RADIUS: f32 = 0.06;
 const AGAIN: f32 = 0.7;
 /// More than this in the air at once, and the oldest goes.
 const MOST: usize = 12;
+/// So near, something takes the air from a flare.
+const CHOKE: f32 = 12.0;
 /// What a flare does to a drum per second.
 const BURN: f32 = 9.0;
 /// A drum, in metres and points.
@@ -140,6 +142,15 @@ pub fn step(sim: &mut Sim, dt: f32) {
     let d = &DESIGN.throwables["frag"];
     for (at, by) in bang {
         explode(sim, at + Vector::Y * 0.1, d.radius, d.dmg, d.knock, by, d.noise);
+    }
+}
+
+/// Near anything that hunts, a flare burns twice as fast: its light tells how close it is before anybody sees it.
+pub fn choke(sim: &mut Sim, enemies: &crate::enemies::EnemySystem, dt: f32) {
+    for t in sim.thrown.iter_mut().filter(|t| t.kind == ThrowKind::Flare) {
+        if enemies.list.iter().any(|e| e.hp > 0.0 && !e.disguised && (e.pos - t.pos).length() < CHOKE) {
+            t.fuse -= dt;
+        }
     }
 }
 

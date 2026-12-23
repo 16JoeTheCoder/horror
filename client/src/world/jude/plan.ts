@@ -80,7 +80,7 @@ export class Plan {
       if (o.style === 'hub') { for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; tube(new THREE.Vector3(Math.sin(a) * 12.5, 4.6, Math.cos(a) * 12.5), -1, 'tube', 1.3); } continue; }
       if (o.style === 'deep' || o.style === 'bones') continue;
       if (o.style === 'padded' || o.style === 'linen' || o.style === 'fire' || o.style === 'vault' && W < 2) { tube(at(0, 0, o.top - 0.15), o.wing, 'bulb', o.style === 'fire' ? 0.5 : 0.7); continue; }
-      const n = Math.max(1, Math.round(L * 2 / 4.4)), rows = W > 5 ? [-W * 0.45, W * 0.45] : [0];
+      const n = Math.max(1, Math.round(L * 2 / (W > 5 ? 8.2 : 4.8))), rows = W > 5 ? [-W * 0.45, W * 0.45] : [0];
       for (let i = 0; i < n; i++) for (const b of rows) tube(at((i + 0.5) / n * L * 2 - L, b, hang), o.wing);
     }
     // The booth keeps two of its own and the basement one: both on circuit 0.

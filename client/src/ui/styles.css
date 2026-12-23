@@ -232,7 +232,7 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 .tap { position: relative; width: 250px; height: 10px; justify-self: center; background: rgb(6 9 26 / .62); box-shadow: 0 0 0 1px rgb(190 205 255 / .28); }
 .tap i { position: absolute; top: 0; bottom: 0; } .tap .win { background: var(--ember); } .tap .cur { width: 3px; margin-left: -1px; top: -4px; bottom: -4px; background: #fff; box-shadow: 0 0 3px #000; }
 .tap.spent .win { opacity: .45; } .tap.good { box-shadow: 0 0 0 1px var(--go); } .tap.good .win { background: var(--go); } .tap.bad { box-shadow: 0 0 0 1px var(--bad); animation: nope .28s; } .tap.bad .win { display: none; } .tap.bad .cur { background: var(--bad); }
-.downed.dead.back .track { display: block; color: var(--go); } .downed.dead.back b { color: var(--go); }
+.downed.dead { text-shadow: 0 0 3px #000, 0 1px 8px rgb(0 0 0 / .9); } .downed.dead span { color: var(--text); } .downed.dead.back .track { display: block; color: var(--go); } .downed.dead.back b { color: var(--go); }
 
 /* CS14, St. Jude: the job at the top, the desk at the foot. Both leave the middle to the screens and to what stands behind the glass */
 .watch { position: absolute; inset: 0; font-size: clamp(14px, 1.95vh, 22px); line-height: 1.2; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .8); }
@@ -240,7 +240,7 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 .field b { color: var(--text); } .field b.soon { color: var(--ember); } .field div:empty { display: none; }
 .field.news, .field:has(.bad) { opacity: 1; } .field.news b + div { color: var(--text); font-size: 1.22em; font-weight: 700; } .field .bad { color: var(--bad); font-weight: 700; }
 .field div:last-child { color: var(--ember); white-space: pre-wrap; }
-.desk { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 480px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 22px; color: var(--dim); white-space: nowrap; }
+.desk { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 480px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 22px; padding: 5px 14px 6px; border-radius: 4px; background: rgb(4 6 14 / .55); color: var(--dim); white-space: nowrap; }
 .desk > span:empty, .desk > b:empty { display: none; } .desk .ear { color: var(--text); } .desk .ear::after { content: ', on the speaker'; color: var(--go); }
 .desk .dead { flex-basis: 100%; text-align: center; font-size: .92em; } .desk .climb { order: -1; flex-basis: 100%; text-align: center; color: var(--bad); font-size: 1.25em; }
 .volt { display: flex; align-items: center; gap: .5em; } .volt b { color: var(--text); font-size: 1.3em; line-height: 1; } .volt.low b { color: var(--bad); }
@@ -252,3 +252,5 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 .stamp b { font-size: clamp(26px, 5vh, 48px); letter-spacing: .02em; } .stamp span { font-size: clamp(16px, 2.4vh, 24px); color: var(--text); } .stamp.hit { animation: thump .22s cubic-bezier(.2, 1.6, .5, 1); } .stamp.calm { animation: none; } @keyframes thump { from { scale: 1.5; opacity: 0; } }
 @media (max-width: 1000px) { .desk { max-width: calc(100vw - 32px); bottom: 96px; } }
 @media (prefers-reduced-motion: reduce) { .stamp.hit, .tap.bad { animation: none; } }
+/* the register: two columns, and where nobody is sure, only the line */
+.sheet .register { margin: .7em 0 0; padding: 0 0 0 1.7em; columns: 2; column-gap: 2.6em; font-size: .86em; line-height: 1.36; font-variant-numeric: tabular-nums; } .sheet .register li { break-inside: avoid; } .sheet .register li::marker { color: #6b7280; font-size: .9em; } .sheet .register span { display: block; min-height: 1.36em; border-bottom: 1px solid rgb(27 34 48 / .35); }

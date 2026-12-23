@@ -9,6 +9,9 @@ import { jude } from '../ui/Watch';
 import { damRecipe } from './Dam';
 import { type Sfx, recipe } from './Sfx';
 import { Dial, Spot, type Synth, bed, filter, shaper } from './Synth';
+import { speak as talk, type Speaker } from './Speech';
+import type { VoiceBank } from './VoiceBank';
+import { handset, squelch } from './Walkie';
 import type { ZoneSfx } from './Zones';
 
 /** Seconds from cue 7 to the blow on the glass: the claws scrape first. FpsController jolts the booth then. */
@@ -25,12 +28,13 @@ const GLASS = 7, CORE = 2;
 /** Metres round a camera its microphone reaches, and round the glass where you hear it without one. */
 const MIC = 15, RING = 13.5;
 
-export type JudeSound = 'tube' | 'toe' | 'zip' | 'burst' | 'slam' | 'servo' | 'ratchet' | 'rip' | 'hatch' | 'vent' | 'bang' | 'claws' | 'glass' | 'scrape' | 'foot' | 'pop' | 'warn' | 'catch' | 'tick' | 'drip';
+export type JudeSound = 'tube' | 'toe' | 'zip' | 'burst' | 'slam' | 'servo' | 'ratchet' | 'rip' | 'hatch' | 'vent' | 'bang' | 'claws' | 'glass' | 'scrape' | 'foot' | 'pop' | 'warn' | 'catch' | 'tick' | 'drip' | 'wave' | 'bell' | 'hook';
 /** volume, reach, seconds it holds its place, rank (a higher one takes the place of a lower one), 1 = sudden: `gentle` halves it. */
 const SPEC: Record<JudeSound, readonly [vol: number, ref: number, sec: number, rank: number, sudden: 0 | 1]> = {
   tube: [0.55, 7, 0.9, 2, 0], toe: [0.5, 2.5, 0.8, 1, 0], zip: [0.62, 2.6, 2.6, 2, 0], burst: [0.95, 8, 1.9, 4, 1], slam: [0.95, 12, 1.9, 3, 1], servo: [0.7, 9, 2.4, 2, 0], ratchet: [0.75, 8, 0.9, 2, 0],
   rip: [0.95, 9, 1.4, 4, 1], hatch: [0.85, 5, 3.3, 4, 0], vent: [0.85, 5, 3.3, 4, 0], bang: [0.9, 6, 1.1, 4, 1], claws: [0.7, 4, 1.3, 5, 0], glass: [1, 7, 2.4, 5, 1], scrape: [0.6, 4, 1.7, 2, 0], foot: [0.45, 3, 0.4, 1, 0],
   pop: [0.4, 3, 0.4, 1, 0], warn: [0.35, 3, 0.8, 1, 0], catch: [0.9, 9, 2.8, 3, 0], tick: [0.3, 4, 0.9, 0, 0], drip: [0.8, 3.5, 0.5, 0, 0],
+  wave: [0.95, 11, 1.1, 5, 1], bell: [0.5, 5, 1.95, 3, 0], hook: [0.7, 2.5, 0.5, 2, 0],
 };
 export const JUDE_SOUNDS = Object.keys(SPEC) as JudeSound[];
 const r = Math.random;
@@ -87,6 +91,14 @@ export function judeRecipe(s: Synth, kind: JudeSound, o: AudioNode, k = 0.5, f =
     case 'catch': { let t = 0; for (let i = 0; i < 9; i++) { const v = 0.6 + 0.4 * r(); s.burst(o, 'lowpass', 520, 95, 0.13, 1.2 * v, 0.9, { delay: t }); s.tone(o, 'sine', 78, 38, 0.13, v, { delay: t }); s.burst(o, 'bandpass', 1500, 800, 0.03, 0.4 * v, 3, { delay: t }); t += 0.34 - i * 0.029; } s.tone(o, 'sawtooth', 28, 52, 1.1, 0.4, { delay: t - 0.2, attack: 0.4, hold: 0.3 }); break; }
     case 'tick': { if (r() < 0.5) { const hz = (900 + r() * 1300) * f; s.tone(o, 'sine', hz, hz * 0.99, 0.5, 0.5); s.tone(o, 'sine', hz * 2.71, hz * 2.7, 0.22, 0.2); } else { s.burst(o, 'bandpass', 760, 420, 0.05, 1, 3); s.tone(o, 'triangle', 187 * f, 160, 0.16, 0.7); s.burst(o, 'bandpass', 700, 420, 0.05, 0.5, 3, { delay: 0.24 + r() * 0.1 }); } break; } // an instrument in a tray, or the building
     case 'drip': damRecipe(s, 'drip', () => o); break;
+    case 'wave': { // a row of tubes in every hall at once, and the relay that let them go. k = how near the end
+      s.tone(o, 'sine', 92, 30, 0.34 + 0.4 * k, 0.9 + 0.6 * k, { hold: 0.02 }); s.burst(o, 'lowpass', 1500, 130, 0.22, 1, 0.8, { hold: 0.01 }); s.ticks(o, 11, 0.12, 2400, 5600, 0.8, 6); s.burst(o, 'highpass', 4000, 2500, 0.05, 0.9, 0.8, { delay: 0.05 });
+      for (const hz of [98, 100, 103.4]) s.tone(o, 'sawtooth', hz, hz * 0.55, 0.36, 0.11, { delay: 0.04, hold: 0.06 }); break;
+    }
+    case 'bell': { // two brass cups and a hammer that cannot decide. It has rung in this room since before the glass
+      for (let i = 0; i < 33; i++) { const a = i % 2 === 0, hz = a ? 1165 : 1392, v = (0.7 + 0.3 * r()) * (i < 2 ? 0.7 : 1), at = i * 0.0465 + r() * 0.004; s.tone(o, 'sine', hz, hz * 0.999, 0.42, 0.24 * v, { delay: at }); s.tone(o, 'sine', hz * 2.74, hz * 2.73, 0.14, 0.13 * v, { delay: at }); if (i % 3 === 0) s.tone(o, 'triangle', hz * 0.51, hz * 0.5, 0.2, 0.09 * v, { delay: at }); s.burst(o, 'bandpass', 3600, 2600, 0.008, 0.35 * v, 3, { delay: at }); } break;
+    }
+    case 'hook': { s.burst(o, 'bandpass', 1700, 900, 0.035, 1, 2.4); s.tone(o, 'triangle', 290, 240, 0.07, 0.5); s.burst(o, 'bandpass', 2600, 1900, 0.018, 0.8, 5, { delay: 0.09 }); s.tone(o, 'sine', 1165, 1163, 0.3, 0.05, { delay: 0.09 }); s.burst(o, 'bandpass', 900, 500, 0.08, 0.4, 1.6, { delay: 0.17, attack: 0.02 }); break; }
   }
 }
 
@@ -102,6 +114,27 @@ export class DeskSpeaker {
   set(on: boolean, dead: boolean) { this.level.to(on ? 1 : 0); this.hiss.to(!on ? 0 : dead ? 0.16 : 0.022); }
 }
 
+/** The man who left at six. He is tired, he is far away, and there is a lot of old copper between you. */
+const DAY: Speaker = { hz: 101, size: 1, breath: 0.22, rough: 0.35, rate: 1.22, flat: 0.15 };
+/** Whoever says they are the night shift, or one of you. The words are right. The tune is not, and nobody taught it when to breathe. */
+const NOBODY: Speaker = { hz: 112, size: 0.97, breath: 0.42, rough: 0.12, rate: 1.12, flat: 0.72 };
+/** Seconds from the event to the first word, as ui/Radio.ts shows it, and how long a line of n letters stands there. */
+const FIRST_WORD = 0.7, stands = (n: number) => 0.9 + n * 0.052;
+/** One call, from the first hiss to the click, seconds. An honest line is a bad one: it hisses, it crackles, it loses half a word. The
+ *  other is as quiet as a cupboard, and there is breath in it, not through the wire but at your ear, while the voice goes on talking. */
+export function line(s: Synth, o: AudioNode, text: string, honest: boolean, phone: boolean): number {
+  const c = s.ctx, t = c.currentTime, voice = c.createGain(), wire = handset(c, o); voice.gain.value = honest ? 1.5 : 1.25; voice.connect(wire); const end = Math.max(FIRST_WORD + stands(text.length), talk(s, voice, text, honest ? DAY : NOBODY, FIRST_WORD) + 0.35);
+  if (!phone) squelch(s, s.gain(0.24, o), true, 0.25); const hum = honest ? 0.06 : 0.0035; s.burst(o, 'bandpass', 1900, 1900, end, hum, 0.6, { delay: 0.2, attack: 0.02, hold: end - 0.26 });
+  if (honest) { s.tone(o, 'triangle', 100, 100, end, 0.012, { delay: 0.2, attack: 0.05, hold: end - 0.3 }); s.ticks(o, Math.round(end * 5), end - 0.4, 1400, 3400, 0.16, 5, 0.3); for (let at = 1.4 + r() * 1.5; at < end - 0.8; at += 1.3 + r() * 2.2) { voice.gain.setTargetAtTime(0.16, t + at, 0.008); voice.gain.setTargetAtTime(1.5, t + at + 0.07 + r() * 0.12, 0.012); } }
+  else for (let at = 0.12; at < end + 0.4; at += 2.35 + r() * 0.5) breath(s, o, at, at > end - 1.2 ? 1.15 : 0.8);
+  if (phone) { s.burst(o, 'bandpass', 1500, 800, 0.03, 0.55, 2.4, { delay: end }); s.tone(o, 'triangle', 240, 190, 0.06, 0.25, { delay: end }); } else squelch(s, s.gain(0.24, o), false, end); return end;
+}
+/** In through the teeth, out over the microphone. Everything a telephone cannot carry is in it. */
+function breath(s: Synth, o: AudioNode, at: number, k: number) {
+  s.burst(o, 'bandpass', 1100, 3200, 0.72, 0.17 * k, 0.9, { delay: at, attack: 0.5 }); s.burst(o, 'highpass', 5200, 7400, 0.6, 0.05 * k, 0.7, { delay: at + 0.08, attack: 0.42 });
+  s.burst(o, 'bandpass', 760, 330, 1.05, 0.23 * k, 0.8, { delay: at + 0.92, attack: 0.16 }); s.burst(o, 'lowpass', 190, 80, 0.8, 0.30 * k, 0.8, { delay: at + 0.94, attack: 0.12 }); s.burst(o, 'bandpass', 2400, 3300, 0.03, 0.10 * k, 8, { delay: at + 0.86 }); // lips
+}
+
 type Wing = 'hub' | 'cold' | 'fire' | 'hall' | 'ward' | 'bath' | 'boiler' | 'deep' | '';
 const WING: Record<string, Wing> = { hub: 'hub', autopsy: 'cold', cold: 'cold', crematorium: 'fire', isolation: 'hall', junction: 'hall', ward: 'ward', baths: 'bath', boilers: 'boiler', vault: 'boiler', freezer_stairs: 'deep', sub_morgue: 'deep', ossuary: 'deep', service_stairs: 'deep', altar: 'deep' };
 /** What a place sounds like when nothing happens in it. Half of it hangs on the mains and dies with them. */
@@ -112,7 +145,7 @@ export class WardBeds {
     const slow = (hz: number, depth: number, to: AudioParam) => { const g = ctx.createGain(); g.gain.value = depth; g.connect(to); osc('sine', hz, g); }, air = bed(ctx, 0.61), wind = bed(ctx, 0.37), D = (g: GainNode, tau = 0.5) => new Dial(ctx, g.gain, tau, 0.002);
     const hub = gain(out), box = filter(ctx, 'lowpass', 230, 1.2); box.connect(hub); osc('triangle', 50, box); osc('sawtooth', 100.2, gain(box, 0.35));
     const cold = gain(out), pump = gain(cold, 0.8), iron = filter(ctx, 'lowpass', 150, 1.6); iron.connect(pump); osc('sawtooth', 47.4, iron); osc('sawtooth', 48.1, iron); slow(0.21, 0.2, pump.gain); air.connect(filter(ctx, 'bandpass', 520, 0.7)).connect(gain(cold, 0.5)); // compressors that never agree
-    const tubes = gain(out), glass = filter(ctx, 'bandpass', 1500, 0.8); glass.connect(shaper(ctx, 0.3)).connect(tubes); osc('sawtooth', 100, gain(glass, 0.8)); osc('square', 200.4, gain(glass, 0.35)); slow(7.3, 0.12, tubes.gain);
+    const tubes = gain(out), flick = gain(tubes, 0.86), glass = filter(ctx, 'bandpass', 1500, 0.8); glass.connect(shaper(ctx, 0.3)).connect(flick); osc('sawtooth', 100, gain(glass, 0.8)); osc('square', 200.4, gain(glass, 0.35)); slow(7.3, 0.12, flick.gain);
     const moan = gain(out), throat = filter(ctx, 'bandpass', 205, 7); wind.connect(throat).connect(gain(moan, 3)); slow(0.07, 46, throat.frequency); slow(0.19, 15, throat.frequency); // a long corridor breathes through its doors
     const ward = gain(out), dull = filter(ctx, 'lowpass', 240, 0.8); wind.connect(dull).connect(ward);
     const lap = gain(out), wash = gain(lap, 0.6), water = filter(ctx, 'bandpass', 640, 1.1); air.connect(water).connect(wash); slow(0.31, 0.35, wash.gain); slow(0.13, 190, water.frequency);
@@ -139,8 +172,15 @@ const ROOMY = 10, DRY = 5, SPOKEN = 7;
 
 export class StJudeSfx {
   /** For scripts/verify: the same sound on an OfflineAudioContext. */
-  static readonly bench = { judeRecipe, JUDE_SOUNDS, SPEC, DeskSpeaker, WardBeds };
+  static readonly bench = { line, judeRecipe, JUDE_SOUNDS, SPEC, DeskSpeaker, WardBeds };
   gentle = false;
+  /** What everybody has said. App sets it (`voice.bank`); without it the desk never answers in your own voice. */
+  bank: VoiceBank | null = null;
+  private bellBox: BiquadFilterNode | null = null; private bellCut: Dial | null = null; private bellSpot: Spot | null = null; private bell: { g: GainNode; end: number } | null = null; private bellT = 0; private rings = false;
+  private call: { g: GainNode; spot: Spot | null; end: number } | null = null; private picked = -9; private rang = -9; private by = 0; private mine = 0; private names = new Set<string>();
+  private halls: number[] = []; private mute = 0; private begun = 0;
+  /** A phrase of your own, kept back until it is old. A copy in memory like everything in VoiceBank, zeroed when it is over. */
+  private said: { b: AudioBuffer; from: number } | null = null; private echoAt = 0; private echo: { g: GainNode; src: AudioBufferSourceNode; end: number } | null = null; private spent = false;
   private room: Slot[] = []; private dry: Slot[] = []; private speaker: DeskSpeaker | null = null; private beds: WardBeds | null = null; private way: GainNode | null = null; private booth: GainNode | null = null; private deskSpot: Spot | null = null; private live = false;
   private marks = new Map<string, Vec3>(); private doors = new Map<number, number>(); private uses = new Map<number, { p: Vec3; key: string }>(); private cams: Vec3[] = [];
   private queue: Later[] = []; private minds = new Map<number, Mind>(); private spoken: { g: GainNode; end: number }[] = [];
@@ -148,7 +188,7 @@ export class StJudeSfx {
   private quietFrom = 0; private quietTill = 0; private clear5 = 0; private lifeT = 5; private beatT = 0; private seen = 0; private darkT: number[] = [0, 0, 0, 0]; private head = { x: 0, y: 0, z: 0 };
   constructor(readonly sfx: Sfx, readonly zones: ZoneSfx) {}
   /** Places taken now, for tests. */
-  get playing() { let n = this.spoken.length; for (const s of this.room) if (s.g) n++; for (const s of this.dry) if (s.g) n++; return n; }
+  get playing() { let n = this.spoken.length + (this.bell ? 1 : 0) + (this.call ? 1 : 0) + (this.echo ? 1 : 0); for (const s of this.room) if (s.g) n++; for (const s of this.dry) if (s.g) n++; return n; }
 
   build(w: WorldInit): void {
     this.clear(); this.marks.clear(); this.doors.clear(); this.uses.clear(); this.cams = []; this.here = w.map_id === 'st_jude'; if (!this.here) return;
@@ -158,7 +198,8 @@ export class StJudeSfx {
   }
   /** Leaving, or the match begins: nothing goes on. The beds stay built, but nobody pulls on them. */
   clear(): void {
-    for (const s of this.room) this.free(s); for (const s of this.dry) this.free(s); for (const v of this.spoken) v.g.disconnect(); this.spoken.length = 0; this.queue.length = 0; this.minds.clear(); this.beds?.hush(); this.speaker?.set(false, false); if (this.live) { this.live = false; this.way!.disconnect(); this.booth!.disconnect(); }
+    for (const s of this.room) this.free(s); for (const s of this.dry) this.free(s); for (const v of this.spoken) v.g.disconnect(); this.spoken.length = 0; this.queue.length = 0; this.minds.clear(); this.beds?.hush(); this.speaker?.set(false, false); if (this.live) { this.live = false; this.way!.disconnect(); this.booth!.disconnect(); this.bellBox!.disconnect(); }
+    this.ringOff(); this.hangUp(); this.forgetMe(); this.halls.length = 0; this.rings = false; this.mute = 0; this.picked = this.rang = -9; this.begun = this.t; this.spent = false; this.echoAt = ALONE + r() * 100; this.names.clear();
     this.zones.hold = false; this.quietFrom = this.quietTill = this.clear5 = this.ear = this.seen = 0; this.s = null; this.out = false; this.pct = 100; this.lifeT = 5; this.darkT.fill(0);
   }
 
@@ -166,7 +207,7 @@ export class StJudeSfx {
     if (!this.here) return;
     switch (id) {
       case CUE.cascade: { // each one dies where it hangs, and the next is nearer, or further
-        const w = b[0] & 3, dir = b[2] > 127 ? -1 : 1; let n = 0; for (let i = Math.min(TUBES - 1, b[1]); i >= 0 && i < TUBES; i += dir, n++) { const far = FIRST + i * APART; this.later(n * TUBE, 'tube', AXIS[w][0] * far, 2.8, AXIS[w][1] * far, 0.5); } this.darkT[w] = this.t + n * TUBE + 5; break;
+        this.halls.push(b[0] & 3, Math.min(TUBES - 1, b[1]), b[2] > 127 ? -1 : 1); break; // update() knows how many there were
       }
       case CUE.twitch: { const p = this.marks.get(`body_${b[0]}`); if (p) if (b[1] === 1) this.zip(p); else this.play(b[1] ? 'scrape' : 'toe', p[0], p[1], p[2], b[1] ? 0 : 0.5, false, b[1] ? 0.35 : 1); break; }
       case CUE.riser: { const p = this.marks.get(`body_${b[0]}`); if (p) { this.sfx.lead(this.sfx.ctx.currentTime, 1.4); this.play('burst', p[0], p[1] + 0.3, p[2], 1, Math.hypot(p[0] - this.head.x, p[2] - this.head.z) < 6); } break; }
@@ -176,6 +217,15 @@ export class StJudeSfx {
       case CUE.slam: { const p = this.marks.get(`pane_${b[0]}`); if (!p) break; this.play('claws', p[0], p[1] + 1.5, p[2], 1, true); this.later(SLAM_AFTER, 'glass', p[0], p[1] + 0.3, p[2], 1, true); this.silence(CLAWS, SLAM_AFTER - 0.03); this.sfx.lead(this.sfx.ctx.currentTime, SLAM_AFTER + 1.5); break; }
       case CUE.power: { const was = this.pct, now = b[0], out = (b[1] & 1) !== 0; this.pct = now; if (!out && this.inside) for (const mark of WARN) if (was > mark && now <= mark && now > 0) { const p = this.marks.get('desk'); if (p) this.play('warn', p[0], p[1] + 1.1, p[2] + 1, 0.5); break; } this.out = out; break; }
     }
+  }
+  /** One hall, or all four in the same moment. Then it is not four things that happen, it is one, and it comes from everywhere to you. */
+  private darken() {
+    const h = this.halls; if (h.length >= 12 && h[1] === TUBES - 1) {
+      const e = this.sfx.listener.matrixWorld.elements, x = e[0], z = e[2], n = Math.hypot(x, z) || 1; let at = 0;
+      for (let i = TUBES - 1; i >= -1; i--, at += TUBE) { const far = i < 0 ? GLASS + 0.4 : FIRST + i * APART, k = 1 - (i + 1) / TUBES; for (const side of [-1, 1]) this.later(at, 'wave', (this.inside ? this.head.x : 0) + x / n * far * side, this.inside ? this.head.y + 0.6 : 2.8, (this.inside ? this.head.z : 0) + z / n * far * side, k, this.inside && i < 0); }
+      this.darkT.fill(this.t + at + 5); this.sfx.lead(this.sfx.ctx.currentTime, at + 1.5);
+    } else for (let j = 0; j < h.length; j += 3) { const w = h[j], dir = h[j + 2]; let n = 0; for (let i = h[j + 1]; i >= 0 && i < TUBES; i += dir, n++) { const far = FIRST + i * APART; this.later(n * TUBE, 'tube', AXIS[w][0] * far, 2.8, AXIS[w][1] * far, 0.5); } this.darkT[w] = this.t + n * TUBE + 5; }
+    h.length = 0;
   }
   private door(n: number, state: number) {
     const p = this.marks.get(n < 4 ? `blast_${n}` : n === 4 ? 'bulkhead' : 'gate'); if (!p) return; const far = Math.hypot(p[0] - this.head.x, p[2] - this.head.z);
@@ -190,19 +240,55 @@ export class StJudeSfx {
     const k = d < 9 ? Math.min(1, 1.9 / d) : 1; this.play('zip', h.x + dx * k, h.y + dy * k, h.z + dz * k, 1, d < 9);
   }
   event(e: GameEvent): void {
-    if (this.here && e.kind === 'blackout' && !e.on) { const p = this.marks.get('generator'); if (p) this.play('catch', p[0], p[1] + 0.8, p[2], 1); }
+    if (!this.here) return;
+    if (e.kind === 'silence') { if (e.target === this.mine) { this.mute = e.seconds > 0 ? this.t + e.seconds : 0; if (this.mute) this.hangUp(); } }
+    else if (e.kind === 'interact' && e.key === 'phone') { if (this.t - this.rang < 1) { this.picked = this.t; this.by = e.by; } }
+    else if (e.kind === 'radio') this.answer(e.speaker, e.text);
+    else if (e.kind === 'blackout' && !e.on) { const p = this.marks.get('generator'); if (p) this.play('catch', p[0], p[1] + 0.8, p[2], 1); }
   }
 
+  // ---------- the telephone ----------
+  /** Whoever picked it up has it at the ear. The others in the booth hear a small voice in a hand. */
+  private answer(speaker: string, text: string) {
+    const honest = speaker === 'Day shift'; if (!honest && speaker !== 'Night shift' && !this.names.has(speaker)) return; const phone = this.t - this.picked < 1.5, p = this.marks.get('phone'), mine = !phone || this.by === this.mine;
+    this.ringOff(); this.rings = false; this.hangUp(); this.hushMe(); if (!this.live || !this.sfx.running) return; if (phone && p) this.play('hook', p[0], p[1] + 0.1, p[2], 1); if (!mine && (!p || Math.hypot(p[0] - this.head.x, p[1] - this.head.y, p[2] - this.head.z) > 9)) return;
+    const c = this.sfx.ctx, g = c.createGain(), spot = mine ? null : new Spot(c, this.sfx.listener.getInput(), 0.9, 1.6, 30); g.gain.value = mine ? 0.9 : 1.3; if (spot) { spot.move(p![0], p![1] + 0.3, p![2]); g.connect(spot.panner); } else g.connect(this.sfx.bus.mix);
+    this.call = { g, spot, end: c.currentTime + line(this.sfx.synth, g, text, honest, phone) + 2.6 };
+  }
+  private hangUp() { const l = this.call; if (l) { l.g.disconnect(); l.spot?.panner.disconnect(); this.call = null; } }
+  /** In the middle of a stroke. */
+  private ringOff() { if (this.bell) { this.bell.g.disconnect(); this.bell = null; } this.bellT = 0; }
+  private telephone(dt: number) {
+    const now = this.sfx.ctx.currentTime; if (this.call && this.call.end <= now) this.hangUp(); if (this.bell && this.bell.end <= now) { this.bell.g.disconnect(); this.bell = null; }
+    if (!this.rings) { if (this.bell) this.ringOff(); return; } this.bellCut!.to(this.inside ? 9000 : 620); if ((this.bellT -= dt) > 0) return; this.bellT = 2.9; if (this.bell) this.bell.g.disconnect();
+    const c = this.sfx.ctx, g = c.createGain(); g.gain.value = SPEC.bell[0] * (this.gentle ? 0.6 : 1); g.connect(this.bellBox!); this.bell = { g, end: now + SPEC.bell[2] }; judeRecipe(this.sfx.synth, 'bell', g, 1, 1);
+  }
+
+  // ---------- your own voice ----------
+  /** Once a shift, for whoever stands at the desk: what they said a while ago, out of a wing they are not in. */
+  private myself(ear: number, dead: boolean, me: PlayerSnap) {
+    const now = this.sfx.ctx.currentTime, on = this.t - this.begun; if (this.echo && this.echo.end <= now) this.forgetMe(); if (this.spent || !this.bank || on < ALONE - 45) return;
+    if (!this.said) { if ((this.run & 31) === 0) { const b = this.bank.past(me.id, 12); if (b) this.said = { b, from: this.t }; } return; }
+    if (on < this.echoAt || this.t - this.said.from < 38 || !ear || ear > 14 || dead || me.dead || me.downed || this.call || this.rings || this.queue.length || this.t < this.quietTill) return;
+    const c = this.sfx.ctx, g = c.createGain(), src = c.createBufferSource(), far = filter(c, 'lowpass', 2300, 0.6); src.buffer = this.said.b; src.connect(far); for (const [sec, v] of [[0, 0.75], [0.071, 0.42], [0.163, 0.27], [0.291, 0.15]]) { const d = c.createDelay(0.5), a = c.createGain(); d.delayTime.value = sec; a.gain.value = v; far.connect(d).connect(a).connect(g); } // an empty hall says it again
+    g.gain.value = 0.55; g.connect(this.speaker!.input); this.speak('foot', 0.8, 1); src.start(now + 0.9); this.echo = { g, src, end: now + 1.5 + this.said.b.duration }; this.spent = true;
+  }
+  /** A real voice begins: this one was never there. */
+  private hushMe() { if (this.echo) this.forgetMe(); }
+  private forgetMe() { if (this.echo) { try { this.echo.src.stop(); } catch { /* it has not begun */ } this.echo.g.disconnect(); this.echo.src.disconnect(); this.echo = null; } if (this.said) { this.said.b.getChannelData(0).fill(0); this.said = null; } }
+
   sync(s: WatchSnap, broken: readonly BreakableSnap[]): void {
-    if (!this.here) return; this.s = s; this.out = (s.flags & 1) !== 0; let bits = 0; for (const b of broken) { const bit = this.doors.get(b.id); if (bit !== undefined && !b.on) bits |= 1 << bit; } if (broken.length) jude.shut = bits;
+    if (!this.here) return; this.s = s; this.rings = s.ring && this.t - this.picked > 0.5; if (this.rings) this.rang = this.t; this.out = (s.flags & 1) !== 0; let bits = 0; for (const b of broken) { const bit = this.doors.get(b.id); if (bit !== undefined && !b.on) bits |= 1 << bit; } if (broken.length) jude.shut = bits;
   }
 
   /** `ear` = the camera listened to at the desk, 1 to 16, 0 = none. */
   update(dt: number, o: { camera: THREE.Vector3; ear: number; monsters: readonly MonsterPose[]; players: readonly PlayerSnap[]; me: PlayerSnap }): void {
     if (!this.here) return; this.t += dt; this.run++; const c = o.camera, h = this.head; h.x = c.x; h.y = c.y; h.z = c.z; this.inside = c.y > CORE && Math.hypot(c.x, c.z) < GLASS;
     this.zones.hold = this.inside && this.t >= this.quietFrom && this.t < this.quietTill; if (!this.sfx.running) { this.queue.length = 0; return; }
-    if (!this.live) this.wake(); this.reap();
+    if (!this.live) this.wake(); this.reap(); this.mine = o.me.id; if ((this.run & 63) === 1) for (const p of o.players) this.names.add(p.name); if (this.halls.length) this.darken(); this.telephone(dt);
     for (let i = this.queue.length - 1; i >= 0; i--) { const q = this.queue[i]; if (q.at <= this.t) { this.queue.splice(i, 1); this.play(q.kind, q.x, q.y, q.z, q.k, q.dry); } }
+    // Three o'clock: whatever runs in this house holds still, and the desk with it.
+    if (this.t < this.mute) { this.beds!.hush(); this.speaker!.set(false, false); this.hushMe(); return; }
     const s = this.s, zone = this.zones.here, at: Wing = (zone && WING[zone.key]) ?? (c.y < -1 ? 'deep' : ''), w = at === 'cold' || at === 'fire' ? 0 : at === 'hall' ? 1 : at === 'ward' || at === 'bath' ? 2 : at === 'boiler' ? 3 : -1;
     this.beds!.set(at, !this.out, w < 0 || this.t > this.darkT[w], !!s && (s.flags & 2) !== 0);
     const life = LIFE[at]; if (life && (this.lifeT -= dt) <= 0) { this.lifeT = life[1] * (0.4 + r() * 1.2); const a = r() * 6.283, d = 3 + r() * 9; this.play(life[0], c.x + Math.cos(a) * d, c.y + (life[0] === 'drip' ? -1.3 : 0.6), c.z + Math.sin(a) * d, 0.5); }
@@ -214,7 +300,7 @@ export class StJudeSfx {
   /** The speaker and the glass. The same body has the same pitch in both, so the ear knows it again. */
   private listen(dt: number, ear: number, monsters: readonly MonsterPose[], players: readonly PlayerSnap[], me: PlayerSnap) {
     if (ear !== this.ear) { this.ear = ear; if (ear) this.speak('pop', 0.35, 1); }
-    const s = this.s, dead = !ear || !s || this.out || (ear > 14 ? this.t > this.clear5 : (s.cams >> (ear - 1) & 1) === 1); this.speaker!.set(ear > 0 && !this.out, dead); const cam = ear ? this.cams[ear - 1] : null;
+    const s = this.s, dead = !ear || !s || this.out || (ear > 14 ? this.t > this.clear5 : (s.cams >> (ear - 1) & 1) === 1); this.speaker!.set(ear > 0 && !this.out, dead); this.myself(ear, dead, me); const cam = ear ? this.cams[ear - 1] : null;
     for (let i = 0; i < monsters.length; i++) {
       const p = monsters[i]; if (p.state === 'dead' || (p.kind === 'mimic' && p.phase === 1)) continue; let m = this.minds.get(p.id); if (!m) { m = { run: 0, stride: 0, next: r() * 2, f: 0.84 + r() * 0.3, heard: -99, near: false }; this.minds.set(p.id, m); } m.run = this.run;
       m.stride += p.speed * dt; m.next -= dt; const d = cam && !dead ? Math.hypot(p.x - cam[0], p.z - cam[2]) : 99, step = m.stride > 0.95, drag = m.next <= 0;
@@ -234,8 +320,10 @@ export class StJudeSfx {
     if (!this.beds) {
       const slot = (to: AudioNode): Slot => ({ spot: new Spot(c, to, 5), g: null, end: 0, rank: 0 }); for (let i = 0; i < ROOMY; i++) this.room.push(slot(ear)); for (let i = 0; i < DRY; i++) this.dry.push(slot(this.sfx.bus.mix));
       this.way = c.createGain(); this.beds = new WardBeds(c, this.way); this.booth = c.createGain(); this.speaker = new DeskSpeaker(c, this.booth); this.deskSpot = new Spot(c, ear, 1.7, 1.5, 40);
+      this.bellBox = filter(c, 'lowpass', 9000, 0.5); this.bellCut = new Dial(c, this.bellBox.frequency, 0.08, 30); this.bellSpot = new Spot(c, ear, SPEC.bell[1], 1.1, 160);
     }
-    const p = this.marks.get('desk') ?? [0, 2.4, 3.2]; this.deskSpot!.move(p[0] + 0.5, p[1] + 1.15, p[2] + 1.1, true); this.way!.connect(ear); this.booth!.connect(this.deskSpot!.panner); this.live = true;
+    const p = this.marks.get('desk') ?? [0, 2.4, 3.2]; this.deskSpot!.move(p[0] + 0.5, p[1] + 1.15, p[2] + 1.1, true); this.way!.connect(ear); this.booth!.connect(this.deskSpot!.panner);
+    const q = this.marks.get('phone') ?? p; this.bellSpot!.move(q[0], q[1] + 0.1, q[2], true); this.bellBox!.connect(this.bellSpot!.panner); this.live = true;
   }
   /** From `a` to `b` seconds from now there is nothing in the booth to hear. */
   private silence(a: number, b: number) { this.quietFrom = this.t + a; this.quietTill = this.t + b; }
@@ -253,5 +341,7 @@ export class StJudeSfx {
     if (kind === 'step') recipe(this.sfx.synth, 'step', () => g); else judeRecipe(this.sfx.synth, kind, g, 0.5, f);
   }
 }
+/** Seconds of the shift before the desk may say something in your voice. */
+const ALONE = 90;
 /** Percent at which the desk speaks up. */
 const WARN = [5, 10, 25];

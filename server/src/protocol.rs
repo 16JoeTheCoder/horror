@@ -568,6 +568,10 @@ pub struct WatchSnap {
     pub valves: u8,
     /// Something climbs: 1 in the dumbwaiter, 2 in the vent.
     pub breach: u8,
+    /// Tables without a name in the register, bit 0 = table 1.
+    pub tags: u32,
+    /// The telephone on the desk.
+    pub ring: bool,
     /// Dead player, and what stands over them.
     pub guards: Vec<[u32; 2]>,
     pub holds: Vec<HoldSnap>,

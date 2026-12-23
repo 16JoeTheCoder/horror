@@ -73,7 +73,7 @@ export class Oakhaven {
         if (t.kind === 'gate' && t.key === 'sluice') { const s = Math.sin(t.yaw), c = Math.cos(t.yaw); turn('wheel', V(...t.p), t.yaw); turn('rack', V(t.p[0] - s * 0.33, t.p[1] + 0.15, t.p[2] - c * 0.33), t.yaw); }
       }
       for (const l of w.landmarks) if (l.key === 'pump') { const p = V(...l.p), at = (x: number, y: number, z: number) => V(x, y, z).applyAxisAngle(V(0, 1, 0), l.yaw).add(p); put('pump', p, l.yaw); put('riser', p, l.yaw); turn('flywheel', at(1.34, 0.88, 0), l.yaw); turn('rod', at(-1.05, 1.36, -0.10), l.yaw, 0); turn('rod', at(-0.20, 1.36, -0.10), l.yaw, Math.PI); }
-        else if (l.key === 'speaker') { const y = l.p[1] - 4.2; put('pole', V(l.p[0], y, l.p[2]), l.yaw, { open: 1 }); put('speaker', V(...l.p), l.yaw, { open: 1 }); }
+        else if (l.key === 'speaker' && w.map_id !== 'st_jude') { const y = l.p[1] - 4.2; put('pole', V(l.p[0], y, l.p[2]), l.yaw, { open: 1 }); put('speaker', V(...l.p), l.yaw, { open: 1 }); }
       const inHouse = (i: number) => P.houses.some(h => w.indoors.indexOf(h.room) === i);
       for (const l of P.lamps) { if (l.shape === 'lantern') hang('lantern', l.p.clone(), l.yaw, 0.3, 1.2); else if (l.shape === 'cage' || l.shape === 'candles') { put(l.shape, l.p, l.yaw, { open: l.room < 0 ? 1 : 0 }); if (l.shape === 'candles' && inHouse(l.room)) put('shelf', l.p, l.yaw + (w.indoors[l.room].half[2] > 7 ? Math.PI : 0)); } }
       for (const o of P.ways) if (o.kind === 'crypt' && o.key !== 'cellar') {

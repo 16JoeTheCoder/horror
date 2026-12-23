@@ -434,3 +434,55 @@ fn plan() {
         println!("{z:4} {}", (-58..-2).map(|x| if nav.walkable([x as f32 + 0.5, z as f32 + 0.5], 0) { if g.room.sim.data.height_at(x as f32 + 0.5, z as f32 + 0.5) < -2.0 { 'o' } else { '.' } } else { '#' }).collect::<String>());
     }
 }
+
+#[test]
+fn somebody_else_is_on_this_shift() {
+    // --- the register: as many tables as get up, one of them wrong ---
+    let mut g = Game::new(2, 5, Mode::Watch);
+    assert!((4..=5).contains(&g.room.watch.tags.count_ones()));
+    // --- the telephone rings, is heard, and says something once ---
+    g.put(1, 0.0, 30.0);
+    g.put(0, DESK[0], DESK[2]);
+    g.quiet(25.0, |_| Default::default());
+    assert!(g.room.watch.ring > 0.0, "it never rang");
+    g.press(0, "phone");
+    assert_eq!((g.room.watch.ring, g.room.watch.calls), (0.0, 1));
+    let said = |g: &Game| g.text.iter().filter(|t| t.contains("\"kind\":\"radio\"")).count();
+    assert_eq!(said(&g), 1);
+    g.press(0, "phone");
+    assert_eq!(said(&g), 1, "nobody is on the line");
+    // Every caller has something to say, and no wing is claimed by somebody who really stands there.
+    for _ in 0..6 {
+        g.room.watch.ring = 1.0;
+        g.press(0, "phone");
+    }
+    assert_eq!(said(&g), 7);
+    assert!(!g.text.iter().any(|t| t.contains("It's me") && t.contains("wing A.")), "P1 is in wing A");
+
+    // --- a crank nobody turns: it opens the door, unless somebody looks ---
+    let borrowed = |cams: [u8; 2]| {
+        let mut g = Game::new(1, 5, Mode::Watch);
+        for k in 0..4 { g.press(0, &format!("door_{k}")); }
+        g.put(0, DESK[0], DESK[2]);
+        g.room.watch.borrow_t = 0.0;
+        for _ in 0..90 { if g.room.watch.borrow.is_none() { g.room.watch.power = 100.0; g.quiet(1.0 / 30.0, |_| Default::default()); } }
+        let (k, _) = g.room.watch.borrow.expect("nobody at the crank");
+        if cams[0] > 0 { g.room.handle(g.c[0].0, 1, ClientMsg::Cctv { a: [1, 5, 1, 5][k], b: [9, 9, 9, 12][k] }); }
+        g.quiet(PRY_SEC + 0.3, |_| Default::default());
+        g.room.watch.shut(&g.room.sim, k)
+    };
+    assert!(!borrowed([0, 0]), "the door is still shut");
+    assert!(borrowed([1, 1]), "it went on while somebody watched");
+
+    // --- three o'clock: silence, then every hall ---
+    let mut g = Game::new(1, 5, Mode::Watch);
+    g.put(0, DESK[0], DESK[2]);
+    g.room.handle(g.c[0].0, 1, ClientMsg::DevAction { kind: "watch_three".into() });
+    g.cues.clear();
+    g.quiet(HUSH - 0.5, |_| Default::default());
+    assert!(g.heard(cue::HALL_CASCADE).is_empty());
+    g.quiet(6.0, |_| Default::default());
+    assert_eq!((g.heard(cue::HALL_CASCADE).len(), g.heard(cue::BOOTH_GLASS_SLAM).len()), (4, 1));
+    g.quiet(8.5, |_| Default::default());
+    assert!(g.room.watch.ring > 0.0, "and then somebody calls");
+}

@@ -639,7 +639,7 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 | B13 | **It cranks too.** Now and then the sound of a torch being cranked comes from where nobody of yours is. Players have learned that sound means a friend | torch, `VoiceBank` | H | L | CS10 |
 | B14 | **Wrong picture.** Once per match a screen shows the room you stand in, with one person more than there are | `Cctv`, The Extra | H | M | CS10 |
 | B15 | **The locker next door.** You hide; after a while something breathes in the locker beside yours, and it is not looking for you. It is hiding | lockers, `Dread` | H | L | CS11 |
-| B16 | **Flares go out early.** Near the thing that hunts you a flare burns down in half the time. The light tells how close it is before you see it | `throw.rs` | M | L | CS11 |
+| B16 (building in CS14) | **Flares go out early.** Near the thing that hunts you a flare burns down in half the time. The light tells how close it is before you see it | `throw.rs` | M | L | CS11 |
 | B17 | **Somebody at the wheel.** Leave the Mule running and come back to it standing twenty metres further, headlights on you | `vehicle.rs` | H | M | CS11 |
 | B18 | **Sealed in.** Whoever is behind a collapse hears knocking in the rock answer their own | `collapse.rs`, `knock` | M | L | CS10 |
 
@@ -651,17 +651,28 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 #### After CS09 to CS14 (2026-12-23): who is at the desk?
 | # | Idea | Builds on | Value | Work | Fits |
 |---|---|---|---|---|---|
-| B19 | **The operator is alone.** Once a shift the desk speaker plays the operator's own voice from a minute ago, out of a wing where nobody is. They will send somebody to look | `VoiceBank`, desk speaker | H | L | next |
-| B20 | **Camera seventeen.** Stepping past the last camera sometimes shows one that is not in the directory: the booth, from behind | CCTV, The Extra | H | L | next |
-| B21 | **Sign the register.** Bodies have numbers, the register on the desk has names. Reading both out over the radio tells which bags are safe; the register is wrong once | `MorgueBodyState`, notes | H | M | next |
+| B19 (building in CS14) | **The operator is alone.** Once a shift the desk speaker plays the operator's own voice from a minute ago, out of a wing where nobody is. They will send somebody to look | `VoiceBank`, desk speaker | H | L | next |
+| B20 (building in CS14) | **Camera seventeen.** Stepping past the last camera sometimes shows one that is not in the directory: the booth, from behind | CCTV, The Extra | H | L | next |
+| B21 (building in CS14) | **Sign the register.** Bodies have numbers, the register on the desk has names. Reading both out over the radio tells which bags are safe; the register is wrong once | `MorgueBodyState`, notes | H | M | next |
 | B22 | **Your shift is on tape.** The replay cuts to what the cameras saw of the moment, and who was looking at another screen | replay, `Cctv` message | H | M | next |
 | B23 | **Radio check.** Dispatch calls every wing by name every two minutes. Whoever does not answer is written off out loud | radio, No Mic flag | M | L | later |
-| B24 | **Borrowed crank.** The door crank is turned from the other side while nobody is out there | `DOOR_EVENT`, wing noise | H | L | later |
+| B24 (building in CS14) | **Borrowed crank.** The door crank is turned from the other side while nobody is out there | `DOOR_EVENT`, wing noise | H | L | later |
 
 | # | Engineering idea | Why | Work | Fits |
 |---|---|---|---|---|
 | E8 | Floor plan printed by a test for every map | It showed a staircase in front of a door and a locker in a doorway in one look | L | next map |
 | E9 | One table of byte cues shared by both sides, checked like the protocol | `CUE_LEN` is mirrored by hand | L | next cue |
+
+#### During CS14 (2026-12-23): the desk is not on your side
+| # | Idea | Builds on | Value | Work | Fits |
+|---|---|---|---|---|---|
+| B25 (building in CS14) | **The telephone.** It rings and is heard outside until somebody picks it up. "Day shift" tells the truth; "Night shift" does not, because that is you | noise, `radio` event | H | L | CS14 |
+| B26 (building in CS14) | **Three o'clock.** Half way through the shift nine seconds of nothing, then all four halls die towards the booth at once | `HALL_CASCADE`, silence | H | L | CS14 |
+| B27 | **One too many at the gate.** At dawn the count at the exit says one more than there are players. Leaving without counting takes it along into the lobby: somebody sits at the campfire and never gets ready | The Extra, lobby | H | M | next |
+| B28 | **Relief.** A player who has sat at the desk for two minutes hears the next one come up the steps to take over. Nobody comes | own steps, `Dread` | H | L | next |
+| B29 | **Toe tag.** A dead player's own number and name are added to the register, and a table that was empty has a bag on it | register, `Props` | H | M | next |
+| B30 | **The camera was moved.** Between two looks a camera points a few degrees further than before, towards where you are going to be | CCTV | M | L | next |
+| B31 | **Last call.** After the shift is won the phone rings once in the lobby. It is the day shift, asking why nobody relieved them | telephone, lobby | M | L | next |
 
 ### Post-CS13 expansion epics (backlog only; no numbered CS until the owner reorders)
 | Theme | Scope |

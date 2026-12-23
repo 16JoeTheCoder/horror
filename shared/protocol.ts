@@ -72,7 +72,7 @@ export interface InputFrame {
 }
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
-export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat' | 'map_endless' | 'map_watch' | 'map_lockdown' | `watch_${TaskKind}` | 'watch_dark' | 'watch_breach' | 'watch_vent' | 'watch_open' | 'unlock'
+export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat' | 'map_endless' | 'map_watch' | 'map_lockdown' | 'watch_ring' | 'watch_crank' | 'watch_three' | `watch_${TaskKind}` | 'watch_dark' | 'watch_breach' | 'watch_vent' | 'watch_open' | 'unlock'
   | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall'
   | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps';
 export type ClientMsg =
@@ -291,6 +291,10 @@ export interface WatchSnap {
   valves: number;
   /** Something climbs: 1 in the dumbwaiter, 2 in the vent. */
   breach: number;
+  /** Tables without a name in the register (`jude_tags`), bit 0 = `body_1`. These get up, but for one of them. */
+  tags: number;
+  /** The telephone on the desk rings (`phone`). F picks it up; who it was comes as a `radio` event. */
+  ring: boolean;
   /** Dead player, and the monster over them. Their live voice comes out of it (`haunts`). */
   guards: [number, number][];
   holds: HoldSnap[];
@@ -344,7 +348,7 @@ export type GameEvent =
   | { kind: 'player_died'; target: number }
   | { kind: 'player_respawned'; target: number }
   /** clear and dawn bring the dead back whole; restart follows a full wipe in story mode. */
-  | { kind: 'stage'; what: 'clear' | 'restart' | 'dawn' }
+  | { kind: 'stage'; what: 'clear' | 'restart' | 'dawn' | 'task' | 'mended' | 'gate' }
   /** Wrong Camera: `target` sees through the monster `source` for at most 2 s. Input keeps working. */
   | { kind: 'feed_cut'; target: number; source: number; seconds: number }
   | { kind: 'lens_crack'; target: number; amount: number }

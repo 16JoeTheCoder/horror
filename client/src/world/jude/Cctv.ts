@@ -16,6 +16,10 @@ const SLOW = 0.0155, STREAK = 10;
 const REACH = [15.6, 13.9, 9.4, 11.2, 31.8, 22.2, 13.0, 10.1, 18.9, 15.7, 5.0, 19.4, 10.0, 23.6, 12.0, 13.2], AIM = 0.9;
 /** Left out of the picture: weather, dust, and what only the player's eye needs. */
 const NEVER = /^(motes|dust|mist|tracers|thrown|rain|fog|screen|pipe arcs|casters|grass|debris|clouds|bark|embers|stars)/;
+/** All sixteen hang indoors: the woods, and what dresses other maps, are not worth a draw call. */
+const OUTSIDE = /^(crowns|trunks|pebbles|stones|parish|hill|chapel|swinging|hanging|kit|jude_hatch|jude_grate)$/;
+/** The walls each camera can see (names from Shell.ts): its own wing, and the hall or the morgue where it looks out of it. */
+const WALLS = /^jude_(a|b|c|d|hub|deep)$/, SEES = ['a hub', 'a', 'a', 'a hub', 'b hub', 'b hub', 'b', 'b hub', 'c hub', 'c', 'c', 'd hub', 'd', 'd', 'deep a', 'deep'].map(k => k.split(' ').map(n => `jude_${n}`));
 const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`;
 const FRAG = /* glsl */`
 uniform sampler2D tRaw, tText; uniform float time, calm, snow, live; varying vec2 vUv;
@@ -45,7 +49,7 @@ export class Cctv {
   /** For tests: pictures drawn so far, draw calls and triangles of the last one, seconds of snow because the machine is slow. */
   readonly stats = { passes: 0, calls: 0, triangles: 0, shed: 0, near: false };
   private two: Screen[]; private eye = new THREE.PerspectiveCamera(58, W / H, 0.12, FAR); private views: { p: THREE.Vector3; to: THREE.Vector3 }[] = [];
-  private plan: Plan | null = null; private clutter: readonly THREE.Object3D[] = []; private leave: THREE.Object3D[] = []; private viewers: { at: THREE.Vector3; was: THREE.Vector3 }[] = []; private hidden: THREE.Object3D[] = []; private sorted = 0;
+  private plan: Plan | null = null; private clutter: readonly THREE.Object3D[] = []; private leave: THREE.Object3D[] = []; private viewers: { at: THREE.Vector3; was: THREE.Vector3 }[] = []; private walls: THREE.Object3D[] = []; private hidden: THREE.Object3D[] = []; private sorted = 0;
   private bits = 0; private out = false; private code = ''; private clear_ = new Float32Array(17); private burst = new Float32Array(17); private breach = 0; private t = 0; private mark = -1; private pace = 1 / 60; private streak = 0; private shed = 0; private spared = 0;
 
   constructor(readonly scene: THREE.Scene, readonly renderer: THREE.WebGLRenderer) {
@@ -68,7 +72,7 @@ export class Cctv {
   }
   clear(): void {
     for (const s of this.two) { if (s.mesh && s.own) s.mesh.material = s.own; s.mesh = s.own = null; s.snow = 1; s.live = 1; s.fresh = false; s.clock = 0; } this.two[0].cam = 1; this.two[1].cam = 9;
-    this.plan = null; this.clutter = []; this.views = []; this.leave.length = this.viewers.length = 0; this.bits = this.breach = this.streak = this.shed = this.spared = 0; this.out = this.stats.near = false; this.code = ''; this.clear_.fill(0); this.burst.fill(0); this.mark = -1;
+    this.plan = null; this.clutter = []; this.views = []; this.leave.length = this.walls.length = this.viewers.length = 0; this.bits = this.breach = this.streak = this.shed = this.spared = 0; this.out = this.stats.near = false; this.code = ''; this.clear_.fill(0); this.burst.fill(0); this.mark = -1;
   }
   cue(id: number, b: Uint8Array): void {
     if (id === CUE.breach) this.breach = 3.5; if (id !== CUE.cam) return; const n = b[0]; if (n < 1 || n > 16) return;
@@ -106,8 +110,8 @@ export class Cctv {
 
   /** What no camera needs to see. Never something with a lamp in it: the number of lamps is compiled into every shader. */
   private sort() {
-    this.sorted = 5; this.leave.length = this.viewers.length = 0; const dark = (o: THREE.Object3D) => { let ok = true; o.traverse(c => { if ((c as THREE.Light).isLight) ok = false; }); return ok; };
-    this.scene.traverse(o => { if (NEVER.test(o.name) && dark(o)) this.leave.push(o); const v = (o as unknown as { viewer?: THREE.Vector3 }).viewer; if (v?.isVector3) this.viewers.push({ at: v, was: new THREE.Vector3() }); });
+    this.sorted = 5; this.leave.length = this.walls.length = this.viewers.length = 0; const dark = (o: THREE.Object3D) => { let ok = true; o.traverse(c => { if ((c as THREE.Light).isLight) ok = false; }); return ok; };
+    this.scene.traverse(o => { if ((NEVER.test(o.name) || OUTSIDE.test(o.name) || (o as THREE.Points).isPoints) && dark(o)) this.leave.push(o); else if (WALLS.test(o.name) && dark(o)) this.walls.push(o); const v = (o as unknown as { viewer?: THREE.Vector3 }).viewer; if (v?.isVector3) this.viewers.push({ at: v, was: new THREE.Vector3() }); });
     for (const o of this.clutter) if (dark(o)) this.leave.push(o); for (const s of this.two) if (s.mesh) this.leave.push(s.mesh);
   }
 
@@ -116,7 +120,7 @@ export class Cctv {
     const v = this.views[s.cam - 1], fog = S.fog as THREE.FogExp2 | null, thick = fog?.density ?? 0, target = R.getRenderTarget(), shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate, auto = S.matrixWorldAutoUpdate, wipe = R.autoClear, calls = info.calls, tris = info.triangles;
     s.clock = Math.min(s.clock - PERIOD, PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.updateMatrixWorld(true); const lights = Lights.now;
     try {
-      for (const o of this.leave) if (o.visible) { o.visible = false; this.hidden.push(o); } for (const o of this.viewers) o.was.copy(o.at);
+      for (const o of this.leave) if (o.visible) { o.visible = false; this.hidden.push(o); } for (const o of this.walls) if (o.visible && !SEES[s.cam - 1].includes(o.name)) { o.visible = false; this.hidden.push(o); } for (const o of this.viewers) o.was.copy(o.at);
       lights?.borrow(_p.copy(v.to).sub(v.p).multiplyScalar(0.45).add(v.p)); if (fog) fog.density = Math.max(thick, FOG);
       R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; S.matrixWorldAutoUpdate = false; R.autoClear = false; R.setRenderTarget(s.out); R.clear(); R.render(S, this.eye); s.fresh = true;
     } finally {

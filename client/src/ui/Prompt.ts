@@ -32,6 +32,7 @@ function ward(key: string): typeof now | null {
     case 'crank': return shut ? hold(`Hold to crank wing ${WINGS[n]} open. It is loud`) : no('The door is open');
     case 'lever': return hold(alone ? 'Hold until the gate stays up. It is loud' : 'Hold the gate up. Let go and it falls');
     case 'release': return jude.shut >> 4 & 1 ? hold('Hold to force the gate from inside') : no('The gate is up');
+    case 'phone': return press(s.ring ? 'Pick up the phone' : '');
     case 'generator': return !out ? no('There is power') : s.cool > 0 ? no(`Too hot to crank. ${s.cool} s`) : hold('Hold to crank the generator. It is loud');
     default: return null;
   }

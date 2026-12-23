@@ -481,6 +481,9 @@ impl Room {
             "watch_dark" => self.watch.blackout(&mut self.sim),
             "watch_breach" => self.watch.break_in(&mut self.sim, &mut self.enemies, 0),
             "watch_vent" => self.watch.break_in(&mut self.sim, &mut self.enemies, 1),
+            "watch_ring" => self.watch.ring_t = 0.0,
+            "watch_crank" => self.watch.borrow_t = 0.0,
+            "watch_three" => self.watch.left = crate::watch::SHIFT * 0.5 + 0.1,
             "watch_open" => (self.watch.left, self.watch.done) = (0.0, 3),
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
@@ -717,6 +720,7 @@ impl Room {
         } else if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
+            crate::throw::choke(&mut self.sim, &self.enemies, DT);
             toys::step(&mut self.sim, &mut self.enemies, DT);
             rails::step(&mut self.sim, &self.enemies, DT);
             collapse::step(&mut self.sim, &self.enemies, DT);

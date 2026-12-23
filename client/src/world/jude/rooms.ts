@@ -6,20 +6,22 @@ import { heightAt } from '../terrain';
 import { DARK, OUT, PASSAGES, ROOF, SKIN, STEEL, TRIM } from './plan';
 import { L, times, V } from './make';
 import type { Site, Slab, Wing } from './Site';
-import { within } from './Site';
+import { rows, within } from './Site';
 
-const CUT = 0.7, LIFT = 0.022, EDGE = 0.245;
+const CUT = 0.8, YARD = 2.2, LIFT = 0.022, EDGE = 0.245;
 const MOSS = L('ground', 0.42, 0.52, 0.36), PARAPET = L('concrete', 0.44, 0.48, 0.44), PARAPET_IN = L('metal', 0.34, 0.40, 0.36), CEIL = L('metal', 0.26, 0.28, 0.28);
 const cuts = (lo: number, hi: number, at: readonly number[]) => { const a = [lo, ...at.filter(v => v > lo + 0.012 && v < hi - 0.012).sort((x, y) => x - y), hi]; return a.filter((v, i) => !i || v - a[i - 1] > 0.004 || i === a.length - 1); };
 
 export function walls(site: Site) {
-  const P = site.plan, solid = site.slabs.filter(s => s.role === 'wall' || s.role === 'booth'), c = V(), n = V(), f = V();
+  const P = site.plan, half = P.rooms.map((_, i) => rows(P, i)), solid = site.slabs.filter(s => s.role === 'wall' || s.role === 'booth'), c = V(), n = V(), f = V();
   for (const s of solid) {
     const near = s.straight && s.role === 'wall' ? solid.filter(o => o !== s && o.role === 'wall' && o.lo.x < s.hi.x + 0.3 && o.hi.x > s.lo.x - 0.3 && o.lo.y < s.hi.y + 0.3 && o.hi.y > s.lo.y - 0.3 && o.lo.z < s.hi.z + 0.3 && o.hi.z > s.lo.z - 0.3) : [];
     for (const ax of [0, 1, 2]) for (const e of [-1, 1]) {
       const iu = ax === 0 ? 2 : 0, iv = ax === 1 ? 2 : 1, su = ax === 0 ? -e : ax === 1 ? 1 : e, sv = ax === 1 ? -e : 1, o = [s.s.p[0], s.s.p[1], s.s.p[2]], put = (u: number, v: number, p: THREE.Vector3) => p.setComponent(ax, e * s.h[ax]).setComponent(iu, u * su).setComponent(iv, v * sv).applyMatrix4(s.m);
       n.set(0, 0, 0).setComponent(ax, e).transformDirection(s.m); const lines = (i: number, sign: number) => near.flatMap(q => [(q.lo.getComponent(i) - o[i]) * sign, (q.hi.getComponent(i) - o[i]) * sign]);
-      const U = cuts(-s.h[iu], s.h[iu], lines(iu, su)), base = lines(iv, sv);
+      // Between two lamps, too: there one circuit ends and the next begins.
+      const mids = (i: number, sign: number) => { put(0, 0, c); const r = site.room(c.x + n.x * 0.2, c.y + n.y * 0.2, c.z + n.z * 0.2); return r < 0 || i === 1 ? [] : half[r][i ? 1 : 0].map(v => (v - o[i]) * sign); };
+      const U = cuts(-s.h[iu], s.h[iu], [...lines(iu, su), ...(s.straight ? mids(iu, su) : [])]), base = [...lines(iv, sv), ...(s.straight ? mids(iv, sv) : [])];
       for (let i = 1; i < U.length; i++) {
         const u = (U[i] + U[i - 1]) / 2, more = [...base];
         if (ax !== 1) { put(u, 0, c); for (const y of [s.lo.y + 0.6, c.y, s.hi.y - 0.3]) { const r = site.room(c.x + n.x * 0.2, y, c.z + n.z * 0.2); if (r < 0) { more.push(0.5 - o[1]); continue; } const q = P.rooms[r], k = SKIN[q.style]; more.push(q.floor + 0.12 - o[1], q.top - o[1]); if (k.band) more.push(q.floor + k.band - o[1], q.floor + k.band + 0.05 - o[1]); } }
@@ -28,7 +30,7 @@ export function walls(site: Site) {
           put(u, (W[j] + W[j - 1]) / 2, c); if (near.length) { f.copy(c).addScaledVector(n, 0.035); if (near.some(q => within(q, f))) continue; f.copy(c).addScaledVector(n, -0.02); if (near.some(q => q.i < s.i && within(q, f))) continue; }
           if (ax !== 1 && put(u, W[j], f).y < heightAt(site.w, c.x + n.x * 0.1, c.z + n.z * 0.1) - 0.04) continue;
           const r = site.room(c.x + n.x * 0.2, c.y + n.y * 0.2, c.z + n.z * 0.2), [u0, u1, v0, v1] = [U[i - 1], U[i], W[j - 1], W[j]];
-          site.mold(site.wingAt(c.x + n.x * 0.2, c.y + n.y * 0.2, c.z + n.z * 0.2)).sheet(Math.ceil((u1 - u0) / CUT), Math.ceil((v1 - v0) / CUT), (a, b, p) => put(u0 + (u1 - u0) * a, v0 + (v1 - v0) * b, p), look(site, s, r, c, n));
+          site.mold(site.wingAt(c.x + n.x * 0.2, c.y + n.y * 0.2, c.z + n.z * 0.2)).sheet(Math.ceil((u1 - u0) / (r < 0 ? YARD : CUT)), Math.ceil((v1 - v0) / (r < 0 ? YARD : CUT)), (a, b, p) => put(u0 + (u1 - u0) * a, v0 + (v1 - v0) * b, p), look(site, s, r, c, n));
         }
       }
     }

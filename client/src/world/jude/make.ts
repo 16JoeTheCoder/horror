@@ -8,7 +8,7 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler();
 export const at = (x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, s = 1) => new THREE.Matrix4().compose(V(x, y, z), _q.setFromEuler(_e.set(pitch, yaw, roll, 'YXZ')), V(s, s, s));
 export const L = (layer: Look['layer'], r: number, g: number, b: number, gloss = 0, glow = 0): Look => ({ layer, tint: [r, g, b], gloss, glow });
 export const times = (k: Look, s: number): Look => ({ ...k, tint: k.tint.map(v => v * s) as unknown as RGB });
-export const BLOOD = L('concrete', 0.20, 0.014, 0.010, 0.85), OLD = L('concrete', 0.15, 0.045, 0.028, 0.35), BLACK = L('metal', 0.03, 0.03, 0.032), IRON = L('metal', 0.20, 0.20, 0.20), CHROME = L('metal', 0.72, 0.74, 0.74, 0.7), COPPER = L('metal', 0.50, 0.29, 0.17, 0.3), CLOTH = L('canvas', 0.80, 0.78, 0.68), SKIN_ = L('plaster', 0.66, 0.62, 0.52, 0.35), BONE = L('ossuary', 0.95, 0.88, 0.72), WHITE = L('plaster', 0.92, 0.92, 0.86);
+export const BLOOD = L('concrete', 0.46, 0.026, 0.018, 0.8), OLD = L('concrete', 0.30, 0.095, 0.055, 0.35), BLACK = L('metal', 0.03, 0.03, 0.032), IRON = L('metal', 0.20, 0.20, 0.20), CHROME = L('metal', 0.72, 0.74, 0.74, 0.7), COPPER = L('metal', 0.50, 0.29, 0.17, 0.3), CLOTH = L('canvas', 0.80, 0.78, 0.68), SKIN_ = L('plaster', 0.66, 0.62, 0.52, 0.35), BONE = L('ossuary', 0.95, 0.88, 0.72), WHITE = L('plaster', 0.92, 0.92, 0.86);
 /** Glow lines of the shader: 0 the lamp's own circuit, 1 the red strobes, 2 fire and candles. */
 export const lit = (line: 0 | 1 | 2, power: number, r: number, g: number, b: number): Look => L('plaster', r, g, b, 0, line * 2 + power);
 

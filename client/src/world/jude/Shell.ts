@@ -12,7 +12,7 @@ import { DARK, STEEL, type Plan } from './plan';
 import { at, CHROME, IRON, L, lathe, times, V } from './make';
 import { fixtures, screenPose } from './fixtures';
 import { floors, walls } from './rooms';
-import { Site } from './Site';
+import { shine, Site } from './Site';
 
 const BREACH_SEC = 3.5, _m = new THREE.Matrix4(), _r = new THREE.Matrix4();
 interface Turn { id: number; at: THREE.Matrix4; k: number; to: number }
@@ -22,7 +22,7 @@ export class Shell {
   readonly root = new THREE.Group();
   /** Where the two pictures go: two planes on the desk, 16:9, uv 0..1. `Cctv` swaps in their material. */
   readonly screens: THREE.Mesh[] = [];
-  private own: { dispose(): void }[] = []; private glass!: THREE.InstancedMesh; private crack!: THREE.InstancedBufferAttribute; private slams: { pane: number; t: number }[] = [];
+  private own: { dispose(): void }[] = []; private crack!: THREE.InstancedBufferAttribute; private slams: { pane: number; t: number }[] = [];
   private wheels: Turn[] = []; private levers: Turn[] = []; private wheelMesh!: THREE.InstancedMesh; private leverMesh!: THREE.InstancedMesh;
   /** The way up out of the dumbwaiter and the one down out of the vent. `t` = seconds it still rattles. */
   private holes: { mesh: THREE.Mesh; home: THREE.Matrix4; t: number; on: boolean }[] = []; private t = 0;
@@ -43,12 +43,12 @@ export class Shell {
     for (const l of this.plan.all('cabinet')) list.push({ m: at(l.p[0], 1.02, l.p[2], l.yaw).multiply(at(0, 0, 0.285)), x: 1.06, y: 0.9 });
     const g = new THREE.PlaneGeometry(2, 2), n = list.length, half = new THREE.InstancedBufferAttribute(new Float32Array(n * 2).fill(0.5), 2), mat = paneMaterial(); g.deleteAttribute('uv');
     this.crack = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); g.setAttribute('aCrack', this.crack); g.setAttribute('aHalf', half);
-    const o = this.glass = new THREE.InstancedMesh(g, mat, n); o.name = 'jude_glass'; o.renderOrder = 2; o.matrixAutoUpdate = false; for (let i = 0; i < n; i++) { const p = list[i]; o.setMatrixAt(i, p ? _m.copy(p.m).scale(V(p.x, p.y, 1)) : _m.makeScale(0, 0, 0)); if (p) half.setXY(i, p.x, p.y); this.crack.setXYZW(i, 0, 0, 0, i * 0.37 % 1); }
+    const o = new THREE.InstancedMesh(g, mat, n); o.name = 'jude_glass'; o.renderOrder = 2; o.matrixAutoUpdate = false; for (let i = 0; i < n; i++) { const p = list[i]; o.setMatrixAt(i, p ? _m.copy(p.m).scale(V(p.x, p.y, 1)) : _m.makeScale(0, 0, 0)); if (p) half.setXY(i, p.x, p.y); this.crack.setXYZW(i, 0, 0, 0, i * 0.37 % 1); }
     o.computeBoundingSphere(); this.root.add(o); this.own.push(g, mat, o);
   }
   private turning(name: string, g: THREE.BufferGeometry, list: Turn[]) {
     const lamp = new Float32Array(list.length * 3), p = V(), o = V(), m = new THREE.InstancedMesh(g, judeMaterial(), Math.max(1, list.length)); m.count = list.length; m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true;
-    list.forEach((t, i) => { p.setFromMatrixPosition(t.at); this.plan.bake(p, null, this.plan.roomAt(p.x, p.y, p.z, 0.3), o).toArray(lamp, i * 3); m.setMatrixAt(i, t.at); m.setColorAt(i, new THREE.Color(1, 1, 1)); });
+    list.forEach((t, i) => { p.setFromMatrixPosition(t.at); shine(this.plan, p, null, this.plan.roomAt(p.x, p.y, p.z, 0.3), o).toArray(lamp, i * 3); m.setMatrixAt(i, t.at); m.setColorAt(i, new THREE.Color(1, 1, 1)); });
     g.setAttribute('aLampI', new THREE.InstancedBufferAttribute(lamp, 3)); m.computeBoundingSphere(); this.root.add(m); this.own.push(g, m); return m;
   }
   /** The rim turns, the bracket behind it belongs to the wall. A lever swings down and springs back. */
@@ -67,7 +67,7 @@ export class Shell {
   }
   private hatches(site: Site) {
     const make = (key: string, home: THREE.Matrix4, f: (m: Mold) => void) => {
-      const m = new Mold(); f(m); const p = V().setFromMatrixPosition(home), room = this.plan.roomAt(p.x, p.y, p.z, 0.1), lamp = this.plan.bake(p, null, room, V()), g = m.finish((_p, _n, o) => { o.open = 0; o.lamp.copy(lamp); }), mesh = this.add(g, `jude_${key}`); mesh.matrix.copy(home); this.holes.push({ mesh, home, t: 0, on: false });
+      const m = new Mold(); f(m); const p = V().setFromMatrixPosition(home), room = this.plan.roomAt(p.x, p.y, p.z, 0.1), lamp = shine(this.plan, p, null, room, V()), g = m.finish((_p, _n, o) => { o.open = 0; o.lamp.copy(lamp); }), mesh = this.add(g, `jude_${key}`); mesh.matrix.copy(home); this.holes.push({ mesh, home, t: 0, on: false });
     };
     const d = this.plan.one('dumbwaiter'), v = this.plan.one('vent'), k = L('metal', 0.42, 0.40, 0.36), rust = L('metal', 0.36, 0.20, 0.13);
     if (d) { const base = at(d.p[0], d.p[1] + 0.47, d.p[2], d.yaw), back = site.wallBehind([d.p[0], d.p[1] + 0.47, d.p[2]], d.yaw); make('hatch', base.multiply(at(0, 0, 0.02 - back)), m => {
