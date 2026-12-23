@@ -10,6 +10,8 @@ pub const RADIO_FROM: f32 = 18.0;
 const LEAK: f32 = 0.4;
 const LEAK_EVERY: f32 = 0.5;
 const LOUDEST: f32 = 30.0;
+/// Ticks between two reports of the same voice.
+const REPEAT: u64 = 10;
 /// Seconds of air, and how many times faster it comes back.
 const AIR: f32 = 9.0;
 const RECOVER: f32 = 1.6;
@@ -36,8 +38,10 @@ pub fn step(sim: &mut Sim, dt: f32) {
             sim.noise.push(e);
         }
         // Clients report loudness only when it changes, so a steady scream has to be repeated here.
-        speak(sim, i);
-        toys::broadcast(sim, i);
+        if sim.tick.is_multiple_of(REPEAT) {
+            speak(sim, i);
+            toys::broadcast(sim, i);
+        }
     }
 }
 

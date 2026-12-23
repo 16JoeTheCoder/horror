@@ -559,9 +559,7 @@ impl Sim {
         self.noise.expire(self.tick);
         self.mask_t = (self.mask_t - dt).max(0.0);
         self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
-        if self.tick.is_multiple_of(10) {
-            voices::step(self, dt);
-        }
+        voices::step(self, dt);
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }

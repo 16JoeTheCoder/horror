@@ -166,7 +166,7 @@ fn a_shout_far_away_comes_out_of_your_pocket() {
         g.room.enemies.spawn(&g.room.sim, EnemyKind::Shrieker, Vector::new(0.0, 0.0, -5.0)).unwrap();
         g.room.enemies.list[0].yaw = std::f32::consts::PI;
         g.say(1, ClientMsg::VoiceLevel { level: 255 });
-        for _ in 0..12 {
+        for _ in 0..30 {
             g.tick(|_| Default::default());
         }
         g.room.enemies.list[0].target
@@ -183,7 +183,7 @@ fn a_shout_far_away_comes_out_of_your_pocket() {
     for _ in 0..TICK_HZ * 4 {
         g.tick(|_| Default::default());
         let now = g.room.sim.tick;
-        leaks += g.room.sim.noise.recent().filter(|e| e.tick + 1 == now && e.kind == NoiseKind::Voice && e.radius < 13.0).count();
+        leaks += g.room.sim.noise.recent().filter(|e| e.tick == now && e.kind == NoiseKind::Voice && e.radius < 13.0).count();
     }
     assert!((20..=45).contains(&leaks), "{leaks} in 4 s for five listeners");
 }
@@ -213,9 +213,13 @@ fn nobody_gets_ready_without_a_microphone_or_saying_so() {
 fn a_held_breath_swallows_a_voice_until_the_air_runs_out() {
     let mut g = Game::new(1);
     g.say(0, ClientMsg::VoiceLevel { level: 255 });
-    let voices = |g: &Game| g.room.sim.noise.recent().filter(|e| e.tick + 1 == g.room.sim.tick && e.kind == NoiseKind::Voice).count();
-    g.tick(|_| Default::default());
-    assert!(voices(&g) > 0);
+    let voices = |g: &Game| g.room.sim.noise.recent().filter(|e| e.tick == g.room.sim.tick && e.kind == NoiseKind::Voice).count();
+    let mut heard = 0;
+    for _ in 0..10 {
+        g.tick(|_| Default::default());
+        heard += voices(&g);
+    }
+    assert!(heard > 0);
     let mut quiet = 0;
     g.tick(|_| InputFrame { hold: true, ..Default::default() });
     for _ in 0..TICK_HZ * 12 {
