@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::breakables;
 use crate::characters;
 use crate::constants::*;
+use crate::director::{self, Loot};
 use crate::enemies::{Hit, Target};
 use crate::fear;
 use crate::noise::{NoiseEvent, NoiseKind};
@@ -107,7 +108,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let w = p.weapon;
     let def = &WEAPONS[w];
     let perks = characters::def(p.char_id);
-    let busy = p.m.roll_t > 0.0 || p.reviving;
+    let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0 || p.core != 0 || input.crank;
 
     // One press is one look at the magazine. Hands are busy until it ends; a roll ends it early.
     p.mag_t = if busy { 0.0 } else { (p.mag_t - dt).max(0.0) };
@@ -156,9 +157,18 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let wants_reload = asked || (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
     if def.mag > 0 && wants_reload && p.mag[w] < def.mag && p.reserve[w] > 0 && !busy {
         p.reload_t = RELOAD_SEC;
+        // At a run nobody puts the old magazine away: what is left in it falls to the ground.
+        let running = input.sprint && input.move_z > 0.0 && p.m.vel.x.hypot(p.m.vel.z) > WALK_SPEED + 0.5;
+        let rounds = if running { std::mem::take(&mut p.mag[w]) } else { 0 };
+        if rounds > 0 {
+            let at = p.m.pos;
+            director::leave(sim, at, Loot::Mag { weapon: w as u8, rounds });
+        }
         return;
     }
 
+    // Two hands on the wheel.
+    let busy = busy || (p.vehicle != 0 && p.seat == 0);
     let trigger = input.fire && (def.auto || !prev.fire);
     if !trigger || busy || p.fire_cd > 0.0 {
         return;
@@ -189,7 +199,10 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise);
 }
 
+/// Source 0 = nobody made it. Monsters only follow a noise to somebody, so it then counts as whoever is nearest.
 pub fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
+    let near = || sim.players.iter().filter(|p| crate::enemies::huntable(p)).min_by(|a, b| (a.m.pos - pos).length().total_cmp(&(b.m.pos - pos).length())).map_or(0, |p| p.pid);
+    let source = if source == 0 { near() } else { source };
     sim.noise.push(NoiseEvent { tick: sim.tick, kind, source, pos: pos.into(), radius });
 }
 
@@ -281,7 +294,9 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
         // Whoever rides on a back cannot shoot the one below, nor the other way round.
         let pair = |p: &PlayerState| p.carried_by == b.owner || p.carrying == b.owner;
         let ghosts: Vec<ColliderHandle> = sim.players.iter().filter(|p| !p.connected || p.dead || pair(p)).map(|p| p.collider).collect();
-        let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && !ghosts.contains(&h);
+        let ride = sim.players.iter().find(|p| p.pid == b.owner).map_or(0, |p| p.vehicle);
+        let ride = sim.carts.iter().find(|c| c.id == ride).map(|c| c.collider);
+        let skip = |h: ColliderHandle, _: &Collider| Some(h) != own && Some(h) != ride && !ghosts.contains(&h);
         let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP | G_PLAYER)).predicate(&skip);
         let hit = sim.phys.query_pipeline_with_filter(f).cast_ray_and_get_normal(&Ray::new(b.pos, step), 1.0, true);
         let wall = hit.as_ref().map_or(1.0, |(_, h)| h.time_of_impact);
@@ -310,8 +325,12 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
             breakables::surface(kind)
         } else if let Some(body) = sim.phys.colliders[h].parent() {
             sim.phys.bodies[body].apply_impulse_at_point(dir * (def.dmg * 3.5), at, true);
+            if let Some(c) = sim.carts.iter_mut().find(|c| c.collider == h) {
+                c.hp = (c.hp - def.dmg).max(0.0);
+            }
             "prop"
         } else {
+            crate::toys::shot(sim, at, b.owner);
             "world"
         };
         sim.events.push(GameEvent::Impact { p: at.into(), n: hit.normal.into(), surface });
@@ -319,6 +338,9 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
     });
     sim.projectiles = live;
 }
+
+/// The fastest a blow can throw a player, along the ground and up.
+const THROWN: [f32; 2] = [13.0, 7.5];
 
 /// All damage enters here. Damage from a teammate is scaled by FRIENDLY_FIRE_SCALE; v0.2 enemies
 /// pass `by = 0`, which is never a player id.
@@ -332,6 +354,12 @@ pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector
     let dmg = if p.downed { 0.0 } else { raw * if friendly { FRIENDLY_FIRE_SCALE } else { 1.0 } };
     let impulse = Vector::new(dir.x, 0.0, dir.z).normalize_or_zero() * knock + Vector::Y * lift;
     p.m.vel += impulse;
+    // A crowd hits as hard as it likes, but nobody flies over the cliff.
+    let flat = p.m.vel.x.hypot(p.m.vel.z);
+    if flat > THROWN[0] {
+        (p.m.vel.x, p.m.vel.z) = (p.m.vel.x * THROWN[0] / flat, p.m.vel.z * THROWN[0] / flat);
+    }
+    p.m.vel.y = p.m.vel.y.min(THROWN[1]);
     p.m.stagger = p.m.stagger.max(if lift > 0.0 { 0.5 } else { 0.12 });
     p.hp = (p.hp - dmg).max(0.0);
     let (target, lethal) = (p.pid, p.hp <= 0.0 && !p.downed);
@@ -382,10 +410,10 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
     for r in 0..n {
         let p = &sim.players[r];
         let mut target = None;
-        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.carrying == 0 {
+        if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.grabbed_by == 0 && p.carrying == 0 {
             let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
             target = (0..n)
-                .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && dist(t) <= REVIVE_RANGE)
+                .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)
                 .min_by(|&a, &b| dist(a).total_cmp(&dist(b)));
         }
         if let Some(t) = target {

@@ -5,6 +5,7 @@ import { CARRY_LIFT, KCC_OFFSET, SPRINT_SPEED } from '../../../shared/protocol';
 import { CHOP_JOINTS, type CharacterAnimController } from './CharacterAnimController';
 import { STANCES, type CharacterAssets } from './Characters';
 import { holdRider, ride } from './Carry';
+import { announce, CORE_AT, fall, FALL_SEC, hang, hug, newMount, sit, snared, type Mount } from './Poses';
 import { applyPersonality } from './Personality';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
@@ -19,6 +20,7 @@ const BLOW: readonly (readonly number[])[] = [
 const SWING = 0.5, ELBOW_R = new THREE.Vector3(-0.62, -0.75, -0.2).normalize(), ELBOW_L = new THREE.Vector3(0.70, -0.65, -0.3).normalize();
 /** Rotation with y along `y` and x as near to `x` as that allows. */
 const frame = (x: THREE.Vector3, y: THREE.Vector3, out: THREE.Quaternion) => { _y.copy(y).normalize(); _x.copy(x).addScaledVector(_y, -x.dot(_y)).normalize(); return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y))); };
+const near = (v: number, on: boolean, dt: number, sec: number) => THREE.MathUtils.clamp(v + (on ? dt : -dt) / sec, 0, 1), soft = (x: number) => x * x * (3 - 2 * x);
 const WALK_CLIP = 1.3, RUN_CLIP = 3.6, CROUCH_CLIP = 0.95;
 
 export class Avatar {
@@ -39,6 +41,9 @@ export class Avatar {
   /** Carrying: the part played last, how far into its pose (0..1), how limp a rider hangs (0..1), and the other one. */
   private part: 'carrier' | 'rider' = 'carrier'; private carried = false; private carryK = 0; private limp = 0; private mate: Avatar | null = null;
   private t = Math.random() * 10;
+  /** A seat or a monster's grip, how far into it, and whether somebody asked for it this frame. */
+  private seat = newMount(); private mounted = false; private mountK = 0;
+  private tripT = 9; private tripK = 0; private plate = new THREE.Vector3(); private snareK = 0; private airK = 0; private coreK = 0; private core: THREE.Object3D | null = null;
 
   constructor(private assets: CharacterAssets, readonly id: number, charId: number) {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 40), new THREE.MeshBasicMaterial({ color: 0x2bff6e, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
@@ -48,7 +53,7 @@ export class Avatar {
 
   setCharacter(charId: number) {
     if (charId === this.charId) return;
-    this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
+    this.hold(false); this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
     const c = this.assets.spawn(charId); this.root = c.root; this.ctrl = c.ctrl; this.holder.add(this.root);
     this.weapons = [1, 2, 3].map(s => this.assets.weapon(s));
     this.weaponSlot = 0; this.full = null; this.air = this.reloading = this.jammed = this.wasRolling = false; this.lobby = false;
@@ -62,14 +67,25 @@ export class Avatar {
    */
   carry(as: 'carrier' | 'rider' | null, other: Avatar | null = null) { this.carried = as !== null; if (as) { this.part = as; this.mate = other; } }
 
+  /** Every frame before `updatePlaying`: a seat on the Mule (`Mules.mount`) or the grip of a monster (`Grabs.mount`), null = on their own feet. It is copied. */
+  mount(m: Mount | null) { this.mounted = m !== null; if (m) { const s = this.seat; if (s.how !== m.how || s.by !== m.by) this.mountK = Math.min(this.mountK, 0.3); s.how = m.how; s.by = m.by; s.turn = m.turn; s.t = m.t; s.pos.copy(m.pos); s.quat.copy(m.quat); } }
+  /** The plate of the trap they stand in (`Traps.under`), world space, for as long as `snare_t` runs. */
+  snare(at: THREE.Vector3 | null) { if (at) this.plate.copy(at); else if (this.snareK === 0) this.plate.setScalar(NaN); }
+  /** Before this body becomes a ragdoll: the core falls on its own, as a pickup. */
+  letGo() { this.hold(false); this.coreK = 0; }
+  private hold(on: boolean) {
+    if (on === !!this.core) return; if (!on) { this.assets.toys.drop(this.core!); this.core = null; return; }
+    this.core = this.assets.toys.core(); this.core.position.copy(CORE_AT); this.core.rotation.set(-0.10, 0.5, 0); this.ctrl.bones['spine_02'].add(this.core);
+  }
+
   /** Campfire pose: unarmed idle plus a per-character personality layer (chef keeps his pipe). */
   updateLobby(dt: number, x: number, y: number, z: number, yaw: number) {
     if (!this.lobby) {
-      this.lobby = true; this.carried = false; this.carryK = 0; for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
+      this.lobby = true; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = 0; this.mounted = false; this.hold(false); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
       this.ctrl.setStance('none'); this.ctrl.resumeLoco = 'idle'; this.ctrl.setLocomotion('idle', true);
       if (this.charId === 3) this.ctrl.attachWeapon(this.weapons[2]);
     }
-    this.holder.position.set(x, y, z); this.holder.rotation.y = yaw;
+    this.holder.position.set(x, y, z); this.holder.rotation.set(0, yaw, 0);
     this.tick(dt, () => applyPersonality(this.charId, this.t, this.ctrl.bones, this.touch));
   }
 
@@ -79,41 +95,53 @@ export class Avatar {
     this.carryK = THREE.MathUtils.clamp(this.carryK + (this.carried && !s.dead ? dt : -dt) / 0.28, 0, 1);
     const k = this.carryK * this.carryK * (3 - 2 * this.carryK), rider = this.part === 'rider' && k > 0, seat = rider && this.mate ? this.mate.holder.rotation.y : yaw;
     // A rider's position is the carrier's feet plus the lift. The body hangs from the back, so it is posed from the ground up.
-    this.holder.position.set(x, y - KCC_OFFSET - (rider ? CARRY_LIFT * k : 0), z); this.holder.rotation.y = yaw + Math.atan2(Math.sin(seat - yaw), Math.cos(seat - yaw)) * k;
+    this.holder.position.set(x, y - KCC_OFFSET - (rider ? CARRY_LIFT * k : 0), z); this.holder.rotation.set(0, yaw + Math.atan2(Math.sin(seat - yaw), Math.cos(seat - yaw)) * k, 0);
+    this.mountK = near(this.mountK, this.mounted && !s.dead, dt, 0.16); const mk = soft(this.mountK), m = this.seat, seated = mk > 0 && (m.how === 'drive' || m.how === 'sit'), gone = mk > 0;
+    if (gone) { this.holder.position.lerp(m.pos, mk); this.holder.quaternion.slerp(m.quat, mk); }
+    // Snapshots only count down in steps of a tick; the fall itself runs on this clock.
+    if (s.trip_t > 0 && (this.tripT > FALL_SEC || Math.abs(FALL_SEC - s.trip_t - this.tripT) > 0.12)) this.tripT = FALL_SEC - s.trip_t; else this.tripT += dt;
+    const down = !gone && !s.downed && !s.dead && this.tripT < FALL_SEC; this.tripK = down ? Math.min(1, this.tripT / 0.09) * (1 - THREE.MathUtils.smoothstep(this.tripT, FALL_SEC - 0.13, FALL_SEC)) : 0;
+    const well = !gone && !s.downed && !s.dead && k === 0; this.snareK = near(this.snareK, well && s.snare_t > 0 && !down, dt, 0.12); this.airK = near(this.airK, well && s.on_air && !down, dt, 0.25);
+    this.hold(s.core !== 0 && !s.downed && !s.dead && !gone); this.coreK = near(this.coreK, !!this.core && !down, dt, 0.2);
     const slack = s.downed || s.dead; this.limp = this.carryK === 0 ? +slack : THREE.MathUtils.clamp(this.limp + (slack ? dt : -dt) / 0.3, 0, 1);
     this.syncLimbs(s.limbs);
     if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; }
 
     // One-shots and overrides.
-    const rolling = s.roll_t > 0;
+    const rolling = s.roll_t > 0 && !gone;
     if (rolling && (!this.wasRolling || s.roll_dir !== this.rollKey)) c.roll(s.roll_dir < 0 ? 'left' : 'right');
     this.wasRolling = rolling; this.rollKey = s.roll_dir;
-    const full = rider && this.carried ? null : s.downed || s.dead ? 'downed_crawl' : s.reviving ? 'revive_kneel' : null;
+    const full = (rider && this.carried) || gone ? null : s.downed || s.dead ? 'downed_crawl' : s.reviving ? 'revive_kneel' : null;
     if (full !== this.full) { this.full = full; if (full || !rolling) c.setFullBody(full); }
     const reloading = s.reload_t > 0; if (reloading && !this.reloading) c.reload(); this.reloading = reloading;
     if (s.jammed !== this.jammed) { this.jammed = s.jammed; c.jam(s.jammed); }
     c.setAimPitchDeg(THREE.MathUtils.radToDeg(pitch));
 
     // Gait from real ground velocity in the character's own frame (+x left, +z forward).
-    const sin = Math.sin(yaw), cos = Math.cos(yaw), fwd = s.v[0] * sin + s.v[2] * cos, left = s.v[0] * cos - s.v[2] * sin, speed = Math.hypot(fwd, left);
+    const sin = Math.sin(yaw), cos = Math.cos(yaw), walks = gone || down || this.snareK > 0.5 ? 0 : 1, fwd = (s.v[0] * sin + s.v[2] * cos) * walks, left = (s.v[0] * cos - s.v[2] * sin) * walks, speed = Math.hypot(fwd, left);
     let dir = speed > 0.3 ? Math.atan2(left, fwd) : 0, back = 1;
     if (Math.abs(dir) > 1.75) { dir -= Math.sign(dir) * Math.PI; back = -1; }
     this.twist += (THREE.MathUtils.clamp(dir, -1.2, 1.2) - this.twist) * (1 - Math.exp(-12 * dt));
     c.open = s.weapon === 1 ? 0.06 + 0.10 * Math.max(0, this.twist) / 1.2 : s.weapon === 3 ? 0.11 * Math.max(0, this.twist) / 1.2 : 0;
-    const moving = speed > 0.3, name = s.crouch ? (moving ? 'crouch_walk' : 'crouch_idle') : !moving ? 'idle' : speed > 2.4 ? 'run' : 'walk';
-    const clip = s.crouch ? CROUCH_CLIP : speed > 2.4 ? RUN_CLIP : WALK_CLIP;
+    const moving = speed > 0.3, name = s.crouch && !gone ? (moving ? 'crouch_walk' : 'crouch_idle') : !moving ? 'idle' : speed > 2.4 ? 'run' : 'walk';
+    const clip = s.crouch && !gone ? CROUCH_CLIP : speed > 2.4 ? RUN_CLIP : WALK_CLIP;
     c.gaitRate = moving ? back * THREE.MathUtils.clamp(speed / clip, 0.5, SPRINT_SPEED / RUN_CLIP) : 1;
     c.resumeLoco = name;
-    const airborne = !s.grounded && !rolling && !full && Math.abs(s.v[1]) > 1.2;
+    const airborne = !s.grounded && !gone && !down && !rolling && !full && Math.abs(s.v[1]) > 1.2;
     if (airborne && !this.air) c.jump(5);
     if (!airborne && this.air) c.setLocomotion('jump_land');
     this.air = airborne;
     if (!airborne && !c.locomotion.startsWith('jump')) { const want = [...c.severed].some(j => /thigh|shin/.test(j)) ? `limp_hop_${[...c.severed].some(j => /_l$/.test(j) && /thigh|shin/.test(j)) ? 'l' : 'r'}` : name; if (c.locomotion !== want) c.setLocomotion(name); }
 
-    if (c.weapon) c.weapon.visible = !(rider && slack); // nothing in a hand that hangs
+    if (c.weapon) c.weapon.visible = !((rider || seated) && slack) && !(seated && m.how === 'drive') && !this.core; // nothing in a hand that hangs
     this.tick(dt, () => {
+      if (gone) {
+        this.blow = SWING; this.root.updateMatrixWorld(true); if (!seated) { hang(this.root, this.touch, mk, m); return; }
+        _d.set(Math.sin(yaw), 0, Math.cos(yaw)).applyQuaternion(_t.copy(m.quat).invert()); sit(this.root, this.touch, mk, m, Math.atan2(_d.x, _d.z), pitch, this.limp, Math.hypot(s.v[0], s.v[2])); return;
+      }
       if (k > 0) { this.root.updateMatrixWorld(true); if (rider) ride(this.root, this.touch, k, this.limp, Math.atan2(Math.sin(yaw - seat), Math.cos(yaw - seat)), this.t); else holdRider(this.root, this.touch, k, this.t); return; }
       if (full || rolling) { this.blow = SWING; return; }
+      if (down) { this.blow = SWING; this.root.updateMatrixWorld(true); fall(this.root, this.touch, this.tripK, this.tripT); return; }
       if (Math.abs(this.twist) > 1e-3) {
         // Legs face the travel direction, chest stays on the aim line.
         const hips = c.bones['hips'], sp = c.bones['spine_01']; this.touch('hips'); this.touch('spine_01');
@@ -121,6 +149,9 @@ export class Avatar {
         sp.quaternion.premultiply(_q).premultiply(_q2.copy(hips.quaternion).invert());
         _y.copy(Y).applyQuaternion(_q2); _q.setFromAxisAngle(_y, this.twist * (1 - PELVIS)); this.touch('thigh_l').quaternion.premultiply(_q); this.touch('thigh_r').quaternion.premultiply(_q);
       }
+      if (this.snareK > 0) { this.root.updateMatrixWorld(true); this.holder.worldToLocal(_w.copy(this.plate)); const ok = Math.hypot(_w.x, _w.z) < 0.6; snared(this.root, this.touch, soft(this.snareK), ok ? _w.x : 0.12, ok ? _w.z : 0.12, this.t); }
+      if (this.coreK > 0) { this.root.updateMatrixWorld(true); hug(this.root, this.touch, soft(this.coreK)); return; }
+      if (this.airK > 0) { this.root.updateMatrixWorld(true); announce(this.root, this.touch, soft(this.airK), Math.min(1, this.voice / 160), this.t); return; }
       if (this.blow < SWING) { this.blow += dt; if (this.blow < SWING && c.stance === 'melee') this.strike(this.blow); }
     });
   }
@@ -170,7 +201,7 @@ export class Avatar {
     const m = this.ring.material as THREE.MeshBasicMaterial, v = Math.min(1, this.voice / 120);
     m.opacity += ((v > 0.08 ? 0.35 + v * 0.65 : 0) - m.opacity) * Math.min(1, dt * 12);
     this.ring.scale.setScalar(1 + v * 0.28 + Math.sin(this.t * 9) * 0.05 * v);
-    this.ring.visible = m.opacity > 0.01;
+    this.ring.visible = m.opacity > 0.01 && this.mountK === 0; // a ring on the ground says nothing about somebody who is not on it
   }
-  dispose() { this.holder.removeFromParent(); }
+  dispose() { this.hold(false); this.holder.removeFromParent(); }
 }

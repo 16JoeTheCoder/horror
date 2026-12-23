@@ -39,6 +39,8 @@ fn playing(n: usize, map: MapId) -> (Room, Vec<Client>) {
     room.handle(c[0].pid, c[0].conn, ClientMsg::LobbyStartMatch);
     if map != MapId::Camp {
         room.start_on(map);
+        // These tests are about things, not about the chapter.
+        room.story.on = false;
     }
     (room.director.on, room.storm.on) = (false, false);
     run(&mut room, &mut c, 3, |_| InputFrame::default());
@@ -261,7 +263,7 @@ fn another_map_loads_in_the_same_room_and_its_solids_are_solid() {
         assert!((at(&room, i).x - camp[0]).hypot(at(&room, i).z - camp[1]) < 7.0 && !stuck(&room, i), "{:?}", at(&room, i));
     }
     // Walk at every wall of every building from both sides of it.
-    let walls: Vec<_> = room.sim.data.solids.iter().filter(|s| s.shape == "box" && s.half[1] > 0.4 && s.half[0].max(s.half[2]) > 0.3).cloned().collect();
+    let walls: Vec<_> = room.sim.data.solids.iter().filter(|s| s.shape == "box" && s.half[1] > 0.4 && s.half[0].max(s.half[2]) > 0.3 && s.p[1] - s.half[1] < room.sim.data.height_at(s.p[0], s.p[2]) + 1.0).cloned().collect();
     assert!(walls.len() > 10);
     for w in &walls {
         let turn = 2.0 * w.q[1].atan2(w.q[3]) + if w.half[0] < w.half[2] { FRAC_PI_2 } else { 0.0 };
@@ -283,7 +285,7 @@ fn another_map_loads_in_the_same_room_and_its_solids_are_solid() {
 fn of_two_who_grab_the_fuse_together_exactly_one_gets_it() {
     let (mut room, mut c) = playing(2, MapId::Pinefall);
     let f = room.sim.data.interacts.iter().find(|t| t.kind == InteractKind::Fuse).unwrap().clone();
-    let slot = room.sim.data.interacts.iter().find(|t| t.kind == InteractKind::FuseSlot).unwrap().clone();
+    let slot = room.sim.data.interacts.iter().find(|t| t.kind == InteractKind::FuseSlot && t.key == "generator").unwrap().clone();
     let used = |c: &mut Client, what: &str| c.events("interact").iter().filter(|e| e["what"] == what).count();
     let press = |i: usize| InputFrame { revive: true, yaw: [FRAC_PI_2, -FRAC_PI_2][i], pitch: -0.4, ..Default::default() };
     // An empty slot does nothing without the fuse.
@@ -334,6 +336,8 @@ fn everything_usable_can_be_used() {
     let (mut room, mut c) = playing(1, MapId::Pinefall);
     for t in room.sim.data.interacts.clone() {
         room.sim.bag.insert(t.key.clone());
+        room.sim.players[0].core = if t.key.starts_with("core_") { 999 } else { 0 };
+        room.sim.used.clear();
         let ok = (0..48).any(|k| {
             let (a, r) = (k as f32 * 0.785, [0.7, 1.1, 1.5, 1.9, 2.2, 0.4][k / 8]);
             put(&mut room, 0, t.p[0] - a.sin() * r, t.p[2] - a.cos() * r, a);

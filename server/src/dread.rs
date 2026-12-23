@@ -55,7 +55,7 @@ impl Dread {
                 || sim.noise.recent().any(|n| n.kind == NoiseKind::Gunshot && dist2(n.pos.into(), at) < LOUD_DIST);
             let warm = sim.data.landmarks.iter().any(|l| l.key == "campfire" && dist2(l.p.into(), at) < FIRE);
             let speed = p.m.vel.x.hypot(p.m.vel.z);
-            let (fear, held) = (p.fear, p.carried_by != 0);
+            let (fear, held) = (p.fear, p.held());
             let m = self.0.entry(pid).or_default();
             m.lock = (m.lock - dt).max(0.0);
             if !huntable(p) || loud || (!dark || warm) && !(m.forced && m.pocket.is_some()) {

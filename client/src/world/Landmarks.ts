@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakableInit, IndoorInit, InteractInit, SolidInit } from '../../../shared/protocol';
 import { roofedLights, triMaterial } from '../textures/triplanar';
-import { bigOf, heightAt, outside, rng, type WorldShape } from './terrain';
+import { dressed } from './Places';
+import { bigOf, heightAt, isDam, outside, rng, type WorldShape } from './terrain';
 
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0), WALL = 0.24;
@@ -35,7 +36,7 @@ export class Landmarks {
 
   build(w: WorldShape): void {
     const boards: THREE.BufferGeometry[] = [], kit = new Kit(), r = rng(w.solids.length * 97 + 5);
-    this.houses(w, boards, r); this.swaps = [];
+    if (!dressed(w)) this.houses(w, boards, r); this.swaps = [];
     for (const t of w.interacts) this.thing(w, t, boards, kit);
     set(this.timber, boards); set(this.things, kit.parts);
     const pos = this.things.geometry.attributes.position.array as Float32Array;
@@ -117,7 +118,7 @@ export class Landmarks {
   }
 
   private thing(w: WorldShape, t: InteractInit, boards: THREE.BufferGeometry[], kit: Kit) {
-    if (t.kind === 'campfire') return;
+    if (t.kind === 'campfire' || t.kind === 'locker' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
     const h = this.hold(w, t), up = t.p[1] - h.floor, open = w.indoors.some(r => inside(r, _p.fromArray(t.p), 0.05)) ? 0 : 1;
     const wood = (g: THREE.BufferGeometry, along = 0) => boards.push(paint(g, w, SHELF, SHELF, along)), side = (yaw: number) => Math.abs(Math.sin(yaw)) > 0.7 ? 2.3 : 1.3, at = (yaw: number) => _m.compose(_p.fromArray(t.p), _q.setFromAxisAngle(UP, yaw), _s.setScalar(1));
     kit.begin(t.id, open);
@@ -203,7 +204,7 @@ function fuse(k: Kit, axis: 'x' | 'y', x: number, y: number, z: number) {
   k.tube(0.042, 0.17, axis, ...at(0), CLAY); k.tube(0.043, 0.05, axis, ...at(0), TAPE, 1); for (const e of [-1, 1]) { k.tube(0.048, 0.05, axis, ...at(e * 0.105), BRASS, 0.35); k.tube(0.016, 0.05, axis, ...at(e * 0.15), BRASS, 0.35, 8); }
 }
 /** Things on a shelf have y = 0 on it and face +Z. Things on a wall are centred and have their back at z = -0.03. */
-const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire'>, (k: Kit, hung: boolean) => void> = {
+const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker'>, (k: Kit, hung: boolean) => void> = {
   note(k, hung) {
     // Written upright, then laid flat unless it hangs.
     const page = (g: THREE.BufferGeometry) => { if (!hung) g.rotateX(-Math.PI / 2); return g; }, put = (sx: number, sy: number, x: number, y: number, z: number, c: RGB, shine = 0) => k.add(page(new THREE.BoxGeometry(sx, sy, 0.003).translate(x, y, z)), 0, hung ? 0 : 0.003, 0, c, shine);
@@ -245,6 +246,12 @@ const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire'>, (k: Kit, hung: b
   terminal(k) {
     k.box(0.42, 0.33, 0.30, 0, 0.19, -0.03, CASE); k.box(0.36, 0.26, 0.01, 0, 0.20, 0.122, RUBBER); k.box(0.31, 0.21, 0.006, 0, 0.20, 0.127, [0.10, 0.62, 0.30], 1.10);
     for (let i = 0; i < 4; i++) k.box([0.22, 0.15, 0.24, 0.05][i], 0.012, 0.002, [-0.03, -0.065, -0.02, -0.115][i], 0.27 - i * 0.042, 0.131, GREEN, 1.7); k.box(0.40, 0.025, 0.14, 0, 0.014, 0.21, RUBBER);
+  },
+  /** Amplifier with a lit dial and a microphone on a stalk. */
+  pa(k) {
+    k.box(0.46, 0.20, 0.28, 0, 0.10, -0.04, CASE); k.box(0.42, 0.15, 0.01, 0, 0.10, 0.104, RUBBER); k.box(0.12, 0.05, 0.004, -0.11, 0.12, 0.111, GREEN, 1.3);
+    for (let i = 0; i < 3; i++) k.box(0.035, 0.035, 0.02, 0.02 + i * 0.065, 0.10, 0.115, CASE);
+    k.box(0.10, 0.02, 0.08, 0, 0.01, 0.20, RUBBER); k.box(0.014, 0.24, 0.014, 0, 0.13, 0.20, CASE); k.box(0.045, 0.06, 0.045, 0, 0.27, 0.20, RUBBER);
   },
 };
 

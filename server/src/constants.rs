@@ -43,6 +43,11 @@ constants! {
     SNAG_RATIO: f32 = 0.85;
     SNAG_LIFT: f32 = 0.04;
     MAX_SLOPE_DEG: f32 = 50.0;
+    WATER_HIGH: f32 = -0.55;
+    WATER_LOW: f32 = -3.0;
+    WADE_FROM: f32 = 0.2;
+    WADE_DEEP: f32 = 1.3;
+    WADE_SLOW: f32 = 0.6;
     EYE_STAND: f32 = 1.62;
     EYE_CROUCH: f32 = 1.02;
     EYE_DOWNED: f32 = 0.45;
@@ -76,6 +81,7 @@ constants! {
     // carry (CS05)
     CARRY_RANGE: f32 = 2.2;
     CARRY_SPEED_MULT: f32 = 0.75;
+    CORE_SPEED_MULT: f32 = 0.75;
     CARRY_LIFT: f32 = 0.8;
     INTERACT_RANGE: f32 = 2.6;
     // building (CS06)

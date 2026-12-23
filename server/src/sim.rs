@@ -20,6 +20,8 @@ use crate::fear;
 use crate::interact;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
+use crate::toys;
+use crate::vehicle::{self, Cart};
 use crate::world::{self, G_FLOOR, G_LEVEL, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
 /// Predicted by the owning client, so every field is in the snapshot.
@@ -100,6 +102,7 @@ pub struct PlayerState {
     pub clear_commit: bool,
 
     pub light: bool,
+    pub torch: crate::torch::Torch,
     pub voice_level: u8,
     /// False while muted or without a microphone.
     pub mic: bool,
@@ -121,6 +124,30 @@ pub struct PlayerState {
     /// Player id, 0 = none (CS05).
     pub carried_by: u32,
     pub carrying: u32,
+    /// Cart id, 0 = on foot, and seat 0..4 with 0 at the wheel (CS07).
+    pub vehicle: u32,
+    pub seat: u8,
+    /// Monster that holds this player, and seconds until one may lift or drag them again. See `grab.rs`.
+    pub grabbed_by: u32,
+    pub grab_cd: [f32; 2],
+    /// Seconds left on the ground after falling over something, until it can happen again, and where the last look was. See `trip.rs`.
+    pub trip_t: f32,
+    pub trip_cd: f32,
+    pub trip_from: Vector,
+    /// Seconds left in a bear trap, traps in the pocket, and speaking through the PA right now. See `toys.rs`.
+    pub snare_t: f32,
+    pub traps: u8,
+    pub on_air: bool,
+    /// Fuse core in both hands, by its drop id. See `story.rs`.
+    pub core: u32,
+    /// Hiding in this one; something saw them get in; and whether they can be found right now. See `locker.rs`.
+    pub locker: u32,
+    pub found: Option<bool>,
+    pub shows: bool,
+    /// Flares and grenades, the kind asked for, and seconds until the next throw.
+    pub nades: [u8; 2],
+    pub throw_press: u8,
+    pub throw_cd: f32,
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -135,10 +162,14 @@ impl PlayerState {
     pub fn alive(&self) -> bool {
         !self.downed && !self.dead
     }
+    /// On a back, on a seat or in somebody's claws: something else decides where this body is.
+    pub fn held(&self) -> bool {
+        self.carried_by != 0 || self.vehicle != 0 || self.grabbed_by != 0 || self.locker != 0
+    }
     pub fn eye(&self) -> Vector {
         let h = if !self.alive() {
             EYE_DOWNED
-        } else if self.m.crouched() || self.carried_by != 0 {
+        } else if self.m.crouched() || self.held() {
             EYE_CROUCH
         } else {
             EYE_STAND
@@ -205,6 +236,10 @@ impl PlayerState {
             reload_t: self.reload_t,
             clear_t: self.clear_t,
             light: self.light,
+            beam: self.torch.beam,
+            charge: self.torch.charge,
+            fault: self.torch.fault,
+            cranking: self.torch.cranking,
             voice: self.voice_level,
             mic: self.mic,
             limbs: self.limb_mask,
@@ -213,11 +248,18 @@ impl PlayerState {
             mag_check: self.mag_t > 0.0,
             haunts: self.haunts,
             carried_by: self.carried_by,
+            grabbed_by: self.grabbed_by,
+            trip_t: self.trip_t,
+            snare_t: self.snare_t,
+            traps: self.traps,
+            on_air: self.on_air,
+            core: self.core,
+            locker: self.locker,
             carrying: self.carrying,
-            vehicle: 0,
-            seat: 0,
+            vehicle: self.vehicle,
+            seat: self.seat,
             scrap: self.scrap,
-            nades: [0, 0],
+            nades: self.nades,
             atts: 0,
             has_shotgun: false,
         }
@@ -238,11 +280,31 @@ pub struct Sim {
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
     pub drops: Vec<Drop>,
+    /// Height of the water in every pool.
+    pub water: f32,
+    pub thrown: Vec<crate::throw::Thrown>,
+    pub next_thrown: u32,
+    pub trolleys: Vec<crate::rails::Trolley>,
+    /// Seconds until each tunnel is shut, 0 = holds or is done.
+    pub cracks: Vec<f32>,
+    pub turbines: bool,
+    pub lift: f32,
+    /// Where each fuse core was found, by its drop id.
+    pub core_homes: Vec<(u32, [f32; 2])>,
+    /// Where people come back, if not at the spawn points.
+    pub back: Option<[f32; 2]>,
+    /// What lies around to fall over.
+    pub litter: Vec<crate::trip::Litter>,
+    pub traps: Vec<toys::Trap>,
+    pub next_trap: u32,
+    pub traps_changed: bool,
     /// Counts up over the life of the room, so clients never confuse two drops.
     pub next_drop: u32,
     pub drops_changed: bool,
     pub breakables: Vec<Breakable>,
     pub structures: Vec<Structure>,
+    pub carts: Vec<Cart>,
+    pub next_cart: u32,
     pub next_structure: u32,
     pub structures_changed: bool,
     /// Only health changed since the last full list. That can wait a moment, see `build::step`.
@@ -265,6 +327,9 @@ pub struct Sim {
     pub tick: u64,
 }
 
+/// Flares and grenades everybody starts with.
+const START_NADES: [u8; 2] = [2, 1];
+
 impl Sim {
     pub fn new(data: Arc<WorldData>) -> Self {
         let mut phys = PhysicsWorld::new();
@@ -275,7 +340,17 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 }
+        let mut noise = NoiseEventBus::default();
+        noise.zones = data.zones.clone();
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        for (at, yaw) in sim.data.clone().carts.iter() {
+            vehicle::spawn(&mut sim, (*at).into(), *yaw);
+        }
+        toys::place(&mut sim);
+        crate::rails::place(&mut sim);
+        sim.cracks = vec![0.0; sim.data.tunnels.len()];
+        sim.turbines = sim.data.zones.iter().any(|z| z.kind == crate::protocol::ZoneKind::Turbine);
+        sim
     }
 
     pub fn add_player(&mut self, pid: u32, auth_id: String, name: String, char_id: u8, slot: u8, pose: ([f32; 3], f32)) {
@@ -285,7 +360,8 @@ impl Sim {
             RigidBodyBuilder::kinematic_position_based().translation(m.pos),
             ColliderBuilder::capsule_y(m.height * 0.5 - CAPSULE_RADIUS, CAPSULE_RADIUS)
                 .translation(Vector::new(0.0, m.height * 0.5, 0.0))
-                .collision_groups(g),
+                .collision_groups(g)
+                .solver_groups(groups(G_PLAYER, Group::ALL)),
         );
         let mut p = PlayerState {
             pid,
@@ -319,6 +395,7 @@ impl Sim {
             reload_ask: 0.0,
             clear_commit: false,
             light: false,
+            torch: crate::torch::Torch::new(),
             voice_level: 0,
             mic: false,
             limb_mask: 0,
@@ -331,6 +408,23 @@ impl Sim {
             haunts: 0,
             carried_by: 0,
             carrying: 0,
+            vehicle: 0,
+            seat: 0,
+            grabbed_by: 0,
+            grab_cd: [0.0; 2],
+            trip_t: 0.0,
+            trip_cd: 0.0,
+            trip_from: Vector::ZERO,
+            snare_t: 0.0,
+            traps: 0,
+            on_air: false,
+            core: 0,
+            locker: 0,
+            found: None,
+            shows: false,
+            nades: START_NADES,
+            throw_press: 0,
+            throw_cd: 0.0,
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -369,7 +463,32 @@ impl Sim {
     }
 
     pub fn spawn(&self, i: usize) -> ([f32; 3], f32) {
-        self.data.spawns[self.players[i].slot as usize]
+        let slot = self.players[i].slot as usize;
+        let Some([x, z]) = self.back else { return self.data.spawns[slot] };
+        let a = slot as f32 / MAX_PLAYERS as f32 * std::f32::consts::TAU;
+        let (x, z) = (x + a.sin() * 1.6, z + a.cos() * 1.6);
+        ([x, self.data.height_at(x, z), z], a)
+    }
+
+    /// Off the crest there is nothing to be saved from.
+    fn falls(&mut self) {
+        for i in 0..self.players.len() {
+            let p = &self.players[i];
+            if p.dead || p.m.pos.y > self.data.pit {
+                continue;
+            }
+            let pid = p.pid;
+            combat::down(self, i, 0, Vector::ZERO);
+            let p = &mut self.players[i];
+            (p.dead, p.downed, p.bleedout, p.carrying) = (true, false, 0.0, 0);
+            self.events.push(GameEvent::PlayerDied { target: pid });
+        }
+    }
+
+    pub fn lay_core(&mut self, id: u32, [x, z]: [f32; 2]) {
+        let pos = Vector::new(x, self.data.height_at(x, z), z);
+        self.drops.push(Drop { id, pos, what: crate::director::Loot::Core, age: 0.0 });
+        self.drops_changed = true;
     }
 
     /// Full reset at a camp spawn point (match start, bleedout respawn).
@@ -389,6 +508,15 @@ impl Sim {
         p.haunts = 0;
         p.carried_by = 0;
         p.carrying = 0;
+        p.vehicle = 0;
+        p.seat = 0;
+        p.grabbed_by = 0;
+        p.trip_t = 0.0;
+        p.snare_t = 0.0;
+        p.core = 0;
+        p.locker = 0;
+        p.nades = START_NADES;
+        p.torch = crate::torch::Torch::new();
         p.refill();
     }
 
@@ -404,13 +532,21 @@ impl Sim {
         for i in 0..self.players.len() {
             self.consume_inputs(i, dt);
         }
+        vehicle::drive(self, dt);
         carry::step(self);
         interact::step(self);
+        toys::desks(self);
+        crate::story::step(self);
+        crate::torch::step(self, dt);
+        crate::throw::step(self, dt);
+        self.falls();
+        crate::trip::step(self, dt);
         combat::step_life(self, dt);
         for p in &self.players {
             self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
         }
         self.phys.step();
+        vehicle::settle(self, dt);
         combat::step_projectiles(self, dt);
         fear::step(self, dt);
     }
@@ -419,6 +555,7 @@ impl Sim {
     fn voices(&mut self) {
         for i in 0..self.players.len() {
             self.voice_noise(i);
+            toys::broadcast(self, i);
         }
     }
 
@@ -476,8 +613,13 @@ impl Sim {
         }
     }
 
-    pub fn apply_input(&mut self, i: usize, input: InputFrame, dt: f32) {
+    pub fn apply_input(&mut self, i: usize, mut input: InputFrame, dt: f32) {
         let p = &mut self.players[i];
+        // Nobody aims down sights while hanging from a jaw.
+        input.ads &= p.grabbed_by == 0;
+        // On the ground: low, and going nowhere. The client does the same with its own frames.
+        let fallen = p.trip_t > 0.0;
+        input.crouch |= fallen;
         p.ack = input.seq;
         let prev = std::mem::replace(&mut p.input, input.clone());
         if p.dead {
@@ -486,9 +628,12 @@ impl Sim {
         p.light = input.flashlight;
         p.use_press |= input.revive && !prev.revive;
         p.carry_press |= input.carry && !prev.carry;
+        if input.throw_kind != 0 && prev.throw_kind == 0 {
+            p.throw_press = input.throw_kind;
+        }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving, held: p.carried_by != 0, loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
@@ -547,6 +692,11 @@ impl Sim {
             })
             .collect()
     }
+}
+
+/// How much of their speed somebody keeps in water this deep. The client does the same.
+pub fn wade(depth: f32) -> f32 {
+    1.0 - WADE_SLOW * world::smoothstep(WADE_FROM, WADE_DEEP, depth)
 }
 
 pub struct MoveCtx {

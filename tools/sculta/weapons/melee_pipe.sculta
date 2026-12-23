@@ -1,0 +1,36 @@
+# "The Plumber": 0.73 m of steel water pipe torn out of a wall, with the tee still on it. The shaft stands along +Z (+Y in the GLB), the
+# origin is in the fist, the plug of the tee looks along -Y. build.mjs reads the `#:` lines (GLB space).
+#: muzzleMount 0 0.560 0
+#: magMount 0 -0.160 0
+smooth(40)
+pivot("center")
+def zinc(m)=m | mat("gunmetal_zinc",(0.56,0.565,0.565),metallic=0.6,roughness=0.45) | group("body")
+def bright(m)=m | mat("gunmetal_worn",(0.62,0.615,0.60),metallic=0.6,roughness=0.32) | group("body")
+def rust(m)=m | mat("gunpaint_iron",(0.33,0.30,0.27),roughness=0.8) | group("body")
+def tape(m)=m | mat("tape",(0.40,0.36,0.30),roughness=0.9) | group("body")
+def cord(m)=m | mat("tape_cord",(0.44,0.17,0.14),roughness=0.9) | group("body")
+def hexa(r,h,z)=cyl(r,h,6,at=(0,0,z))
+# ---- shaft: two dents from the last owner, a seam weld
+shaft = zinc(cyl(0.0158,0.6300,16,at=(0,0,0.1550)) | cut(sphere(0.0400,14,rings=8,at=(0.0515,0.012,0.3300))) | cut(sphere(0.0300,12,rings=8,at=(-0.0400,-0.0160,0.4050))) | cut(sphere(0.0220,12,rings=6,at=(0.0120,-0.0325,0.2550))))
+weld = zinc(box(0.0032,0.0026,0.3600,at=(0,0.0155,0.2650)))
+threads = bright([cyl(0.0172,0.0020,12,at=(0,0,0.4330+0.0046*i)) for i in range(4)])
+# ---- tee: hub, collars, a plug with a square head in front, a torn stump behind
+hub = rust([cyl(0.0232,0.0940,14,at=(0,0,0.5110)),cyl(0.0232,0.0960,14,axis="y",at=(0,0.0010,0.4900))])
+collars = rust([cyl(0.0262,0.0130,14,at=(0,0,0.4630)) | bevel(outer_rim,0.002),cyl(0.0262,0.0120,14,at=(0,0,0.5530)) | bevel(outer_rim,0.002)])
+collarf = rust(cyl(0.0262,0.0130,16,axis="y",at=(0,-0.0480,0.4900)))
+collarb = rust(cyl(0.0262,0.0130,16,axis="y",at=(0,0.0440,0.4900)))
+plug = bright([cyl(0.0190,0.0060,12,axis="y",at=(0,-0.0560,0.4900)),box(0.0170,0.0120,0.0170,rot=(0,20,0),at=(0,-0.0585,0.4900))])
+bore = rust(pipe(0.0200,0.0150,0.0100,segs=12) | move(0,0,0.5550))
+stub = bright(cyl(0.0165,0.0100,10,axis="y",at=(0,0.0510,0.4900)) | cut(box(0.02,0.012,0.02,rot=(35,0,25),at=(0.008,0.0580,0.4960))))
+nut_ = zinc(hexa(0.0225,0.0110,0.4240))
+bolt = bright([cyl(0.0050,0.0060,6,axis="x",at=(s*0.0250,0,0.4900)) for s in [-1,1]])
+# ---- grip: turns of cloth tape that overlap, a cord whipping at the top, a loose end
+wrap = tape([cone(0.0192,0.0206,0.0345,10) | rot(1.5,0,14*i) | move(0,0,-0.1450+0.0310*i) for i in range(6)])
+whip = cord([cyl(0.0198,0.0034,10,at=(0,0,0.0570+0.0045*i)) for i in range(3)])
+tail = tape(box(0.0130,0.0014,0.0380,rot=(-2,8,0),at=(0.0045,-0.0176,0.0380)))
+# ---- end cap, and the small torch strapped on
+capm = rust(cyl(0.0225,0.0125,8,at=(0,0,-0.1648)) | bevel(outer_rim,0.0020)) | group("magSocket",pivot=(0,0,-0.160))
+def L(m)=m | group("flashlightMount",pivot=(0,-0.020,0.200))
+torch = L([cyl(0.0100,0.0480,10,axis="y",at=(0,-0.0260,0.2000)),cone(0.0100,0.0126,0.0100,10) | rot(90,0,0) | move(0,-0.0540,0.2000)] | mat("gunmetal_black",(0.27,0.275,0.285),metallic=0.6,roughness=0.55))
+straps = L([cyl(0.0182,0.0070,10,at=(0,0,0.2105)),cyl(0.0182,0.0070,10,at=(0,0,0.1895))] | mat("tape",(0.40,0.36,0.30),roughness=0.9))
+lens = L(cyl(0.0110,0.0024,10,axis="y",at=(0,-0.0592,0.2000)) | mat("lamp",(1.0,0.98,0.88)))

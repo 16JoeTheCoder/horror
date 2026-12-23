@@ -2,6 +2,8 @@
 import type { InputFrame, WeaponSlot } from '../../../shared/protocol';
 
 const DOUBLE_TAP = 260;
+/** Held longer than this, T winds the torch instead of switching it. */
+const WIND = 220;
 /** Somebody who gets keys, wheel and buttons before the weapons do. True = taken, nobody else hears of it. */
 export interface Grab { key(code: string): boolean; button(button: number): boolean; wheel(dir: 1 | -1): boolean }
 
@@ -10,6 +12,8 @@ export class Input {
   /** Extra aim offset from recoil; sent to the server so shots go where the crosshair is. */
   punchY = 0; punchX = 0;
   enabled = false;
+  /** Hands free for the crank, and a lit torch that is failing: then every press on T hits it. FpsController sets both. */
+  winds = false; failing = false;
   onKey?: (code: string) => void;
   /** BuildMode. */
   grab: Grab | null = null;
@@ -23,6 +27,8 @@ export class Input {
   private roll: -1 | 0 | 1 = 0;
   private clear = false;
   private fire = false; private firePulse = false;
+  /** When T went down, 0 = it is up. A blow shorter than a tick still counts once. */
+  private wound = 0; private blow = false;
   seq = 0;
 
   constructor(private canvas: HTMLElement, private qa: boolean) {
@@ -32,7 +38,7 @@ export class Input {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       this.press(e.code);
     });
-    addEventListener('keyup', e => this.down.delete(e.code));
+    addEventListener('keyup', e => { this.down.delete(e.code); if (e.code === 'KeyT') this.letGo(); });
     addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.release(); });
@@ -60,7 +66,7 @@ export class Input {
     if (this.qa || this.locked) return;
     try { const p = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* needs a click; the resume button covers it */ }
   }
-  release() { this.down.clear(); this.fire = this.ads = false; }
+  release() { this.down.clear(); this.fire = this.ads = false; this.wound = 0; }
 
   /** Hands off the trigger, or back on it. A button that is still held does not count until it is pressed again. */
   lower(on: boolean) { if (on === this.building) return; this.building = on; this.fire = this.firePulse = this.ads = false; }
@@ -73,9 +79,16 @@ export class Input {
     if (c === 'KeyE' || (c === 'KeyD' && twice)) this.roll = 1;
     if (c === 'KeyR' && twice) this.clear = true;
     if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3') this.weapon = Number(c[5]) as WeaponSlot;
-    if (c === 'KeyT') this.light = !this.light;
+    if (c === 'KeyT') { this.wound = now; this.blow = this.winds && this.failing; }
     this.onKey?.(c);
   }
+
+  /** A tap on T is the switch. A failing torch is hit instead, and once wound it stays as it was. */
+  private letGo() { const t = this.wound; this.wound = 0; if (t && !(this.winds && (this.failing || performance.now() - t >= WIND))) this.light = !this.light; }
+  private get winding() { return this.winds && (this.blow || (this.wound > 0 && (this.failing || performance.now() - this.wound >= WIND))); }
+
+  /** Two keys as -1..1, right now, for what has to answer before the next tick. */
+  axis(p: string, n: string) { return (this.down.has(p) ? 1 : 0) - (this.down.has(n) ? 1 : 0); }
 
   /** One fixed-tick sample. Presses shorter than a tick still register once. */
   sample(): InputFrame {
@@ -84,9 +97,9 @@ export class Input {
       seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
       yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),
       jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads && !this.building, fire: (this.fire || this.firePulse) && !this.building,
-      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'),
+      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, crank: this.winding, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'),
       throw_kind: this.pulse.has('KeyZ') ? 1 : this.pulse.has('KeyX') ? 2 : 0, roll_dir: this.roll, weapon_slot: this.weapon,
     };
-    this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = false; return f;
+    this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = this.blow = false; return f;
   }
 }

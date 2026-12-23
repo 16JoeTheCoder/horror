@@ -90,6 +90,9 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .monitor.flat { opacity: .6; color: var(--dim); }
 .roll, .mic { display: grid; grid-template-columns: 3em 3em; align-items: center; color: var(--dim); opacity: .66; } .roll .track, .mic .track { height: 3px; border-radius: 0; }
 .roll .track { color: var(--ember); } .roll.ready { display: none; } .mic .track { color: var(--go); } .mic.off { grid-template-columns: auto; opacity: .5; } .mic.off .track { display: none; }
+/* the torch: a small cell that empties, and the key that helps */
+.cell { display: flex; align-items: center; gap: .4em; color: var(--ember); } .cell i { width: 1.7em; height: .72em; border: 1px solid currentColor; box-shadow: 3px 0 0 -1px currentColor; background: linear-gradient(90deg, currentColor calc(var(--p) * 100%), transparent 0); } .cell.bad i { transform: skewX(-14deg); border-style: dashed; } .cell span { font-weight: 700; font-size: .86em; margin-left: .15em; }
+.nades { gap: 14px; } .nades span { white-space: pre; } .nades [hidden] { display: none; }
 .arms { position: absolute; right: 24px; bottom: 18px; display: grid; justify-items: end; gap: 3px; }
 .kit { display: flex; gap: 10px; color: var(--dim); opacity: .6; } .slots { display: inline-flex; gap: 6px; } .slot.on { color: var(--text); font-weight: 700; }
 .ammo { display: flex; align-items: baseline; gap: 5px; line-height: 1; opacity: .7; } .ammo b { font-size: 1.7em; } .ammo span { font-size: 1.07em; color: var(--dim); }
@@ -100,7 +103,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .squad .talking b { color: var(--go); } .squad .bad { color: var(--bad); } .squad .gone { opacity: .5; }
 .feed { position: absolute; right: 24px; top: clamp(62px, 8.6vh, 84px); text-align: right; display: grid; gap: 2px; font-size: clamp(16px, 2.2vh, 25px); }
 /* H: everything a hand can do, in columns so it also fits a small window */
-.help { position: absolute; right: 24px; top: max(160px, calc(50% - 20vh)); margin: 0; padding: 10px 14px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(13, auto); gap: 1px 20px; font-size: clamp(14px, 1.9vh, 20px); line-height: 1.25; color: var(--dim); background: rgb(4 6 14 / .72); }
+.help { position: absolute; right: 24px; top: max(160px, calc(50% - 20vh)); margin: 0; padding: 10px 14px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(14, auto); gap: 1px 20px; font-size: clamp(14px, 1.9vh, 20px); line-height: 1.25; color: var(--dim); background: rgb(4 6 14 / .72); }
 .help > div { display: grid; grid-template-columns: 4.8em auto; gap: 8px; } .help dt { text-align: right; font-weight: 700; color: var(--text); } .help dd { margin: 0; white-space: nowrap; }
 .prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); text-align: center; font-weight: 700; font-size: 22px; display: grid; gap: 6px; min-width: 180px; }
 .prompt .track { color: var(--ember); }
@@ -173,3 +176,16 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 @media (max-height: 640px) { .reach { font-size: 19px; } .prompt.alarm { font-size: 28px; } }
 @media (max-width: 760px) { .rod .call b { font-size: 44px; } .rod .call span { font-size: 20px; } .card h1 { font-size: 54px; } .bar { gap: 10px; } .pick button span { display: none; } .roomcode b { font-size: 34px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .build .why.nope { animation: none; } }
+
+/* what to do: large while it is news, then one quiet line under the squad's corner of the picture */
+.goal { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); display: flex; align-items: baseline; justify-content: center; gap: .6em; max-width: min(46vw, 720px); text-align: center; line-height: 1.15; font-size: clamp(14px, 1.95vh, 22px); color: var(--dim); opacity: .72; text-shadow: 0 0 2px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .8); transition: top .5s ease, font-size .5s ease, opacity .5s ease; text-wrap: balance; }
+.goal b { white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; } .goal b:empty { display: none; }
+.goal.large { top: 15vh; font-size: clamp(22px, 3.7vh, 40px); color: var(--text); opacity: 1; font-weight: 700; } .goal.soon { opacity: 1; } .goal.soon b { color: var(--ember); }
+/* the man on the radio */
+.radio { position: absolute; left: 50%; bottom: 15.5vh; transform: translateX(-50%); max-width: min(60vw, 820px); padding: 6px 14px 8px; border-radius: 4px; text-align: center; text-wrap: balance; line-height: 1.25; font-size: clamp(17px, 2.5vh, 28px); background: rgb(4 6 14 / .62); text-shadow: 0 1px 3px #000; }
+.radio b { color: #cfe3a6; margin-right: .5em; } .radio b::after { content: ':'; }
+@media (prefers-reduced-motion: reduce) { .goal { transition: none; } }
+
+/* the crest terminal: what your fingers just typed, where the prompt was */
+.keypad { position: absolute; left: 50%; top: calc(62% + 52px); transform: translateX(-50%); display: flex; gap: .34em; padding: .2em .5em .26em; border: 2px solid rgb(120 150 120 / .35); border-radius: 3px; background: rgb(6 16 9 / .84); color: #8fe39a; font: 700 clamp(24px, 3.6vh, 38px)/1 ui-monospace, 'DejaVu Sans Mono', Consolas, monospace; text-shadow: 0 0 10px rgb(110 255 140 / .6); }
+.keypad b { min-width: .7em; text-align: center; } .keypad.open { color: #d7ffdc; } #ui:has(.keypad:not([hidden])) .reach { visibility: hidden; }

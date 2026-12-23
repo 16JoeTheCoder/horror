@@ -29,6 +29,7 @@ export class Physics {
   private props = new Map<number, RAPIER.RigidBody>();
   /** The terrain mesh and the level floor. */
   readonly ground = new Set<number>();
+  /** What is open while it is on: doors, shutters, and tunnels that have not come down yet. */
   private doors = new Set<number>();
   private breakables = new Map<number, RAPIER.Collider>();
   private structures = new Map<number, RAPIER.Collider>();
@@ -43,7 +44,7 @@ export class Physics {
     this.ground.add(add(RAPIER.ColliderDesc.heightfield(n - 1, n - 1, cm, { x: shape.map_size, y: 1, z: shape.map_size }), groups(STATIC, 0xffff & ~LEVEL)).handle);
     this.ground.add(add(new RAPIER.ColliderDesc(new RAPIER.HalfSpace({ x: 0, y: 1, z: 0 })), groups(FLOOR, LEVEL)).handle);
     for (const s of shape.solids) add((s.shape === 'cylinder' ? RAPIER.ColliderDesc.cylinder(s.half[1], s.half[0]) : RAPIER.ColliderDesc.cuboid(...s.half)).setTranslation(...s.p).setRotation({ x: s.q[0], y: s.q[1], z: s.q[2], w: s.q[3] }));
-    for (const b of shape.breakables) { this.setBreakable(b.id, true); if (b.kind === 'door') this.doors.add(b.id); }
+    for (const b of shape.breakables) { if (b.kind !== 'rockfall') this.setBreakable(b.id, true); if (b.kind === 'door' || b.kind === 'shutter' || b.kind === 'rockfall') this.doors.add(b.id); }
     for (const t of shape.trees) add(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.p[0], t.p[1] + t.h / 2 - 0.3, t.p[2]));
     for (const r of shape.rocks) {
       const [x, y, z] = r.half, d = r.kind === 'ball' ? RAPIER.ColliderDesc.ball(x) : r.kind === 'tent' ? RAPIER.ColliderDesc.convexHull(new Float32Array([-x, 0, z, x, 0, z, 0, y, z, -x, 0, -z, x, 0, -z, 0, y, -z]))! : RAPIER.ColliderDesc.cuboid(x, y, z);

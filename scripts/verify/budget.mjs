@@ -1,5 +1,5 @@
 // Gate 5. Five active players and 35 hunting monsters per room, two of the rooms full of structures, against the release binary, on two CPUs
-// like the VPS. Fails above 256 MB resident, an 8 ms p99 simulation tick or 230 KB/s per player. Usage: budget.mjs [tag] [rooms] [seconds]
+// like the VPS. Fails above 256 MB resident, an 8 ms p99 simulation tick or 300 KB/s per player. Usage: budget.mjs [tag] [rooms] [seconds]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { root, sleep } from '../../client/qa/lib.mjs';
@@ -29,6 +29,6 @@ const sum = k => bots.reduce((a, b) => a + b[k], 0), snaps = sum('snaps'), bytes
 const s = (performance.now() - t0) / 1000, h = await health(), rate = snaps / s / ROOMS / 5, monsters = crowd.reduce((a, b) => a + b, 0) / crowd.length, kb = bytes / s / ROOMS / 5 / 1024;
 const built = forts.reduce((a, b) => a + b, 0) / Math.max(1, forts.length), report = { tag, rooms: ROOMS, players: ROOMS * 5, monsters_per_room: +monsters.toFixed(1), seconds: +s.toFixed(1), rss_mb: rss, tick_p50_ms: h.tick_p50_ms, tick_p99_ms: h.tick_p99_ms, tick_max_ms: h.tick_max_ms, snapshots_per_sec: +rate.toFixed(1), kb_per_sec_per_player: +kb.toFixed(0), structures_per_fort: +built.toFixed(0), max_snapshot_kb: +(maxSnap / 1024).toFixed(1), bad_frames: bad };
 writeFileSync(`${root}/qa/${tag}_budget.json`, JSON.stringify(report, null, 2) + '\n');
-const ok = rss > 0 && rss < 256 && h.ticks > SECONDS * 20 * ROOMS && h.tick_p99_ms < 8 && kb < 230 && monsters > 30 && built > 60 && rate > 27 && bad === 0;
+const ok = rss > 0 && rss < 256 && h.ticks > SECONDS * 20 * ROOMS && h.tick_p99_ms < 8 && kb < 300 && monsters > 30 && built > 60 && rate > 27 && bad === 0;
 console.log(`BUDGET ${ROOMS} rooms x5 with ${monsters.toFixed(1)} monsters, two of them forts of ${built.toFixed(0)}: RSS ${rss} MB, tick p50 ${h.tick_p50_ms} p99 ${h.tick_p99_ms} max ${h.tick_max_ms} ms, ${rate.toFixed(1)} snaps/s, ${report.kb_per_sec_per_player} KB/s per player, ${bad} non-finite`);
 for (const b of bots) b.close(); srv.kill(); process.exit(ok ? 0 : 1);

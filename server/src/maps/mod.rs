@@ -5,19 +5,23 @@ use crate::design::{DESIGN, MapDef};
 use crate::protocol::*;
 use crate::world::{Rng, WorldData, edge, q, smoothstep};
 
+pub mod dig;
 pub mod endless;
+pub mod flat;
 pub mod pinefall;
+pub mod site09;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
     let mut w = match map {
-        // Site-09 gets its own builder in CS09.
-        MapId::Camp | MapId::Site09 => WorldData::generate(seed),
+        MapId::Camp => WorldData::generate(seed),
+        MapId::Site09 => site09::build(seed),
         MapId::Pinefall => pinefall::build(seed),
         MapId::Endless => endless::build(seed),
+        MapId::Flat => flat::build(seed),
     };
-    // Pinefall gets its perches with the story, Site-09 has pipes instead (CS08, CS09).
-    if matches!(map, MapId::Camp | MapId::Endless) {
-        w.perches = perches(&w);
+    // Site-09 has pipes instead (CS08).
+    if matches!(map, MapId::Camp | MapId::Endless | MapId::Pinefall) {
+        w.perches.extend(perches(&w));
     }
     w
 }
@@ -52,6 +56,7 @@ pub fn def(map: MapId) -> &'static MapDef {
         MapId::Pinefall => "pinefall",
         MapId::Site09 => "site09",
         MapId::Endless => "endless",
+        MapId::Flat => "flat",
     };
     &DESIGN.maps[key]
 }
@@ -84,7 +89,10 @@ pub fn terrain(map: MapId, rng: &mut Rng) -> WorldData {
 /// Fills the woods between the zones with rocks and trees.
 pub fn forest(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize) {
     let zones: Vec<[f32; 3]> = w.def().zones.values().copied().collect();
-    let clear = |x: f32, z: f32, room: f32| zones.iter().all(|c| (x - c[0]).hypot(z - c[1]) > c[2] + room);
+    let open = std::mem::take(&mut w.open);
+    let clear = |x: f32, z: f32, room: f32| {
+        zones.iter().all(|c| (x - c[0]).hypot(z - c[1]) > c[2] + room) && open.iter().all(|o| dig::along(&[[o[0], 0.0, o[1]], [o[2], 0.0, o[3]]], x, z).0 > o[4] + room)
+    };
     let map = w.map;
     let spot = move |rng: &mut Rng, r: f32| loop {
         let (x, z) = (rng.range(-r, r), rng.range(-r, r));
@@ -116,7 +124,7 @@ pub fn forest(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize) {
             continue;
         }
         let y = w.height_at(x, z);
-        w.trees.push(TreeInit { p: [q(x), q(y), q(z)], r: q(rng.range(0.17, 0.34)), h: q(rng.range(7.5, 13.5)) });
+        w.trees.push(TreeInit { p: [q(x), q(y), q(z)], r: q(rng.range(0.17, 0.34)), h: q(rng.range(6.2, 14.0)) });
     }
 }
 

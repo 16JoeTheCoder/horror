@@ -20,6 +20,8 @@ use crate::protocol::*;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
+use crate::story::{self, Story};
+use crate::{collapse, locker, rails, toys, trip, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -73,6 +75,9 @@ pub struct Room {
     pub director: Director,
     pub storm: Storm,
     pub survival: Survival,
+    pub story: Story,
+    /// Where a story match starts.
+    pub story_map: MapId,
     pub dev_actions: bool,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
@@ -93,6 +98,8 @@ impl Room {
             director: Director::default(),
             storm: Storm::default(),
             survival: Survival::default(),
+            story: Story::default(),
+            story_map: MapId::Camp,
             sim: Sim::new(data),
             host: 0,
             mode: Mode::Story1,
@@ -172,6 +179,9 @@ impl Room {
             interacts: &self.sim.data.interacts,
             indoors: &self.sim.data.indoors,
             perches: &self.sim.data.perches,
+            zones: &self.sim.data.zones,
+            pools: &self.sim.data.pools,
+            rails: &self.sim.data.rails,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -349,7 +359,10 @@ impl Room {
                 combat::down(&mut self.sim, i, 0, back);
                 self.sim.players[i].bleedout = 0.0;
             }
-            "stage_clear" => self.stage_clear(),
+            "stage_clear" => {
+                self.story.skip(&mut self.sim);
+                self.stage_clear();
+            }
             "dawn" => self.dawn(),
             "calm" => (self.director.on, self.storm.on) = (false, false),
             "clear_enemies" => self.enemies.clear(),
@@ -360,10 +373,12 @@ impl Room {
                 p.reserve = [0; 3];
                 let to = p.m.pos + combat::aim_dir(p.m.yaw, 0.0) * 4.0;
                 let at = Vector::new(to.x, self.sim.data.height_at(to.x, to.z), to.z);
-                director::leave(&mut self.sim, at, 0);
+                director::leave(&mut self.sim, at, director::Loot::Ammo);
             }
             "map_camp" => self.start_on(MapId::Camp),
             "map_pinefall" => self.start_on(MapId::Pinefall),
+            "map_site09" => self.start_on(MapId::Site09),
+            "map_flat" => self.start_on(MapId::Flat),
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
             "skip" => self.survival.left = 0.0,
@@ -390,6 +405,15 @@ impl Room {
                     self.enemies.scent(&self.sim, id, pid);
                 }
             }
+            "mule" => {
+                let m = &self.sim.players[i].m;
+                let (at, yaw) = (m.pos + combat::aim_dir(m.yaw, 0.0) * 4.0, m.yaw + std::f32::consts::FRAC_PI_2);
+                while self.sim.carts.len() > 2 {
+                    let old = self.sim.carts[0].id;
+                    vehicle::remove(&mut self.sim, old);
+                }
+                vehicle::spawn(&mut self.sim, at, yaw);
+            }
             "scare_twig" => self.scare(pid, "twig"),
             "scare_breath" => self.scare(pid, "breath"),
             "scare_knock" => self.scare(pid, "knock"),
@@ -398,6 +422,13 @@ impl Room {
             "feed_cut" => {
                 self.enemies.rest_camera(pid);
                 self.enemies.force_cut(&mut self.sim, i);
+            }
+            _ if kind.starts_with("tour_") => {
+                let stop = kind[5..].parse().ok().and_then(|n: usize| if self.sim.data.map == MapId::Site09 { maps::site09::TOUR.get(n) } else { maps::pinefall::TOUR.get(n) });
+                if let Some(&[x, z, yaw]) = stop.filter(|_| self.story.on) {
+                    let y = self.sim.data.height_at(x, z) + 0.03;
+                    self.sim.teleport(i, ([x, y, z], yaw));
+                }
             }
             _ => {
                 // spawn_<kind>: 12 m ahead of the caller.
@@ -428,6 +459,10 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &[], totals: &totals });
         self.phase = Phase::Lobby;
+        // The way out of Pinefall leads to the dam: the next chapter is already chosen.
+        if won && self.mode == Mode::Story1 && self.story_map == MapId::Pinefall {
+            self.mode = Mode::Story2;
+        }
         self.fresh();
         self.down_t = 0.0;
         self.load(MapId::Camp);
@@ -452,7 +487,7 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
-        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else { MapId::Camp });
+        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -467,6 +502,8 @@ impl Room {
         }
         if self.mode == Mode::Survival {
             self.survival.start(&mut self.sim);
+        } else {
+            self.story.start(&mut self.sim);
         }
         self.send_world_to_all();
     }
@@ -515,6 +552,7 @@ impl Room {
             return self.end_match(false);
         }
         self.fresh();
+        self.story.restart(&mut self.sim);
         self.sim.projectiles.clear();
         self.sim.targets.clear();
         self.raise("restart");
@@ -538,6 +576,10 @@ impl Room {
         if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
+            toys::step(&mut self.sim, &mut self.enemies, DT);
+            rails::step(&mut self.sim, &self.enemies, DT);
+            collapse::step(&mut self.sim, &self.enemies, DT);
+            locker::step(&mut self.sim, &self.enemies);
             build::step(&mut self.sim, DT);
             if self.mode == Mode::Survival {
                 self.director.score(&mut self.sim, &self.enemies, self.survival.mood(), self.survival.dark, DT);
@@ -550,10 +592,19 @@ impl Room {
                     _ => {}
                 }
             } else {
-                self.director.tick(&mut self.sim, &mut self.enemies, 1.0, DT);
+                self.director.tick(&mut self.sim, &mut self.enemies, self.story.intensity(), DT);
+                match self.story.tick(&mut self.sim, &mut self.enemies, DT) {
+                    Some(story::Turn::Clear) => self.stage_clear(),
+                    Some(story::Turn::Won) => {
+                        self.end_match(true);
+                        return true;
+                    }
+                    None => {}
+                }
             }
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
+            trip::watch(&mut self.sim, |id| self.enemies.get(id).map(|e| e.pos), DT);
             self.check_wipe();
         }
         self.flush_events();
@@ -562,6 +613,7 @@ impl Room {
         self.sim.breakables_changed = false;
         self.sim.structures_changed = false;
         self.sim.used_changed = false;
+        self.sim.traps_changed = false;
         true
     }
 
@@ -569,8 +621,7 @@ impl Room {
         if self.phase != Phase::Playing {
             return MatchSnap::default();
         }
-        // Stage and objective join in CS08.
-        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { MatchSnap::default() };
+        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { self.story.snap() };
         MatchSnap { elapsed: self.sim.tick as f32 * DT, ..m }
     }
 
@@ -585,13 +636,16 @@ impl Room {
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
-            vehicles: vec![],
+            vehicles: vehicle::snaps(&self.sim),
             env: self.storm.snap(&self.sim, self.director.tension, self.director.blackout_t > 0.0),
             match_: self.match_snap(),
             structures: (all_props || self.sim.structures_changed).then(|| self.sim.structures.iter().map(|s| s.snap()).collect()),
             breakables: (all_props || self.sim.breakables_changed).then(|| self.sim.breakables.iter().map(|b| b.snap()).collect()),
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
             used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
+            traps: (all_props || self.sim.traps_changed).then(|| self.sim.traps.iter().map(|t| t.snap()).collect()),
+            thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
+            trolleys: rails::snaps(&self.sim),
         }
     }
 
@@ -683,6 +737,10 @@ async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Recei
     // ROOM_SEED pins the world for QA checks that measure distances; unset, every room is different.
     let seed = std::env::var("ROOM_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or_else(rand::random);
     let mut room = Room::new(handle.code.clone(), seed, dev);
+    // The checks of the earlier checkstones measure in the small camp.
+    if !std::env::var("STORY_MAP").is_ok_and(|m| m == "camp") {
+        room.story_map = MapId::Pinefall;
+    }
     tracing::info!(room = %handle.code, seed = room.sim.data.seed, "room open");
     let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / TICK_HZ as f64));
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);

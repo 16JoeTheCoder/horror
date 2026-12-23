@@ -31,6 +31,10 @@ export class PartBatch {
     this.batch.dirty = true;
   }
 
+  /** Multiplies the paint of one mesh that brings its own (wear on a cart, a breathing glow). Kept for as long as the mesh lives. */
+  tint(m: THREE.Mesh, c: THREE.Color) { if (!m.userData.tint?.isColor) m.userData.tint = new THREE.Color(); m.userData.tint.copy(c); // a cloned node only has its JSON
+    const s = this.slots.get(m); if (s) this.batch.paint(s.id, c, 0); }
+
   /** In our scene, with nothing hidden on the way up. */
   private reaches(o: THREE.Object3D | null): boolean { for (; o; o = o.parent) { if (!o.visible) return false; if (o === this.scene) return true; } return false; }
   private walk(o: THREE.Object3D) {
@@ -43,14 +47,16 @@ export class PartBatch {
     if (!s) {
       // Rings, flashes and other see-through or unlit helpers are not body parts.
       if (Array.isArray(mat) || mat.transparent || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.InstancedMesh).isInstancedMesh) return;
-      m.layers.set(SOURCE_LAYER); const finish = paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c);
+      m.layers.set(SOURCE_LAYER); const finish = this.look(m, mat);
       s = { mesh: m, id: this.batch.attachNode(m, this.batch.geometryId(m.geometry), _c, finish), geometry: m.geometry, material: mat, seen: 0 }; this.slots.set(m, s); this.list.push(s);
     } else if (s.geometry !== m.geometry || s.material !== mat) {
-      const finish = paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c);
+      const finish = this.look(m, mat);
       this.batch.setGeometryIdAt(s.id, this.batch.geometryId(m.geometry)); this.batch.paint(s.id, _c, finish); s.geometry = m.geometry; s.material = mat;
     }
     s.seen = this.frame;
   }
+  /** Fills _c. A geometry that brings its own paint (Weapons.ts) is drawn as it is. */
+  private look(m: THREE.Mesh, mat: THREE.Material) { if (m.geometry.attributes.aPaint) { if (m.userData.tint?.isColor) _c.copy(m.userData.tint); else _c.setScalar(1); return 0; } return paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c); }
   private free(s: Slot) { this.slots.delete(s.mesh); const i = this.list.indexOf(s); this.list[i] = this.list[this.list.length - 1]; this.list.pop(); this.batch.drop(s.id); }
 
   dispose() { while (this.roots.length) this.release(this.roots[0]); this.batch.dispose(); this.slots.clear(); this.list.length = 0; }

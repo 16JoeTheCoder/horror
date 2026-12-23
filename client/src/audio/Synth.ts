@@ -84,7 +84,7 @@ export class Synth {
 }
 
 /** Noise shaped by env(t, side) and dulled to cut(t) Hz, brought to one unit of energy per side. tone adds what rings. */
-function impulse(c: BaseAudioContext, sec: number, env: (t: number, side: number) => number, cut: (t: number) => number, tone: (t: number) => number): AudioBuffer {
+export function impulse(c: BaseAudioContext, sec: number, env: (t: number, side: number) => number, cut: (t: number) => number, tone: (t: number) => number): AudioBuffer {
   const rate = c.sampleRate, n = Math.floor(sec * rate), b = c.createBuffer(2, n, rate);
   for (let s = 0; s < 2; s++) {
     const d = b.getChannelData(s); let a = 0, z = 0, e = 0;

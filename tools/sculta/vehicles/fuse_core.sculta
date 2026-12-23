@@ -1,0 +1,18 @@
+# Fuse core of the parish pumps: a glass cell in a brass cage, 0.30 across and 0.50 high, two hands and a bent back to carry.
+# `glow` is the row of electrodes behind the glass; entities/Traps.ts lets it breathe. Origin at the bottom centre.
+smooth(38)
+def brass(m)=m | mat("gunmetal_brass",(0.78,0.52,0.20),metallic=0.7,roughness=0.4)
+def dark(m)=m | mat("gunmetal_dark",(0.20,0.17,0.13),metallic=0.6,roughness=0.6)
+def glass(m)=m | mat("visor_glass",(0.11,0.070,0.030),roughness=0.1)
+def bake(m)=m | mat("bakelite_plain",(0.17,0.055,0.030),roughness=0.45)
+b1 = brass(revolve([(0,0),(0.140,0),(0.150,0.012),(0.150,0.050),(0.138,0.064),(0.112,0.070),(0.112,0.082),(0,0.082)],18))
+b2 = brass(revolve([(0,0.392),(0.112,0.392),(0.112,0.404),(0.138,0.410),(0.150,0.424),(0.150,0.452),(0.136,0.466),(0.070,0.472),(0.060,0.488),(0,0.488)],18))
+g1 = glass(cyl(0.094,0.330,16,at=(0,0,0.237)))
+c1 = dark([cyl(0.0095,0.345,6,at=(0.125*cos(i*pi/3+0.26),0.125*sin(i*pi/3+0.26),0.237)) for i in range(6)])
+c2 = brass([torus(0.126,0.011,14,rings=4,at=(0,0,z)) for z in [0.180,0.294]])
+c3 = dark([cyl(0.013,0.016,6,at=(0.128*cos(i*pi/3+0.26),0.128*sin(i*pi/3+0.26),0.462)) for i in range(6)])
+t1 = bake(cyl(0.030,0.045,10,at=(0,0,0.505)))
+t2 = brass(cyl(0.012,0.030,8,at=(0,0,0.538)))
+# Two bails to carry it by, left and right.
+h1 = dark([tube([(s*0.140,-0.055,0.330),(s*0.185,-0.050,0.330),(s*0.200,-0.030,0.330),(s*0.200,0.030,0.330),(s*0.185,0.050,0.330),(s*0.140,0.055,0.330)],r=0.011,segs=6) for s in [-1,1]])
+l1 = [torus(0.091,0.011,12,rings=4,at=(0,0,0.105+0.044*i)) for i in range(7)] | mat("glow_cell",(1.0,0.50,0.12),emissive=(1.0,0.46,0.10)) | group("glow")

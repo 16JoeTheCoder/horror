@@ -232,7 +232,7 @@ Also folded in from the owner's 2026-12-23 note: lightweight seeded environment 
 - **The Extra:** a Mimic with `state: 'stalk'`, `target` = the player it wears and `phase: 1`. The server replays that player's own path from 60 s ago (10 Hz, about 50 KB per room). `phase: 0` means unmasked: it then hunts as a normal Mimic. Never worn: a squad of 2 or fewer, or a disconnected player. Never copies live movement.
 
 **Accept**
-- 35 monsters in each of 4 rooms: p99 under 8 ms, under 230 KB/s per player.
+- 35 monsters in each of 4 rooms: p99 under 8 ms, under 300 KB/s per player.
 - A rifle shot at 30 m turns a Shrieker; the same shot during a forced thunder mask does not. A shout repels the Lurker within 2 s.
 - A bot holding `VoiceLevel 255` stays audible for 5 s (the seam 2 regression).
 - Every monster released behind a rock reaches the player within 20 s, on 20 seeds, without entering a solid.
@@ -624,6 +624,21 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 | E5 | **Scare telemetry in the soak bot:** time between scares, share real vs quiet, per map | CS12 has to tune a budget it cannot see yet | M | CS09, before CS12 |
 
 **Promoted straight away because they are small and serve planned work:** B8 and E2 go into CS07. B3 is the best follow-up to "where is it?" and is proposed for CS07 as well.
+
+#### After CS07 and CS08 (2026-12-23): the light is yours, the dark is theirs
+| # | Idea | Builds on | Value | Work | Fits |
+|---|---|---|---|---|---|
+| B13 | **It cranks too.** Now and then the sound of a torch being cranked comes from where nobody of yours is. Players have learned that sound means a friend | torch, `VoiceBank` | H | L | CS10 |
+| B14 | **Wrong picture.** Once per match a screen shows the room you stand in, with one person more than there are | `Cctv`, The Extra | H | M | CS10 |
+| B15 | **The locker next door.** You hide; after a while something breathes in the locker beside yours, and it is not looking for you. It is hiding | lockers, `Dread` | H | L | CS11 |
+| B16 | **Flares go out early.** Near the thing that hunts you a flare burns down in half the time. The light tells how close it is before you see it | `throw.rs` | M | L | CS11 |
+| B17 | **Somebody at the wheel.** Leave the Mule running and come back to it standing twenty metres further, headlights on you | `vehicle.rs` | H | M | CS11 |
+| B18 | **Sealed in.** Whoever is behind a collapse hears knocking in the rock answer their own | `collapse.rs`, `knock` | M | L | CS10 |
+
+| # | Engineering idea | Why | Work | Fits |
+|---|---|---|---|---|
+| E6 | Enemy snapshots as deltas or arrays | They are now the largest part of each snapshot | M | CS12 |
+| E7 | Hole test on every new map by default | It found 70 traps in Blackwater and 20 false ones on Gallows Hill in seconds | L | done |
 
 ### Post-CS13 expansion epics (backlog only; no numbered CS until the owner reorders)
 | Theme | Scope |

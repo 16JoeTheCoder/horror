@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
-export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone'] as const;
+export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void'] as const;
 export type PartKind = (typeof KINDS)[number];
 
 /** Longest match first where names overlap. Works on `<skin>_shirt`, on tool parts and on pbr() kinds. */
 const BY_NAME: [RegExp, PartKind][] = [
-  [/^stone/, 'stone'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
+  [/^stone/, 'stone'], [/^void/, 'void'], [/^bodywork/, 'bodywork'], [/^gunmetal/, 'gunmetal'], [/^gunpaint/, 'gunpaint'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
   [/rust|corrugate/, 'rust'], [/gun|steel|metal|mag$|gold|caution/, 'metal'], [/bark|timber|root|wood/, 'wood'], [/bone|teeth|claw|tooth/, 'bone'], [/stump|blood|gore|wound|maw/, 'gore'], [/moss|ground/, 'moss'],
   [/shirt|pants|canvas|jacket|tape|cloth|torso|limb|pelvis|k_/, 'cloth'],
 ];
@@ -79,6 +79,9 @@ Part partSurface( vec3 base, vec3 n ) {
   if ( k == 4 ) { sa = vec3( 9.0, 2.0, 9.0 ); sb = vec3( 46.0, 5.0, 46.0 ); }
   else if ( k == 5 || k == 6 ) { sa = vec3( 7.0 ); sb = vec3( 12.0, 60.0, 12.0 ); }
   else if ( k == 10 ) { sa = vec3( 6.0, 0.9, 6.0 ); sb = vec3( 26.0, 3.2, 26.0 ); }
+  else if ( k == 15 ) { sa = vec3( 9.0 ); sb = vec3( 61.0, 61.0, 13.0 ); }
+  else if ( k == 16 ) { sa = vec3( 8.0 ); sb = vec3( 37.0 ); }
+  else if ( k == 17 ) { sa = vec3( 1.7 ); sb = vec3( 9.0, 6.0, 9.0 ); }
   else if ( k == 9 || k == 12 ) { sa = vec3( 3.2 ); sb = vec3( 14.0, 9.0, 14.0 ); }
   #ifdef PART_FIXTURE
     // A door is ten times a limb: longer grain and wider stains, and every board from another tree.
@@ -139,6 +142,26 @@ Part partSurface( vec3 base, vec3 n ) {
     s.color = base * ( 0.45 + 1.0 * b.a ); s.bump = gb * 0.7; s.rough = 0.22 + 0.25 * a.a;
   } else if ( k == 13 ) {
     s.color = base * ( 0.45 + 1.1 * b.a ); s.bump = gb * 0.9; s.rough = 1.0;
+  } else if ( k == 15 ) {
+    // A gun in the hand is seen from 30 cm: brushed along the barrel, rubbed bright in places, grease in the rest and a few rust freckles.
+    float rub = smoothstep( 0.52, 0.80, a.a * 0.6 + b.a * 0.45 ), grime = smoothstep( 0.52, 0.22, a.a ), spot = smoothstep( 0.66, 0.76, a.g * 0.35 + b.a * 0.65 );
+    s.color = base * ( 0.80 + 0.36 * b.a ); s.color = mix( s.color, base * 1.35 + 0.022, rub * 0.55 ); s.color = mix( s.color, base * 0.42 + vec3( 0.006, 0.004, 0.002 ), grime * 0.6 ); s.color = mix( s.color, vec3( 0.070, 0.028, 0.012 ), spot * 0.5 );
+    s.bump = gb * 0.07; s.rough = clamp( fract( vFinish ) + 0.16 * b.a - 0.12 * rub + 0.30 * grime + 0.4 * spot, 0.2, 1.0 ); s.metal = 0.42 * ( 1.0 - spot );
+  } else if ( k == 16 ) {
+    // Old paint on steel: chips with a bright rim, rust inside them, runs of it below.
+    float h = a.a * 0.62 + b.a * 0.40, chip = smoothstep( 0.500, 0.525, h ), rim = chip * ( 1.0 - smoothstep( 0.525, 0.560, h ) );
+    s.color = base * ( 0.78 + 0.34 * b.a ) * mix( vec3( 1.0 ), vec3( 0.86, 0.66, 0.50 ), smoothstep( 0.34, 0.50, h ) );
+    s.color = mix( s.color, mix( vec3( 0.075, 0.030, 0.014 ), vec3( 0.235, 0.092, 0.032 ), smoothstep( 0.35, 0.75, b.a ) ), chip ); s.color = mix( s.color, vec3( 0.23, 0.215, 0.20 ), rim * 0.55 );
+    s.bump = gb * mix( 0.10, 0.34, chip ) + ga * rim * 0.4; s.rough = mix( fract( vFinish ), 0.95, chip ) - 0.35 * rim; s.metal = 0.15 + 0.25 * rim;
+  } else if ( k == 17 ) {
+    // The panels of a cart: whole sheets of sun-bleached paint, rust where the big noise peaks, mud that dried in the folds.
+    float h = a.a * 0.72 + b.a * 0.30, chip = smoothstep( 0.690, 0.715, h ), stain = smoothstep( 0.54, 0.70, h ), mud = smoothstep( 0.42, 0.16, a.a ) * ( 0.5 + 0.5 * b.a );
+    s.color = base * ( 0.80 + 0.30 * b.a ) * mix( vec3( 1.0 ), vec3( 0.72, 0.60, 0.50 ), stain * 0.7 );
+    s.color = mix( s.color, mix( vec3( 0.080, 0.034, 0.016 ), vec3( 0.200, 0.085, 0.034 ), b.a ), chip ); s.color = mix( s.color, vec3( 0.105, 0.080, 0.052 ), mud * 0.65 );
+    s.bump = gb * mix( 0.05, 0.28, chip ); s.rough = mix( fract( vFinish ) + 0.2 * mud, 0.95, chip ); s.metal = 0.10;
+  } else if ( k == 18 ) {
+    // A socket with nothing in it: metal of no colour sends nothing back, whatever shines into it.
+    s.color = vec3( 0.0 ); s.rough = 1.0; s.metal = 1.0;
   #ifdef PART_FIXTURE
   } else if ( k == 14 ) {
     // Cut stone: damp clouds, grit, and a paler skin where the noise peaks.
