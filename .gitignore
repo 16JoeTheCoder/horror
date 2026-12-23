@@ -6,3 +6,9 @@ qa/dev_*
 qa/probe*
 server/data/
 data/
+
+# Playtest screenshots stay local; the report is kept.
+qa/cs06b/*
+!qa/cs06b/REPORT.md
+# New gate pictures stay local; the ones already tracked are the record.
+qa/cs*_*.png

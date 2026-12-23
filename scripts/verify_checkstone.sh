@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The checkstone gate. Usage: [REQUIRE_GPU=0|1] [HEADED=1] scripts/verify_checkstone.sh CS02
-# Nine gates, all must pass: rust, typescript, assets, runtime (one player in a live browser), monsters (five
+# Eleven gates, all must pass: rust, typescript, assets, runtime (one player in a live browser), monsters (five
 # players and the horde), storm, world (maps, doors, carrying), survival (building, one
-# night), VPS budget. The first three are independent and run side by side; the others need
+# night), dread (darkness, scares, the failing torch), audio (loudness, measured offline), VPS budget. The first three are independent and run side by side; the others need
 # their build output and run one after the other, so browsers never distort the tick timings.
 # REQUIRE_GPU=1: the browser must render on a hardware GPU and hold 60 fps, never SwiftShader. This is the
 # default wherever nvidia-smi finds a card; CI and cloud runners fall back to software. 0 forces the fallback.
@@ -13,7 +13,7 @@ card="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1)
 if [ -z "${REQUIRE_GPU:-}" ]; then if [ -n "$card" ] && [ -z "${CI:-}" ]; then REQUIRE_GPU=1; else REQUIRE_GPU=0; fi; fi
 export REQUIRE_GPU
 logs="qa/logs/$tag"; rm -rf "$logs"; mkdir -p "$logs"
-declare -A status; order=(rust typescript assets runtime monsters storm world survival budget)
+declare -A status; order=(rust typescript assets runtime monsters storm world survival dread audio budget)
 
 rust() (
   set -e; cd server
@@ -34,6 +34,8 @@ monsters() ( node scripts/verify/monsters.mjs "$tag" )
 storm() ( node scripts/verify/storm.mjs "$tag" )
 world() ( node scripts/verify/world.mjs "$tag" )
 survival() ( node scripts/verify/survival.mjs "$tag" )
+dread() ( node scripts/verify/dread.mjs "$tag" )
+audio() ( node scripts/verify/audio.mjs )
 budget() ( node scripts/verify/budget.mjs "$tag" )
 
 gate() { # name: runs it, keeps the log, records the result
@@ -43,8 +45,8 @@ gate() { # name: runs it, keeps the log, records the result
 
 if [ ! -d client/node_modules ]; then (cd client && npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
 for g in rust typescript assets; do gate $g & done; wait
-if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival budget; do gate $g; done
-else for g in runtime monsters storm world survival budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
+if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread audio budget; do gate $g; done
+else for g in runtime monsters storm world survival dread audio budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
 
 fail=0; echo "== $cs, GPU ${card:-none found}, REQUIRE_GPU=$REQUIRE_GPU =="
 for g in "${order[@]}"; do
@@ -52,5 +54,5 @@ for g in "${order[@]}"; do
   if [ "$rc" = 0 ]; then echo "PASS  $g (${sec}s)"; else echo "FAIL  $g (${sec}s)"; fail=1; tail -25 "$logs/$g.log" | sed 's/^/      /'; fi
 done
 grep -hE '^test result' "$logs/rust.log" | awk '{p+=$4; f+=$6} END {print "tests: " p " passed, " f " failed"}'
-grep -hE '^(ASSETS|RUNTIME|MONSTERS|STORM|WORLD|SURVIVAL|BUDGET)' "$logs"/*.log
+grep -hE '^(ASSETS|RUNTIME|MONSTERS|STORM|WORLD|SURVIVAL|DREAD|AUDIO|BUDGET)' "$logs"/*.log
 exit $fail

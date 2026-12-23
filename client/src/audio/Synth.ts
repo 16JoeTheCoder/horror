@@ -2,7 +2,9 @@
 // where their peaks can be measured.
 
 /** Everything the game makes passes one limiter. Nothing after it can exceed CEILING. */
-const CEILING = 0.89;
+const CEILING = 0.98;
+/** 0.76 takes the limiter's make-up gain back out; the rest is the room a gunshot needs to stand above everything else. */
+const MIX = 0.76 * 0.8;
 /** Audible end of an exponential decay, about -62 dB. */
 const END = 0.0008;
 
@@ -26,20 +28,23 @@ export function shaper(ctx: BaseAudioContext, amount: number): WaveShaperNode {
   const s = ctx.createWaveShaper(), k = 1 + amount * 14; s.curve = curve(`d${amount}`, x => Math.tanh(x * k + amount * 0.2) / Math.tanh(k + amount * 0.2) * (1 - amount * 0.25)); s.oversample = '2x'; return s;
 }
 
-/** Input of the master bus: a limiter with its automatic make-up gain taken back out, then a soft ceiling. */
-export function master(ctx: BaseAudioContext, out: AudioNode): AudioNode {
-  const comp = ctx.createDynamicsCompressor(), trim = ctx.createGain(), top = ctx.createWaveShaper();
-  comp.threshold.value = -5; comp.knee.value = 4; comp.ratio.value = 6; comp.attack.value = 0.005; comp.release.value = 0.2; trim.gain.value = 0.76;
+/** mix: the way in for everything, a limiter. loud: past the limiter, for gunfire alone. It may fill the picture to the ceiling
+ *  for a tenth of a second, and because the limiter never hears it, voices and monsters are not pushed down behind it. */
+export interface Bus { mix: AudioNode; loud: AudioNode }
+/** The master bus: a limiter with its automatic make-up gain taken back out, then a soft ceiling over both ways in. */
+export function master(ctx: BaseAudioContext, out: AudioNode): Bus {
+  const comp = ctx.createDynamicsCompressor(), trim = ctx.createGain(), loud = ctx.createGain(), top = ctx.createWaveShaper();
+  comp.threshold.value = -5; comp.knee.value = 4; comp.ratio.value = 6; comp.attack.value = 0.005; comp.release.value = 0.2; trim.gain.value = MIX;
   top.curve = curve('top', x => { const a = Math.abs(x), k = 0.6; return Math.sign(x) * (a < k ? a : k + (CEILING - k) * Math.tanh((a - k) / (CEILING - k))); });
-  comp.connect(trim).connect(top).connect(out); return comp;
+  comp.connect(trim).connect(top).connect(out); loud.connect(top); return { mix: comp, loud };
 }
 
 export interface Shape { /** Seconds until the layer starts. */ delay?: number; /** Rise time; 0 = a hit. */ attack?: number; /** Seconds at full level before the decay. */ hold?: number }
 
 export class Synth {
-  private noise: AudioBuffer; private cliffs: AudioNode | null = null;
-  /** out = where dry sound goes, normally the listener. */
-  constructor(readonly ctx: BaseAudioContext, readonly out: AudioNode) { this.noise = noiseBuffer(ctx); }
+  private noise: AudioBuffer; private cliffs: AudioNode | null = null; private far: AudioNode | null = null; private near: AudioNode | null = null;
+  /** out = where dry sound goes, normally the listener. loud = where gunfire goes, see `master`. */
+  constructor(readonly ctx: BaseAudioContext, readonly out: AudioNode, readonly loud: AudioNode = out) { this.noise = noiseBuffer(ctx); }
 
   private env(g: AudioParam, t: number, dur: number, vol: number, s: Shape) {
     const a = s.attack ?? 0, top = t + a + (s.hold ?? 0);
@@ -71,7 +76,27 @@ export class Synth {
     }
     return this.cliffs = send;
   }
+  /** What answers a gunshot: outside the whole valley, rolling away over two seconds; inside four walls, at once and boxy.
+   *  One convolver each, built with the first shot, so a burst of fire costs nothing extra. */
+  get valley(): AudioNode { return this.far ??= this.space(valleyIR(this.ctx)); }
+  get walls(): AudioNode { return this.near ??= this.space(wallsIR(this.ctx)); }
+  private space(ir: AudioBuffer): AudioNode { const v = this.ctx.createConvolver(); v.normalize = false; v.buffer = ir; v.connect(this.loud); return v; }
 }
+
+/** Noise shaped by env(t, side) and dulled to cut(t) Hz, brought to one unit of energy per side. tone adds what rings. */
+function impulse(c: BaseAudioContext, sec: number, env: (t: number, side: number) => number, cut: (t: number) => number, tone: (t: number) => number): AudioBuffer {
+  const rate = c.sampleRate, n = Math.floor(sec * rate), b = c.createBuffer(2, n, rate);
+  for (let s = 0; s < 2; s++) {
+    const d = b.getChannelData(s); let a = 0, z = 0, e = 0;
+    for (let i = 0; i < n; i++) { const t = i / rate, k = 1 - Math.exp(-6.2832 * cut(t) / rate); a += (Math.random() * 2 - 1 - a) * k; z += (a - z) * k; d[i] = z / Math.sqrt(k) * env(t, s) + tone(t); e += d[i] * d[i]; }
+    const g = 1 / Math.sqrt(e || 1); for (let i = 0; i < n; i++) d[i] *= g * Math.min(1, (n - i) / (0.02 * rate));
+  }
+  return b;
+}
+/** Cliffs: when each one answers, how loud, how long, and from which side. */
+const CLIFFS = [[0.16, 0.8, 0.10, 0.2], [0.31, 1, 0.13, 0.85], [0.49, 0.62, 0.17, 0.1], [0.78, 0.5, 0.24, 0.75], [1.18, 0.28, 0.34, 0.4]];
+const valleyIR = (c: BaseAudioContext) => impulse(c, 2.6, (t, s) => { let v = 0.34 * Math.min(1, t / 0.05) * Math.exp(-t * 2.5); for (const [at, vol, len, side] of CLIFFS) if (t > at) v += vol * (s ? side : 1 - side) * Math.min(1, (t - at) / 0.012) * Math.exp(-(t - at) / len); return v; }, t => 260 + 2100 * Math.exp(-t * 3.2), () => 0);
+const wallsIR = (c: BaseAudioContext) => impulse(c, 0.42, (t, s) => t < 0.003 + s * 0.0017 ? 0 : Math.exp(-t * 19) * (1 + 1.3 * Math.max(0, Math.sin(t * 6.2832 * (s ? 97 : 113))) * Math.exp(-t * 40)), t => 700 + 3600 * Math.exp(-t * 22), t => 0.03 * Math.exp(-t * 15) * (Math.sin(t * 6.2832 * 92) + 0.9 * Math.sin(t * 6.2832 * 148) + 0.7 * Math.sin(t * 6.2832 * 231)));
 
 /** A point in the world that sound comes from. Moves are ramped over one frame, as three.js does it. */
 export class Spot {

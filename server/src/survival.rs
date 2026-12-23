@@ -168,6 +168,9 @@ impl Survival {
             return false;
         }
         let (pid, at) = who[(sim.rng.next_u64() % who.len() as u64) as usize];
+        if matches!(kind, EnemyKind::Crawler | EnemyKind::Lurker) && sim.rng.f() < 0.1 && enemies.perch(sim, kind, at).is_some() {
+            return true;
+        }
         let Some(spot) = enemies.hidden_spot(sim, at) else { return false };
         let Some(id) = enemies.spawn(sim, kind, spot) else { return false };
         enemies.hunt(sim, id, pid, 20.0);

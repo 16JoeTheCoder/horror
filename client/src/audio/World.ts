@@ -118,7 +118,7 @@ const WORN = 7, MAX = 10, RADIO = 4.8;
 export class WorldSfx {
   private things = new Map<number, BreakableInit>(); private uses = new Map<number, InteractInit>(); private indoors: readonly IndoorInit[] = [];
   private blows = new Map<number, { n: number; at: number }>(); private ends: number[] = []; private radioTill = 0;
-  constructor(private sfx: Sfx) {}
+  constructor(private sfx: Sfx) { sfx.indoors = (x, y, z) => this.inside(x, y, z); }
 
   /** With every WorldInit: an event only carries an id, this knows what it is and where it stands. */
   build(w: { breakables: readonly BreakableInit[]; interacts: readonly InteractInit[]; indoors: readonly IndoorInit[] }): void {

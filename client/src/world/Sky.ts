@@ -55,7 +55,7 @@ export class Sky {
   readonly mesh: THREE.Mesh;
   private u = {
     uCell: { value: new THREE.Vector2() }, uSlide: { value: new THREE.Vector2() }, uStrike: weather.strike, uEye: { value: new THREE.Vector2() },
-    uStorm: { value: 0 }, uFlash: weather.flash, uDay: weather.day, uSky: { value: new THREE.Color(0.01041, 0.01421, 0.04151) },
+    uStorm: { value: 0 }, uFlash: weather.flash, uDay: weather.day, uSky: { value: new THREE.Color(0.0046, 0.0063, 0.0160) },
   };
   /** How far the wind has carried the sheet, in metres. */
   private x = 0; private z = 0;

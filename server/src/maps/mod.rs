@@ -9,12 +9,41 @@ pub mod endless;
 pub mod pinefall;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
-    match map {
+    let mut w = match map {
         // Site-09 gets its own builder in CS09.
         MapId::Camp | MapId::Site09 => WorldData::generate(seed),
         MapId::Pinefall => pinefall::build(seed),
         MapId::Endless => endless::build(seed),
+    };
+    // Pinefall gets its perches with the story, Site-09 has pipes instead (CS08, CS09).
+    if matches!(map, MapId::Camp | MapId::Endless) {
+        w.perches = perches(&w);
     }
+    w
+}
+
+/// Up to this many, and this far from each other.
+const PERCHES: usize = 22;
+const APART: f32 = 8.0;
+/// Out of a torch held level, still a fall somebody survives watching.
+const PERCH_Y: f32 = 4.6;
+
+/// Branches of tall pines near the open places, on the side people come from.
+fn perches(w: &WorldData) -> Vec<[f32; 3]> {
+    let zones = &def(w.map).zones;
+    let near = |t: &TreeInit| zones.values().map(|c| ((t.p[0] - c[0]).hypot(t.p[2] - c[1]) - c[2], *c)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    let mut tall: Vec<(f32, [f32; 3], &TreeInit)> = w.trees.iter().filter(|t| t.h > 9.0 && w.edge(t.p[0], t.p[2]) < w.limit - 3.0).map(|t| (near(t).0, near(t).1, t)).collect();
+    tall.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<[f32; 3]> = vec![];
+    for (_, zone, t) in tall {
+        let (dx, dz) = (zone[0] - t.p[0], zone[1] - t.p[2]);
+        let (k, r) = (1.0 / dx.hypot(dz).max(0.01), t.r + 0.45);
+        let (x, z) = (t.p[0] + dx * k * r, t.p[2] + dz * k * r);
+        if out.len() < PERCHES && out.iter().all(|o| (o[0] - x).hypot(o[2] - z) > APART) && !w.indoors_at(x, z) {
+            out.push([q(x), q(t.p[1] + PERCH_Y), q(z)]);
+        }
+    }
+    out
 }
 
 pub fn def(map: MapId) -> &'static MapDef {

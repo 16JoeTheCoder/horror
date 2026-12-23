@@ -74,6 +74,8 @@ pub struct WorldData {
     pub breakables: Vec<BreakableInit>,
     pub interacts: Vec<InteractInit>,
     pub indoors: Vec<IndoorInit>,
+    /// Branches a monster can wait on, beside a trunk, above where people walk.
+    pub perches: Vec<[f32; 3]>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
@@ -113,6 +115,7 @@ impl WorldData {
             breakables: vec![],
             interacts: vec![],
             indoors: vec![],
+            perches: vec![],
             spawns: vec![],
             spots: vec![],
         }

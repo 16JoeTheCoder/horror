@@ -21,6 +21,7 @@ pub struct Design {
     pub director: DirectorDef,
     pub storm: StormDef,
     pub fear: FearDef,
+    pub dread: DreadDef,
     pub buildables: BTreeMap<BuildKind, BuildDef>,
     pub survival: SurvivalDef,
     pub vehicle: VehicleDef,
@@ -122,6 +123,25 @@ pub struct FearDef {
     /// Added for `hurt_sec` after any hit that cost health.
     pub hurt_add: f32,
     pub hurt_sec: f32,
+}
+
+/// Quiet dread, see `dread.rs`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DreadDef {
+    /// Seconds of quiet, and the fear, that a small scare needs.
+    pub quiet_sec: f32,
+    pub fear_min: f32,
+    /// Seconds a player is left alone after one.
+    pub lock_sec: [f32; 2],
+    pub pocket_sec: [f32; 2],
+    pub pocket_chance: f32,
+    /// How often the lights go out when a pocket ends.
+    pub lights_chance: f32,
+    /// Fear that a long silence alone adds at most.
+    pub quiet_add: f32,
+    /// Bark falls this long before whatever sits above does.
+    pub tell_sec: f32,
 }
 
 #[derive(Debug, Deserialize)]

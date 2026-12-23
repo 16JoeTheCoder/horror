@@ -105,3 +105,27 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **The rule for monsters inside players is now 3 cm in 16 worlds, except for 0.1 s after a throw nearby.** It was 12 cm in one world, which passed by luck. A thrown body can land anywhere, so that moment is judged by how long it lasts.
 - **Five big wrecks and piles became solid.** They were drawn at the edge of the camp but could be walked through.
 - **Browser checks refuse an old build.** I once measured the previous version and nearly drew the wrong conclusion.
+
+## CS06 part 2: Scarify I
+- **Silence itself raises fear.** Fear came only from monsters and wounds, so a lone player in the quiet could never have passed the 0.45 the owner asked for.
+- **The campfire switches dread off.** There has to be one place to breathe, and a reason to go back to it.
+- **A pocket that something real interrupts ends without a scare.** The monster is the scare.
+- **Phantom steps answer 3 stops in 10.** Answering every one made them two thirds of all scares.
+- **A drop is aimed when the bark falls, not when it lands.** The tell is only worth something if moving helps.
+- **The torch is dimmed by the camera, not by a shorter falloff.** A falloff that spares a wall at arm's length also blinds you to what stands 12 m away, and that is the distance that matters.
+- **The gunshot stops at digital full scale.** Asked for much louder, it became 5 dB louder and far lower. The rest has to come from everything else being quieter.
+- **Looking at a peeking stalker still protects you.** It runs when you look away, not while you stare, so the Lurker's old rule holds.
+- **Something on a branch does not raise fear.** The heartbeat would give it away.
+
+## Owner playtest feedback (2026-12-22)
+- **Feedback lands where the files already live.** Hand placement, gunshot mix and heartbeat/vitals go into CS06 part 2 because it already touches `Viewmodel`, `Hud`, `Sfx` and `Dread`. Weapon detail, iron sights and attachment sockets go into CS07 part 1 so they are fixed before the maps expand.
+- **No stamina bar.** The owner does not want one. Heartbeat and health merge into one bodycam vitals readout with live BPM.
+- **Weapons leave the read-only character pack.** New detailed weapons and sockets are Worker A's `tools/sculta/weapons/**` to `client/public/assets/weapons/**`; the rig keeps arm and grip sockets. This avoids editing the read-only rig generator.
+- **The horror is uncertainty.** The owner wants the eerie "where is it?" feeling. Tones and plan point at physical threats and environmental uncertainty, not scripted pops.
+- **The plan continues after release.** Backlog and post-release CS15 to CS20 added so every completed checkstone feeds the next brainstorm rather than ending at CS14.
+
+## Consolidated 13-checkstone plan and 2026-12-23 owner amendment
+- **Roadmap compressed to CS01–CS13; CS13 is the final numbered checkstone.** Similar work bundled into larger checkstones: CS06 merges parts 1–2, CS07 merges big-map systems + Oakhaven, CS08 merges Blackwater + monster terror/light, CS09 merges bosses + NPCs/corpse horror + Gallows Hill, CS10 merges arsenal/radio + voice paranoia/HUD, CS11 merges adaptive AI + found footage, CS12 merges saving + hardening/playtest, CS13 merges in-engine cold opens + release.
+- **Horror Overhaul Amendment (owner, 2026-12-23)** is folded into CS08–CS13; full text in `checkstones/HORROR_OVERHAUL_AMENDMENT_2026-12-23.md`. CS13 is last; anything later stays backlog only.
+- **Lightweight seeded environment variation (`world/Variation.ts`)** added to CS07: varied tree heights/silhouettes (4+ families) and rock shapes (4+ families), seed-synced across clients, load-time only, zero extra frame cost, colliders match visible rocks.
+- **Post-CS13 CS15–CS20 drafts became backlog themes**, not numbered checkstones.
