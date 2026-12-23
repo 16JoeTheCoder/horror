@@ -32,6 +32,8 @@ struct Mind {
     lock: f32,
     /// Seconds left of a silence pocket.
     pocket: Option<f32>,
+    /// The pocket came from the dev action: daylight, fire and a sleeping director do not end it.
+    forced: bool,
     walked: f32,
 }
 
@@ -56,7 +58,7 @@ impl Dread {
             let (fear, held) = (p.fear, p.held());
             let m = self.0.entry(pid).or_default();
             m.lock = (m.lock - dt).max(0.0);
-            if !dark || !huntable(p) || loud || warm {
+            if !huntable(p) || loud || (!dark || warm) && !(m.forced && m.pocket.is_some()) {
                 m.quiet = 0.0;
                 m.walked = 0.0;
                 // The real thing came first.
@@ -71,7 +73,7 @@ impl Dread {
                 if let Some(left) = &mut m.pocket {
                     *left -= dt;
                     if *left <= 0.0 {
-                        m.pocket = None;
+                        (m.pocket, m.forced) = (None, false);
                         cue = Some(pick(sim, at));
                         lights |= sim.rng.f() < d.lights_chance;
                     }
@@ -81,7 +83,7 @@ impl Dread {
                     } else if sim.rng.f() < PULL * dt {
                         if sim.rng.f() < d.pocket_chance {
                             let seconds = sim.rng.range(d.pocket_sec[0], d.pocket_sec[1]);
-                            m.pocket = Some(seconds);
+                            (m.pocket, m.forced) = (Some(seconds), false);
                             sim.events.push(GameEvent::Silence { target: pid, seconds });
                         } else {
                             cue = Some(pick(sim, at));
@@ -104,7 +106,8 @@ impl Dread {
 
     /// Dev action: a short pocket right now, whatever the rules say.
     pub fn force(&mut self, sim: &mut Sim, pid: u32, seconds: f32) {
-        self.0.entry(pid).or_default().pocket = Some(seconds);
+        let m = self.0.entry(pid).or_default();
+        (m.pocket, m.forced) = (Some(seconds), true);
         sim.events.push(GameEvent::Silence { target: pid, seconds });
     }
 

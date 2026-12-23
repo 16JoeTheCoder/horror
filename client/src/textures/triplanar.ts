@@ -141,7 +141,7 @@ function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandar
 }
 
 export function triMaterial(kind: PbrKind, o: TriOptions = {}): THREE.MeshStandardMaterial {
-  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}${o.cover ? 1 : 0}|${o.sway ? Object.values(o.sway).join() : ''}`;
+  const key = `${kind}|${(o.repeat ?? [1, 1]).join()}|${o.tint ?? 0xffffff}|${o.vertexColors ? 1 : 0}${o.doubleSided ? 1 : 0}${o.cover ? 1 : 0}|${o.sway ? JSON.stringify(o.sway) : ''}`;
   let m = materials.get(key); if (!m) materials.set(key, m = make(kind, o, false)); return m;
 }
 /** Terrain needs a colour attribute (large-scale tint, cover in alpha) and aMix = (moss, rock), both 0..1. */
