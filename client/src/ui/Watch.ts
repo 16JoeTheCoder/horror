@@ -7,7 +7,7 @@ import { settings } from './Settings';
 
 /** What Hud, Prompt and StJudeSfx need to know of St. Jude without App passing it on. shut: blast doors by wing (bit 0 = A, 4 = vault, 5 = gate),
  *  filled in by StJudeSfx from the breakables; watch: the last WatchSnap. */
-export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0 };
+export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0, /** Seconds of the shift still to go. */ left: 0, /** Names of the players who are dead right now; a new list whenever it changes. */ dead: [] as readonly string[] };
 /** watch.rs: DESK, the 2.2 m in `drain`, the floor of the core; FUSE. */
 const DESK = [0, 3.2], AT_DESK = 2.2, CORE_Y = 2;
 export const FUSE = 91;
@@ -81,7 +81,7 @@ export class WatchHud {
     cls(this.stamp, 'calm', this.gentle); this.stamp.classList.remove('hit'); void this.stamp.offsetWidth; this.stamp.classList.add('hit'); // the thump starts again for a second one
   }
   update(dt: number, m: MatchSnap, s: WatchSnap, me: PlayerSnap): void {
-    jude.watch = s; show(this.root, jude.here); if (!jude.here) return;
+    jude.watch = s; jude.left = m.timer; show(this.root, jude.here); if (!jude.here) return;
     if (this.stampT > 0 && (this.stampT -= dt) <= 0) show(this.stamp, false);
     const alive = !me.dead && !me.downed, at = alive && me.p[1] > CORE_Y && Math.hypot(me.p[0] - DESK[0], me.p[2] - DESK[1]) < AT_DESK;
     if (at && !this.at) { this.at = true; this.cams[0] = 1; this.cams[1] = 9; this.ear = 1; this.onCams(1, 9); } else if (!at && this.at) this.leave();

@@ -23,6 +23,9 @@ export class Debrief {
   /** Brings it back. For the lobby's own row of buttons; hidden until there was a match. */
   readonly again = h('button', { type: 'button', 'data-qa': 'debrief-again', hidden: true, onclick: () => { show(this.root, true); show(this.again, false); this.shut.focus(); } }, 'Last match');
 
+  /** It opened for a match that ended like this, and somebody put it away by hand. For LastCall.ts. */
+  onShow: ((m: Ending) => void) | null = null; onClose: (() => void) | null = null;
+
   constructor() { addEventListener('keydown', e => { if (e.code === 'Escape' && !this.root.hidden && !document.querySelector('dialog[open]')) this.close(); }); }
 
   /** On MatchEnd, with the squad as it was in the last snapshot: the lobby world follows at once. */
@@ -32,10 +35,10 @@ export class Debrief {
     text(this.sub, `${m.won ? 'Won' : 'Lost'}. ${survival ? `Camp Endless, night ${m.night}` : m.mode === 'story2' ? 'Story, chapter 2' : watch ? 'St. Jude, Night Watch' : m.mode === 'lockdown' ? 'St. Jude, Lockdown' : 'Story'}, ${clock(m.elapsed)} on tape.`);
     this.prizes.replaceChildren(...(m.awards.length ? m.awards.map((a, i) => this.prize(a, who(a.player_id), Math.round(m.elapsed) + i)) : [h('li', {}, h('span', {}, 'No awards. Nobody did anything worth writing down.'))]));
     this.table.replaceChildren(h('caption', {}, 'Totals'), h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), ...COLUMNS.map(c => h('th', { scope: 'col', title: c[1], 'aria-label': c[1] }, c[0])))), h('tbody', {}, ...m.totals.map(t => h('tr', { class: t.player_id === me ? 'me' : null }, h('th', { scope: 'row' }, who(t.player_id)), ...COLUMNS.map(c => h('td', {}, String(c[2](t))))))));
-    show(this.root, true); show(this.again, false); this.root.scrollTop = 0;
+    show(this.root, true); show(this.again, false); this.root.scrollTop = 0; this.onShow?.(m);
   }
   private prize(a: Award, name: string, seed: number) { const l = LINES[a.key]; return h('li', { 'data-qa': `award-${a.key}` }, h('b', {}, a.title), h('span', {}, `${name}, ${SAYS[a.key]?.(a.value) ?? String(Math.round(a.value))}`), l ? h('i', {}, l[(seed + a.player_id) % l.length]) : null); }
-  close(): void { if (this.root.hidden) return; const had = this.root.contains(document.activeElement); show(this.root, false); show(this.again, true); if (had) this.again.focus(); }
+  close(): void { if (this.root.hidden) return; const had = this.root.contains(document.activeElement); show(this.root, false); show(this.again, true); if (had) this.again.focus(); this.onClose?.(); }
   /** The next match begins, or the room is left. */
   clear(): void { show(this.root, false); show(this.again, false); }
 }

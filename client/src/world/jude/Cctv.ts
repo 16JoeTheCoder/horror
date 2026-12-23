@@ -59,7 +59,7 @@ function stand(root: THREE.Object3D, ink: boolean): THREE.BufferGeometry {
       const g = mesh.geometry, p = g.attributes.position, nn = g.attributes.normal, turn = new THREE.Matrix3().getNormalMatrix(m); paintOf(mat, o.name, c); const count = g.index?.count ?? p.count;
       for (let i = 0; i < count; i++) {
         const k = g.index ? g.index.getX(i) : i; v.fromBufferAttribute(p, k).applyMatrix4(m); at.push(v.x, v.y, v.z); if (ink) { paint.push(0.0012, 0.0014, 0.0016); continue; }
-        n.set(0, 1, 0); if (nn) n.fromBufferAttribute(nn, k).applyMatrix3(turn).normalize(); const e = 0.05 + 0.30 * Math.max(0, n.y) + 0.14 * Math.max(0, n.z) + 0.06 * Math.abs(n.x); paint.push(c.r * e, c.g * e, c.b * e);
+        n.set(0, 1, 0); if (nn) n.fromBufferAttribute(nn, k).applyMatrix3(turn).normalize(); const e = 0.16 + 0.75 * Math.max(0, n.y) + 0.35 * Math.max(0, n.z) + 0.22 * Math.abs(n.x); paint.push(c.r * e, c.g * e, c.b * e);
       }
     }
     for (const k of o.children) walk(k, m);
@@ -130,7 +130,7 @@ export class Cctv {
     let who: THREE.Object3D | null = null, near = 1.2; for (const o of this.scene.children) { const d = Math.hypot(o.position.x - eye.x, o.position.z - eye.z); if (d >= near || Math.abs(eye.y - o.position.y) > 2.5) continue; const b = o.getObjectByName('hips'); if (b) { near = d; who = b; } }
     while (who && who.name !== 'root' && who.parent && who.parent.parent !== this.scene) who = who.parent; if (!who) return false;
     if (this.you.geometry.attributes.position.count <= 1) { this.you.geometry = stand(who, false); this.it.geometry = stand(who, true); }
-    this.you.matrixWorld.makeTranslation(eye.x, CORE, eye.z); this.it.matrixWorld.makeRotationY(0.06).setPosition(eye.x - 0.42, CORE, eye.z - 2); this.views[GHOST.cam - 1].to.set(eye.x - 0.15, CORE + 1.0, eye.z - 0.4); return true;
+    this.you.matrix.makeTranslation(eye.x, CORE, eye.z); this.it.matrix.makeRotationY(0.06).setPosition(eye.x - 0.42, CORE, eye.z - 2); for (const m of [this.you, this.it]) m.matrixWorld.copy(m.matrix); const v = this.views[GHOST.cam - 1]; v.p.set(eye.x + 1.9, CORE + 3.1, Math.max(-5.6, eye.z - 5.6)); v.to.set(eye.x - 0.2, CORE + 0.95, eye.z - 0.7); return true;
   }
 
   /** Before the main pass. `eye` = the player's camera, `cams` = 1..16 or 0. */
@@ -175,7 +175,7 @@ export class Cctv {
   private shoot(s: Screen) {
     const R = this.renderer, S = this.scene, info = R.info.render; if (info.frame === this.mark) return; // nothing was drawn since the last picture: this is still the same frame
     const n = this.shown(s), ghost = n === GHOST.cam, v = this.views[n - 1], fog = S.fog as THREE.FogExp2 | null, thick = fog?.density ?? 0, target = R.getRenderTarget(), shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate, auto = S.matrixWorldAutoUpdate, wipe = R.autoClear, calls = info.calls, tris = info.triangles;
-    s.clock = Math.min(s.clock - PERIOD, PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.updateMatrixWorld(true); const lights = Lights.now;
+    s.clock = Math.min(s.clock - PERIOD, PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.fov = ghost ? 36 : 58; this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld(true); const lights = Lights.now;
     try {
       this.you.visible = this.it.visible = ghost; for (const o of this.leave) if (o.visible && !(ghost && o === this.two[0].mesh)) { o.visible = false; this.hidden.push(o); } for (const o of this.walls) if (o.visible && !SEES[n - 1].includes(o.name) && !(o.name === 'jude_hub' && this.odd.has(n))) { o.visible = false; this.hidden.push(o); } for (const o of this.viewers) o.was.copy(o.at);
       lights?.borrow(_p.copy(v.to).sub(v.p).multiplyScalar(0.45).add(v.p)); if (fog) fog.density = Math.max(thick, FOG);
