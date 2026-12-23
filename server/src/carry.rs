@@ -51,6 +51,8 @@ pub fn step(sim: &mut Sim) {
                 sim.players[i].carrying = target;
                 sim.players[t].carried_by = by;
                 sim.events.push(GameEvent::Carry { by, target, on: true });
+            } else {
+                crate::toys::lay(sim, i);
             }
         }
     }

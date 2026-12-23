@@ -11,6 +11,7 @@ use crate::design::DESIGN;
 use crate::noise::NoiseKind;
 use crate::protocol::{BreakableKind, GameEvent, InteractKind};
 use crate::sim::Sim;
+use crate::toys;
 use crate::vehicle;
 use crate::world::{G_PLAYER, G_STATIC, groups};
 
@@ -29,6 +30,7 @@ pub enum Use {
     Door(usize),
     /// Get on: which cart, which seat. A carrier puts the friend there first.
     Seat(usize, u8),
+    Trap(usize),
     Leave,
 }
 
@@ -65,7 +67,9 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
         let d = reach(vehicle::nearest_point(sim, k, eye))?;
         vehicle::free_seat(sim, k, p.m.pos, p.carrying == 0).map(|s| (Use::Seat(k, s), d))
     });
-    things.chain(doors).chain(seats).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+    let full = p.traps >= toys::POCKET;
+    let traps = sim.traps.iter().enumerate().filter(|(_, t)| !t.set || !full).filter_map(|(k, t)| reach(t.pos + Vector::Y * 0.1).map(|d| (Use::Trap(k), d)));
+    things.chain(doors).chain(seats).chain(traps).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
 }
 
 /// Called after every input was applied, in player order, so of two who press together the first gets it.
@@ -93,6 +97,10 @@ pub fn step(sim: &mut Sim) {
                     }
                     None => vehicle::board(sim, i, k, seat, "in"),
                 }
+                continue;
+            }
+            Some(Use::Trap(k)) => {
+                toys::take(sim, i, k);
                 continue;
             }
             Some(Use::Thing(k)) => k,

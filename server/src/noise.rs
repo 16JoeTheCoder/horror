@@ -1,5 +1,8 @@
 //! Everything audible to v0.2 monsters goes through here: gunshots, melee and loud voices.
 
+use crate::protocol::ZoneInit;
+use crate::zones;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoiseKind {
     Gunshot,
@@ -10,6 +13,8 @@ pub enum NoiseKind {
     Horn,
     /// A body hitting the ground.
     Fall,
+    /// Jaws closing.
+    Trap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +35,8 @@ pub struct NoiseEventBus {
     events: std::collections::VecDeque<NoiseEvent>,
     /// Share of every new noise's radius that thunder swallows right now, 0..1.
     pub mask: f32,
+    /// Places that keep part of every noise to themselves. Set once per map.
+    pub zones: Vec<ZoneInit>,
 }
 
 impl NoiseEventBus {
@@ -37,7 +44,8 @@ impl NoiseEventBus {
     pub const CAPACITY: usize = 256;
 
     pub fn push(&mut self, mut e: NoiseEvent) {
-        e.radius *= 1.0 - self.mask;
+        let kept = zones::at(&self.zones, e.pos.into()).map_or(0.0, |z| z.mask);
+        e.radius *= (1.0 - self.mask) * (1.0 - kept);
         if self.events.len() == Self::CAPACITY {
             self.events.pop_front();
         }

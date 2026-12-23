@@ -103,7 +103,8 @@ wire_enum! {
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door, Seat }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Door, Seat }
+    ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     PickupKind { Ammo, Mag, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
 }
@@ -190,6 +191,24 @@ pub struct IndoorInit {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ZoneInit {
+    pub key: String,
+    pub kind: ZoneKind,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub half: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    /// Share of a noise's radius that never leaves, 0..1.
+    #[serde(serialize_with = "r3")]
+    pub mask: f32,
+    /// Metres of water over the floor.
+    #[serde(serialize_with = "r3")]
+    pub wet: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct WorldInit<'a> {
     pub room_code: &'a str,
     pub auth_id: &'a str,
@@ -210,6 +229,7 @@ pub struct WorldInit<'a> {
     pub interacts: &'a [InteractInit],
     pub indoors: &'a [IndoorInit],
     pub perches: &'a [[f32; 3]],
+    pub zones: &'a [ZoneInit],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -279,7 +299,12 @@ pub struct PlayerSnap {
     pub haunts: u32,
     pub carried_by: u32,
     pub grabbed_by: u32,
+    #[serde(serialize_with = "r3")]
     pub trip_t: f32,
+    #[serde(serialize_with = "r3")]
+    pub snare_t: f32,
+    pub traps: u8,
+    pub on_air: bool,
     pub carrying: u32,
     pub vehicle: u32,
     pub seat: u8,
@@ -428,6 +453,17 @@ impl Default for MatchSnap {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct TrapSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    /// Jaws open.
+    pub set: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub tick: u64,
     pub phase: Phase,
@@ -449,6 +485,7 @@ pub struct Snapshot {
     pub breakables: Option<Vec<BreakableSnap>>,
     pub pickups: Option<Vec<PickupSnap>>,
     pub used: Option<Vec<u32>>,
+    pub traps: Option<Vec<TrapSnap>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -615,7 +652,20 @@ pub enum GameEvent {
         seconds: f32,
     },
     GrabEnd { target: u32, by: u32, saved: bool },
-    Trip { target: u32, over: &'static str, p: [f32; 3] },
+    Trip {
+        target: u32,
+        over: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Trap {
+        id: u32,
+        what: &'static str,
+        by: u32,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
     Explosion {
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],

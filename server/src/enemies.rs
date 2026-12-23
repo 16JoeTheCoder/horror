@@ -989,6 +989,19 @@ impl EnemySystem {
         self.trails.replay(pid, sim.tick).is_some_and(|(at, _)| hidden(at)) && self.spawn_extra(sim, pid).is_some()
     }
 
+    /// Jaws round its leg: it bleeds and goes nowhere for `seconds`.
+    pub fn snare(&mut self, sim: &mut Sim, id: u32, dmg: f32, seconds: f32) {
+        let Some(e) = self.get(id) else { return };
+        let at = e.pos + Vector::Y * 0.15;
+        self.hit(sim, Hit { id, by: 0, weapon: 0, dmg, at, dir: Vector::ZERO, knock: 0.0 });
+        // A hand full of somebody stays closed.
+        if let Some(e) = self.list.iter_mut().find(|e| e.id == id && e.state != S::Dead && e.grip.is_none()) {
+            e.vel = Vector::ZERO;
+            e.set(S::Stagger);
+            e.state_t = 0.4 - seconds;
+        }
+    }
+
     /// Lightning beside them: every monster in reach forgets what it was doing.
     pub fn stun(&mut self, at: Vector, radius: f32) {
         for e in self.list.iter_mut().filter(|e| e.state != S::Dead && !e.disguised && dist2(e.pos, at) < radius) {

@@ -5,7 +5,7 @@ import { cls, h, show, text } from './dom';
 
 const USE: Record<InteractInit['kind'], string> = {
   note: 'Read the note', fuse: 'Take the fuse', fuse_slot: 'Put the fuse in', switch: 'Flip the switch', gate: 'Open the gate', radio: 'Listen to the radio',
-  flare_box: 'Take a flare', keycard: 'Take the keycard', terminal: 'Use the terminal', campfire: 'Tend the fire',
+  flare_box: 'Take a flare', keycard: 'Take the keycard', terminal: 'Use the terminal', campfire: 'Tend the fire', pa: 'Hold to speak over the PA',
 };
 const what = (t: InteractInit) => t.kind === 'switch' && t.key === 'floodlights' ? 'Switch the floodlights' : USE[t.kind];
 

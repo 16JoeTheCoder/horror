@@ -20,7 +20,7 @@ use crate::protocol::*;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
-use crate::{trip, vehicle};
+use crate::{toys, trip, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -173,6 +173,7 @@ impl Room {
             interacts: &self.sim.data.interacts,
             indoors: &self.sim.data.indoors,
             perches: &self.sim.data.perches,
+            zones: &self.sim.data.zones,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -549,6 +550,7 @@ impl Room {
         if self.phase == Phase::Playing {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
+            toys::step(&mut self.sim, &mut self.enemies, DT);
             build::step(&mut self.sim, DT);
             if self.mode == Mode::Survival {
                 self.director.score(&mut self.sim, &self.enemies, self.survival.mood(), self.survival.dark, DT);
@@ -574,6 +576,7 @@ impl Room {
         self.sim.breakables_changed = false;
         self.sim.structures_changed = false;
         self.sim.used_changed = false;
+        self.sim.traps_changed = false;
         true
     }
 
@@ -604,6 +607,7 @@ impl Room {
             breakables: (all_props || self.sim.breakables_changed).then(|| self.sim.breakables.iter().map(|b| b.snap()).collect()),
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
             used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
+            traps: (all_props || self.sim.traps_changed).then(|| self.sim.traps.iter().map(|t| t.snap()).collect()),
         }
     }
 

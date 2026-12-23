@@ -21,10 +21,13 @@ export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'sta
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
+  /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
+  | 'pa'
   /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
   | 'door'
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
   | 'seat';
+export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
 /** mag = a half-full magazine somebody dropped by reloading at a run. */
 export type PickupKind = 'ammo' | 'mag' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
@@ -102,6 +105,9 @@ export interface CharacterInit {
   bleedout_mult: number; roll_distance: number; roll_cooldown: number;
 }
 /** Sent on join, on match start and on return to the lobby. Each one fully replaces the world. */
+/** Box turned by yaw. mask = share of a noise that never leaves it, wet = metres of water over the floor. */
+export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number; wet: number }
+export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
 export interface WorldInit {
   room_code: string; auth_id: string;
   /** This client's public id, used in snapshots, events and RTC. auth_id stays private. */
@@ -115,6 +121,8 @@ export interface WorldInit {
   breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
   /** Branches a monster can wait on. */
   perches: Vec3[];
+  /** Places with their own fog, grade and echo. The smallest one around a point counts. */
+  zones: ZoneInit[];
   weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
@@ -144,6 +152,12 @@ export interface PlayerSnap {
   grabbed_by: number;
   /** Seconds left on the ground after a fall, 0 = up. Low, no weapon, no steps. */
   trip_t: number;
+  /** Seconds left in a bear trap: no steps, the weapon still works. */
+  snare_t: number;
+  /** Bear traps in the pocket, at most 2. G lays one. */
+  traps: number;
+  /** Speaking through the PA. */
+  on_air: boolean;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -221,6 +235,8 @@ export interface Snapshot {
   structures: StructureSnap[] | null; breakables: BreakableSnap[] | null; pickups: PickupSnap[] | null;
   /** Ids of used interactables. Same null rule. */
   used: number[] | null;
+  /** Bear traps on the ground. Same null rule. */
+  traps: TrapSnap[] | null;
 }
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
@@ -264,6 +280,8 @@ export type GameEvent =
   | { kind: 'grab_end'; target: number; by: number; saved: boolean }
   /** Fell over it while running backwards; `PlayerSnap.trip_t` counts the seconds on the ground. */
   | { kind: 'trip'; target: number; over: 'corpse' | 'limb' | 'crate'; p: Vec3 }
+  /** Bear trap. snap: it closed on `target` (player or monster id, 0 = shot). arm, take, lay: what `by` did with it. */
+  | { kind: 'trap'; id: number; what: 'snap' | 'arm' | 'take' | 'lay'; by: number; target: number; p: Vec3 }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

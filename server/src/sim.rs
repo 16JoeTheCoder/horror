@@ -20,6 +20,7 @@ use crate::fear;
 use crate::interact;
 use crate::noise::{NoiseEvent, NoiseEventBus, NoiseKind};
 use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
+use crate::toys;
 use crate::vehicle::{self, Cart};
 use crate::world::{self, G_FLOOR, G_LEVEL, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
 
@@ -130,6 +131,10 @@ pub struct PlayerState {
     pub trip_t: f32,
     pub trip_cd: f32,
     pub trip_from: Vector,
+    /// Seconds left in a bear trap, traps in the pocket, and speaking through the PA right now. See `toys.rs`.
+    pub snare_t: f32,
+    pub traps: u8,
+    pub on_air: bool,
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -228,6 +233,9 @@ impl PlayerState {
             carried_by: self.carried_by,
             grabbed_by: self.grabbed_by,
             trip_t: self.trip_t,
+            snare_t: self.snare_t,
+            traps: self.traps,
+            on_air: self.on_air,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
@@ -255,6 +263,9 @@ pub struct Sim {
     pub drops: Vec<Drop>,
     /// What lies around to fall over.
     pub litter: Vec<crate::trip::Litter>,
+    pub traps: Vec<toys::Trap>,
+    pub next_trap: u32,
+    pub traps_changed: bool,
     /// Counts up over the life of the room, so clients never confuse two drops.
     pub next_drop: u32,
     pub drops_changed: bool,
@@ -294,10 +305,13 @@ impl Sim {
         let breakables = data.build_breakables(&mut phys);
         phys.step();
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise: NoiseEventBus::default(), mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut noise = NoiseEventBus::default();
+        noise.zones = data.zones.clone();
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
+        toys::place(&mut sim);
         sim
     }
 
@@ -361,6 +375,9 @@ impl Sim {
             trip_t: 0.0,
             trip_cd: 0.0,
             trip_from: Vector::ZERO,
+            snare_t: 0.0,
+            traps: 0,
+            on_air: false,
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -423,6 +440,7 @@ impl Sim {
         p.seat = 0;
         p.grabbed_by = 0;
         p.trip_t = 0.0;
+        p.snare_t = 0.0;
         p.refill();
     }
 
@@ -441,6 +459,7 @@ impl Sim {
         vehicle::drive(self, dt);
         carry::step(self);
         interact::step(self);
+        toys::desks(self);
         crate::trip::step(self, dt);
         combat::step_life(self, dt);
         for p in &self.players {
@@ -456,6 +475,7 @@ impl Sim {
     fn voices(&mut self) {
         for i in 0..self.players.len() {
             self.voice_noise(i);
+            toys::broadcast(self, i);
         }
     }
 
@@ -530,7 +550,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 }, roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

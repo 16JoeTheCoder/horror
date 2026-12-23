@@ -78,6 +78,9 @@ pub struct WorldData {
     pub indoors: Vec<IndoorInit>,
     /// Branches a monster can wait on, beside a trunk, above where people walk.
     pub perches: Vec<[f32; 3]>,
+    /// Bear traps lying armed, and which way they face.
+    pub traps: Vec<([f32; 3], f32)>,
+    pub zones: Vec<ZoneInit>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
@@ -119,6 +122,8 @@ impl WorldData {
             interacts: vec![],
             indoors: vec![],
             perches: vec![],
+            traps: vec![],
+            zones: vec![],
             spawns: vec![],
             spots: vec![],
         }

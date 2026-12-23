@@ -246,6 +246,12 @@ const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire'>, (k: Kit, hung: b
     k.box(0.42, 0.33, 0.30, 0, 0.19, -0.03, CASE); k.box(0.36, 0.26, 0.01, 0, 0.20, 0.122, RUBBER); k.box(0.31, 0.21, 0.006, 0, 0.20, 0.127, [0.10, 0.62, 0.30], 1.10);
     for (let i = 0; i < 4; i++) k.box([0.22, 0.15, 0.24, 0.05][i], 0.012, 0.002, [-0.03, -0.065, -0.02, -0.115][i], 0.27 - i * 0.042, 0.131, GREEN, 1.7); k.box(0.40, 0.025, 0.14, 0, 0.014, 0.21, RUBBER);
   },
+  /** Amplifier with a lit dial and a microphone on a stalk. */
+  pa(k) {
+    k.box(0.46, 0.20, 0.28, 0, 0.10, -0.04, CASE); k.box(0.42, 0.15, 0.01, 0, 0.10, 0.104, RUBBER); k.box(0.12, 0.05, 0.004, -0.11, 0.12, 0.111, GREEN, 1.3);
+    for (let i = 0; i < 3; i++) k.box(0.035, 0.035, 0.02, 0.02 + i * 0.065, 0.10, 0.115, CASE);
+    k.box(0.10, 0.02, 0.08, 0, 0.01, 0.20, RUBBER); k.box(0.014, 0.24, 0.014, 0, 0.13, 0.20, CASE); k.box(0.045, 0.06, 0.045, 0, 0.27, 0.20, RUBBER);
+  },
 };
 
 function thingMaterial(time: { value: number }): THREE.Material {

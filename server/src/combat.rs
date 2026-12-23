@@ -319,6 +319,7 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
             }
             "prop"
         } else {
+            crate::toys::shot(sim, at, b.owner);
             "world"
         };
         sim.events.push(GameEvent::Impact { p: at.into(), n: hit.normal.into(), surface });
