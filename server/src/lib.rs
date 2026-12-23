@@ -22,6 +22,7 @@ pub mod protocol;
 pub mod room;
 pub mod sim;
 pub mod storm;
+pub mod story;
 pub mod survival;
 pub mod toys;
 pub mod trip;

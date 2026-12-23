@@ -9,8 +9,10 @@ use crate::combat;
 use crate::constants::*;
 use crate::design::DESIGN;
 use crate::noise::NoiseKind;
-use crate::protocol::{BreakableKind, GameEvent, InteractKind};
+use crate::director::Loot;
+use crate::protocol::{BreakableKind, GameEvent, InteractInit, InteractKind};
 use crate::sim::Sim;
+use crate::story;
 use crate::toys;
 use crate::vehicle;
 use crate::world::{G_PLAYER, G_STATIC, groups};
@@ -21,7 +23,11 @@ const DOOR_NOISE: f32 = 7.0;
 /// Gone or fixed after the first use; everything else can be used again.
 fn single(kind: InteractKind) -> bool {
     use InteractKind::*;
-    matches!(kind, Fuse | FuseSlot | Keycard | FlareBox)
+    matches!(kind, Fuse | FuseSlot | Keycard | FlareBox | Gate)
+}
+/// Takes a fuse core instead of a fuse.
+fn core_slot(t: &InteractInit) -> bool {
+    t.kind == InteractKind::FuseSlot && t.key.starts_with("core_")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +37,8 @@ pub enum Use {
     /// Get on: which cart, which seat. A carrier puts the friend there first.
     Seat(usize, u8),
     Trap(usize),
+    /// A fuse core on the ground, by its place in `Sim::drops`.
+    Core(usize),
     Leave,
 }
 
@@ -69,7 +77,10 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
     });
     let full = p.traps >= toys::POCKET;
     let traps = sim.traps.iter().enumerate().filter(|(_, t)| !t.set || !full).filter_map(|(k, t)| reach(t.pos + Vector::Y * 0.1).map(|d| (Use::Trap(k), d)));
-    things.chain(doors).chain(seats).chain(traps).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+    let cores = sim.drops.iter().enumerate().filter(|(_, d)| d.what == Loot::Core).filter_map(|(k, d)| reach(d.pos + Vector::Y * 0.25).map(|r| (Use::Core(k), r)));
+    // Arms full: only a pump takes what is in them, and an elbow opens a door.
+    let pump = |u: &Use| matches!(u, Use::Door(_)) || matches!(u, Use::Thing(k) if core_slot(&sim.data.interacts[*k]));
+    things.chain(doors).chain(seats).chain(traps).chain(cores).filter(|u| p.core == 0 || pump(&u.0)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
 }
 
 /// Called after every input was applied, in player order, so of two who press together the first gets it.
@@ -99,6 +110,12 @@ pub fn step(sim: &mut Sim) {
                 }
                 continue;
             }
+            Some(Use::Core(k)) => {
+                if sim.players[i].carrying == 0 {
+                    story::take_core(sim, i, k);
+                }
+                continue;
+            }
             Some(Use::Trap(k)) => {
                 toys::take(sim, i, k);
                 continue;
@@ -119,9 +136,18 @@ pub fn step(sim: &mut Sim) {
             InteractKind::Fuse | InteractKind::Keycard => {
                 sim.bag.insert(key.clone());
             }
+            InteractKind::FuseSlot if core_slot(t) => {
+                let core = std::mem::take(&mut sim.players[i].core);
+                if core == 0 {
+                    continue;
+                }
+                sim.core_homes.retain(|h| h.0 != core);
+                let p = t.p;
+                sim.events.push(GameEvent::Core { id: core, what: "seat", by, p });
+            }
             // Needs the fuse somebody brought.
             InteractKind::FuseSlot if !sim.bag.remove(&key) => continue,
-            InteractKind::Switch => {
+            InteractKind::Switch if key == "floodlights" => {
                 for b in sim.breakables.iter_mut().filter(|b| b.kind == BreakableKind::Floodlight) {
                     b.on = !b.on;
                 }

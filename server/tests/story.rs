@@ -1,0 +1,374 @@
+//! CS07 part 2 acceptance: bots play the chapter from the fire to the landing with the keys a person has.
+use std::collections::{HashMap, VecDeque};
+
+use axum::extract::ws::Utf8Bytes;
+use horror_server::auth::Identity;
+use horror_server::breakables;
+use horror_server::combat;
+use horror_server::constants::*;
+use horror_server::director::Loot;
+use horror_server::maps::pinefall;
+use horror_server::nav::Nav;
+use horror_server::protocol::*;
+use horror_server::room::Room;
+use horror_server::story::BELL_SEC;
+use rapier3d::prelude::*;
+use tokio::sync::mpsc;
+
+struct Client {
+    pid: u32,
+    conn: u64,
+    rx: mpsc::Receiver<Utf8Bytes>,
+    seq: u32,
+}
+struct Game {
+    room: Room,
+    c: Vec<Client>,
+    nav: Nav,
+    /// The way each bot is on, and to where.
+    way: HashMap<usize, ([f32; 2], VecDeque<[f32; 2]>)>,
+    log: Vec<serde_json::Value>,
+}
+
+impl Game {
+    fn new(n: usize, seed: u32) -> Self {
+        let mut room = Room::new("TESTO".into(), seed, true);
+        let c = (0..n)
+            .map(|i| {
+                let (tx, rx) = mpsc::channel(2_000);
+                let id = Identity { auth_id: format!("auth-{i}"), name: format!("P{i}") };
+                Client { pid: room.join(id, i as u64 + 1, tx).unwrap(), conn: i as u64 + 1, rx, seq: 0 }
+            })
+            .collect::<Vec<_>>();
+        room.story_map = MapId::Pinefall;
+        room.handle(c[0].pid, c[0].conn, ClientMsg::LobbyStartMatch);
+        (room.director.on, room.storm.on) = (false, false);
+        for k in 0..room.sim.breakables.len() {
+            if room.sim.breakables[k].kind == BreakableKind::Door {
+                breakables::swing(&mut room.sim, k);
+            }
+        }
+        // Known by now: the traps are tested on their own.
+        room.sim.traps.clear();
+        let nav = Nav::new(&room.sim.data);
+        Game { room, c, nav, way: HashMap::new(), log: vec![] }
+    }
+    fn tick(&mut self, f: impl Fn(usize) -> InputFrame) {
+        for (i, c) in self.c.iter_mut().enumerate() {
+            c.seq += 1;
+            self.room.handle(c.pid, c.conn, ClientMsg::InputFrame(InputFrame { seq: c.seq, ..f(i) }));
+        }
+        self.room.tick();
+        for (i, c) in self.c.iter_mut().enumerate() {
+            while let Ok(t) = c.rx.try_recv() {
+                if i == 0 && t.contains("\"Events\"") {
+                    let m: serde_json::Value = serde_json::from_str(&t).unwrap();
+                    self.log.extend(m["list"].as_array().unwrap().iter().cloned());
+                }
+            }
+        }
+    }
+    fn at(&self, i: usize) -> Vector {
+        self.room.sim.players[i].m.pos
+    }
+    fn stage(&self) -> &'static str {
+        self.room.story.key()
+    }
+    fn count(&self, kind: &str) -> usize {
+        self.log.iter().filter(|e| e["kind"] == kind).count()
+    }
+    fn thing(&self, kind: InteractKind, key: &str) -> [f32; 3] {
+        self.room.sim.data.interacts.iter().find(|t| t.kind == kind && t.key == key).unwrap().p
+    }
+
+    /// Cells from one place to the walkable one nearest to another.
+    fn path(&self, from: [f32; 2], to: [f32; 2]) -> VecDeque<[f32; 2]> {
+        let n = self.room.sim.data.size as i32;
+        let half = n as f32 * 0.5;
+        let cell = |p: [f32; 2]| ((p[0] + half).floor() as i32, (p[1] + half).floor() as i32);
+        let mid = |c: (i32, i32)| [c.0 as f32 + 0.5 - half, c.1 as f32 + 0.5 - half];
+        let open = |c: (i32, i32)| c.0 >= 0 && c.1 >= 0 && c.0 < n && c.1 < n && self.nav.walkable(mid(c), 0);
+        let near = |p: [f32; 2]| {
+            let c = cell(p);
+            (-2..=2).flat_map(|x| (-2..=2).map(move |z| (c.0 + x, c.1 + z))).filter(|&c| open(c)).min_by(|a, b| {
+                let d = |c: (i32, i32)| (mid(c)[0] - p[0]).hypot(mid(c)[1] - p[1]);
+                d(*a).total_cmp(&d(*b))
+            })
+        };
+        let (Some(a), Some(b)) = (near(from), near(to)) else { panic!("{from:?} or {to:?} is nowhere") };
+        let mut back = HashMap::from([(b, b)]);
+        let mut todo = VecDeque::from([b]);
+        while let Some(c) = todo.pop_front() {
+            if c == a {
+                break;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let d = (c.0 + dx, c.1 + dz);
+                if open(d) && !back.contains_key(&d) {
+                    back.insert(d, c);
+                    todo.push_back(d);
+                }
+            }
+        }
+        let (mut out, mut c) = (VecDeque::new(), a);
+        while c != b {
+            c = *back.get(&c).unwrap_or_else(|| panic!("no way from {from:?} to {to:?}"));
+            out.push_back(mid(c));
+        }
+        out
+    }
+
+    /// Where to walk next. None = there.
+    fn step(&mut self, i: usize, to: [f32; 2]) -> Option<InputFrame> {
+        let p = self.at(i);
+        let here = [p.x, p.z];
+        if self.way.get(&i).is_none_or(|w| w.0 != to) {
+            let way = self.path(here, to);
+            self.way.insert(i, (to, way));
+        }
+        let way = &mut self.way.get_mut(&i).unwrap().1;
+        while way.front().is_some_and(|w| (w[0] - here[0]).hypot(w[1] - here[1]) < 0.45) {
+            way.pop_front();
+        }
+        let w = *way.front()?;
+        if (w[0] - here[0]).hypot(w[1] - here[1]) > 4.0 {
+            self.way.remove(&i);
+        }
+        Some(InputFrame { yaw: (w[0] - here[0]).atan2(w[1] - here[1]), move_z: 1.0, sprint: true, ..Default::default() })
+    }
+
+    /// Everybody walks to their own goal. Panics if that takes longer than somebody walking could need.
+    fn go(&mut self, goals: &[[f32; 2]]) {
+        for t in 0..9000 {
+            let f: Vec<_> = (0..goals.len()).map(|i| self.step(i, goals[i])).collect();
+            if f.iter().all(|f| f.is_none()) {
+                return;
+            }
+            self.tick(|i| f[i].clone().unwrap_or_default());
+            assert!(t < 8990, "stuck on the way to {goals:?}: {:?}", (0..goals.len()).map(|i| self.at(i)).collect::<Vec<_>>());
+        }
+    }
+
+    /// Looks at a point and presses F, from a few steps around it.
+    fn press(&mut self, i: usize, at: [f32; 3], done: impl Fn(&Game) -> bool) {
+        for k in 0..16 {
+            let (a, r) = (k as f32 * 0.785, if k < 8 { 0.9 } else { 1.5 });
+            let to = [at[0] + a.sin() * r, at[2] + a.cos() * r];
+            if !self.nav.walkable(to, 0) {
+                continue;
+            }
+            let mut goals: Vec<[f32; 2]> = (0..self.c.len()).map(|j| [self.at(j).x, self.at(j).z]).collect();
+            goals[i] = to;
+            self.go(&goals);
+            for on in [false, true, false] {
+                let eye = self.room.sim.players[i].eye();
+                let d = Vector::from(at) - eye;
+                let look = InputFrame { yaw: d.x.atan2(d.z), pitch: d.y.atan2(d.x.hypot(d.z)), revive: on, ..Default::default() };
+                self.tick(|j| if j == i { look.clone() } else { Default::default() });
+            }
+            if done(self) {
+                return;
+            }
+        }
+        panic!("nobody can use {at:?} in stage {}", self.stage());
+    }
+
+    fn take_core(&mut self, i: usize) {
+        let p = self.at(i);
+        let core = self.room.sim.drops.iter().filter(|d| d.what == Loot::Core).map(|d| d.pos).min_by(|a, b| (*a - p).length().total_cmp(&(*b - p).length())).unwrap();
+        self.press(i, [core.x, core.y + 0.25, core.z], |g| g.room.sim.players[i].core != 0);
+    }
+
+    /// Plays on until the stage called `to`.
+    fn play_to(&mut self, to: &str) {
+        while self.room.phase == Phase::Playing && self.stage() != to {
+            let n = self.c.len();
+            match self.stage() {
+                "arrive" => {
+                    let p = self.thing(InteractKind::Note, "ranger1");
+                    self.press(0, p, |g| g.stage() != "arrive");
+                }
+                "radio" => {
+                    let p = self.thing(InteractKind::Radio, "parish");
+                    self.press(n - 1, p, |g| g.stage() != "radio");
+                }
+                "cores" => {
+                    for (i, home) in pinefall::CORES.iter().enumerate() {
+                        let mut goals: Vec<[f32; 2]> = (0..n).map(|j| [self.at(j).x, self.at(j).z]).collect();
+                        goals[i] = [home[0], home[1] - 1.5];
+                        self.go(&goals);
+                        self.take_core(i);
+                    }
+                    for (i, key) in ["core_a", "core_b"].into_iter().enumerate() {
+                        let p = self.thing(InteractKind::FuseSlot, key);
+                        self.press(i, p, |g| g.room.sim.players[i].core == 0);
+                    }
+                }
+                "pumps" => {
+                    let goals: Vec<_> = (0..n).map(|i| [-60.0 + i as f32 * 1.5, -7.0]).collect();
+                    self.go(&goals);
+                    let t0 = self.room.sim.tick;
+                    while self.stage() == "pumps" {
+                        self.tick(|_| Default::default());
+                        assert!(self.room.sim.tick - t0 < 100 * TICK_HZ as u64, "the pumps never finish");
+                    }
+                }
+                "sluice" => {
+                    let p = self.thing(InteractKind::Gate, "sluice");
+                    self.press(0, p, |g| g.stage() != "sluice");
+                }
+                "cross" => {
+                    while self.room.sim.water > WATER_LOW {
+                        self.tick(|_| Default::default());
+                    }
+                    self.nav.tide(WATER_LOW);
+                    self.room.enemies.clear();
+                    let goals: Vec<_> = (0..n).map(|i| [-101.0 + i as f32 * 1.5, -96.0]).collect();
+                    for _ in 0..9000 {
+                        let f: Vec<_> = (0..n).map(|i| self.step(i, goals[i])).collect();
+                        self.tick(|i| f[i].clone().unwrap_or_default());
+                        if self.room.phase != Phase::Playing {
+                            return;
+                        }
+                    }
+                    panic!("never arrived: {:?}", (0..n).map(|i| self.at(i)).collect::<Vec<_>>());
+                }
+                s => panic!("what is {s}"),
+            }
+        }
+    }
+    fn wipe(&mut self) {
+        for i in 0..self.c.len() {
+            combat::down(&mut self.room.sim, i, 0, Vector::Y);
+        }
+        for _ in 0..(8 * TICK_HZ) {
+            self.tick(|_| Default::default());
+        }
+        self.way.clear();
+    }
+}
+
+#[test]
+fn two_and_five_bots_play_the_chapter_to_the_end() {
+    for (n, seed) in [(2, 5), (5, 11)] {
+        let mut g = Game::new(n, seed);
+        for s in ["arrive", "radio", "cores", "pumps", "sluice", "cross"] {
+            g.play_to(s);
+            assert_eq!(g.stage(), s);
+        }
+        g.play_to("the end");
+        assert_eq!(g.room.phase, Phase::Lobby);
+        assert_eq!(g.log.iter().filter(|e| e["kind"] == "stage" && e["what"] == "clear").count(), 5);
+        assert_eq!(g.log.iter().filter(|e| e["kind"] == "core" && e["what"] == "seat").count(), 2);
+    }
+}
+
+#[test]
+fn a_wipe_in_any_stage_starts_that_stage_again() {
+    let mut g = Game::new(2, 5);
+    for s in ["arrive", "radio", "cores", "pumps", "sluice", "cross"] {
+        g.play_to(s);
+        if s == "cores" {
+            // One in somebody's arms, one still where it was.
+            g.go(&[[pinefall::CORES[1][0], pinefall::CORES[1][1] - 1.5], [-40.0, 64.0]]);
+            g.take_core(0);
+        }
+        g.wipe();
+        assert_eq!((g.stage(), g.room.phase), (s, Phase::Playing));
+        assert!(g.room.sim.players.iter().all(|p| p.alive() && p.core == 0), "{s}");
+        let back = g.room.sim.back.unwrap();
+        for i in 0..2 {
+            let p = g.at(i);
+            assert!((p.x - back[0]).hypot(p.z - back[1]) < 3.0, "{s}: back at {p:?}");
+        }
+        if s == "cores" {
+            assert_eq!(g.room.sim.drops.iter().filter(|d| d.what == Loot::Core).count(), 2);
+        }
+    }
+    g.play_to("the end");
+    assert_eq!(g.room.phase, Phase::Lobby);
+}
+
+#[test]
+fn a_core_is_never_lost_with_its_carrier() {
+    for what in ["leaves", "falls", "lets go", "drowns"] {
+        let mut g = Game::new(2, 5);
+        g.play_to("cores");
+        g.go(&[[pinefall::CORES[1][0], pinefall::CORES[1][1] - 1.5], [-40.0, 64.0]]);
+        g.take_core(0);
+        let v = InputFrame { fire: true, weapon_slot: 1, ..Default::default() };
+        g.tick(|i| if i == 0 { v.clone() } else { Default::default() });
+        assert!(g.room.sim.projectiles.is_empty(), "{what}: fired with both arms full");
+        let at = g.at(0);
+        match what {
+            "leaves" => g.room.disconnect(g.c[0].pid, g.c[0].conn),
+            "falls" => combat::down(&mut g.room.sim, 0, 0, Vector::Y),
+            "lets go" => g.tick(|_| InputFrame { carry: true, ..Default::default() }),
+            _ => {
+                g.room.sim.teleport(0, ([-64.0, -3.5, -92.0], 0.0));
+                combat::down(&mut g.room.sim, 0, 0, Vector::Y);
+            }
+        }
+        g.tick(|_| Default::default());
+        let cores: Vec<_> = g.room.sim.drops.iter().filter(|d| d.what == Loot::Core).map(|d| d.pos).collect();
+        assert_eq!(cores.len(), 2, "{what}");
+        let near = cores.iter().map(|c| (*c - at).length()).fold(f32::MAX, f32::min);
+        assert!(near < 2.5, "{what}: {near} m from where it was carried");
+        assert_eq!(g.room.sim.players[0].core, 0);
+    }
+}
+
+#[test]
+fn the_bell_calls_shriekers_drives_lurkers_off_and_deafens_mimics() {
+    let mut g = Game::new(1, 5);
+    let ring = g.thing(InteractKind::Switch, "bell");
+    g.go(&[[60.0, 38.5]]);
+    let far = g.room.enemies.spawn(&g.room.sim, EnemyKind::Shrieker, Vector::new(-60.0, 0.0, 20.0)).unwrap();
+    let near = g.room.enemies.spawn(&g.room.sim, EnemyKind::Lurker, Vector::new(44.0, 0.0, 22.0)).unwrap();
+    let mimic = g.room.enemies.spawn(&g.room.sim, EnemyKind::Mimic, Vector::new(30.0, 0.0, 30.0)).unwrap();
+    let was = |g: &Game, id: u32| g.room.enemies.get(id).unwrap().pos;
+    let (a, l, m) = (was(&g, far), was(&g, near), was(&g, mimic));
+    g.press(0, ring, |g| g.count("bell") == 1);
+    let bell = Vector::new(62.0, 0.0, 38.0);
+    let flat = |v: Vector| Vector::new(v.x, 0.0, v.z);
+    let mut closest = f32::MAX;
+    for _ in 0..(BELL_SEC as usize - 2) * TICK_HZ as usize {
+        g.room.sim.players[0].hp = MAX_HP;
+        g.tick(|_| InputFrame { fire: true, weapon_slot: 2, pitch: 1.2, ..Default::default() });
+        closest = closest.min((flat(was(&g, near)) - bell).length());
+    }
+    assert!((flat(was(&g, far)) - bell).length() < (flat(a) - bell).length() - 15.0, "the Shrieker stayed where it was");
+    assert!(closest > (flat(l) - bell).length() - 3.0 && (flat(was(&g, near)) - bell).length() > 30.0, "the Lurker came: {closest}");
+    assert!((flat(was(&g, mimic)) - m).length() < 40.0);
+    // The rope answers again only after a while.
+    let ring_again = g.count("bell");
+    g.press(0, ring, |g| g.count("interact") > 1);
+    assert_eq!(g.count("bell"), ring_again);
+}
+
+#[test]
+fn water_is_one_number_and_wading_costs_speed() {
+    let mut g = Game::new(2, 5);
+    let run = |g: &mut Game, x: f32, z: f32| {
+        let y = g.room.sim.data.height_at(x, z) + 0.03;
+        g.room.sim.teleport(0, ([x, y, z], 0.0));
+        let a = g.at(0);
+        for _ in 0..30 {
+            g.tick(|_| InputFrame { move_z: 1.0, ..Default::default() });
+        }
+        (g.at(0) - a).length()
+    };
+    let (dry, wet) = (run(&mut g, -84.0, 78.0), run(&mut g, -6.0, 26.0));
+    assert!(wet < dry * 0.92 && wet > dry * 0.5, "dry {dry}, wet {wet}");
+    g.play_to("cross");
+    let mut last = g.room.sim.water;
+    let mut ticks = 0;
+    while last > WATER_LOW {
+        g.tick(|_| Default::default());
+        assert!(g.room.sim.water <= last);
+        (last, ticks) = (g.room.sim.water, ticks + 1);
+    }
+    assert!((570..=630).contains(&ticks), "{ticks} ticks");
+    g.tick(|_| Default::default());
+    assert_eq!(g.room.enemies.alive(), 3, "guards on the causeway");
+}

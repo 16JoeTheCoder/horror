@@ -19,7 +19,7 @@ fn can_ride(sim: &Sim, t: usize) -> bool {
 }
 fn can_lift(sim: &Sim, i: usize) -> bool {
     let p = &sim.players[i];
-    p.connected && p.alive() && !p.held() && p.limb_mask & LEGS == 0 && p.m.roll_t <= 0.0
+    p.connected && p.alive() && !p.held() && p.core == 0 && p.limb_mask & LEGS == 0 && p.m.roll_t <= 0.0
 }
 
 pub fn step(sim: &mut Sim) {
@@ -28,7 +28,9 @@ pub fn step(sim: &mut Sim) {
         if !pressed {
             continue;
         }
-        if sim.players[i].vehicle != 0 {
+        if sim.players[i].core != 0 {
+            crate::story::drop_core(sim, i);
+        } else if sim.players[i].vehicle != 0 {
             slide_over(sim, i);
         } else if sim.players[i].carrying != 0 {
             drop_from(sim, i);

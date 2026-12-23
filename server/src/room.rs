@@ -20,6 +20,7 @@ use crate::protocol::*;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
+use crate::story::{self, Story};
 use crate::{toys, trip, vehicle};
 use crate::world::lobby_slot;
 
@@ -74,6 +75,9 @@ pub struct Room {
     pub director: Director,
     pub storm: Storm,
     pub survival: Survival,
+    pub story: Story,
+    /// Where a story match starts.
+    pub story_map: MapId,
     pub dev_actions: bool,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
@@ -94,6 +98,8 @@ impl Room {
             director: Director::default(),
             storm: Storm::default(),
             survival: Survival::default(),
+            story: Story::default(),
+            story_map: MapId::Camp,
             sim: Sim::new(data),
             host: 0,
             mode: Mode::Story1,
@@ -352,7 +358,10 @@ impl Room {
                 combat::down(&mut self.sim, i, 0, back);
                 self.sim.players[i].bleedout = 0.0;
             }
-            "stage_clear" => self.stage_clear(),
+            "stage_clear" => {
+                self.story.skip(&mut self.sim);
+                self.stage_clear();
+            }
             "dawn" => self.dawn(),
             "calm" => (self.director.on, self.storm.on) = (false, false),
             "clear_enemies" => self.enemies.clear(),
@@ -412,6 +421,13 @@ impl Room {
                 self.enemies.rest_camera(pid);
                 self.enemies.force_cut(&mut self.sim, i);
             }
+            _ if kind.starts_with("tour_") => {
+                let stop = kind[5..].parse().ok().and_then(|n: usize| maps::pinefall::TOUR.get(n));
+                if let Some(&[x, z, yaw]) = stop.filter(|_| self.sim.data.map == MapId::Pinefall) {
+                    let y = self.sim.data.height_at(x, z) + 0.03;
+                    self.sim.teleport(i, ([x, y, z], yaw));
+                }
+            }
             _ => {
                 // spawn_<kind>: 12 m ahead of the caller.
                 let Some(kind) = kind.strip_prefix("spawn_").and_then(|k| serde_json::from_value(k.into()).ok()) else { return };
@@ -465,7 +481,7 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
-        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else { MapId::Camp });
+        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else { self.story_map });
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -480,6 +496,8 @@ impl Room {
         }
         if self.mode == Mode::Survival {
             self.survival.start(&mut self.sim);
+        } else {
+            self.story.start(&mut self.sim);
         }
         self.send_world_to_all();
     }
@@ -528,6 +546,7 @@ impl Room {
             return self.end_match(false);
         }
         self.fresh();
+        self.story.restart(&mut self.sim);
         self.sim.projectiles.clear();
         self.sim.targets.clear();
         self.raise("restart");
@@ -564,7 +583,15 @@ impl Room {
                     _ => {}
                 }
             } else {
-                self.director.tick(&mut self.sim, &mut self.enemies, 1.0, DT);
+                self.director.tick(&mut self.sim, &mut self.enemies, self.story.intensity(), DT);
+                match self.story.tick(&mut self.sim, &mut self.enemies, DT) {
+                    Some(story::Turn::Clear) => self.stage_clear(),
+                    Some(story::Turn::Won) => {
+                        self.end_match(true);
+                        return true;
+                    }
+                    None => {}
+                }
             }
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
@@ -585,8 +612,7 @@ impl Room {
         if self.phase != Phase::Playing {
             return MatchSnap::default();
         }
-        // Stage and objective join in CS08.
-        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { MatchSnap::default() };
+        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { self.story.snap() };
         MatchSnap { elapsed: self.sim.tick as f32 * DT, ..m }
     }
 
@@ -700,6 +726,10 @@ async fn run_room(mgr: Arc<RoomManager>, handle: RoomHandle, mut rx: mpsc::Recei
     // ROOM_SEED pins the world for QA checks that measure distances; unset, every room is different.
     let seed = std::env::var("ROOM_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or_else(rand::random);
     let mut room = Room::new(handle.code.clone(), seed, dev);
+    // The checks of the earlier checkstones measure in the small camp.
+    if !std::env::var("STORY_MAP").is_ok_and(|m| m == "camp") {
+        room.story_map = MapId::Pinefall;
+    }
     tracing::info!(room = %handle.code, seed = room.sim.data.seed, "room open");
     let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / TICK_HZ as f64));
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);

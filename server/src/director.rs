@@ -222,6 +222,8 @@ pub enum Loot {
     Scrap(u16),
     /// What was left in it, for that gun only.
     Mag { weapon: u8, rounds: u16 },
+    /// A fuse core. Taken with F, both hands.
+    Core,
 }
 
 impl Drop {
@@ -230,12 +232,13 @@ impl Drop {
             Loot::Ammo => PickupKind::Ammo,
             Loot::Scrap(_) => PickupKind::Scrap,
             Loot::Mag { .. } => PickupKind::Mag,
+            Loot::Core => PickupKind::Core,
         }
     }
     fn life(&self) -> f32 {
         match self.what {
             Loot::Ammo => 60.0,
-            Loot::Scrap(_) => f32::INFINITY,
+            Loot::Scrap(_) | Loot::Core => f32::INFINITY,
             Loot::Mag { .. } => 30.0,
         }
     }
@@ -267,6 +270,9 @@ pub fn drops(sim: &mut Sim, dt: f32) {
     for k in (0..sim.drops.len()).rev() {
         sim.drops[k].age += dt;
         let d = sim.drops[k];
+        if d.what == Loot::Core {
+            continue;
+        }
         let ready = !matches!(d.what, Loot::Mag { .. }) || d.age > MAG_REST;
         let by = sim.players.iter_mut().find(|p| ready && huntable(p) && (p.m.pos - d.pos).length() < DROP_REACH);
         let taken = by.map(|p| {
@@ -274,6 +280,7 @@ pub fn drops(sim: &mut Sim, dt: f32) {
                 Loot::Scrap(n) => p.scrap = p.scrap.saturating_add(n),
                 Loot::Ammo => p.restock(),
                 Loot::Mag { weapon, rounds } => p.reserve[weapon as usize] += rounds,
+                Loot::Core => {}
             }
             p.pid
         });

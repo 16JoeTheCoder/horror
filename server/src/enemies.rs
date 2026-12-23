@@ -13,6 +13,7 @@ use crate::extra::{Trails, turn};
 use crate::grab::{self, End, Grip};
 use crate::nav::{Nav, P2};
 use crate::noise::{NoiseEvent, NoiseKind};
+use crate::story;
 use crate::protocol::{EnemyKind, EnemySnap, EnemyState as S, GameEvent};
 use crate::vehicle;
 use crate::sim::{PlayerState, Sim};
@@ -992,6 +993,26 @@ impl EnemySystem {
         self.trails.replay(pid, sim.tick).is_some_and(|(at, _)| hidden(at)) && self.spawn_extra(sim, pid).is_some()
     }
 
+    /// The bell. Shriekers come from everywhere, Lurkers near it run for as long as it hangs in the air, and a Mimic hears
+    /// nothing else.
+    pub fn bell(&mut self, sim: &mut Sim, at: Vector, by: u32) {
+        for e in self.list.iter_mut().filter(|e| e.state != S::Dead && e.grip.is_none()) {
+            match e.kind {
+                EnemyKind::Shrieker => {
+                    e.hunt(by, at, story::BELL_SEC);
+                    e.set(S::Chase);
+                }
+                EnemyKind::Lurker if dist2(e.pos, at) < story::BELL_FEAR => {
+                    e.flee_from = at;
+                    e.set(S::Flee);
+                    e.state_t = FLEE_SEC - story::BELL_SEC;
+                }
+                EnemyKind::Mimic => e.heard = sim.tick + (story::BELL_SEC * TICK_HZ as f32) as u64,
+                _ => {}
+            }
+        }
+    }
+
     /// Jaws round its leg: it bleeds and goes nowhere for `seconds`.
     pub fn snare(&mut self, sim: &mut Sim, id: u32, dmg: f32, seconds: f32) {
         let Some(e) = self.get(id) else { return };
@@ -1036,7 +1057,7 @@ impl EnemySystem {
 /// Eyes and ears. Called every `SENSE_TICKS` for each monster.
 fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)>) {
     if e.state == S::Flee {
-        e.heard = sim.tick;
+        e.heard = e.heard.max(sim.tick);
         return;
     }
     let (eye, busy) = (e.eye(), !matches!(e.state, S::Idle | S::Stalk));
@@ -1069,7 +1090,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
         .filter(|n| n.tick > e.heard && loud(n) > 0.0 && sim.players.iter().any(|p| p.pid == n.source && huntable(p)))
         .max_by(|a, b| loud(a).total_cmp(&loud(b)))
         .copied();
-    e.heard = sim.tick;
+    e.heard = e.heard.max(sim.tick);
 
     if let Some(n) = noise {
         let at = Vector::from(n.pos);

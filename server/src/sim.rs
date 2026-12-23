@@ -266,6 +266,10 @@ pub struct Sim {
     pub drops: Vec<Drop>,
     /// Height of the water in every pool.
     pub water: f32,
+    /// Where each fuse core was found, by its drop id.
+    pub core_homes: Vec<(u32, [f32; 2])>,
+    /// Where people come back, if not at the spawn points.
+    pub back: Option<[f32; 2]>,
     /// What lies around to fall over.
     pub litter: Vec<crate::trip::Litter>,
     pub traps: Vec<toys::Trap>,
@@ -312,7 +316,7 @@ impl Sim {
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, core_homes: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -422,7 +426,17 @@ impl Sim {
     }
 
     pub fn spawn(&self, i: usize) -> ([f32; 3], f32) {
-        self.data.spawns[self.players[i].slot as usize]
+        let slot = self.players[i].slot as usize;
+        let Some([x, z]) = self.back else { return self.data.spawns[slot] };
+        let a = slot as f32 / MAX_PLAYERS as f32 * std::f32::consts::TAU;
+        let (x, z) = (x + a.sin() * 1.6, z + a.cos() * 1.6);
+        ([x, self.data.height_at(x, z), z], a)
+    }
+
+    pub fn lay_core(&mut self, id: u32, [x, z]: [f32; 2]) {
+        let pos = Vector::new(x, self.data.height_at(x, z), z);
+        self.drops.push(Drop { id, pos, what: crate::director::Loot::Core, age: 0.0 });
+        self.drops_changed = true;
     }
 
     /// Full reset at a camp spawn point (match start, bleedout respawn).
@@ -447,6 +461,7 @@ impl Sim {
         p.grabbed_by = 0;
         p.trip_t = 0.0;
         p.snare_t = 0.0;
+        p.core = 0;
         p.refill();
     }
 
@@ -466,6 +481,7 @@ impl Sim {
         carry::step(self);
         interact::step(self);
         toys::desks(self);
+        crate::story::step(self);
         crate::trip::step(self, dt);
         combat::step_life(self, dt);
         for p in &self.players {
@@ -556,7 +572,7 @@ impl Sim {
         p.carry_press |= input.carry && !prev.carry;
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

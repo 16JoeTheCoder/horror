@@ -81,6 +81,7 @@ constants! {
     // carry (CS05)
     CARRY_RANGE: f32 = 2.2;
     CARRY_SPEED_MULT: f32 = 0.75;
+    CORE_SPEED_MULT: f32 = 0.75;
     CARRY_LIFT: f32 = 0.8;
     INTERACT_RANGE: f32 = 2.6;
     // building (CS06)

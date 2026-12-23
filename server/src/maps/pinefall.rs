@@ -13,6 +13,21 @@ pub const MOAT: [f32; 3] = [-98.0, -98.0, 42.0];
 pub const CAUSEWAY: [[f32; 3]; 4] = [[-68.0, 0.0, -68.0], [-72.5, -2.1, -72.5], [-85.0, -2.1, -85.0], [-90.0, 0.0, -90.0]];
 /// Where the two cores lie at the start: in the ossuary and in the boathouse.
 pub const CORES: [[f32; 2]; 2] = [[98.0, 94.0], [-14.0, 37.0]];
+/// Twelve places to look at, and which way: x, z, yaw. The browser gate takes a picture at each.
+pub const TOUR: [[f32; 3]; 12] = [
+    [-86.0, 80.0, 1.8],  // the clearing
+    [-46.0, 58.0, 0.6],  // the village street
+    [-54.0, 55.0, 3.1],  // the barn and its loft
+    [-20.0, 27.0, 0.5],  // the drowned quay
+    [-6.0, 60.5, 1.57],  // the cellar tunnel
+    [14.0, 56.0, 0.9],   // the trench
+    [56.0, 38.5, 1.57],  // the nave
+    [80.5, 58.0, 0.0],   // the ossuary
+    [38.0, -13.5, 3.9],  // the cave
+    [14.0, -28.0, 4.7],  // the falls
+    [-64.0, 12.0, 3.3],  // the pump house
+    [-66.0, -66.0, 3.9], // the causeway
+];
 const QUAY_Y: f32 = -1.1;
 
 fn way(key: &'static str, kind: ZoneKind, half: f32, roof: Option<f32>, mask: f32, pts: &[[f32; 3]]) -> Passage {
