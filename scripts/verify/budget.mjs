@@ -1,19 +1,20 @@
 // Gate 5. Five active players and 35 hunting monsters per room, two of the rooms full of structures, against the release binary, on two CPUs
 // like the VPS. Fails above 256 MB resident, an 8 ms p99 simulation tick or 300 KB/s per player. Usage: budget.mjs [tag] [rooms] [seconds]
+// The soak of CS12: `CPUS=0 P99=16 node scripts/verify/budget.mjs soak 10 3600`. Above two minutes, memory may grow by 10 MB after the first tenth.
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { root, sleep } from '../../client/qa/lib.mjs';
 import { Bot, chaos } from './bot.mjs';
 
-const tag = process.argv[2] ?? 'dev', ROOMS = +(process.argv[3] ?? 4), SECONDS = +(process.argv[4] ?? 20), port = 28571, bin = `${root}/server/target/release/horror-server`;
-const pin = existsSync('/usr/bin/taskset') ? ['taskset', '-c', '0,1'] : [];
+const tag = process.argv[2] ?? 'dev', ROOMS = +(process.argv[3] ?? 4), SECONDS = +(process.argv[4] ?? 20), port = +(process.env.PORT ?? 28571), bin = process.env.BIN ?? `${root}/server/target/release/horror-server`;
+const pin = existsSync('/usr/bin/taskset') ? ['taskset', '-c', process.env.CPUS ?? '0,1'] : [];
 const [cmd, ...args] = [...pin, bin];
-const srv = spawn(cmd, args, { env: { ...process.env, PORT: port, RUST_LOG: 'error', STATIC_DIR: `${root}/client/dist`, DEV_ACTIONS: '1' }, stdio: 'inherit' });
+const srv = spawn(cmd, args, { env: { ...process.env, PORT: port, RUST_LOG: 'error', STATIC_DIR: `${root}/client/dist`, DEV_ACTIONS: '1', MAX_ROOMS: `${ROOMS}`, DATA_DIR: process.env.DATA_DIR ?? `${root}/qa/logs/data` }, stdio: 'inherit' });
 process.once('exit', () => srv.kill());
 const health = () => fetch(`http://127.0.0.1:${port}/health`).then(r => r.json());
 for (let i = 0; ; i++) { try { await health(); break; } catch { if (i > 50) throw new Error('server did not start'); await sleep(100); } }
 
-const modes = ['story1', 'survival', 'story2', 'survival'], bots = [], url = `ws://127.0.0.1:${port}/ws`;
+const modes = ['watch', 'survival', 'story2', 'survival'], bots = [], url = `ws://127.0.0.1:${port}/ws`;
 for (let r = 0; r < ROOMS; r++) {
   let code; for (let i = 0; i < 5; i++) { const b = new Bot(url, `L${i}`); b.drive = chaos(i); code = await b.join(code); bots.push(b); }
   const host = bots[r * 5]; host.send({ type: 'LobbySetMode', mode: modes[r % 4] }); host.send({ type: 'LobbyStartMatch' });
@@ -23,12 +24,12 @@ const hosts = bots.filter((_, i) => i % 5 === 0), feed = () => { for (const b of
 for (const b of hosts) b.send({ type: 'DevAction', kind: 'calm' });
 feed(); await sleep(1500);
 for (const b of bots) b.bytes = b.snaps = 0;
-const t0 = performance.now(); let rss = 0; const crowd = [], forts = [];
-while (performance.now() - t0 < SECONDS * 1000) { feed(); await sleep(1000); for (const b of hosts) { crowd.push(b.snap.enemies.length); if (b.world.mode === 'survival') forts.push(b.snap.structures.length); } rss = Math.max(rss, (await health()).rss_mb); }
+const t0 = performance.now(); let rss = 0, early = 0; const crowd = [], forts = [];
+while (performance.now() - t0 < SECONDS * 1000) { feed(); await sleep(1000); for (const b of hosts) { crowd.push(b.snap.enemies.length); if (b.world.mode === 'survival') forts.push(b.snap.structures.length); } const now = (await health()).rss_mb; rss = Math.max(rss, now); if (performance.now() - t0 < SECONDS * 100) early = rss; }
 const sum = k => bots.reduce((a, b) => a + b[k], 0), snaps = sum('snaps'), bytes = sum('bytes'), bad = sum('bad'), maxSnap = Math.max(...bots.map(b => b.maxSnap));
 const s = (performance.now() - t0) / 1000, h = await health(), rate = snaps / s / ROOMS / 5, monsters = crowd.reduce((a, b) => a + b, 0) / crowd.length, kb = bytes / s / ROOMS / 5 / 1024;
 const built = forts.reduce((a, b) => a + b, 0) / Math.max(1, forts.length), report = { tag, rooms: ROOMS, players: ROOMS * 5, monsters_per_room: +monsters.toFixed(1), seconds: +s.toFixed(1), rss_mb: rss, tick_p50_ms: h.tick_p50_ms, tick_p99_ms: h.tick_p99_ms, tick_max_ms: h.tick_max_ms, snapshots_per_sec: +rate.toFixed(1), kb_per_sec_per_player: +kb.toFixed(0), structures_per_fort: +built.toFixed(0), max_snapshot_kb: +(maxSnap / 1024).toFixed(1), bad_frames: bad };
 writeFileSync(`${root}/qa/${tag}_budget.json`, JSON.stringify(report, null, 2) + '\n');
-const ok = rss > 0 && rss < 256 && h.ticks > SECONDS * 20 * ROOMS && h.tick_p99_ms < 8 && kb < 300 && monsters > 30 && built > 60 && rate > 27 && bad === 0;
-console.log(`BUDGET ${ROOMS} rooms x5 with ${monsters.toFixed(1)} monsters, two of them forts of ${built.toFixed(0)}: RSS ${rss} MB, tick p50 ${h.tick_p50_ms} p99 ${h.tick_p99_ms} max ${h.tick_max_ms} ms, ${rate.toFixed(1)} snaps/s, ${report.kb_per_sec_per_player} KB/s per player, ${bad} non-finite`);
+const ok = rss > 0 && rss < 256 && h.ticks > SECONDS * 20 * ROOMS && h.tick_p99_ms < +(process.env.P99 ?? 8) && (SECONDS < 120 || rss - early < 10) && kb < 300 && monsters > 30 && built > 60 && rate > 27 && bad === 0;
+console.log(`BUDGET ${ROOMS} rooms x5 with ${monsters.toFixed(1)} monsters, two of them forts of ${built.toFixed(0)}: RSS ${rss} MB (${early} early), tick p50 ${h.tick_p50_ms} p99 ${h.tick_p99_ms} max ${h.tick_max_ms} ms, ${rate.toFixed(1)} snaps/s, ${report.kb_per_sec_per_player} KB/s per player, ${bad} non-finite`);
 for (const b of bots) b.close(); srv.kill(); process.exit(ok ? 0 : 1);

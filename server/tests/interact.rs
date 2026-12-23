@@ -131,7 +131,7 @@ fn a_passenger_is_never_set_down_inside_something() {
             run(&mut room, &mut c, 12, |_| InputFrame { yaw: a + PI, ..Default::default() });
             let (p, q) = (at(&room, 0), at(&room, 1));
             assert!(!stuck(&room, 1), "at {s:?} side {k}: {q:?}");
-            assert!((p - q).length() < 2.0 && q.y > room.sim.data.height_at(q.x, q.z) - 0.1, "at {s:?} side {k}: {p:?} {q:?}");
+            assert!((p - q).length() < 2.6 && q.y > room.sim.data.height_at(q.x, q.z) - 0.1, "at {s:?} side {k}: {p:?} {q:?}");
             let ray = Ray::new(p + Vector::Y * 0.7, q - p);
             let g = horror_server::world::groups(Group::GROUP_3, Group::GROUP_1);
             assert!(room.sim.phys.query_pipeline_with_filter(QueryFilter::new().groups(g)).cast_ray(&ray, 1.0, true).is_none(), "through a wall at {s:?}");

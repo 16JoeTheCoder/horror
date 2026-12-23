@@ -55,6 +55,8 @@ pub struct Passage {
     pub kind: ZoneKind,
     pub pts: Vec<[f32; 3]>,
     pub half: f32,
+    /// The level of the land it is dug into.
+    pub land: f32,
     /// Headroom under the cover.
     pub roof: Option<f32>,
     pub mask: f32,
@@ -73,7 +75,7 @@ const BIT: f32 = 0.5;
 /// Cuts them all, then builds the walls. Where two meet, neither has a wall.
 pub fn dig(w: &mut WorldData, all: &[Passage]) {
     for p in all {
-        let flat: Vec<[f32; 3]> = p.pts.iter().map(|a| [a[0], 0.0, a[2]]).collect();
+        let flat: Vec<[f32; 3]> = p.pts.iter().map(|a| [a[0], p.land, a[2]]).collect();
         Cut { pts: &flat, r: p.half + 3.5, blend: 7.0 }.apply(w);
     }
     each(w, |x, z, h| {
@@ -100,7 +102,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
             let (ux, uz, yaw) = (dx / len, dz / len, dx.atan2(dz));
             let low = ay.min(by) - 0.3;
             // Under a cover the wall ends in it, and never beside it: one flat face outside, no gap inside.
-            let (top, lip) = p.roof.filter(|_| ay == by).map_or((PARAPET, 0.0), |head| (ay + head + 0.1, 0.5 - 2.0 * WALL));
+            let (top, lip) = p.roof.filter(|_| ay == by).map_or((p.land + PARAPET, 0.0), |head| (ay + head + 0.1, 0.5 - 2.0 * WALL));
             for side in [-1.0f32, 1.0] {
                 let out = (p.half + WALL) * side;
                 // A little past both ends, to close the outside of a bend.
@@ -111,7 +113,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
                     let mid = t + BIT * 0.5;
                     let (x, z) = (ax + ux * mid + uz * out, az + uz * mid - ux * out);
                     // Ends that lead into the open are mouths, not bends.
-                    let mouth = (mid < 0.0 && ay > -0.1) || (mid > len && by > -0.1);
+                    let mouth = (mid < 0.0 && ay > p.land - 0.1) || (mid > len && by > p.land - 0.1);
                     let keep = i < n && !inside(x, z) && !own(x, z) && !mouth;
                     match (keep, from) {
                         (true, None) => from = Some(t),
@@ -134,13 +136,13 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
                     let t = i as f32 * BIT - past;
                     let mid = t + BIT * 0.5;
                     let edge = |o: f32| (ax + ux * mid + uz * (out + o), az + uz * mid - ux * (out + o));
-                    let keep = i < n && [-1.0f32, 0.0, 1.0].iter().all(|k| { let (x, z) = edge(k * SHELF[0]); clear(x, z) }) && [-1.0f32, 0.0, 1.0].iter().any(|k| { let (x, z) = edge(k * SHELF[0]); w.height_at(x, z) < -0.3 });
+                    let keep = i < n && [-1.0f32, 0.0, 1.0].iter().all(|k| { let (x, z) = edge(k * SHELF[0]); clear(x, z) }) && [-1.0f32, 0.0, 1.0].iter().any(|k| { let (x, z) = edge(k * SHELF[0]); w.height_at(x, z) < p.land - 0.3 });
                     match (keep, from) {
                         (true, None) => from = Some(t),
                         (false, Some(a)) => {
                             let m = (a + t) * 0.5;
                             w.shelves.push(w.solids.len());
-                            w.solid_box([ax + ux * m + uz * out, -SHELF[1], az + uz * m - ux * out], [SHELF[0], SHELF[1], (t - a) * 0.5], yaw);
+                            w.solid_box([ax + ux * m + uz * out, p.land - SHELF[1], az + uz * m - ux * out], [SHELF[0], SHELF[1], (t - a) * 0.5], yaw);
                             from = None;
                         }
                         _ => {}
@@ -150,7 +152,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
             for (end, y, sign) in [(s[0], ay, -1.0), (s[1], by, 1.0)] {
                 let last = end == p.pts[0] || end == p.pts[p.pts.len() - 1];
                 let (x, z) = (end[0] + ux * sign * (p.half + WALL), end[2] + uz * sign * (p.half + WALL));
-                if last && y < -0.1 && !inside(end[0] + ux * sign * p.half * 0.9, end[2] + uz * sign * p.half * 0.9) {
+                if last && y < p.land - 0.1 && !inside(end[0] + ux * sign * p.half * 0.9, end[2] + uz * sign * p.half * 0.9) {
                     w.solid_box([x, (low + top) * 0.5, z], [p.half + 2.0 * WALL, (top - low) * 0.5, WALL], yaw);
                 }
             }
@@ -158,7 +160,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
                 && ay == by
             {
                 let (x, z, under) = ((ax + bx) * 0.5, (az + bz) * 0.5, ay + head);
-                let top = MOUND.max(under + 0.4);
+                let top = (p.land + MOUND).max(under + 0.4);
                 w.solid_box([x, (under + top) * 0.5, z], [p.half + 0.5, (top - under) * 0.5, len * 0.5 + p.half + 0.3], yaw);
                 w.indoors.push(IndoorInit { p: [q(x), q(ay + head * 0.5), q(z)], half: [q(p.half), q(head * 0.5), q(len * 0.5 + p.half)], yaw: q(yaw) });
             }
@@ -170,7 +172,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
             }
         }
         // From the floor to just under the feet of whoever walks above.
-        let top = -0.35;
+        let top = p.land - 0.35;
         w.zones.push(ZoneInit {
             key: p.key.into(),
             kind: p.kind,

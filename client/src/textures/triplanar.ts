@@ -10,7 +10,7 @@ import { addSway, TIDE_GLSL, weather, type SwayShape } from './weather';
 export const KIND: Record<PbrKind, { tile: number; metal: number }> = {
   timber: { tile: 0.9, metal: 0 }, corrugate: { tile: 0.8, metal: 0.25 }, rock: { tile: 1.7, metal: 0 }, concrete: { tile: 1.6, metal: 0 }, caution: { tile: 0.7, metal: 0.1 },
   blood: { tile: 0.8, metal: 0 }, metal: { tile: 0.8, metal: 0.3 }, bark: { tile: 0.7, metal: 0 }, ground: { tile: 1.5, metal: 0 }, canvas: { tile: 0.7, metal: 0 },
-  masonry: { tile: 1.9, metal: 0 }, brick: { tile: 0.9, metal: 0 }, slate: { tile: 1.5, metal: 0.05 }, ossuary: { tile: 1.05, metal: 0 },
+  masonry: { tile: 1.9, metal: 0 }, brick: { tile: 0.9, metal: 0 }, slate: { tile: 1.5, metal: 0.05 }, ossuary: { tile: 1.05, metal: 0 }, tile: { tile: 1.2, metal: 0.05 }, plaster: { tile: 2.4, metal: 0 },
 };
 export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean; /** Bends with the wind. Instanced meshes only. */ sway?: SwayShape; /** Trunks: a vertex colour of 4 turns the bark into birch paper (world/Variation.ts). */ paper?: boolean; /** Carpentry. The colour attribute has a fourth channel: 1 = open sky, 0 = under a roof, out of the moon and the rain. `aGrain` says along which axis a board runs (0 = y, 1 = x, 2 = z); its fraction picks another piece of the texture. */ cover?: boolean }
 

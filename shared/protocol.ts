@@ -6,10 +6,12 @@ export * from './constants';
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 export type Phase = 'lobby' | 'playing';
-export type Mode = 'story1' | 'story2' | 'survival';
+export type Mode = 'story1' | 'story2' | 'survival' | 'watch' | 'lockdown';
+/** What has been broken this time in St. Jude (CS14). */
+export type TaskKind = 'keys' | 'fuse' | 'drum' | 'code';
 /** camp = the v0.1 clearing: lobby backdrop, and the map of every mode until its own map ships. */
 /** `flat` is the proving ground, dev only. */
-export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless' | 'flat';
+export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless' | 'flat' | 'st_jude';
 /** 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Slot 4 is empty until a shotgun is picked up. */
 export type WeaponSlot = 1 | 2 | 3 | 4;
 /** Bits of PlayerSnap.atts and of every *_mods mask on a weapon. */
@@ -22,6 +24,7 @@ export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'be
 /** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
 export type ThrowKind = 'flare' | 'frag';
+export type NpcState = 'wait' | 'follow' | 'odd' | 'flee' | 'held' | 'dead';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
   /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
   | 'pa'
@@ -30,7 +33,9 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
   | 'door'
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
-  | 'seat';
+  | 'seat'
+  /** Hold F: blast door crank (`crank_0`..`crank_3`), bulkhead `lever` and `release`, `generator`. Progress is in `WatchSnap.holds`. */
+  | 'crank';
 export type TorchFault = 'none' | 'dim' | 'flicker' | 'dead';
 export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
 /** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
@@ -50,6 +55,10 @@ export interface InputFrame {
   flashlight: boolean;
   /** Hold T: crank the torch. A press on a failing one is a smack. */
   crank: boolean;
+  /** Hold B: hold your breath. 9 s of air, then a gasp everything near hears. */
+  hold: boolean;
+  /** Pulse, Space while reloading: the one try at a faster reload (`TAP_AT`, `TAP_CALM`, `TAP_FEAR`). */
+  tap: boolean;
   /** V. */
   mag_check: boolean;
   /** G pulse: hoist a downed or legless teammate, or put them down. */
@@ -63,7 +72,7 @@ export interface InputFrame {
 }
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
-export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat'
+export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat' | 'map_endless' | 'map_watch' | 'map_lockdown' | `watch_${TaskKind}` | 'watch_dark' | 'watch_breach' | 'watch_vent' | 'watch_open' | 'unlock'
   | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall'
   | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps';
 export type ClientMsg =
@@ -79,6 +88,12 @@ export type ClientMsg =
   | { type: 'VoiceLevel'; level: number }
   /** Muted or micless players are easier prey for the director. */
   | { type: 'MicState'; on: boolean }
+  /** "I have no microphone." Without one of the two nobody gets ready, and everybody sees which it is. */
+  | { type: 'NoMic'; on: boolean }
+  /** N: the walkie. Off: you hear nobody by radio, and no voice comes out of your pocket. */
+  | { type: 'Radio'; on: boolean }
+  /** Cameras (1 to 16) on the two screens of the desk in St. Jude, 0 = walked away from it. Send on change. */
+  | { type: 'Cctv'; a: number; b: number }
   | { type: 'Build'; kind: BuildKind; p: Vec3; yaw: number }
   | { type: 'Demolish'; id: number }
   /** Telemetry only: a highlight was captured locally. No media ever leaves the client. */
@@ -115,6 +130,8 @@ export interface CharacterInit {
 /** Box turned by yaw. mask = share of a noise that never leaves it. */
 export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number }
 export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
+/** Somebody who was here before you. What they are is not on the wire. */
+export interface NpcSnap { id: number; char_id: number; name: string; p: Vec3; yaw: number; state: NpcState; speed: number }
 export interface ThrownSnap { id: number; kind: ThrowKind; p: Vec3; fuse: number }
 /** core: a fuse core lies in it. */
 export interface TrolleySnap { id: number; p: Vec3; yaw: number; pitch: number; v: number; core: boolean }
@@ -179,6 +196,8 @@ export interface PlayerSnap {
   core: number;
   /** Interact id of the locker they hide in, 0 = none. */
   locker: number;
+  /** Where something has put this body: 0 = where it fell, 1 = sat against a wall, 2 = stood up. */
+  propped: 0 | 1 | 2;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -187,6 +206,11 @@ export interface PlayerSnap {
   /** ATT bits on the held weapon. */
   atts: number;
   has_shotgun: boolean;
+  /** Has said that they have no microphone. */
+  no_mic: boolean;
+  radio_off: boolean;
+  /** 0 fresh .. 1 out of air. */
+  breath: number; holding: boolean;
 }
 /** weapon: 1..4 = WeaponSlot, 5 flare, 6 frag. */
 export interface ProjectileSnap { id: number; owner: number; weapon: number; p: Vec3; v: Vec3 }
@@ -246,7 +270,48 @@ export interface MatchSnap {
   night: number; campfire: number; enemies_left: number;
   /** 0..1, -1 = no boss. */
   boss_hp: number;
+  /** Seconds until the match belongs to the players, 0 = it does. It starts at OPENING_SEC: a film (`film` = which), then ARRIVAL_SEC in which the squad stands there and talks. */
+  opening: number; film: number;
+  /** The night shift, ten times a second. Left out in between and in every other mode: keep the last one. */
+  watch?: WatchSnap;
 }
+/** What the desk in St. Jude knows (CS14). */
+export interface WatchSnap {
+  power: number;
+  /** Bits: 0 blackout, 1 steam in wing D, 2 the gate is open, 3 one may do the work of two, 4 lockdown. */
+  flags: number;
+  /** Floodlights, by wing (A = bit 0). */
+  lights: number;
+  /** Cameras that show nothing, bit 0 = camera 1. 15 and 16 show nothing anyway. */
+  cams: number;
+  /** Bodies that are not on their table any more, bit 0 = `body_1`. */
+  gone: number;
+  /** Seconds until the generator can be cranked again. */
+  cool: number;
+  valves: number;
+  /** Something climbs: 1 in the dumbwaiter, 2 in the vent. */
+  breach: number;
+  /** Dead player, and the monster over them. Their live voice comes out of it (`haunts`). */
+  guards: [number, number][];
+  holds: HoldSnap[];
+  task: TaskSnap | null;
+}
+/** How far somebody is with the thing they hold: `id` of the interact, 0..1. */
+export interface HoldSnap { id: number; k: number }
+export interface TaskSnap {
+  kind: TaskKind;
+  /** keys: which pair, `key_<pair>_0` and `key_<pair>_1`. */
+  pair: number;
+  /** Seconds until it costs power. */
+  due: number;
+  keys: [boolean, boolean];
+  /** code: the order of `code_0`..`code_2`. Shown on screen B, and nowhere else. */
+  code: Vec3;
+  step: number;
+}
+/** Binary frames (CS14): one or more cues, each its id and this many bytes. -1 travels as 255. */
+export const CUE = { cascade: 1, twitch: 2, riser: 3, door: 4, cam: 5, breach: 6, slam: 7, reload: 8, power: 9, blame: 10 } as const;
+export const CUE_LEN = [0, 3, 2, 2, 2, 2, 1, 1, 2, 2, 2] as const;
 export interface Snapshot {
   tick: number; phase: Phase; host_id: number;
   /** Lobby choice, then the running match. */
@@ -264,8 +329,10 @@ export interface Snapshot {
   used: number[] | null;
   /** Bear traps on the ground. Same null rule. */
   traps: TrapSnap[] | null;
-  thrown: ThrownSnap[]; trolleys: TrolleySnap[];
+  thrown: ThrownSnap[]; npcs: NpcSnap[]; trolleys: TrolleySnap[];
 }
+export type BlameStamp = 'act_of_god' | 'rang_bell' | 'own_trap' | 'sealed_in' | 'screamed' | 'shot_friend' | 'held_pipe' | 'reloaded_running' | 'own_grenade' | 'crashed_mule' | 'breaker_tripped' | 'fire_went_low' | 'camera_lied'
+  | 'locked_out' | 'dropped_bulkhead' | 'ignored_bag' | 'secret_basement' | 'camped_corpse';
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
   | { kind: 'shot_fx'; by: number; weapon: WeaponSlot; p: Vec3; dir: Vec3 }
@@ -324,6 +391,16 @@ export type GameEvent =
   | { kind: 'collapse'; id: number; p: Vec3; done: boolean }
   /** The trolley hit somebody (player id), or the end of the line (0). */
   | { kind: 'trolley_hit'; id: number; target: number; p: Vec3; v: number }
+  /** Something has carried this body away while nobody looked, along `path`. */
+  | { kind: 'hoard'; target: number; path: Vec3[]; pose: 'sit' | 'stand' }
+  /** what: found, says (`key` = which line), turns (it was never on your side), torn (`by` = monster). */
+  | { kind: 'npc'; id: number; what: 'found' | 'says' | 'turns' | 'torn'; key: string; by: number; p: Vec3 }
+  /** A boss announces where it will hit, `t` seconds from now, `r` metres wide. phase: `r` = which. */
+  | { kind: 'boss'; id: number; what: 'rise' | 'slam' | 'throw' | 'land' | 'call' | 'ring' | 'charge' | 'crash' | 'vent' | 'phase'; p: Vec3; r: number; t: number }
+  /** Keep the snapshots tick_from..tick_to as tape `slot` (0..2). `stamp` is what began it, `by` who (0 = nobody), `level` how loud a scream was, 0..1. */
+  | { kind: 'highlight'; slot: number; tick_from: number; tick_to: number; subject: number; reason: 'death' | 'limb' | 'grab' | 'crash' | 'guest' | 'boss' | 'fear'; stamp: BlameStamp; by: number; level: number }
+  /** A rule that always held did not, twice a match at most. screen: only `target` sees somebody on it who is not there. fire: it keeps nothing away for 14 s. */
+  | { kind: 'sabotage'; what: 'breaker' | 'fire' | 'screen'; target: number; p: Vec3 }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

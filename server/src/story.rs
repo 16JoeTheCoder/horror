@@ -21,8 +21,6 @@ const PUMP_NOISE: f32 = 70.0;
 const HOLD_ROOM: f32 = 5.0;
 /// Who counts as gathered for the crossing.
 const TOGETHER: f32 = 4.0;
-/// Guards of the causeway until the Matriarch takes over (CS09).
-const GUARDS: usize = 3;
 
 /// Bell: how long until the rope answers again, and what it does.
 pub const BELL_AGAIN: f32 = 25.0;
@@ -31,8 +29,8 @@ pub const BELL_SEC: f32 = 20.0;
 const BELL_NOISE: f32 = 600.0;
 
 /// Where people come back in each stage.
-const BACK1: [[f32; 2]; 6] = [[-92.0, 84.0], [-92.0, 84.0], [-42.0, 65.0], [-56.0, -8.0], [-56.0, -8.0], [-58.0, -51.0]];
-const BACK2: [[f32; 2]; 8] = [[-88.0, 80.0], [-88.0, 80.0], [-37.0, 76.0], [66.0, 57.0], [92.0, 12.5], [78.0, -76.5], [79.0, -106.0], [79.0, -106.0]];
+const BACK1: [[f32; 2]; 7] = [[-92.0, 84.0], [-92.0, 84.0], [-42.0, 65.0], [-56.0, -8.0], [-56.0, -8.0], [-58.0, -51.0], [-58.0, -51.0]];
+const BACK2: [[f32; 2]; 9] = [[-88.0, 80.0], [-88.0, 80.0], [-37.0, 76.0], [66.0, 57.0], [92.0, 12.5], [78.0, -76.5], [79.0, -106.0], [79.0, -106.0], [79.0, -106.0]];
 /// The cage needs this long, and says so all the way.
 const LIFT_NOISE: f32 = 40.0;
 /// What stays locked until its stage: kind, key, stage.
@@ -112,6 +110,7 @@ impl Story {
     fn enter(&mut self, sim: &mut Sim, stage: usize) {
         self.stage = stage;
         self.progress = 0;
+        self.guarded = false;
         self.left = self.stages()[stage].timer;
         sim.back = Some(if self.second { BACK2[stage] } else { BACK1[stage] });
         let name = self.key();
@@ -123,13 +122,20 @@ impl Story {
         }
         // What earlier stages opened is open, also when a dev action skipped them.
         if self.second {
-            for (from, x, z) in [(2, -39.5, 78.9), (3, site09::CREST[0] - 1.5, site09::CREST_Z), (4, 92.0, -9.5), (7, site09::EXIT[0], site09::EXIT[1] - 6.1)] {
+            for (from, x, z) in [(2, -39.5, 78.9), (3, site09::CREST[0] - 1.5, site09::CREST_Z), (4, 92.0, -9.5), (8, site09::EXIT[0], site09::EXIT[1] - 6.1)] {
                 if stage >= from {
                     shutter(sim, x, z, true);
                 }
             }
             if stage >= 4 {
                 quiet(sim);
+            }
+        }
+        // Nobody meets them on the last leg: patched up, and what lies about is loaded.
+        if matches!(name, "matriarch" | "array") {
+            for p in sim.players.iter_mut().filter(|p| p.alive()) {
+                p.hp = MAX_HP;
+                p.refill();
             }
         }
         // The doors of the cage: open to the mine while it waits, shut on both sides before that.
@@ -163,7 +169,6 @@ impl Story {
         }
         let seated = self.progress;
         self.enter(sim, self.stage);
-        self.guarded = false;
         if matches!(self.key(), "cores" | "mine") {
             self.progress = seated;
         }
@@ -260,17 +265,15 @@ impl Story {
                 }
                 done = self.left <= 0.0;
             }
-            "cross" => {
-                sim.water = (sim.water - (WATER_HIGH - WATER_LOW) / DRAIN_SEC * dt).max(WATER_LOW);
-                if sim.water == WATER_LOW && !self.guarded {
-                    self.guarded = true;
-                    let [_, _, a, b] = pinefall::CAUSEWAY;
-                    for k in 0..GUARDS {
-                        let t = k as f32 / (GUARDS - 1) as f32;
-                        let at = Vector::new(a[0] + (b[0] - a[0]) * t, 0.0, a[2] + (b[2] - a[2]) * t);
-                        enemies.spawn(sim, EnemyKind::Brute, at);
-                    }
+            "matriarch" => {
+                self.drain(sim, dt);
+                if sim.water == WATER_LOW {
+                    done = self.fight(sim, enemies, EnemyKind::Matriarch, pinefall::NEST, pinefall::ARENA);
                 }
+            }
+            "array" => done = self.fight(sim, enemies, EnemyKind::Abomination, site09::NEST, site09::ARENA),
+            "cross" => {
+                self.drain(sim, dt);
                 // Everybody who still breathes, carried ones too. The dead wait for no one.
                 let mut here = sim.players.iter().filter(|p| p.connected && !p.dead).peekable();
                 if here.peek().is_some() && here.all(|p| inside(p.m.pos, TOGETHER)) {
@@ -283,6 +286,22 @@ impl Story {
             self.enter(sim, self.stage + 1);
             Turn::Clear
         })
+    }
+
+    fn drain(&self, sim: &mut Sim, dt: f32) {
+        sim.water = (sim.water - (WATER_HIGH - WATER_LOW) / DRAIN_SEC * dt).max(WATER_LOW);
+    }
+
+    /// Wakes it when somebody comes near, once per try. True when it is dead.
+    fn fight(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, kind: EnemyKind, nest: [f32; 2], home: [f32; 3]) -> bool {
+        if !self.guarded {
+            let near = |p: &crate::sim::PlayerState| p.connected && p.alive() && (p.m.pos.x - home[0]).hypot(p.m.pos.z - home[1]) < home[2] + 7.0;
+            if sim.players.iter().any(near) {
+                self.guarded = enemies.wake(sim, kind, Vector::new(nest[0], 0.0, nest[1]), home).is_some();
+            }
+            return false;
+        }
+        enemies.boss_hp() < 0.0
     }
 
     pub fn snap(&self) -> MatchSnap {

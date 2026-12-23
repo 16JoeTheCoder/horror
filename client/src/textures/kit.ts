@@ -6,7 +6,7 @@ import { layers, type PbrKind } from './generate';
 import { KIND, roofedLights } from './triplanar';
 import { TIDE_GLSL, weather } from './weather';
 
-export const LAYERS = ['timber', 'corrugate', 'rock', 'concrete', 'metal', 'bark', 'ground', 'canvas', 'masonry', 'brick', 'slate', 'ossuary', 'caution'] as const satisfies readonly PbrKind[];
+export const LAYERS = ['timber', 'corrugate', 'rock', 'concrete', 'metal', 'bark', 'ground', 'canvas', 'masonry', 'brick', 'slate', 'ossuary', 'caution', 'tile', 'plaster'] as const satisfies readonly PbrKind[];
 export type Layer = (typeof LAYERS)[number];
 
 /** Light of a lamp in Oakhaven: a filament. */
@@ -30,14 +30,30 @@ varying vec2 vKitUv; varying vec3 vInfo, vLamp; flat varying float vLayer; varyi
 #ifdef KIT_SHAFT
   uniform vec3 kitShaft;
 #endif
+#ifdef KIT_JUDE
+  uniform float judeTime;
+  #ifdef USE_INSTANCING
+    attribute vec3 aLampI;
+  #endif
+#endif
 `;
 const VERT = /* glsl */`
 {
+  #if defined( KIT_SWAY ) && defined( USE_INSTANCING )
+    // Hangs from its origin: the further down, the further it swings. Phase from where it hangs, so no two swing together.
+    { vec3 ip = instanceMatrix[3].xyz; float ph = ip.x * 1.7 + ip.z * 1.3, h = max( 0.0, - position.y ); transformed.x += sin( judeTime * 1.1 + ph ) * h * 0.035; transformed.z += sin( judeTime * 0.83 + ph * 1.9 ) * h * 0.03; }
+  #endif
   vKitUv = aUv; vLayer = aInfo.x; vInfo = aInfo; vLamp = aLamp; vOpen = color.a;
   vec4 kp = vec4( position, 1.0 );
   #ifdef USE_BATCHING
     kp = batchingMatrix * kp;
     int ki = int( getIndirectIndex( gl_DrawID ) ), kw = textureSize( batchingColorTexture, 0 ).x; vOpen *= texelFetch( batchingColorTexture, ivec2( ki % kw, ki / kw ), 0 ).a;
+  #endif
+  #ifdef USE_INSTANCING
+    kp = instanceMatrix * kp;
+    #ifdef KIT_JUDE
+      vLamp = aLampI;
+    #endif
   #endif
   vKitP = ( modelMatrix * kp ).xyz;
   #ifdef KIT_SHAFT
@@ -50,6 +66,9 @@ varying vec2 vKitUv; varying vec3 vInfo, vLamp; flat varying float vLayer; varyi
 uniform mediump sampler2DArray kitAlbedo, kitDetail; uniform vec2 kitTile[${LAYERS.length}]; uniform float kitWet, kitFlash; uniform vec3 kitLamps, kitTones[3]; uniform vec4 kitBeacons[4]; uniform vec2 kitSpin;
 #ifdef KIT_SHAFT
   uniform vec3 kitShaft;
+#endif
+#ifdef KIT_JUDE
+  uniform float judeCircuit[ 64 ];
 #endif
 ${TIDE_GLSL}
 `;
@@ -77,7 +96,12 @@ const NORMAL = /* glsl */`
 /** aLamp: light that reaches this point from lamps of their own, from the pumps' line and from candles, baked by world/Kit.ts. aInfo.y: what glows by itself, 0..2 on the first, 2..4 on the second, 4..6 on the third. */
 const LAMPS = /* glsl */`
 {
-  totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * kitLamps.x + kitTones[1] * vLamp.y * kitLamps.y + kitTones[2] * vLamp.z * kitLamps.z );
+  #ifdef KIT_JUDE
+    // St. Jude: x = light of the nearest lamp, y = which circuit it hangs on, z = the warm light of fire and candles.
+    float judeOn = judeCircuit[ int( vLamp.y + 0.5 ) ]; totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * judeOn + kitTones[2] * vLamp.z * kitLamps.z );
+  #else
+    totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * kitLamps.x + kitTones[1] * vLamp.y * kitLamps.y + kitTones[2] * vLamp.z * kitLamps.z );
+  #endif
   if ( kitBeacons[0].w > 0.0 && vOpen < 0.5 ) {
     vec3 bn = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
     for ( int i = 0; i < 4; i ++ ) {
@@ -86,7 +110,12 @@ const LAMPS = /* glsl */`
       totalEmissiveRadiance += diffuseColor.rgb * vec3( 5.5, 0.22, 0.12 ) * kitBeacons[i].w * beam * ( 0.2 + 0.8 * max( 0.0, dot( bn, bd ) * inversesqrt( b2 ) ) ) * pow( 1.0 - b2 / 324.0, 2.0 ) / ( 0.6 + 0.045 * b2 );
     }
   }
-  if ( vInfo.y > 0.0 ) { float gk = floor( vInfo.y * 0.5 ), gv = vInfo.y - gk * 2.0; totalEmissiveRadiance += vColor.rgb * gv * 2.4 * ( gk < 0.5 ? kitLamps.x : gk < 1.5 ? kitLamps.y : kitLamps.z ); }
+  if ( vInfo.y > 0.0 ) { float gk = floor( vInfo.y * 0.5 ), gv = vInfo.y - gk * 2.0; 
+    #ifdef KIT_JUDE
+      totalEmissiveRadiance += vColor.rgb * gv * 2.4 * ( gk < 0.5 ? judeOn : gk < 1.5 ? kitLamps.y : kitLamps.z ); }
+    #else
+      totalEmissiveRadiance += vColor.rgb * gv * 2.4 * ( gk < 0.5 ? kitLamps.x : gk < 1.5 ? kitLamps.y : kitLamps.z ); }
+    #endif
 }
 `;
 
@@ -106,4 +135,12 @@ function make(sinks: boolean): THREE.MeshStandardMaterial {
   };
   m.customProgramCacheKey = () => 'kit'; return m;
 }
-export function disposeKit(): void { material?.dispose(); moving?.dispose(); maps?.albedo.dispose(); maps?.detail.dispose(); material = moving = maps = null; }
+/** St. Jude (world/jude): each lamp on a circuit of its own, `judeCircuit[i]` 0..1. `sway` = hangs and swings; instanced meshes give aLampI per instance. */
+export const jude = { circuit: { value: new Array<number>(64).fill(1) }, time: { value: 0 } };
+const judes = new Map<string, THREE.MeshStandardMaterial>();
+export function judeMaterial(sway = false): THREE.MeshStandardMaterial {
+  const key = sway ? 'sway' : 'still', had = judes.get(key); if (had) return had;
+  const m = make(false); m.name = `jude_${key}`; m.defines = { ...m.defines, KIT_JUDE: '', ...(sway ? { KIT_SWAY: '' } : {}) }; const inner = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, { judeCircuit: jude.circuit, judeTime: jude.time }); }; m.customProgramCacheKey = () => `kit_jude_${key}`; judes.set(key, m); return m;
+}
+export function disposeKit(): void { for (const m of judes.values()) m.dispose(); judes.clear(); material?.dispose(); moving?.dispose(); maps?.albedo.dispose(); maps?.detail.dispose(); material = moving = maps = null; }

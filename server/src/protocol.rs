@@ -47,6 +47,10 @@ pub struct InputFrame {
     pub horn: bool,
     /// Hold T: crank the torch. A press on a failing one is a smack.
     pub crank: bool,
+    /// Hold B: hold your breath.
+    pub hold: bool,
+    /// Pulse: the one try at a faster reload.
+    pub tap: bool,
     /// Pulse: 1 flare, 2 frag.
     pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
@@ -85,6 +89,10 @@ pub enum ClientMsg {
     InputFrame(InputFrame),
     VoiceLevel { level: u8 },
     MicState { on: bool },
+    NoMic { on: bool },
+    Radio { on: bool },
+    /// Cameras on the two screens of the desk, 0 = walked away from it.
+    Cctv { a: u8, b: u8 },
     Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
     Demolish { id: u32 },
     ClipCaptured { reason: ClipReason },
@@ -103,14 +111,17 @@ macro_rules! wire_enum {
 }
 wire_enum! {
     Phase { Lobby, Playing }
-    Mode { Story1, Story2, Survival }
-    MapId { Camp, Pinefall, Site09, Endless, Flat }
+    Mode { Story1, Story2, Survival, Watch, Lockdown }
+    /// What has been broken this time (CS14).
+    TaskKind { Keys, Fuse, Drum, Code }
+    MapId { Camp, Pinefall, Site09, Endless, Flat, StJude }
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat }
+    NpcState { Wait, Follow, Odd, Flee, Held, Dead }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
     PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
@@ -361,6 +372,9 @@ pub struct PlayerSnap {
     /// Interact id of the locker somebody hides in, 0 = none.
     #[serde(skip_serializing_if = "zero")]
     pub locker: u32,
+    /// Where something has put this body: 0 = where it fell, 1 = sat against a wall, 2 = stood up.
+    #[serde(skip_serializing_if = "zero")]
+    pub propped: u8,
     #[serde(skip_serializing_if = "zero")]
     pub carrying: u32,
     #[serde(skip_serializing_if = "zero")]
@@ -376,6 +390,16 @@ pub struct PlayerSnap {
     pub atts: u8,
     #[serde(skip_serializing_if = "zero")]
     pub has_shotgun: bool,
+    /// Has said that they have no microphone.
+    #[serde(skip_serializing_if = "zero")]
+    pub no_mic: bool,
+    #[serde(skip_serializing_if = "zero")]
+    pub radio_off: bool,
+    /// 0 fresh .. 1 out of air.
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub breath: f32,
+    #[serde(skip_serializing_if = "zero")]
+    pub holding: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -418,7 +442,8 @@ pub struct EnemySnap {
     pub hp: f32,
     pub limbs: u8,
     pub target: u32,
-    /// Boss phase. 1 on a mimic: The Extra, disguised as `target`.
+    /// On a boss: 16 + 16 per phase + its move (1 slam, 2 throw, 3 call, 4 ring, 5 charge, 6 vent, 7 rise), and `state_t` runs
+    /// with the move. 1 on a mimic: The Extra, disguised as `target`.
     pub phase: u8,
 }
 
@@ -515,12 +540,79 @@ pub struct MatchSnap {
     /// 0..1, -1 = no boss.
     #[serde(serialize_with = "r3")]
     pub boss_hp: f32,
+    /// Seconds until the match belongs to the players, 0 = it does. Until then: a film, then the squad arrives and talks.
+    #[serde(serialize_with = "r3")]
+    pub opening: f32,
+    /// Which film.
+    pub film: u8,
+    /// The night shift, ten times a second; left out in between and in every other mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<WatchSnap>,
+}
+
+/// What the desk in St. Jude knows (CS14).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WatchSnap {
+    #[serde(serialize_with = "r3")]
+    pub power: f32,
+    /// Bits: 0 blackout, 1 steam in wing D, 2 the gate is open, 3 one may do the work of two, 4 lockdown.
+    pub flags: u8,
+    /// Floodlights, by wing.
+    pub lights: u8,
+    /// Cameras that show nothing, bit 0 = camera 1.
+    pub cams: u16,
+    /// Bodies that are not on their table any more, bit 0 = table 1.
+    pub gone: u32,
+    /// Seconds until the generator can be cranked again.
+    pub cool: u8,
+    pub valves: u8,
+    /// Something climbs: 1 in the dumbwaiter, 2 in the vent.
+    pub breach: u8,
+    /// Dead player, and what stands over them.
+    pub guards: Vec<[u32; 2]>,
+    pub holds: Vec<HoldSnap>,
+    pub task: Option<TaskSnap>,
+}
+/// How far somebody is with the thing they hold.
+#[derive(Debug, Clone, Serialize)]
+pub struct HoldSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3")]
+    pub k: f32,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskSnap {
+    pub kind: TaskKind,
+    /// Which pair of switches.
+    pub pair: u8,
+    /// Seconds until it costs power.
+    #[serde(serialize_with = "r3")]
+    pub due: f32,
+    pub keys: [bool; 2],
+    /// The order of the three switches. Shown on screen B, and nowhere else.
+    pub code: [u8; 3],
+    pub step: u8,
 }
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0 }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None }
     }
+}
+
+/// Somebody who was here before you. What they are is not on the wire.
+#[derive(Debug, Clone, Serialize)]
+pub struct NpcSnap {
+    pub id: u32,
+    pub char_id: u8,
+    pub name: &'static str,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    pub state: NpcState,
+    #[serde(serialize_with = "r3")]
+    pub speed: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -583,6 +675,7 @@ pub struct Snapshot {
     pub used: Option<Vec<u32>>,
     pub traps: Option<Vec<TrapSnap>>,
     pub thrown: Vec<ThrownSnap>,
+    pub npcs: Vec<NpcSnap>,
     pub trolleys: Vec<TrolleySnap>,
 }
 
@@ -797,6 +890,53 @@ pub enum GameEvent {
         p: [f32; 3],
         #[serde(serialize_with = "r3")]
         v: f32,
+    },
+    /// Something has carried this body away while nobody looked, along `path`.
+    Hoard {
+        target: u32,
+        path: Vec<[f32; 3]>,
+        pose: &'static str,
+    },
+    /// What: found, says (`key` = which line), turns (it was never on your side), torn (`by` = monster).
+    Npc {
+        id: u32,
+        what: &'static str,
+        key: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// A boss announces where it will hit (`t` seconds from now, `r` metres), and says what it does. What: rise, slam,
+    /// throw, land, call, ring, charge, crash, vent, phase (`r` = which).
+    Boss {
+        id: u32,
+        what: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        r: f32,
+        #[serde(serialize_with = "r3")]
+        t: f32,
+    },
+    /// The last seconds were worth keeping: tape `slot` (0..2) now holds snapshots `tick_from..tick_to`. `stamp` is what
+    /// began it and `by` who, 0 = nobody. `level` is the share of full scale of a scream.
+    Highlight {
+        slot: u8,
+        tick_from: u64,
+        tick_to: u64,
+        subject: u32,
+        reason: &'static str,
+        stamp: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3")]
+        level: f32,
+    },
+    /// A rule that always held did not, twice a match at most. What: breaker, fire, screen (only `target` sees it).
+    Sabotage {
+        what: &'static str,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
     },
     Explosion {
         #[serde(serialize_with = "r3a")]

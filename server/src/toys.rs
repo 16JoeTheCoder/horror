@@ -2,6 +2,7 @@
 //! speaker on the map: a decoy, and food for the Mimic.
 use rapier3d::prelude::*;
 
+use crate::blame::{self, Stamp};
 use crate::combat;
 use crate::constants::*;
 use crate::enemies::{EnemySystem, dist2, huntable};
@@ -30,6 +31,8 @@ pub struct Trap {
     pub pos: Vector,
     pub yaw: f32,
     pub set: bool,
+    /// Who laid or armed it, 0 = it was there before you.
+    pub by: u32,
 }
 
 impl Trap {
@@ -47,7 +50,7 @@ pub fn place(sim: &mut Sim) {
 
 fn add(sim: &mut Sim, pos: Vector, yaw: f32) -> u32 {
     sim.next_trap += 1;
-    sim.traps.push(Trap { id: sim.next_trap, pos, yaw, set: true });
+    sim.traps.push(Trap { id: sim.next_trap, pos, yaw, set: true, by: 0 });
     sim.traps_changed = true;
     sim.next_trap
 }
@@ -69,7 +72,7 @@ fn spring(sim: &mut Sim, k: usize, by: u32, target: u32) {
 pub fn take(sim: &mut Sim, i: usize, k: usize) {
     let by = sim.players[i].pid;
     if !sim.traps[k].set {
-        sim.traps[k].set = true;
+        (sim.traps[k].set, sim.traps[k].by) = (true, by);
         tell(sim, k, "arm", by, 0);
     } else if sim.players[i].traps < POCKET {
         sim.players[i].traps += 1;
@@ -97,6 +100,7 @@ pub fn lay(sim: &mut Sim, i: usize) {
     sim.players[i].traps -= 1;
     add(sim, Vector::new(at.x, ground, at.z), yaw);
     let k = sim.traps.len() - 1;
+    sim.traps[k].by = by;
     tell(sim, k, "lay", by, 0);
 }
 
@@ -121,6 +125,9 @@ pub fn step(sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) {
         if let Some(i) = sim.players.iter().position(|p| huntable(p) && !p.held() && on(p.m.pos)) {
             let pid = sim.players[i].pid;
             spring(sim, k, 0, pid);
+            if t.by == pid {
+                blame::note(sim, Stamp::OwnTrap, pid, pid, t.pos, 0.0);
+            }
             let p = &mut sim.players[i];
             (p.snare_t, p.m.vel, p.m.roll_t) = (HOLD_SEC, Vector::ZERO, 0.0);
             if p.carrying != 0 {

@@ -1,6 +1,7 @@
 // A note held up to the camera. It takes no focus and no keys: you can keep walking, and what comes for you does not wait.
 import design from '../../../shared/game_design.json';
 import { h, show, text } from './dom';
+import { settings } from './Settings';
 
 const NOTES = design.notes as Record<string, { title: string; text: string }>;
 /** Written by hand; everything else came out of a printer and a laminator. */
@@ -19,8 +20,9 @@ function scrawl(p: HTMLElement, msg: string) {
 }
 
 export class Note {
+  private key1 = h('kbd', {}, 'F');
   private title = h('h2'); private body = h('p'); private sheet = h('div', { class: 'sheet' }, this.title, this.body);
-  readonly root = h('div', { class: 'note', role: 'status', hidden: true }, ink(), this.sheet, h('div', { class: 'away' }, h('kbd', {}, 'F'), ' puts it away'));
+  readonly root = h('div', { class: 'note', role: 'status', hidden: true }, ink(), this.sheet, h('div', { class: 'away' }, this.key1, ' puts it away'));
   private key = ''; private from: { x: number; z: number } | null = null; private echo = ''; private echoTill = 0;
   get shown() { return !this.root.hidden; }
 
@@ -29,7 +31,7 @@ export class Note {
       if (!this.shown || e.repeat) return;
       if (e.code === 'Escape') this.close();
       // The same press also reaches the server, which will say "read" once more. That one answer is not a wish to read again.
-      if (e.code === 'KeyF') { this.echo = this.key; this.echoTill = performance.now() + ECHO; this.close(); }
+      if ((settings.keys[e.code] ?? e.code) === 'KeyF') { this.echo = this.key; this.echoTill = performance.now() + ECHO; this.close(); }
     });
     // Escape frees the mouse first, and most browsers keep that key press to themselves.
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) this.close(); });
@@ -39,7 +41,7 @@ export class Note {
   open(key: string): void {
     if (key === this.echo && performance.now() < this.echoTill) { this.echo = ''; return; }
     const n = Object.hasOwn(NOTES, key) ? NOTES[key] : null; if (!n) return;
-    this.key = key; this.from = null; this.echo = ''; const hand = HAND.test(key); text(this.title, n.title);
+    text(this.key1, settings.keyName('KeyF')); this.key = key; this.from = null; this.echo = ''; const hand = HAND.test(key); text(this.title, n.title);
     this.sheet.className = `sheet ${hand ? 'hand' : 'plastic'}`; if (hand) scrawl(this.body, n.text); else this.body.textContent = n.text; show(this.root, true);
   }
   /** Every frame while playing. Walking away puts the note back. */

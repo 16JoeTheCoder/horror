@@ -11,7 +11,7 @@ import { BELFRY, thingOf, type Pane } from './Kit';
 import { bumps, loadKit, Mold, mote, type Look } from './Mold';
 import { dressed, inner, inRoom, placesOf, yawOf, zoneOf } from './Places';
 import { Swings } from './Swing';
-import { heightAt, isDam, rng, type WorldShape } from './terrain';
+import { heightAt, isDam, isHill, rng, type WorldShape } from './terrain';
 import type { Body } from './Water';
 
 const PARISH = ['bell', 'hook', 'carcass', 'stag', 'bear', 'fox', 'owl', 'skull', 'bones', 'coffin', 'candles', 'cross', 'drip', 'stretcher'] as const, WORKS = ['pump', 'flywheel', 'rod', 'wheel', 'rack', 'cage', 'lantern', 'speaker', 'sandbag', 'boat'] as const, OWN = ['curtain', 'rope', 'shelf', 'pole', 'riser'] as const;
@@ -53,7 +53,7 @@ export class Oakhaven {
     this.glass.geometry.dispose(); this.glass.geometry = this.pane(panes); this.glass.visible = panes.length > 0;
     const still: Piece[] = [], moving: Piece[] = [], r = rng((w.seed ?? 3) ^ 0x7a11), id = (n: Thing) => ALL.indexOf(n), put = (n: Thing, p: THREE.Vector3, yaw = 0, o: { size?: number; pitch?: number; roll?: number; open?: number; tint?: number } = {}) => { still.push({ g: id(n), at: new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch ?? 0, yaw, o.roll ?? 0, 'YXZ')), V(1, 1, 1).multiplyScalar(o.size ?? 1)), tint: new THREE.Color().setScalar(o.tint ?? 1), open: o.open ?? 0 }); };
     const hang = (n: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, size = 1) => { this.swings.add(moving.length, p, yaw, len, heavy, size); moving.push({ g: id(n), open: 0 }); }, turn = (kind: Turner['kind'], p: THREE.Vector3, yaw: number, k = 0, open = 0) => { this.turners.push({ id: moving.length, p, yaw, kind, k }); moving.push({ g: id(kind), open }); };
-    if (this.geo && dressed(w) && !isDam(w)) { // the dam is furnished by Blackwater.ts, all but its glass
+    if (this.geo && dressed(w) && !isDam(w) && !isHill(w)) { // the dam is furnished by Blackwater.ts, all but its glass, the hill by Endless.ts
       const P = placesOf(w);
       for (const h of P.houses) {
         const R = (x: number, y: number, z: number) => inRoom(h.room, x, z, h.ground + y), [hx, hy, hz] = h.room.half, yaw = h.room.yaw, W = Math.PI / 2;
@@ -101,7 +101,7 @@ export class Oakhaven {
   get glassFallen() { return this.fall.value >= 0; }
 
   update(dt: number, eye: THREE.Vector3, bodies: readonly Body[]): void {
-    this.time += dt; const t = this.time; if (this.fall.value >= 0 && this.fall.value < 30) this.fall.value += dt; if (this.w && isDam(this.w)) return;
+    this.time += dt; const t = this.time; if (this.fall.value >= 0 && this.fall.value < 30) this.fall.value += dt; if (this.w && (isDam(this.w) || isHill(this.w))) return;
     this.power += clamp(this.powerWant - this.power, -dt * 0.5, dt * 0.5); this.turned += (this.turnWant - this.turned) * Math.min(1, dt * 5); this.spin += dt * this.power ** 1.5 * 8.5;
     const k = this.power, stutter = k > 0.9 ? 0.92 + 0.08 * Math.sin(t * 31) * Math.sin(t * 7.3) : k > 0.05 ? (Math.sin(t * 13) * Math.sin(t * 5.1 + 2) * Math.sin(t * 2.3) > 0.12 - k * 0.55 ? 0.35 + 0.55 * k : 0.04) : 0;
     kitLight.lamps.value.set((this.dark ? 0.03 : 1) * (0.88 + 0.08 * Math.sin(t * 6.1) + 0.04 * Math.sin(t * 17)), (this.dark ? 0 : 1) * stutter * smoothstep(k, 0, 0.15), 0.80 + 0.13 * Math.sin(t * 8.3) * Math.sin(t * 3.1 + 1) + 0.07 * Math.sin(t * 23));

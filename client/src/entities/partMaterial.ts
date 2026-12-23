@@ -5,12 +5,12 @@ import * as THREE from 'three';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
-export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void'] as const;
+export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void', 'gunwood'] as const;
 export type PartKind = (typeof KINDS)[number];
 
 /** Longest match first where names overlap. Works on `<skin>_shirt`, on tool parts and on pbr() kinds. */
 const BY_NAME: [RegExp, PartKind][] = [
-  [/^stone/, 'stone'], [/^void/, 'void'], [/^bodywork/, 'bodywork'], [/^gunmetal/, 'gunmetal'], [/^gunpaint/, 'gunpaint'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
+  [/^stone/, 'stone'], [/^void/, 'void'], [/^bodywork/, 'bodywork'], [/^gunmetal/, 'gunmetal'], [/^gunpaint/, 'gunpaint'], [/^gunwood/, 'gunwood'], [/eye_?glow|lamp|glow|ember/, 'glow'], [/eye|visor|wet|gum/, 'eye'], [/skin|hand$/, 'skin'], [/flesh|pale/, 'flesh'], [/hair|fur/, 'hair'], [/shoe|leather|k_brown|boot|belt/, 'leather'],
   [/rust|corrugate/, 'rust'], [/gun|steel|metal|mag$|gold|caution/, 'metal'], [/bark|timber|root|wood/, 'wood'], [/bone|teeth|claw|tooth/, 'bone'], [/stump|blood|gore|wound|maw/, 'gore'], [/moss|ground/, 'moss'],
   [/shirt|pants|canvas|jacket|tape|cloth|torso|limb|pelvis|k_/, 'cloth'],
 ];
@@ -81,6 +81,7 @@ Part partSurface( vec3 base, vec3 n ) {
   else if ( k == 10 ) { sa = vec3( 6.0, 0.9, 6.0 ); sb = vec3( 26.0, 3.2, 26.0 ); }
   else if ( k == 15 ) { sa = vec3( 9.0 ); sb = vec3( 61.0, 61.0, 13.0 ); }
   else if ( k == 16 ) { sa = vec3( 8.0 ); sb = vec3( 37.0 ); }
+  else if ( k == 19 ) { sa = vec3( 11.0, 11.0, 2.6 ); sb = vec3( 74.0, 74.0, 7.0 ); }
   else if ( k == 17 ) { sa = vec3( 1.7 ); sb = vec3( 9.0, 6.0, 9.0 ); }
   else if ( k == 9 || k == 12 ) { sa = vec3( 3.2 ); sb = vec3( 14.0, 9.0, 14.0 ); }
   #ifdef PART_FIXTURE
@@ -153,6 +154,11 @@ Part partSurface( vec3 base, vec3 n ) {
     s.color = base * ( 0.78 + 0.34 * b.a ) * mix( vec3( 1.0 ), vec3( 0.86, 0.66, 0.50 ), smoothstep( 0.34, 0.50, h ) );
     s.color = mix( s.color, mix( vec3( 0.075, 0.030, 0.014 ), vec3( 0.235, 0.092, 0.032 ), smoothstep( 0.35, 0.75, b.a ) ), chip ); s.color = mix( s.color, vec3( 0.23, 0.215, 0.20 ), rim * 0.55 );
     s.bump = gb * mix( 0.10, 0.34, chip ) + ga * rim * 0.4; s.rough = mix( fract( vFinish ), 0.95, chip ) - 0.35 * rim; s.metal = 0.15 + 0.25 * rim;
+  } else if ( k == 19 ) {
+    // A stock: grain along the barrel, oil gone where hands were, black in the pores and in the dents.
+    float pore = smoothstep( 0.40, 0.24, b.a ), rub = smoothstep( 0.56, 0.80, a.a * 0.7 + b.a * 0.3 ), wet = smoothstep( 0.40, 0.18, a.a );
+    s.color = base * ( 0.62 + 0.72 * b.a ); s.color = mix( s.color, base * vec3( 1.35, 1.45, 1.60 ) + 0.018, rub * 0.55 ); s.color = mix( s.color, base * 0.16, max( pore * 0.75, wet * 0.6 ) );
+    s.bump = gb * vec3( 0.26, 0.26, 0.06 ); s.rough = clamp( fract( vFinish ) - 0.10 + 0.35 * rub + 0.2 * pore, 0.3, 1.0 );
   } else if ( k == 17 ) {
     // The panels of a cart: whole sheets of sun-bleached paint, rust where the big noise peaks, mud that dried in the folds.
     float h = a.a * 0.72 + b.a * 0.30, chip = smoothstep( 0.690, 0.715, h ), stain = smoothstep( 0.54, 0.70, h ), mud = smoothstep( 0.42, 0.16, a.a ) * ( 0.5 + 0.5 * b.a );

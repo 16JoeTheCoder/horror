@@ -4,6 +4,7 @@ use std::sync::Arc;
 use horror_server::auth::DevAuth;
 use horror_server::net::{App, router};
 use horror_server::room::{DEFAULT_MAX_ROOMS, RoomManager};
+use horror_server::store::Store;
 
 #[tokio::main]
 async fn main() {
@@ -21,10 +22,14 @@ async fn main() {
     // K / J dev keys. Set DEV_ACTIONS=0 for a public playtest.
     let dev = std::env::var("DEV_ACTIONS").map_or(true, |v| v != "0");
     let max_rooms = std::env::var("MAX_ROOMS").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_MAX_ROOMS);
-    let app = App { rooms: RoomManager::new(dev, max_rooms), auth: Arc::new(DevAuth) };
+    // Profiles. Without a writable place for them everybody is simply new each time.
+    let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into()));
+    let store = std::fs::create_dir_all(&data).map_err(|e| e.to_string()).and_then(|_| Store::open(&data.join("horror.db")).map_err(|e| e.to_string()));
+    let store = store.inspect_err(|e| tracing::warn!(dir = %data.display(), "profiles are not saved: {e}")).ok();
+    let app = App { rooms: RoomManager::new(dev, max_rooms, store), auth: Arc::new(DevAuth), strict: !dev };
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port is free");
     tracing::info!(port, dev, "horror-server listening");
-    axum::serve(listener, router(app, dir)).with_graceful_shutdown(shutdown()).await.expect("server runs");
+    axum::serve(listener, router(app, dir).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown()).await.expect("server runs");
 }
 
 /// `horror-server healthcheck`: lets the container probe itself without shipping curl.

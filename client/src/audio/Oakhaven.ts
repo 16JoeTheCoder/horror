@@ -68,7 +68,9 @@ const MAX = 9, EARSHOT = 60, STAGES = ['arrive', 'radio', 'cores', 'pumps', 'slu
 const BRUSH = 1.25, STILL = 1.1;
 interface Loop { spot: Spot; dial: Dial; at: Vec3; cut?: Dial }
 
+/** Camp Endless has a bell and a dry trench of its own: Hill.ts. */
 export class OakhavenSfx {
+  private hill = false;
   /** For scripts/verify: the same sound on an OfflineAudioContext. */
   static readonly bench = { parishRecipe, PARISH_SOUNDS, PumpVoice };
   private ends: number[] = []; private sheets: { p: Vec3; at: number }[] = []; private falls: Loop | null = null; private flood: Loop | null = null; private pump: { v: PumpVoice; out: Dial; k: number; at: Vec3 } | null = null; private core: Loop | null = null;
@@ -78,11 +80,11 @@ export class OakhavenSfx {
   /** With every WorldInit. rattles = where sheets of metal hang; without it every length of trench has one at its middle. */
   build(w: WorldInit, rattles?: readonly Vec3[]) {
     this.clear(); for (const n of this.loops) n.disconnect(); this.loops = []; this.falls = this.flood = this.core = null; this.pump = null; this.seen.clear(); this.fresh = true; this.rang = false; this.water = WATER_HIGH; this.stage = ''; this.uses.clear();
-    for (const t of w.interacts) this.uses.set(t.id, t.p); this.sheets = (rattles ?? w.zones.filter(z => z.kind === 'trench').map(z => z.p)).map(p => ({ p, at: -9 }));
+    this.hill = w.map_id === 'endless'; for (const t of w.interacts) this.uses.set(t.id, t.p); this.sheets = (rattles ?? w.zones.filter(z => z.kind === 'trench').map(z => z.p)).map(p => ({ p, at: -9 }));
     const fire = w.landmarks.find(l => l.key === 'campfire'); if (fire) this.sfx.hearth.set(fire.p[0], fire.p[1] + 0.4, fire.p[2]); else this.sfx.hearth.set(0, 0.4, 0);
     const c = this.sfx.ctx, gain = (to: AudioNode) => { const g = c.createGain(); g.gain.value = 0; g.connect(to); return g; }, loop = (p: Vec3, ref: number, roll: number, to: AudioNode, tau: number): Loop & { g: GainNode } => { const spot = new Spot(c, to, ref, roll, 400), g = gain(spot.panner); spot.move(...p); this.loops.push(g, spot.panner); return { g, spot, at: p, dial: new Dial(c, g.gain, tau, 0.004) }; };
     // The falls go straight to the master bus: they are what the zone drowns everything else with. Through the hill only the low end arrives.
-    const fall = w.zones.find(z => z.kind === 'waterfall'); if (fall) { const l = loop([fall.p[0], fall.p[1] + 1, fall.p[2]], 6, 1.25, this.sfx.bus.mix, 0.3), cut = filter(c, 'lowpass', 300, 0.5); cut.connect(l.g); bed(c, 0.74).connect(filter(c, 'peaking', 190, 0.8, 8)).connect(cut); bed(c, 1.17).connect(filter(c, 'highpass', 900, 0.5)).connect(cut); this.falls = { ...l, cut: new Dial(c, cut.frequency, 0.25, 40) }; }
+    const fall = w.map_id === 'st_jude' ? undefined : w.zones.find(z => z.kind === 'waterfall'); if (fall) { const l = loop([fall.p[0], fall.p[1] + 1, fall.p[2]], 6, 1.25, this.sfx.bus.mix, 0.3), cut = filter(c, 'lowpass', 300, 0.5); cut.connect(l.g); bed(c, 0.74).connect(filter(c, 'peaking', 190, 0.8, 8)).connect(cut); bed(c, 1.17).connect(filter(c, 'highpass', 900, 0.5)).connect(cut); this.falls = { ...l, cut: new Dial(c, cut.frequency, 0.25, 40) }; }
     const gate = w.interacts.find(t => t.key === 'sluice'); if (gate) { const l = loop([gate.p[0] - 4, gate.p[1] - 2, gate.p[2] - 4], 11, 1.1, this.sfx.listener.getInput(), 0.7); bed(c, 0.55).connect(filter(c, 'lowpass', 900, 0.6)).connect(l.g); bed(c, 1.05).connect(filter(c, 'bandpass', 2300, 0.5)).connect(l.g); this.flood = l; }
     const pump = w.landmarks.find(l => l.key === 'pump'); if (pump) { const l = loop([pump.p[0], pump.p[1] + 0.9, pump.p[2]], 8, 1, this.sfx.listener.getInput(), 0.5); this.pump = { v: new PumpVoice(c, l.g), out: l.dial, k: 0, at: l.at }; }
     if (fall || gate || pump) { const l = loop([0, 0, 0], 2.2, 1.5, this.sfx.listener.getInput(), 0.25), o = c.createOscillator(), o2 = c.createOscillator(), slow = c.createOscillator(), depth = gain(l.g); o.frequency.value = 100; o2.frequency.value = 151.3; o.type = o2.type = 'triangle'; slow.frequency.value = 1 / 1.9; depth.gain.value = 0.7; const dip = c.createGain(); dip.gain.value = 0.3; slow.connect(dip).connect(depth.gain); o.connect(depth); o2.connect(depth); for (const x of [o, o2, slow]) x.start(); this.core = l; this.loops.push(depth, dip); }
@@ -90,7 +92,7 @@ export class OakhavenSfx {
 
   /** `bell`, `trap`, `core`, `trip`, `grab` and the sluice's `interact`; everything else is ignored. at = the player or monster it concerns, where the event has no place. */
   event(e: GameEvent, at: { x: number; y: number; z: number }): void {
-    if (e.kind === 'bell') { const m = this.sfx.listener.matrixWorld.elements, d = Math.hypot(e.p[0] - m[12], e.p[1] - m[13], e.p[2] - m[14]); this.sfx.lead(this.sfx.ctx.currentTime + d / SOUND, 3); this.play('bell', e.p, 0.5, d / SOUND); if (!this.rang) { this.rang = true; this.play('panes', [e.p[0], e.p[1] - 4, e.p[2]]); } }
+    if (e.kind === 'bell') { if (this.hill) return; const m = this.sfx.listener.matrixWorld.elements, d = Math.hypot(e.p[0] - m[12], e.p[1] - m[13], e.p[2] - m[14]); this.sfx.lead(this.sfx.ctx.currentTime + d / SOUND, 3); this.play('bell', e.p, 0.5, d / SOUND); if (!this.rang) { this.rang = true; this.play('panes', [e.p[0], e.p[1] - 4, e.p[2]]); } }
     else if (e.kind === 'trap') this.play(e.what, e.p);
     else if (e.kind === 'core') this.play(`core_${e.what}`, [e.p[0], e.p[1] + 0.3, e.p[2]]);
     else if (e.kind === 'trip') this.play('thump', [at.x, at.y + 0.1, at.z]);

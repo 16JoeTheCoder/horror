@@ -19,6 +19,10 @@ export const weather = {
   pools: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
 };
 
+/** Fog that lies low (world/Endless.ts writes it, the fog of every material reads it): x = how much thicker the air is in it, y = height
+ *  at which it is gone; four metres below that it is full. A plain object on purpose: three.js then shares it between materials instead of copying it. */
+export const mist = { x: 0, y: -1 };
+
 /** base = local y of the root, height = metres above it at which a plant leans `amp` metres in a full storm. */
 export interface SwayShape { base: number; height: number; amp: number; flutter: number;
   /** A branch: its instance starts in the middle of the trunk, `at` metres above the root, and runs along y. It goes with the trunk there and is still from `still` metres on, where somebody sits. */

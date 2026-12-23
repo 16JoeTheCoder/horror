@@ -5,7 +5,8 @@ import { CARRY_LIFT, KCC_OFFSET, SPRINT_SPEED } from '../../../shared/protocol';
 import { CHOP_JOINTS, type CharacterAnimController } from './CharacterAnimController';
 import { STANCES, type CharacterAssets } from './Characters';
 import { holdRider, ride } from './Carry';
-import { announce, CORE_AT, fall, FALL_SEC, hang, hug, newMount, sit, snared, type Mount } from './Poses';
+import { dress, pumpAt, rack } from './Weapons';
+import { announce, CORE_AT, fall, FALL_SEC, hang, huddle, hug, lie, nervous, newMount, odd, propped, sit, snared, type Mount } from './Poses';
 import { applyPersonality } from './Personality';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
@@ -23,6 +24,9 @@ const frame = (x: THREE.Vector3, y: THREE.Vector3, out: THREE.Quaternion) => { _
 const near = (v: number, on: boolean, dt: number, sec: number) => THREE.MathUtils.clamp(v + (on ? dt : -dt) / sec, 0, 1), soft = (x: number) => x * x * (3 - 2 * x);
 const WALK_CLIP = 1.3, RUN_CLIP = 3.6, CROUCH_CLIP = 0.95;
 
+/** How somebody behaves who is not one of the players (Npcs.ts). */
+export type Act = 'huddle' | 'nervous' | 'odd' | 'lie';
+
 export class Avatar {
   readonly holder = new THREE.Group();
   root!: THREE.Object3D;
@@ -36,7 +40,7 @@ export class Avatar {
   private lobby = false;
   private rollKey = 0; private wasRolling = false;
   private air = false; private reloading = false; private jammed = false; private full: string | null = null;
-  private twist = 0; private voice = 0; private blow = SWING;
+  private twist = 0; private voice = 0; private blow = SWING; private pumped = 9;
   private saved: { b: THREE.Object3D; q: THREE.Quaternion }[] = []; private kept = 0;
   /** Carrying: the part played last, how far into its pose (0..1), how limp a rider hangs (0..1), and the other one. */
   private part: 'carrier' | 'rider' = 'carrier'; private carried = false; private carryK = 0; private limp = 0; private mate: Avatar | null = null;
@@ -44,6 +48,8 @@ export class Avatar {
   /** A seat or a monster's grip, how far into it, and whether somebody asked for it this frame. */
   private seat = newMount(); private mounted = false; private mountK = 0;
   private tripT = 9; private tripK = 0; private plate = new THREE.Vector3(); private snareK = 0; private airK = 0; private coreK = 0; private core: THREE.Object3D | null = null;
+
+  private act: Act | null = null; private actK = 0; private actT = 0; private look = 0; private playing: Act | null = null;
 
   constructor(private assets: CharacterAssets, readonly id: number, charId: number) {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 40), new THREE.MeshBasicMaterial({ color: 0x2bff6e, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
@@ -55,7 +61,7 @@ export class Avatar {
     if (charId === this.charId) return;
     this.hold(false); this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
     const c = this.assets.spawn(charId); this.root = c.root; this.ctrl = c.ctrl; this.holder.add(this.root);
-    this.weapons = [1, 2, 3].map(s => this.assets.weapon(s));
+    this.weapons = [1, 2, 3, 4].map(s => this.assets.weapon(s));
     this.weaponSlot = 0; this.full = null; this.air = this.reloading = this.jammed = this.wasRolling = false; this.lobby = false;
   }
 
@@ -69,6 +75,8 @@ export class Avatar {
 
   /** Every frame before `updatePlaying`: a seat on the Mule (`Mules.mount`) or the grip of a monster (`Grabs.mount`), null = on their own feet. It is copied. */
   mount(m: Mount | null) { this.mounted = m !== null; if (m) { const s = this.seat; if (s.how !== m.how || s.by !== m.by) this.mountK = Math.min(this.mountK, 0.3); s.how = m.how; s.by = m.by; s.turn = m.turn; s.t = m.t; s.pos.copy(m.pos); s.quat.copy(m.quat); } }
+  /** Every frame before `updatePlaying`, Npcs.ts only. `look` = where the eyes want to go, radians from the way the body faces. */
+  behave(act: Act | null, look = 0) { this.act = act; this.look = look; }
   /** The plate of the trap they stand in (`Traps.under`), world space, for as long as `snare_t` runs. */
   snare(at: THREE.Vector3 | null) { if (at) this.plate.copy(at); else if (this.snareK === 0) this.plate.setScalar(NaN); }
   /** Before this body becomes a ragdoll: the core falls on its own, as a pickup. */
@@ -81,7 +89,7 @@ export class Avatar {
   /** Campfire pose: unarmed idle plus a per-character personality layer (chef keeps his pipe). */
   updateLobby(dt: number, x: number, y: number, z: number, yaw: number) {
     if (!this.lobby) {
-      this.lobby = true; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = 0; this.mounted = false; this.hold(false); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
+      this.lobby = true; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = this.actK = 0; this.mounted = false; this.hold(false); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
       this.ctrl.setStance('none'); this.ctrl.resumeLoco = 'idle'; this.ctrl.setLocomotion('idle', true);
       if (this.charId === 3) this.ctrl.attachWeapon(this.weapons[2]);
     }
@@ -105,13 +113,17 @@ export class Avatar {
     this.hold(s.core !== 0 && !s.downed && !s.dead && !gone); this.coreK = near(this.coreK, !!this.core && !down, dt, 0.2);
     const slack = s.downed || s.dead; this.limp = this.carryK === 0 ? +slack : THREE.MathUtils.clamp(this.limp + (slack ? dt : -dt) / 0.3, 0, 1);
     this.syncLimbs(s.limbs);
-    if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; }
+    if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; this.pumped = 9; rack(this.weapons[3], 0); }
+    if (s.weapon) dress(this.weapons[s.weapon - 1], s.atts); if (this.pumped < 1) { this.pumped += dt; rack(this.weapons[3], pumpAt(this.pumped)); }
+
+    // One behaviour fades out before the next fades in, and a dead one is where it was put, at once.
+    if (this.playing !== this.act && this.actK === 0) { this.playing = this.act; this.actT = 0; } this.actK = near(this.actK, this.playing !== null && this.playing === this.act, dt, this.playing === 'lie' ? 0.01 : 0.45); this.actT += dt; const put = s.dead && s.propped > 0 && !gone && !(rider && this.carried);
 
     // One-shots and overrides.
     const rolling = s.roll_t > 0 && !gone;
     if (rolling && (!this.wasRolling || s.roll_dir !== this.rollKey)) c.roll(s.roll_dir < 0 ? 'left' : 'right');
     this.wasRolling = rolling; this.rollKey = s.roll_dir;
-    const full = (rider && this.carried) || gone ? null : s.downed || s.dead ? 'downed_crawl' : s.reviving ? 'revive_kneel' : null;
+    const full = (rider && this.carried) || gone || put ? null : s.downed || s.dead ? 'downed_crawl' : s.reviving ? 'revive_kneel' : null;
     if (full !== this.full) { this.full = full; if (full || !rolling) c.setFullBody(full); }
     const reloading = s.reload_t > 0; if (reloading && !this.reloading) c.reload(); this.reloading = reloading;
     if (s.jammed !== this.jammed) { this.jammed = s.jammed; c.jam(s.jammed); }
@@ -122,7 +134,7 @@ export class Avatar {
     let dir = speed > 0.3 ? Math.atan2(left, fwd) : 0, back = 1;
     if (Math.abs(dir) > 1.75) { dir -= Math.sign(dir) * Math.PI; back = -1; }
     this.twist += (THREE.MathUtils.clamp(dir, -1.2, 1.2) - this.twist) * (1 - Math.exp(-12 * dt));
-    c.open = s.weapon === 1 ? 0.06 + 0.10 * Math.max(0, this.twist) / 1.2 : s.weapon === 3 ? 0.11 * Math.max(0, this.twist) / 1.2 : 0;
+    c.open = s.weapon === 1 || s.weapon === 4 ? 0.06 + 0.10 * Math.max(0, this.twist) / 1.2 : s.weapon === 3 ? 0.11 * Math.max(0, this.twist) / 1.2 : 0;
     const moving = speed > 0.3, name = s.crouch && !gone ? (moving ? 'crouch_walk' : 'crouch_idle') : !moving ? 'idle' : speed > 2.4 ? 'run' : 'walk';
     const clip = s.crouch && !gone ? CROUCH_CLIP : speed > 2.4 ? RUN_CLIP : WALK_CLIP;
     c.gaitRate = moving ? back * THREE.MathUtils.clamp(speed / clip, 0.5, SPRINT_SPEED / RUN_CLIP) : 1;
@@ -133,8 +145,9 @@ export class Avatar {
     this.air = airborne;
     if (!airborne && !c.locomotion.startsWith('jump')) { const want = [...c.severed].some(j => /thigh|shin/.test(j)) ? `limp_hop_${[...c.severed].some(j => /_l$/.test(j) && /thigh|shin/.test(j)) ? 'l' : 'r'}` : name; if (c.locomotion !== want) c.setLocomotion(name); }
 
-    if (c.weapon) c.weapon.visible = !((rider || seated) && slack) && !(seated && m.how === 'drive') && !this.core; // nothing in a hand that hangs
+    if (c.weapon) c.weapon.visible = !((rider || seated) && slack) && !(seated && m.how === 'drive') && !this.core && !put; // nothing in a hand that hangs
     this.tick(dt, () => {
+      if (put) { this.blow = SWING; this.root.updateMatrixWorld(true); propped(this.root, this.touch, s.propped, this.id % 2 ? 1 : -1); return; }
       if (gone) {
         this.blow = SWING; this.root.updateMatrixWorld(true); if (!seated) { hang(this.root, this.touch, mk, m); return; }
         _d.set(Math.sin(yaw), 0, Math.cos(yaw)).applyQuaternion(_t.copy(m.quat).invert()); sit(this.root, this.touch, mk, m, Math.atan2(_d.x, _d.z), pitch, this.limp, Math.hypot(s.v[0], s.v[2])); return;
@@ -149,6 +162,9 @@ export class Avatar {
         sp.quaternion.premultiply(_q).premultiply(_q2.copy(hips.quaternion).invert());
         _y.copy(Y).applyQuaternion(_q2); _q.setFromAxisAngle(_y, this.twist * (1 - PELVIS)); this.touch('thigh_l').quaternion.premultiply(_q); this.touch('thigh_r').quaternion.premultiply(_q);
       }
+      if (this.actK > 0) {
+        const w = soft(this.actK), f = this.playing; this.root.updateMatrixWorld(true); if (f === 'huddle') huddle(this.root, this.touch, w, this.t); else if (f === 'nervous') nervous(this.root, this.touch, w, THREE.MathUtils.smoothstep(speed, 3, 5.5), this.t); else if (f === 'odd') odd(this.root, this.touch, w, this.look, this.actT); else lie(this.root, this.touch, w); return;
+      }
       if (this.snareK > 0) { this.root.updateMatrixWorld(true); this.holder.worldToLocal(_w.copy(this.plate)); const ok = Math.hypot(_w.x, _w.z) < 0.6; snared(this.root, this.touch, soft(this.snareK), ok ? _w.x : 0.12, ok ? _w.z : 0.12, this.t); }
       if (this.coreK > 0) { this.root.updateMatrixWorld(true); hug(this.root, this.touch, soft(this.coreK)); return; }
       if (this.airK > 0) { this.root.updateMatrixWorld(true); announce(this.root, this.touch, soft(this.airK), Math.min(1, this.voice / 160), this.t); return; }
@@ -156,7 +172,7 @@ export class Avatar {
     });
   }
 
-  fire(slot: number) { if (slot === 3) { this.ctrl.melee(); this.blow = 0; } else this.ctrl.fire(); }
+  fire(slot: number) { if (slot === 3) { this.ctrl.melee(); this.blow = 0; } else { this.ctrl.fire(); if (slot === 4) this.pumped = 0; } }
   /** The arm that holds the pipe leads: the chest winds up and turns through, the right arm reaches out, the left hand lets go and swings back against it. */
   private strike(t: number) {
     let i = 1; while (BLOW[i][0] < t) i++; const a = BLOW[i - 1], b = BLOW[i], f = (t - a[0]) / (b[0] - a[0]), k = f * f * (3 - 2 * f), at = (n: number) => a[n] + (b[n] - a[n]) * k, bones = this.ctrl.bones;

@@ -17,6 +17,9 @@ pub const CREST: [f32; 2] = [-14.0, 42.0];
 pub const CORE: [f32; 2] = [66.0, -42.0];
 /// The cage of the lift: middle, and how far from it you still ride along.
 pub const CAGE: [f32; 3] = [78.0, -84.5, 3.4];
+/// The basin below the spillway, and where the array stands in it.
+pub const ARENA: [f32; 3] = [104.0, -110.0, 17.0];
+pub const NEST: [f32; 2] = [112.0, -112.0];
 /// The room at the end of the road.
 pub const EXIT: [f32; 2] = [122.0, 4.0];
 const DEEP: f32 = -4.0;
@@ -37,7 +40,7 @@ pub const TOUR: [[f32; 3]; 12] = [
 ];
 
 fn below() -> Vec<Passage> {
-    let way = |key, half, pts: &[[f32; 3]]| Passage { key, kind: ZoneKind::Mine, pts: pts.to_vec(), half, roof: Some(2.8), mask: 0.25 };
+    let way = |key, half, pts: &[[f32; 3]]| Passage { key, kind: ZoneKind::Mine, pts: pts.to_vec(), half, land: 0.0, roof: Some(2.8), mask: 0.25 };
     vec![
         way("mouth", 1.9, &[[92.0, 0.0, 5.0], [92.0, DEEP, -8.0], [92.0, DEEP, -30.0]]),
         way("west", 1.8, &[[92.0, DEEP, -30.0], [66.0, DEEP, -34.0], [66.0, DEEP, -70.0], [78.0, DEEP, -72.0]]),
@@ -56,6 +59,7 @@ pub fn build(seed: u32) -> WorldData {
     canyon(&mut w);
     dig(&mut w, &below());
     w.pit = PIT;
+    Cut { pts: &[[ARENA[0], 0.0, ARENA[1]]], r: ARENA[2] + 1.0, blend: 6.0 }.apply(&mut w);
     for road in [
         &[[-70.0, 82.0], [-52.0, 80.0]][..],
         &[[-30.0, 76.0], [-16.0, 60.0]],
@@ -130,6 +134,7 @@ fn town(w: &mut WorldData, x: f32, z: f32) {
     foreman.raise(w, &[door(2, 0.5), window(1, 0.4), window(3, 0.4)]);
     put(w, &foreman, I::Keycard, "morgue", [-2.4, 0.9, 1.8], 0.0);
     put(w, &foreman, I::Note, "roster", [2.2, 1.4, 2.5], 0.0);
+    arm(w, &foreman, Loot::Part(1), 2.0, -1.4);
     locker(w, &foreman, 0.6, 2.2, std::f32::consts::PI);
     for (dx, dz, turn) in [(13.0, 9.0, 0), (14.0, -9.0, 2), (-13.0, -10.0, 2)] {
         let h = House { x: x + dx, z: z + dz, turn, half: [2.6, 1.3, 2.6] };
@@ -154,6 +159,7 @@ fn morgue(w: &mut WorldData, [x, z, _]: [f32; 3]) {
     w.interact(I::Terminal, "morgue", p, 0.0);
     put(w, &h, I::Note, "shift_c", [0.0, 1.1, 5.6], 0.0);
     put(w, &h, I::Note, "shift_a", [-3.4, 1.1, 1.0], 0.0);
+    arm(w, &h, Loot::Part(3), -2.8, 5.4);
     for k in 0..3 {
         locker(w, &h, 3.5, 0.5 + k as f32 * 1.4, -std::f32::consts::FRAC_PI_2);
     }
@@ -203,6 +209,7 @@ fn yard(w: &mut WorldData, [x, z, _]: [f32; 3]) {
     h.raise(w, &[door(2, 0.5), window(2, -2.4), door(1, -0.5)]);
     put(w, &h, I::Pa, "security", [-2.0, 1.0, 2.4], 0.0);
     put(w, &h, I::Note, "shift_b", [3.4, 1.0, 2.2], 0.0);
+    arm(w, &h, Loot::Shotgun, 2.8, 1.0);
     locker(w, &h, -3.4, 0.0, std::f32::consts::FRAC_PI_2);
     for (k, key) in ["screen_hall", "screen_mine"].into_iter().enumerate() {
         let p = h.inside(w, -0.6 + k as f32 * 1.6, 1.6, 2.9);
@@ -228,6 +235,7 @@ fn hall(w: &mut WorldData, [x, z, _]: [f32; 3]) {
         w.landmarks.push(LandmarkInit { key: "turbine".into(), p: [p[0], 0.0, p[2]], yaw: 0.0 });
     }
     put(w, &h, I::Switch, "breaker", [8.7, 1.4, 3.0], -std::f32::consts::FRAC_PI_2);
+    arm(w, &h, Loot::Part(2), -7.4, -8.6);
     locker(w, &h, 8.5, -6.0, -std::f32::consts::FRAC_PI_2);
     locker(w, &h, 8.5, -7.4, -std::f32::consts::FRAC_PI_2);
     w.zones.push(ZoneInit { key: "hall".into(), kind: ZoneKind::Turbine, p: [x, 3.4, z], half: [9.0, 3.5, 11.0], yaw: 0.0, mask: 0.85 });
@@ -266,6 +274,7 @@ fn spillway(w: &mut WorldData, [x, z, _]: [f32; 3]) {
     shed.raise(w, &[door(0, 0.5), window(3, 0.0)]);
     put(w, &shed, I::Gate, "blast", [-1.8, 1.2, -1.4], std::f32::consts::FRAC_PI_2);
     put(w, &shed, I::Note, "waiver9", [1.7, 1.0, -1.6], 0.0);
+    arm(w, &shed, Loot::Part(0), 1.2, 1.2);
     w.carts = vec![([x + 1.0, 0.0, z + 1.5], 1.2)];
     let out = House { x: EXIT[0], z: EXIT[1], turn: 0, half: [4.0, 2.2, 6.0] };
     out.raise(w, &[gate(2, 0.0, 2.2, 3.2)]);

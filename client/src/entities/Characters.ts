@@ -9,8 +9,8 @@ import { Toys } from './Toys';
 import { loadWeapons } from './Weapons';
 
 const BASE = '/assets/characters/';
-export { WEAPON_KEYS } from './Weapons';
-export const STANCES: Stance[] = ['rifle', 'pistol', 'melee'];
+export { dress, pumpAt, rack, WEAPON_KEYS } from './Weapons';
+export const STANCES: Stance[] = ['rifle', 'pistol', 'melee', 'rifle'];
 
 export class CharacterAssets {
   private constructor(readonly rig: THREE.Object3D, readonly clips: THREE.AnimationClip[],

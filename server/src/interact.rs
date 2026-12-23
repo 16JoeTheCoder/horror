@@ -53,7 +53,7 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
         return None;
     }
     // Aboard, only friends aboard are in reach.
-    if sim.players.iter().any(|q| q.downed && q.carried_by == 0 && q.vehicle == p.vehicle && (q.m.pos - p.m.pos).length() <= REVIVE_RANGE) {
+    if sim.players.iter().enumerate().any(|(t, q)| combat::fallen(sim, t) && q.carried_by == 0 && q.vehicle == p.vehicle && (q.m.pos - p.m.pos).length() <= REVIVE_RANGE) {
         return None;
     }
     if p.vehicle != 0 || p.locker != 0 {
@@ -150,6 +150,12 @@ pub fn step(sim: &mut Sim) {
                 continue;
             }
             Some(Use::Thing(k)) => k,
+            Some(Use::Door(k)) if sim.breakables[k].locked => {
+                let id = sim.breakables[k].id;
+                combat::make_noise(sim, NoiseKind::Door, by, at, DOOR_NOISE * 0.5);
+                sim.events.push(GameEvent::Interact { id, by, what: InteractKind::Door, key: "locked".into() });
+                continue;
+            }
             Some(Use::Door(k)) => {
                 if let Some(open) = breakables::swing(sim, k) {
                     let id = sim.breakables[k].id;
@@ -162,6 +168,8 @@ pub fn step(sim: &mut Sim) {
         let t = &sim.data.interacts[k];
         let (id, what, key) = (t.id, t.kind, t.key.clone());
         match what {
+            // Held, not pressed: `watch.rs`.
+            InteractKind::Crank => continue,
             InteractKind::Fuse | InteractKind::Keycard => {
                 sim.bag.insert(key.clone());
             }

@@ -1,12 +1,14 @@
 //! HTTP routes and the per-socket loop.
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::response::IntoResponse;
+use axum::http::{Extensions, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
@@ -30,6 +32,8 @@ const MSG_BURST: f64 = 240.0;
 pub struct App {
     pub rooms: Arc<RoomManager>,
     pub auth: Arc<dyn AuthAdapter>,
+    /// For the public: foreign pages are refused, and one address opens a few rooms at most.
+    pub strict: bool,
 }
 
 static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
@@ -54,11 +58,37 @@ async fn health(State(app): State<App>) -> impl IntoResponse {
     }))
 }
 
-async fn ws(State(app): State<App>, up: WebSocketUpgrade) -> impl IntoResponse {
-    up.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(move |s| socket(app, s))
+async fn ws(State(app): State<App>, headers: HeaderMap, ext: Extensions, up: WebSocketUpgrade) -> Response {
+    if app.strict && !same_site(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let addr = if app.strict { address(&headers, ext.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())) } else { None };
+    up.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(move |s| socket(app, addr, s))
 }
 
-async fn socket(app: App, ws: WebSocket) {
+/// Only pages of this server may open a socket. Programs without an `Origin` may too: they have nobody's login to abuse.
+fn same_site(h: &HeaderMap) -> bool {
+    let text = |k: &str| h.get(k).and_then(|v| v.to_str().ok());
+    let Some(origin) = text("origin") else { return true };
+    let Some((_, site)) = origin.split_once("://") else { return false };
+    text("host") == Some(site) || text("x-forwarded-host") == Some(site)
+}
+
+/// Who is asking. Behind the proxy that is the last address it added itself; whatever stands before it can be made up.
+/// None = cannot be told apart from the others behind a proxy that says nothing.
+fn address(h: &HeaderMap, peer: Option<IpAddr>) -> Option<IpAddr> {
+    let peer = peer?;
+    let near = match peer {
+        IpAddr::V4(a) => a.is_loopback() || a.is_private(),
+        IpAddr::V6(a) => a.is_loopback() || a.is_unique_local(),
+    };
+    if !near {
+        return Some(peer);
+    }
+    h.get_all("x-forwarded-for").iter().next_back()?.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
+}
+
+async fn socket(app: App, addr: Option<IpAddr>, ws: WebSocket) {
     let conn_id = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::channel::<Utf8Bytes>(OUTBOX_CAP);
@@ -66,7 +96,7 @@ async fn socket(app: App, ws: WebSocket) {
         let mut ping = tokio::time::interval(Duration::from_secs(15));
         loop {
             let msg = tokio::select! {
-                m = rx.recv() => match m { Some(t) => Message::Text(t), None => break },
+                m = rx.recv() => match m { Some(t) => crate::cue::message(t), None => break },
                 _ = ping.tick() => Message::Ping(Default::default()),
             };
             if sink.send(msg).await.is_err() {
@@ -105,7 +135,7 @@ async fn socket(app: App, ws: WebSocket) {
                 break;
             }
         } else if let (ClientMsg::JoinRoom { room_code, auth_id, name }, Some(out)) = (msg, tx.clone()) {
-            match join(&app, conn_id, room_code, &auth_id, &name, out.clone()).await {
+            match join(&app, addr, conn_id, room_code, &auth_id, &name, out.clone()).await {
                 Ok(j) => {
                     joined = Some(j);
                     tx = None;
@@ -126,6 +156,7 @@ async fn socket(app: App, ws: WebSocket) {
 
 async fn join(
     app: &App,
+    addr: Option<IpAddr>,
     conn_id: u64,
     code: Option<String>,
     auth_id: &str,
@@ -139,11 +170,42 @@ async fn join(
     let fail = |e: JoinError| (e.code(), e.message());
     let room = match code.filter(|c| !c.trim().is_empty()) {
         Some(c) => app.rooms.find(&c).ok_or_else(|| fail(JoinError::NotFound))?,
-        None => app.rooms.create().map_err(fail)?,
+        None => app.rooms.create(addr).map_err(fail)?,
     };
     let (reply, answer) = oneshot::channel();
     let gone = |_| fail(JoinError::NotFound);
-    room.tx.send(RoomCmd::Join { id, conn_id, tx, reply }).await.map_err(|_| gone(()))?;
+    let profile = match &app.rooms.store {
+        Some(s) => Box::new(s.load(&id.auth_id).await),
+        None => Default::default(),
+    };
+    room.tx.send(RoomCmd::Join { id, profile, conn_id, tx, reply }).await.map_err(|_| gone(()))?;
     let pid = answer.await.map_err(|_| gone(()))?.map_err(fail)?;
     Ok((room, pid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn head(list: &[(&'static str, &'static str)]) -> HeaderMap {
+        list.iter().map(|(k, v)| (axum::http::HeaderName::from_static(k), v.parse().unwrap())).collect()
+    }
+
+    #[test]
+    fn a_foreign_page_is_refused_and_ours_is_not() {
+        assert!(same_site(&head(&[("origin", "https://game.example"), ("host", "game.example")])));
+        assert!(same_site(&head(&[("origin", "https://game.example"), ("host", "127.0.0.1:2567"), ("x-forwarded-host", "game.example")])));
+        assert!(same_site(&head(&[("host", "game.example")])));
+        assert!(!same_site(&head(&[("origin", "https://evil.example"), ("host", "game.example")])));
+        assert!(!same_site(&head(&[("origin", "null"), ("host", "game.example")])));
+    }
+
+    #[test]
+    fn an_address_behind_the_proxy_cannot_be_made_up() {
+        let h = head(&[("x-forwarded-for", "1.1.1.1, 203.0.113.7")]);
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+        assert_eq!(address(&h, ip("172.18.0.1")), ip("203.0.113.7"));
+        assert_eq!(address(&h, ip("198.51.100.4")), ip("198.51.100.4"), "from outside, the header means nothing");
+        assert_eq!(address(&head(&[]), ip("127.0.0.1")), None);
+    }
 }

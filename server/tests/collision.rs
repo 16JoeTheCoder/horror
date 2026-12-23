@@ -11,7 +11,7 @@ use horror_server::world::{Rng, groups};
 use rapier3d::prelude::*;
 use tokio::sync::mpsc;
 
-const MAPS: [MapId; 5] = [MapId::Camp, MapId::Pinefall, MapId::Site09, MapId::Endless, MapId::Flat];
+const MAPS: [MapId; 6] = [MapId::Camp, MapId::Pinefall, MapId::Site09, MapId::Endless, MapId::Flat, MapId::StJude];
 const KINDS: [EnemyKind; 5] = [EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic, EnemyKind::Brute];
 /// How far a body may press into something before it counts as inside.
 const SKIN: f32 = 0.06;
@@ -220,7 +220,7 @@ fn pits(map: MapId) {
         let from = reach[&(x, z)];
         for c in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
             if !reach.contains_key(&c)
-                && let Some(y) = down(&sim, c.0 as f32 + 0.5, c.1 as f32 + 0.5)
+                && let Some(y) = down(&sim, c.0 as f32 + 0.47, c.1 as f32 + 0.47)
                 && y < from + 1.5
             {
                 reach.insert(c, y);
@@ -231,7 +231,8 @@ fn pits(map: MapId) {
     let mut tried = 0;
     let (mut stuck, mut rng) = (vec![], Rng::new(5));
     for (cx, cz) in (-n..n).flat_map(|x| (-n..n).map(move |z| (x, z))) {
-        let (x, z) = (cx as f32 + 0.5, cz as f32 + 0.5);
+        // Not on the grid that walls are laid on: a ray fits between two of them.
+        let (x, z) = (cx as f32 + 0.47, cz as f32 + 0.47);
         if open.contains(&(cx, cz)) || data.edge(x, z) > data.limit - 2.0 {
             continue;
         }

@@ -200,7 +200,7 @@ impl Nav {
                 pool.then(|| (i, w.height_at(x, z), [nav.walk[0][i], nav.walk[1][i]]))
             })
             .collect();
-        nav.tide(WATER_HIGH);
+        nav.tide(w.sea);
         for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Shutter | BreakableKind::Rockfall)) {
             let (sin, cos) = b.yaw.sin_cos();
             let solid = Solid::Rect { x: b.p[0], z: b.p[2], hx: b.half[0], hz: b.half[2], sin, cos };

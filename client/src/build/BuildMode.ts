@@ -72,7 +72,7 @@ export class BuildMode implements Grab {
   /** Every frame after `FpsController.update`. built = the last full `structures` list. */
   update(dt: number, fps: FpsController, world: WorldShape & { map_id: MapId }, phys: Physics, s: Snapshot, built: readonly StructureSnap[]): void {
     const me = fps.me, cur = fps.pred?.cur; this.t += dt; if (!me || !cur) { this.close(); return; }
-    this.allowed = s.mode === 'survival' && fps.alive && !me.carrying && !me.carried_by; if (s.enemies) this.enemies = s.enemies;
+    this.allowed = s.mode === 'survival' && fps.alive && !me.carrying && !me.carried_by && !me.locker; /* in a locker B holds the breath */ if (s.enemies) this.enemies = s.enemies;
     const hurt = me.hp < this.hp - 0.5; this.hp = me.hp; if (this.active && (hurt || !this.allowed)) this.close();
     const past = this.remember(cur); this.settle(built);
     if (!this.active) { this.ghost.hide(); this.bar.hide(); return; }

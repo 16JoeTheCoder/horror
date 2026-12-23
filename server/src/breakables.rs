@@ -31,6 +31,10 @@ pub struct Breakable {
     pub hp: f32,
     /// Powered: floodlights and fuse boxes. For a door: open.
     pub on: bool,
+    /// Somebody has turned the key. It has to be broken.
+    pub locked: bool,
+    /// Whoever hit it last, 0 = nobody.
+    pub by: u32,
     /// None once it is broken, and while a door stands open.
     pub collider: Option<ColliderHandle>,
 }
@@ -98,6 +102,7 @@ pub fn damage(sim: &mut Sim, k: usize, dmg: f32, at: Vector, impulse: Vector) {
     let b = &mut sim.breakables[k];
     let Some(c) = b.collider else { return };
     b.hp -= dmg;
+    b.by = sim.hitter;
     let (id, broken) = (b.id, b.hp <= 0.0);
     if broken {
         b.hp = 0.0;

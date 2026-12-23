@@ -1,12 +1,16 @@
-// The five hosts, and what their faces look like from the inside of their hands. Each one is a tree of plain joints; all their parts, corpses and gibs are instances of one
+// The five hosts and the two bosses, and what their faces look like from the inside of their hands. Each one is a tree of plain joints; all their parts, corpses and gibs are instances of one
 // RigidBatch that shares its material with the squad, so any number of them costs one call per pass.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import design from '../../../shared/game_design.json';
-import type { GameEvent } from '../../../shared/protocol';
+import type { GameEvent, WorldInit } from '../../../shared/protocol';
 import type { MonsterPose } from '../net/MonsterPose';
-import { HOSTS, MonsterAnim, type HostKind } from './MonsterAnim';
+import { BossShots } from './BossShots';
+import { DEATH_SEC } from './BossMoves';
+import { beamOn, Eyeshine, shineAt } from './Eyeshine';
+import { HOSTS, isBoss, MonsterAnim, type HostKind } from './MonsterAnim';
 import { GrabFace } from './GrabFace';
+import { Omens } from './Omens';
 import { KINDS, paintOf } from './partMaterial';
 import { RigidBatch } from './RigidBatch';
 
@@ -21,11 +25,17 @@ const BODY: Record<HostKind, Record<string, [number, number, number]>> = {
   mimic: { hips: [0.03, 0.13, 0.0], spine_02: [0.08, 0.16, 0.21], head: [0.06, 0.095, 0.18], upperArm: [0.12, 0.058, -0.18], forearm: [0.15, 0.048, -0.21], hand: [0.10, 0.034, -0.15], thigh: [0.14, 0.070, -0.22], shin: [0.17, 0.058, -0.24] },
   crawler: { hips: [0.02, 0.080, 0.01], spine_02: [0.02, 0.092, 0.01], head: [0.01, 0.060, 0.0], upperArm: [0.10, 0.030, -0.14], forearm: [0.15, 0.022, -0.19], thigh: [0.11, 0.034, -0.15], shin: [0.14, 0.024, -0.18] },
   brute: { hips: [0.04, 0.26, -0.04], spine_02: [0.26, 0.42, 0.60], head: [0.05, 0.12, 0.14], upperArm_l: [0.18, 0.12, -0.28], upperArm_r: [0.20, 0.16, -0.32], forearm_l: [0.38, 0.085, -0.50], forearm_r: [0.28, 0.17, -0.48], thigh: [0.12, 0.15, -0.24], shin: [0.18, 0.125, -0.28] },
+  matriarch: { hips: [0.10, 0.24, 0], spine_02: [0.30, 0.30, 0.45], upperArm: [0.40, 0.095, -0.50], forearm: [0.44, 0.060, -0.52], hand: [0.16, 0.070, -0.26], thigh: [0.30, 0.10, -0.40], shin: [0.30, 0.09, -0.40] },
+  abomination: { hips: [0.10, 0.42, 0], spine_02: [0.40, 0.55, 0.65], upperArm_b: [0.46, 0.12, -0.56], forearm_b: [0.46, 0.09, -0.56], hand_b: [0.10, 0.20, -0.16], upperArm: [0.30, 0.17, -0.44], forearm: [0.33, 0.14, -0.46], hand: [0.10, 0.13, -0.26], thigh: [0.20, 0.12, -0.30], shin: [0.18, 0.10, -0.26] },
 };
 /** Eyes in head space, for the Wrong Camera. */
-const EYE: Record<HostKind, [number, number]> = { shrieker: [0.10, 0.17], lurker: [0.335, 0.13], mimic: [0.205, 0.14], crawler: [0.02, 0.24], brute: [0.17, 0.26] };
+const EYE: Record<HostKind, [number, number]> = { shrieker: [0.10, 0.17], lurker: [0.335, 0.13], mimic: [0.205, 0.14], crawler: [0.02, 0.24], brute: [0.17, 0.26], matriarch: [0.29, 0.30], abomination: [0.33, 0.50] };
+/** Half the distance between the two points that shine, and where they are: up and forward from the joint of the head. */
+const SHINE: Record<HostKind, readonly [number, number, number]> = { shrieker: [0.045, 0.10, 0.12], lurker: [0.050, 0.24, 0.12], mimic: [0.034, 0.14, 0.11], crawler: [0.040, 0.02, 0.18], brute: [0.050, 0.07, 0.20], matriarch: [0.066, 0.29, 0.22], abomination: [0.042, 0.02, 0.44] };
+/** What burns behind a zip or a door, and the colour of its haze. */
+const CORE: Partial<Record<HostKind, readonly [string, number, number, number]>> = { matriarch: ['gullet', 1, 0.42, 0.09], abomination: ['heart', 0.30, 1, 0.84] };
 /** JSON limb name to joint. Joint names pass through. */
-const LIMB: Record<string, string> = { arm_l: 'upperArm_l', arm_r: 'upperArm_r', leg_l: 'thigh_l', leg_r: 'thigh_r' };
+const LIMB: Record<string, string> = { arm_l: 'upperArm_l', arm_r: 'upperArm_r', arm_b: 'upperArm_b', leg_l: 'thigh_l', leg_r: 'thigh_r' };
 const jointOf = (limb: string) => LIMB[limb] ?? limb;
 
 export class MonsterAssets {
@@ -53,7 +63,7 @@ function rig(kind: HostKind, scene: THREE.Object3D, root: string): Rig {
       }
       for (const k of c.children) if ((k as THREE.Mesh).isMesh) take(k);
     };
-    take(o); weather(pos, nor, paint, idx, root === 'hips' ? kind === 'brute' ? 0.11 : 0.055 : 0.026); const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geometry.setAttribute('aPaint', new THREE.Float32BufferAttribute(paint, 4)); geometry.setIndex(idx);
+    take(o); weather(pos, nor, paint, idx, root === 'hips' ? kind === 'brute' || isBoss(kind) ? 0.11 : 0.055 : 0.026); const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geometry.setAttribute('aPaint', new THREE.Float32BufferAttribute(paint, 4)); geometry.setIndex(idx);
     index[o.name] = at; joints.push({ name: o.name, parent, rest: o.position.clone(), geometry, capsule: body && { half: body[0], r: body[1], dy: body[2] }, knee: side === 'shin' && kind !== 'crawler' });
     for (const c of o.children) if (!(c as THREE.Mesh).isMesh) visit(c, at);
   };
@@ -89,8 +99,8 @@ function weather(pos: number[], nor: number[], paint: number[], idx: number[], R
   }
 }
 
-interface Unit { id: number; kind: HostKind; rig: Rig; holder: THREE.Group; joints: THREE.Object3D[]; parts: number[]; anim: MonsterAnim; lost: number; late: number; seen: number; gone: number }
-const _c = new THREE.Color(), _eye = new THREE.Vector3(), _sway = new THREE.Vector3(), _q = new THREE.Quaternion(), GRACE = 0.25;
+interface Unit { id: number; kind: HostKind; rig: Rig; holder: THREE.Group; joints: THREE.Object3D[]; parts: number[]; anim: MonsterAnim; lost: number; late: number; seen: number; gone: number; /** Part that burns, and how bright it was painted last. */ core: number; burnt: number; shine: number; /** Set once a boss is dead: it lies down by itself and stays. */ corpse: MonsterPose | null; fell: boolean }
+const _c = new THREE.Color(), _eye = new THREE.Vector3(), _sway = new THREE.Vector3(), _q = new THREE.Quaternion(), _f = new THREE.Vector3(), _p = new THREE.Vector3(), GRACE = 0.25, CORPSES = 2;
 const _pose = { x: 0, y: 0, z: 0, yaw: 0 }, _held = {} as { kind: HostKind; root: THREE.Object3D; jaw: THREE.Object3D };
 const isHost = (k: string): k is HostKind => k in BODY;
 
@@ -103,6 +113,10 @@ export class MonsterView {
   private taken = new Map<number, number>();
   /** What the local player sees while one of them lifts him: `face.show(kind, k, camera)` every frame, `face.clear()` when it is over. */
   readonly face: GrabFace;
+  /** What the ground does before a boss hits, and what it throws. */
+  readonly omens: Omens; private shots: BossShots; private shine: Eyeshine;
+  /** Every torch there is (Forest.flashlights): whoever stands in one gives the light back. */
+  lamps: readonly THREE.SpotLight[] = [];
   private frame = 0;
   /** Where the player's own camera was. Frozen while the picture comes out of a monster (`eye`), or the lurker would stare at itself. */
   private self = new THREE.Vector3(); private known = false; private borrowed = -9;
@@ -113,11 +127,15 @@ export class MonsterView {
 
   static load(): Promise<MonsterAssets> { return MonsterAssets.load(); }
   constructor(private scene: THREE.Object3D, readonly assets: MonsterAssets) {
-    this.batch.name = 'monsters'; this.batch.shadowRange = 26; scene.add(this.batch);
+    this.batch.name = 'monsters'; this.batch.shadowRange = 26; this.batch.coarseFrom = 20; this.batch.grain = 0.05; scene.add(this.batch);
     // Uploaded now, not when the first host walks out of the trees.
     for (const set of [assets.rigs, assets.close]) for (const k of HOSTS) for (const j of set[k].joints) this.batch.geometryId(j.geometry);
-    this.face = new GrabFace(this);
+    this.face = new GrabFace(this); this.omens = new Omens(scene); this.shine = new Eyeshine(scene); this.shots = new BossShots(this.batch, (id, at) => { const u = this.units.get(id), k = u && (!this.isLost(u, 'upperArm_r') ? 'hand_r' : !this.isLost(u, 'upperArm_l') ? 'hand_l' : ''); if (!u || !k) return false; u.joints[u.rig.index[k]].getWorldPosition(at); return true; });
   }
+
+  /** On every WorldInit: the ground that cracks. */
+  build(w: WorldInit) { this.omens.build(w); }
+  set gentle(v: boolean) { this.face.gentle = this.omens.gentle = v; }
 
   sync(poses: readonly MonsterPose[], dt: number) {
     this.frame++; if (this.batch.viewed && this.frame - this.borrowed > 1) { this.self.copy(this.batch.viewer); this.known = true; this.unhide(); }
@@ -125,16 +143,34 @@ export class MonsterView {
       const m = poses[i]; if (this.taken.has(m.id)) { this.taken.set(m.id, this.frame); continue; }
       if (!isHost(m.kind) || (m.kind === 'mimic' && (m.phase === 1 || m.phase === 6))) continue;
       let u = this.units.get(m.id); if (u && u.kind !== m.kind) { this.remove(u); u = undefined; }
-      if (!u) this.units.set(m.id, u = this.spawn(m.id, m.kind)); u.seen = this.frame; u.gone = 0;
+      if (!u) this.units.set(m.id, u = this.spawn(m.id, m.kind)); u.seen = this.frame; u.gone = 0; if (u.corpse) continue; if (m.state === 'dead' && isBoss(m.kind)) { this.lay(u, m); continue; }
       this.dropLate(u, m.limbs, dt);
       u.holder.position.set(m.x, m.y, m.z); u.holder.rotation.y = m.yaw;
       const seen = this.known; if (seen) { _eye.copy(this.self).sub(u.holder.position).applyQuaternion(_q.copy(u.holder.quaternion).invert()); }
       u.anim.update(m, dt, !this.isLost(u, 'thigh_l'), !this.isLost(u, 'thigh_r'), seen ? _eye : null);
     }
+    for (const u of this.units.values()) if (u.corpse) { const d = u.anim.mind!.dead; if (d < DEATH_SEC + 1) u.anim.update(u.corpse, dt, true, true, null); if (!u.fell && d > 2.65) { u.fell = true; _p.set(0, 0, 2.2).applyQuaternion(u.holder.quaternion).add(u.holder.position); this.omens.dust(_p, 3.2); } }
+    this.shots.update(dt); this.omens.update(dt); this.light(dt);
     // A host that left the list stays a moment, in case its death arrives after it.
-    for (const u of this.units.values()) if (u.seen !== this.frame && (u.gone += dt) > GRACE) this.remove(u);
+    for (const u of this.units.values()) if (!u.corpse && u.seen !== this.frame && (u.gone += dt) > GRACE) this.remove(u);
     for (const [id, f] of this.taken) if (this.frame - f > 60) this.taken.delete(id);
     this.batch.dirty = true;
+  }
+
+  /** Eyes that give a torch back, and what burns inside a boss. Torches are where the last frame put them. */
+  private light(dt: number) {
+    this.shine.begin(); const me = this.batch.viewer, k = 1 - Math.exp(-9 * dt); for (const u of this.units.values()) {
+      const s = SHINE[u.kind], head = u.joints[u.rig.index.head], far = u.holder.position.distanceTo(me); let want = 0, lit = 0; u.anim.lit = false;
+      if (far < 52 && !u.corpse && !this.isLost(u, 'head') && u.id !== this.host) { head.updateWorldMatrix(true, false); _p.set(0, s[1], s[2]).applyMatrix4(head.matrixWorld); lit = beamOn(this.lamps, _p); u.anim.lit = lit > 0.4; if (lit > 0 && far > 24) { _f.set(0, 0, 1).transformDirection(head.matrixWorld); _eye.copy(me).sub(_p).normalize(); want = lit * shineAt(far) * THREE.MathUtils.smoothstep(_f.dot(_eye), 0.25, 0.6); } }
+      u.shine += (want - u.shine) * k; if (u.shine > 0.02 && far > 24) { const r = 0.0021 * far, b = u.shine * 1.5; for (let e = -1; e < 2; e += 2) { _p.set(e * Math.max(s[0], 0.0019 * far), s[1], s[2]).applyMatrix4(head.matrixWorld); this.shine.dot(_p, me, r, b, b * 0.88, b * 0.58, 0.15); } }
+      const c = CORE[u.kind]; if (!c || u.core < 0) continue; const g = u.anim.glow; if (Math.abs(g - u.burnt) > 0.015) { u.burnt = g; this.batch.paint(u.core, _c.setScalar(g), 0); }
+      const open = u.anim.mind!.open; if (open > 0.1 && g > 0.05) { const j = u.joints[u.rig.index[c[0]]]; j.updateWorldMatrix(true, false); const h = 0.10 * g * open; this.shine.dot(_p.setFromMatrixPosition(j.matrixWorld), me, 0.95 + 0.25 * g, c[1] * h, c[2] * h, c[3] * h, 0.75); }
+    } this.shine.end();
+  }
+  /** A boss does not become a ragdoll: it takes four seconds, and lies there. */
+  private lay(u: Unit, m: MonsterPose) {
+    this.reveal(u); u.anim.settle(); u.corpse = { ...m, x: u.holder.position.x, y: u.holder.position.y, z: u.holder.position.z, yaw: u.holder.rotation.y, state: 'dead', state_t: 0, speed: 0, voice: 0 }; this.omens.cancel(u.id); this.shots.cancel(u.id);
+    let n = 0; for (const o of this.units.values()) if (o.corpse) n++; for (const o of this.units.values()) if (n > CORPSES && o.corpse && o !== u) { this.remove(o); n--; }
   }
 
   /** The head, or the chest once the head is off. */
@@ -155,9 +191,14 @@ export class MonsterView {
   /** Beyond the contract: a scream, for the `shriek` event. Head back, jaw to the sternum. */
   cry(id: number, seconds = 1.6) { const u = this.units.get(id); if (u) u.anim.cry = seconds; }
 
-  /** `decoy` and `rattle` (and `shriek`). handle = where the handle of that door is, if the caller knows; without it the hand goes where one would be. */
+  /** It throws down whoever it held (`grab_end`, not saved). Only bosses make something of it. */
+  fling(id: number) { const b = this.units.get(id)?.anim.mind; if (b) b.slam = 0; }
+  private boss(e: Extract<GameEvent, { kind: 'boss' }>) {
+    const u = this.units.get(e.id); if (u?.corpse) return; this.omens.event(e); if (!u) return; u.anim.mind?.tell(e); if (e.what === 'throw' && isBoss(u.kind)) this.shots.throw(u.kind, u.id, e.p, e.t); if (e.what === 'phase') this.omens.dust(u.holder.position, 2);
+  }
+  /** `boss`, `decoy` and `rattle` (and `shriek`). handle = where the handle of that door is, if the caller knows; without it the hand goes where one would be. */
   event(e: GameEvent, handle: THREE.Vector3 | null = null) {
-    if (e.kind === 'shriek') { this.cry(e.id); return; } if (e.kind !== 'decoy' && e.kind !== 'rattle') return; const u = this.units.get(e.id); if (!u) return;
+    if (e.kind === 'boss') { this.boss(e); return; } if (e.kind === 'shriek') { this.cry(e.id); return; } if (e.kind !== 'decoy' && e.kind !== 'rattle') return; const u = this.units.get(e.id); if (!u) return;
     if (e.kind === 'decoy') { u.anim.beatT = 0; u.anim.rattleT = 9; } else { _pose.x = u.holder.position.x; _pose.y = u.holder.position.y; _pose.z = u.holder.position.z; _pose.yaw = u.holder.rotation.y; u.anim.rattle(e.beat, _pose, handle); u.anim.beatT = 9; }
   }
   /** For GrabFace: leaves out the head of the one of this kind that holds somebody nearest to `at`. null = heads are back. */
@@ -172,14 +213,14 @@ export class MonsterView {
   private unhide() { const u = this.units.get(this.host); this.host = 0; if (u) for (const p of u.parts) if (p >= 0) this.batch.show(p, true); }
 
   detach(id: number): THREE.Object3D | null {
-    if (id === this.host) this.unhide(); const u = this.units.get(id); if (!u) return null; this.reveal(u);
+    if (id === this.host) this.unhide(); const u = this.units.get(id); if (!u) return null; if (isBoss(u.kind)) { if (!u.corpse) this.lay(u, { id, kind: u.kind, x: 0, y: 0, z: 0, yaw: 0, speed: 0, state: 'dead', state_t: 0, hp: 0, limbs: this.mask(u), target: 0, phase: 0, voice: 0 }); return null; } this.reveal(u); u.anim.settle();
     const hips = u.joints[0]; this.scene.attach(hips); this.loose.set(hips, u.parts.filter(p => p >= 0));
     u.holder.removeFromParent(); this.units.delete(id); this.taken.set(id, this.frame); hips.updateMatrixWorld(true); this.batch.dirty = true; return hips;
   }
 
   sever(id: number, limb: string): THREE.Object3D | null {
     if (id === this.host) this.unhide(); const u = this.units.get(id); if (!u) return null; const name = jointOf(limb), at = u.rig.index[name]; if (at === undefined || at === 0 || this.isLost(u, name)) return null;
-    this.reveal(u); const node = u.joints[at], parts = this.cut(u, at); this.scene.attach(node); this.loose.set(node, parts);
+    this.reveal(u); u.anim.settle(); if (u.anim.mind) { this.omens.cancel(id); this.shots.cancel(id); } const node = u.joints[at], parts = this.cut(u, at); this.scene.attach(node); this.loose.set(node, parts);
     // One body for the whole limb: nearly straight, with a capsule that reaches from the cut to the far end.
     let far = 0; node.traverse(o => { if (o !== node) { o.quaternion.identity(); far -= o.position.y; } const c = o.userData.capsule as Capsule | undefined; if (c && o !== node) node.userData.reach = far - c.dy + c.half + c.r; });
     const reach = node.userData.reach as number | undefined; delete node.userData.reach;
@@ -188,18 +229,20 @@ export class MonsterView {
   }
 
   release(root: THREE.Object3D) { const parts = this.loose.get(root); if (!parts) return; for (const p of parts) this.batch.drop(p); this.loose.delete(root); root.removeFromParent(); this.batch.dirty = true; }
-  clear() { this.face.clear(); for (const u of [...this.units.values()]) this.remove(u); for (const r of [...this.loose.keys()]) this.release(r); this.taken.clear(); }
+  clear() { this.face.clear(); for (const u of [...this.units.values()]) this.remove(u); for (const r of [...this.loose.keys()]) this.release(r); this.taken.clear(); this.omens.clear(); this.shots.clear(); this.shine.clear(); }
   /** Frees the GPU side of this view. The assets stay usable for the next one. */
-  dispose() { this.clear(); this.face.dispose(); this.batch.dispose(); }
+  dispose() { this.clear(); this.face.dispose(); this.shots.dispose(); this.omens.dispose(); this.shine.dispose(); this.batch.dispose(); }
 
   private spawn(id: number, kind: HostKind): Unit {
     const r = this.assets.rigs[kind], holder = new THREE.Group(), shade = 0.86 + 0.28 * ((id * 0.618) % 1), warm = 0.05 * (((id * 0.377) % 1) - 0.5); _c.setRGB(shade * (1 + warm), shade, shade * (1 - warm));
     const joints = r.joints.map(j => { const o = new THREE.Object3D(); o.name = j.name; o.position.copy(j.rest); if (j.capsule) o.userData.capsule = { ...j.capsule }; if (j.knee) o.userData.knee = true; return o; });
     r.joints.forEach((j, i) => (j.parent < 0 ? holder : joints[j.parent]).add(joints[i]));
     const parts = r.joints.map((j, i) => j.geometry.index!.count ? this.batch.attachNode(joints[i], this.batch.geometryId(j.geometry), _c, 0) : -1);
-    this.scene.add(holder); return { id, kind, rig: r, holder, joints, parts, anim: new MonsterAnim(kind, id, joints, r.rest, r.index), lost: 0, late: 0, seen: this.frame, gone: 0 };
+    this.scene.add(holder); return { id, kind, rig: r, holder, joints, parts, anim: new MonsterAnim(kind, id, joints, r.rest, r.index), lost: 0, late: 0, seen: this.frame, gone: 0, core: CORE[kind] ? parts[r.index[CORE[kind]![0]]] : -1, burnt: -1, shine: 0, corpse: null, fell: false };
   }
   private remove(u: Unit) { this.reveal(u); for (const p of u.parts) if (p >= 0) this.batch.drop(p); u.holder.removeFromParent(); this.units.delete(u.id); }
+  /** The other way round: limbs that are gone, as the wire writes it. */
+  private mask(u: Unit) { let n = 0; for (let b = 0; b < u.rig.limbs.length; b++) if (this.isLost(u, jointOf(u.rig.limbs[b]))) n |= 1 << b; return n; }
   private isLost(u: Unit, joint: string) { const at = u.rig.index[joint]; return at !== undefined && (u.lost & (1 << at)) !== 0; }
   /** Takes a joint and everything below it out of a unit. Dummies take their place, so poses need no special case. */
   private cut(u: Unit, at: number): number[] {

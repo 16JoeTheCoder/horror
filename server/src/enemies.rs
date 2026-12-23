@@ -1,5 +1,9 @@
 //! Monsters: senses, states, attacks, limb health, The Extra, Dead Air and Wrong Camera. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
+pub mod boss;
+mod hoard;
+pub mod linger;
+pub mod npc;
 pub mod predator;
 
 use std::collections::HashMap;
@@ -123,6 +127,11 @@ pub struct Enemy {
     perch: Perch,
     grip: Option<Grip>,
     wit: predator::Cunning,
+    pub boss: boss::Boss,
+    /// Somebody it came for, and nobody else: `npc.rs`. 0 = hunts like the rest.
+    quarry: u32,
+    /// Whose body it stays near: `linger.rs`.
+    pub guard: linger::Guard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -167,6 +176,7 @@ impl Enemy {
     }
     fn phase(&self) -> u8 {
         match (self.perch, self.cover) {
+            _ if self.is_boss() => self.boss_phase(),
             _ if self.disguised => if self.wit.torch { 6 } else { 1 },
             (Perch::Fall(..), _) => 5,
             (Perch::Sit | Perch::Tell(_), _) => 4,
@@ -187,7 +197,7 @@ impl Enemy {
             p: self.pos.into(),
             yaw: self.yaw,
             state: self.state,
-            state_t: self.state_t,
+            state_t: if self.boss.mv == boss::Move::None { self.state_t } else { self.boss.t },
             hp: (self.hp / self.max_hp).clamp(0.0, 1.0),
             limbs: self.limbs,
             target: self.target,
@@ -230,11 +240,13 @@ pub struct EnemySystem {
     /// Seconds until each player may see through a monster again.
     cuts: HashMap<u32, f32>,
     plans: predator::Plans,
+    pub npcs: Vec<npc::Npc>,
+    settled: bool,
 }
 
 impl EnemySystem {
     pub fn new(world: &WorldData) -> Self {
-        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new() }
+        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new(), npcs: vec![], settled: false }
     }
 
     /// A new stage or match on the same map. Ids keep counting, so clients never confuse two monsters.
@@ -250,6 +262,8 @@ impl EnemySystem {
     pub fn remap(&mut self, world: &WorldData) {
         self.reset();
         self.nav = Nav::new(world);
+        self.npcs.clear();
+        self.settled = false;
     }
 
     pub fn clear(&mut self) {
@@ -319,6 +333,9 @@ impl EnemySystem {
             perch: Perch::No,
             grip: None,
             wit: Default::default(),
+            boss: Default::default(),
+            quarry: 0,
+            guard: Default::default(),
         });
         Some(id)
     }
@@ -392,8 +409,12 @@ impl EnemySystem {
         self.nav.rebuild(sim.layout, &sim.structures);
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
-            self.hit(sim, h);
+            if !self.hit_npc(sim, &h) {
+                self.hit(sim, h);
+            }
         }
+        self.step_npcs(sim, dt);
+        self.hoard(sim);
         self.packs(sim, dt);
         self.flares(sim);
         let mut list = std::mem::take(&mut self.list);
@@ -409,6 +430,10 @@ impl EnemySystem {
                 self.step_bait(sim, e);
             } else if e.perched() {
                 self.step_perched(sim, e, dt);
+            } else if e.quarry != 0 && e.state != S::Dead {
+                self.step_feast(sim, e, dt);
+            } else if e.is_boss() {
+                self.step_boss(sim, e, dt);
             } else {
                 if (sim.tick + e.id as u64).is_multiple_of(SENSE_TICKS) {
                     sense(sim, e, &mut shrieks);
@@ -473,6 +498,7 @@ impl EnemySystem {
     fn publish(&self, sim: &mut Sim) {
         sim.targets.clear();
         sim.threats.clear();
+        sim.targets.extend(self.npcs.iter().filter(|n| n.there()).map(|n| Target { id: n.id, pos: n.pos, radius: 0.38, height: 1.75 }));
         for e in self.list.iter().filter(|e| e.state != S::Dead) {
             sim.targets.push(Target { id: e.id, pos: e.pos, radius: e.def.radius, height: e.def.height });
             // Nobody is afraid of a friend, nor of what they have not noticed.
@@ -489,6 +515,9 @@ impl EnemySystem {
             *t = (*t - dt).max(0.0);
         }
         let prey = sim.players.iter().position(|p| p.pid == e.target && huntable(p));
+        if sim.mods & MOD_VOICES != 0 && e.kind != EnemyKind::Mimic && !e.is_boss() && e.voice_cd <= 0.0 && matches!(e.state, S::Stalk | S::Chase) && prey.is_some_and(|i| dist2(sim.players[i].m.pos, e.pos) < MIMIC_VOICE_RANGE) {
+            speak(sim, e);
+        }
         if prey.is_none() {
             e.target = 0;
             e.sees = 0;
@@ -515,6 +544,14 @@ impl EnemySystem {
                     let a = near.map_or(0.0, |p| heading(e.pos, p.m.pos)) + sim.rng.range(-1.4, 1.4);
                     let d = sim.rng.range(3.0, 9.0);
                     e.lead = e.pos + Vector::new(a.sin() * d, 0.0, a.cos() * d);
+                    // They have learnt where people go.
+                    if sim.memory.hides >= crate::memory::HIDES && sim.rng.f() < 0.6 {
+                        let front = |t: &crate::protocol::InteractInit| Vector::new(t.p[0] + t.yaw.sin(), e.pos.y, t.p[2] + t.yaw.cos()) ;
+                        let doors = sim.data.interacts.iter().filter(|t| t.kind == crate::protocol::InteractKind::Locker).map(front);
+                        if let Some(at) = doors.filter(|a| (1.2..18.0).contains(&dist2(*a, e.pos))).min_by(|a, b| dist2(*a, e.pos).total_cmp(&dist2(*b, e.pos))) {
+                            (e.lead, e.wander_t) = (at, dist2(at, e.pos) / (e.def.stalk_speed * 0.6) + crate::locker::LISTEN + 1.0);
+                        }
+                    }
                 }
                 if dist2(e.pos, e.lead) > 1.0 {
                     want = Some((e.lead, e.def.stalk_speed * 0.6));
@@ -725,6 +762,7 @@ impl EnemySystem {
                 return;
             }
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+            sim.hitter = 0;
             breakables::damage(sim, k, e.def.dmg, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
             e.attack_cd = e.def.cooldown;
             e.set(S::Attack);
@@ -736,7 +774,7 @@ impl EnemySystem {
             && let Some(id) = self.nav.wall(p, e.def.radius)
         {
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
-            build::damage(sim, id, e.def.dmg * if e.kind == EnemyKind::Brute { 3.0 } else { 1.0 }, dir * 5.0);
+            build::damage(sim, id, e.def.dmg * if e.kind == EnemyKind::Brute || e.is_boss() { 3.0 } else { 1.0 }, dir * 5.0);
             e.attack_cd = e.def.cooldown;
             e.set(S::Attack);
         }
@@ -832,18 +870,25 @@ impl EnemySystem {
         let off = matches!(e.perch, Perch::Sit | Perch::Tell(_));
         let limb = limb_at(e, h.at);
         let weak = limb.is_some_and(|i| e.def.limbs[i] == "head");
-        let dmg = h.dmg * if weak { e.def.head_mult } else { 1.0 };
-        let push = Vector::new(h.dir.x, 0.0, h.dir.z).normalize_or_zero() * (h.knock * 70.0 / e.def.mass).min(14.0);
+        let boss = e.is_boss();
+        let name = limb.map(|i| e.def.limbs[i].as_str());
+        let dmg = if boss { e.boss_dmg(name, h.dmg) } else { h.dmg * if weak { e.def.head_mult } else { 1.0 } };
+        let weak = if boss { matches!(name, Some("throat" | "core")) && e.bare() } else { weak };
+        let push = Vector::new(h.dir.x, 0.0, h.dir.z).normalize_or_zero() * (h.knock * 70.0 / e.def.mass * if sim.mods & MOD_RUDE != 0 { RUDE } else { 1.0 }).min(14.0);
         e.hp -= dmg;
         sim.events.push(GameEvent::EnemyHit { id: e.id, by: h.by, weapon: h.weapon, dmg, p: h.at.into(), impulse: push.into(), weak });
         if let Some(i) = limb {
-            e.limb_hp[i] -= dmg;
+            // A boss feels nothing in its throat or core until they are bare.
+            e.limb_hp[i] -= if !boss { dmg } else if weak || name.is_some_and(|n| n.starts_with("arm")) { h.dmg } else { 0.0 };
             if e.limb_hp[i] <= 0.0 && e.limbs & (1 << i) == 0 {
                 e.limbs |= 1 << i;
                 if weak {
                     e.hp = 0.0;
                 }
                 sim.events.push(GameEvent::EnemySever { id: e.id, limb: e.def.limbs[i].clone(), impulse: (push + Vector::Y * 2.5).into() });
+                if boss && !weak {
+                    Self::maimed(e);
+                }
             }
         }
         if e.hp <= 0.0 {
@@ -867,6 +912,9 @@ impl EnemySystem {
         if let Some(g) = &mut e.grip {
             // Hands full. Only pain counts now.
             g.hurt += dmg;
+            return;
+        }
+        if boss {
             return;
         }
         e.vel += push;
@@ -916,6 +964,11 @@ impl EnemySystem {
         for p in &mut sim.players {
             if !p.dead || !p.connected {
                 p.haunts = 0;
+                continue;
+            }
+            // Whatever stands over the body speaks with its voice.
+            if let Some(e) = self.list.iter().find(|e| e.guard.pid == p.pid && e.state != S::Dead) {
+                p.haunts = e.id;
                 continue;
             }
             let now = near.iter().find(|n| n.0 == p.haunts);
@@ -975,7 +1028,11 @@ impl EnemySystem {
 
     /// Survival: everybody knows where the camp is. The nearest player to each monster, again and again.
     pub fn press(&mut self, sim: &Sim) {
-        for e in self.list.iter_mut().filter(|e| !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
+        self.press_but(sim, &[]);
+    }
+    /// All but these.
+    pub fn press_but(&mut self, sim: &Sim, but: &[u32]) {
+        for e in self.list.iter_mut().filter(|e| !but.contains(&e.id) && !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
             let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
             let Some(p) = near else { continue };
             let new = e.target != p.pid;
@@ -1047,7 +1104,7 @@ impl EnemySystem {
         let at = e.pos + Vector::Y * 0.15;
         self.hit(sim, Hit { id, by: 0, weapon: 0, dmg, at, dir: Vector::ZERO, knock: 0.0 });
         // A hand full of somebody stays closed.
-        if let Some(e) = self.list.iter_mut().find(|e| e.id == id && e.state != S::Dead && e.grip.is_none()) {
+        if let Some(e) = self.list.iter_mut().find(|e| e.id == id && e.state != S::Dead && e.grip.is_none() && !e.is_boss()) {
             e.vel = Vector::ZERO;
             e.set(S::Stagger);
             e.state_t = 0.4 - seconds;
@@ -1056,7 +1113,7 @@ impl EnemySystem {
 
     /// Lightning beside them: every monster in reach forgets what it was doing.
     pub fn stun(&mut self, at: Vector, radius: f32) {
-        for e in self.list.iter_mut().filter(|e| e.state != S::Dead && !e.disguised && dist2(e.pos, at) < radius) {
+        for e in self.list.iter_mut().filter(|e| e.state != S::Dead && !e.disguised && !e.is_boss() && dist2(e.pos, at) < radius) {
             e.set(S::Stagger);
             e.state_t = -2.0;
         }
@@ -1218,6 +1275,10 @@ fn limb_at(e: &Enemy, at: Vector) -> Option<usize> {
     // Facing +Z, +X is left.
     let side = (at.x - e.pos.x) * e.yaw.cos() - (at.z - e.pos.z) * e.yaw.sin();
     let front = (at.x - e.pos.x) * e.yaw.sin() + (at.z - e.pos.z) * e.yaw.cos();
+    if e.is_boss() {
+        let name = boss::limb_of(e, up, side, front)?;
+        return e.def.limbs.iter().position(|l| *l == name);
+    }
     let lr = if side >= 0.0 { "l" } else { "r" };
     let name = if e.kind == EnemyKind::Crawler {
         if front > e.def.radius * 0.35 { "head".into() } else { format!("leg_{lr}") }

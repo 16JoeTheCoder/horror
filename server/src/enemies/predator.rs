@@ -1,6 +1,7 @@
 //! What makes them hunters and not a queue. A few numbers per monster, nothing that searches: beams make them dart aside,
 //! one of a pack makes a noise in front of you while another walks round behind, handles are tried before doors are
 //! broken, and a torch lying in the leaves is not always lost.
+use crate::memory;
 use super::*;
 use crate::director::Loot;
 use crate::protocol::ThrowKind;
@@ -15,6 +16,9 @@ const COMMIT: f32 = 5.0;
 pub const RATTLES: u8 = 3;
 pub const RATTLE_GAP: f32 = 1.5;
 /// A flare keeps a Lurker this far off, and calls a Shrieker from this far.
+/// Seconds a trodden flare still glows, and from how far one goes to tread on it.
+const DYING: f32 = 0.5;
+const TREAD: f32 = 16.0;
 const FLARE: [f32; 2] = [9.0, 32.0];
 /// How often packs are looked at, how near its members have to be, and how long one plan holds.
 const LOOK: u64 = 30;
@@ -129,13 +133,22 @@ impl EnemySystem {
     }
 
     /// A burning flare: no Lurker comes into its light, every Shrieker wants to know what it is.
-    pub(super) fn flares(&mut self, sim: &Sim) {
+    pub(super) fn flares(&mut self, sim: &mut Sim) {
         if !sim.tick.is_multiple_of(5) {
             return;
         }
-        for t in sim.thrown.iter().filter(|t| t.kind == ThrowKind::Flare) {
+        let learnt = sim.memory.flares >= memory::FLARES;
+        for t in sim.thrown.iter_mut().filter(|t| t.kind == ThrowKind::Flare) {
             for e in self.list.iter_mut().filter(|e| e.state != S::Dead && e.grip.is_none() && !e.disguised && !e.perched()) {
                 let d = dist2(e.pos, t.pos);
+                if learnt && e.kind != EnemyKind::Lurker && !e.is_boss() && t.fuse > DYING && (t.pos.y - e.pos.y).abs() < 1.0 {
+                    // They have seen enough of those. A foot on it, and it is dark again.
+                    if d < e.def.radius.max(0.5) + 0.65 {
+                        t.fuse = DYING;
+                    } else if d < TREAD && e.state == S::Idle {
+                        (e.lead, e.wander_t) = (t.pos, 3.0);
+                    }
+                }
                 if e.kind == EnemyKind::Lurker && d < FLARE[0] && e.state != S::Flee {
                     e.flee_from = t.pos;
                     e.set(S::Flee);
