@@ -224,3 +224,6 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 .gate { flex-basis: 100%; color: #ffc38f; font-weight: 700; } .gate.nope { animation: nope .28s; color: var(--bad); }
 .actions button.on { border-color: var(--go); } .pick button.silent span { color: #ffc38f; }
 .extra { position: absolute; right: clamp(16px, 2vw, 40px); top: 20px; width: min(330px, calc(100vw - 32px)); max-height: calc(100vh - 290px); overflow-y: auto; pointer-events: auto; scrollbar-color: var(--dim) transparent; display: grid; align-content: start; gap: 12px; } .extra:empty { display: none; }
+
+/* The opening film: only what is said in it. */
+#ui.film > :not(.said) { visibility: hidden; }
