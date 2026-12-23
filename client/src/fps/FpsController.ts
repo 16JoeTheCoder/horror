@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
 import type { CharacterInit, GameEvent, InputFrame, InteractInit, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
-import { CARRY_SPEED_MULT, CORE_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
+import { CARRY_SPEED_MULT, CORE_SPEED_MULT, DRUM_ID, DRUM_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
 import type { CharacterAssets } from '../entities/Characters';
 import type { Physics } from '../physics/World';
 import { Input } from './Input';
@@ -57,6 +57,8 @@ export class FpsController {
   /** With every WorldInit. */
   build(w: { interacts: readonly InteractInit[] }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = this.stamps.length = 0; }
   /** `torch`, `explosion`, what a boss does to the ground, and the blow that opens a locker; everything else is ignored. */
+  /** A byte cue (`CUE`): 8 answers this player's one try at a faster reload. */
+  cue(_id: number, _b: Uint8Array, _me: number): void {}
   event(e: GameEvent): void {
     const m = this.me; if (!m) return;
     if (e.kind === 'torch') { if (e.target === m.id && e.what === 'smack') this.hands.smack(); }
@@ -92,7 +94,7 @@ export class FpsController {
   /** With every WorldInit, and with every snapshot before `snapshot`: the pools of the map and the height of the water in them. */
   pools: readonly Vec3[] = []; water = 0;
   private flood() { const p = this.pred; if (p) { p.pools = this.pools; p.water = this.water; } }
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: m.carrying ? CARRY_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? DRUM_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full

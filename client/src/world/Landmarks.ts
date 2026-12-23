@@ -204,7 +204,7 @@ function fuse(k: Kit, axis: 'x' | 'y', x: number, y: number, z: number) {
   k.tube(0.042, 0.17, axis, ...at(0), CLAY); k.tube(0.043, 0.05, axis, ...at(0), TAPE, 1); for (const e of [-1, 1]) { k.tube(0.048, 0.05, axis, ...at(e * 0.105), BRASS, 0.35); k.tube(0.016, 0.05, axis, ...at(e * 0.15), BRASS, 0.35, 8); }
 }
 /** Things on a shelf have y = 0 on it and face +Z. Things on a wall are centred and have their back at z = -0.03. */
-const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker'>, (k: Kit, hung: boolean) => void> = {
+const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker' | 'crank'>, (k: Kit, hung: boolean) => void> = {
   note(k, hung) {
     // Written upright, then laid flat unless it hangs.
     const page = (g: THREE.BufferGeometry) => { if (!hung) g.rotateX(-Math.PI / 2); return g; }, put = (sx: number, sy: number, x: number, y: number, z: number, c: RGB, shine = 0) => k.add(page(new THREE.BoxGeometry(sx, sy, 0.003).translate(x, y, z)), 0, hung ? 0 : 0.003, 0, c, shine);

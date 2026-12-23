@@ -77,7 +77,7 @@ export function reach(w: WorldInit, used: readonly number[], doors: readonly Bre
     for (const p of all) {
       if (p.id === me.id || p.carried_by !== 0) continue;
       const d = aboard ? Math.hypot(p.p[0] - me.p[0], p.p[1] - me.p[1], p.p[2] - me.p[2]) : Math.hypot(p.p[0] - eye.x, p.p[1] - me.p[1], p.p[2] - eye.z);
-      if (p.downed && p.vehicle === me.vehicle && d <= help && (d < help || !who)) { help = d; who = p.id; } // aboard, only friends aboard are in reach
+      if ((p.downed || p.dead && w.map_id === 'st_jude') && p.connected && p.vehicle === me.vehicle && d <= help && (d < help || !who)) { help = d; who = p.id; } // aboard, only friends aboard are in reach
       if (legs && !aboard && p.vehicle === 0 && p.grabbed_by === 0 && p.locker === 0 && p.connected && !p.dead && p.carrying === 0 && (p.downed || p.limbs & LEGS) && d <= ride && (d < ride || !load)) { ride = d; load = p.id; }
     }
     if (who) { if (me.carrying === 0) { hold.id = who; out.push(hold); } } // hands full: neither a revive nor anything else

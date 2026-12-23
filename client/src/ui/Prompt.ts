@@ -6,7 +6,7 @@ import { settings } from './Settings';
 
 const USE: Record<InteractInit['kind'], string> = {
   note: 'Read the note', fuse: 'Take the fuse', fuse_slot: 'Put the fuse in', switch: 'Flip the switch', gate: 'Open the gate', radio: 'Listen to the radio',
-  flare_box: 'Take a flare', keycard: 'Take the keycard', terminal: 'Use the terminal', campfire: 'Tend the fire', pa: 'Hold to speak over the PA', locker: 'Hide in the locker',
+  flare_box: 'Take a flare', keycard: 'Take the keycard', terminal: 'Use the terminal', campfire: 'Tend the fire', pa: 'Hold to speak over the PA', locker: 'Hide in the locker', crank: 'Hold to turn the crank',
 };
 /** Things with a name of their own, by key. */
 const NAMED: Record<string, string> = { floodlights: 'Switch the floodlights', bell: 'Ring the bell', sluice: 'Turn the sluice wheel', parish: 'Call Dispatch', core_a: 'Put the core in', core_b: 'Put the core in', core_lift: 'Put the core in',
