@@ -223,7 +223,7 @@ impl PlayerState {
         self.clear_commit = false;
         self.mag_t = 0.0;
     }
-    pub fn snap(&self) -> PlayerSnap {
+    pub fn snap(&self, revive_sec: f32) -> PlayerSnap {
         let m = &self.m;
         PlayerSnap {
             id: self.pid,
@@ -251,7 +251,7 @@ impl PlayerState {
             downed: self.downed,
             dead: self.dead,
             bleedout: self.bleedout,
-            revive: (self.revive / REVIVE_HOLD_SEC).min(1.0),
+            revive: (self.revive / revive_sec).min(1.0),
             reviving: self.reviving,
             weapon: self.weapon as u8 + 1,
             ammo: [self.mag[self.weapon], self.reserve[self.weapon]],

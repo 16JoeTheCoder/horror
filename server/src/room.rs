@@ -783,7 +783,7 @@ impl Room {
             host_id: self.host,
             mode: self.mode,
             modifiers: self.modifiers,
-            players: self.sim.players.iter().map(|p| p.snap()).collect(),
+            players: self.sim.players.iter().map(|p| p.snap(self.sim.revive_sec)).collect(),
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),

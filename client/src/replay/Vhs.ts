@@ -7,6 +7,7 @@ const TEXT_H = 80, STAMP_W = 512, STAMP_H = 176;
 export const STAMPS: Record<BlameStamp, string> = {
   act_of_god: 'ACT OF GOD', rang_bell: 'RANG THE CHAPEL BELL', own_trap: 'STEPPED IN OWN BEAR TRAP', sealed_in: 'SEALED TEAMMATE IN THE MINE', screamed: 'SCREAMED', shot_friend: 'SHOT A FRIEND', held_pipe: 'HELD THE PIPE IN A STORM',
   reloaded_running: 'RELOADED AT A RUN', own_grenade: 'OWN GRENADE', crashed_mule: 'DROVE THE MULE', breaker_tripped: 'BREAKER TRIPPED BY ITSELF', fire_went_low: 'THE FIRE WENT LOW', camera_lied: 'THE CAMERA LIED',
+  locked_out: 'LOCKED OUT BY BOOTH OPERATOR', dropped_bulkhead: 'DROPPED BULKHEAD ON PARTNER', ignored_bag: 'IGNORED TWITCHING BODY BAG', secret_basement: 'AMBUSHED IN SECRET BASEMENT', camped_corpse: 'CAMPED ON OWN CORPSE',
 };
 export const stampText = (s: BlameStamp, level: number) => s === 'screamed' ? `SCREAMED (${Math.round(Math.min(1, Math.max(0, level)) * 100)}% OF FULL SCALE)` : STAMPS[s] ?? STAMPS.act_of_god;
 

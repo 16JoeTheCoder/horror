@@ -365,7 +365,7 @@ fn the_dead_are_bait() {
         far = far.max((e.pos - g.room.sim.players[0].m.pos).length());
     }
     assert!(g.room.enemies.guards().next().is_some() && far < 17.0, "it went away: {far}");
-    assert_eq!(g.room.sim.players[0].snap().haunts, id, "and speaks with their voice");
+    assert_eq!(g.room.sim.players[0].snap(4.0).haunts, id, "and speaks with their voice");
     // A louder thing takes it off.
     g.room.sim.noise.push(horror_server::noise::NoiseEvent { tick: g.room.sim.tick + 1, kind: NoiseKind::Horn, source: g.c[1].0, pos: [0.0, 0.0, -42.0], radius: 80.0 });
     for _ in 0..15 { g.tick(|_| Default::default()); }

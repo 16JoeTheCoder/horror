@@ -135,7 +135,7 @@ async function boot() {
   const npcs = new Npcs(scene, assets, parts), hoard = new Hoard(scene); monsters.lamps = forest.flashlights;
   const zones = new Zones(), kit = new Kit(scene), oakhaven = new Oakhaven(scene), water = new Water(scene), bodies: Body[] = [], walkers: Body[] = []; 
   const blackwater = new Blackwater(scene), lockers = new Lockers(scene), trolleys = new Trolleys(scene, toys, parts), rockfall = new Rockfall(scene, forest.flashlights); await Promise.all([oakhaven.ready, blackwater.ready, lockers.ready, trolleys.ready]);
-  const structures = new Structures(scene), endless = new Endless(scene), survivalHud = new SurvivalHud(), cold = new ColdOpen(scene, assets, parts, forest, endless), jude = new StJude(scene, renderer, parts, forest.flashlights), shift = new WatchHud(input); await jude.ready; let watch: WatchSnap | null = null;
+  const structures = new Structures(scene), endless = new Endless(scene), survivalHud = new SurvivalHud(), cold = new ColdOpen(scene, assets, parts, forest, endless), jude = new StJude(scene, renderer), shift = new WatchHud(input); let watch: WatchSnap | null = null;
   let found: readonly PickupSnap[] = [], used: readonly number[] = [], broken: readonly BreakableSnap[] = [], built: readonly StructureSnap[] = [], traps: readonly TrapSnap[] = [], debris: Debris | null = null;
   /** Corpses and limbs that MonsterView draws; everything else a ragdoll system shows belongs to `parts`. */
   const husks = new Set<THREE.Object3D>(), extras: { pose: MonsterPose; worn: PlayerSnap }[] = [], eye = { pos: new THREE.Vector3(), dir: new THREE.Vector3() }, own = new THREE.Vector3();
@@ -161,12 +161,13 @@ async function boot() {
   const sendMic = () => net.send({ type: 'MicState', on: voice.mic === 'on' });
   const fps = new FpsController(camera, assets, input, {
     send: f => net.send({ type: 'InputFrame', ...f }), step: () => { if (!oak.wade(fps.depth, null)) sfx.play('step'); else sfx.steps++; }, roll: () => sfx.play('roll'),
-    sound: k => sfx.play(k),
+    sound: (k, at) => sfx.play(k, at ?? null),
     shot: slot => { const atts = fps.me?.atts ?? 0; cut.stop(); sfx.play(shotSound(slot, atts)); if (slot !== 3) { fps.vm.muzzle(camera, _a); fx.flash(_a, _b.set(0, 0, 1), atts & 1 ? 0.2 : slot === 4 ? 1.3 : slot === 1 ? 1 : 0.35, false); } },
   });
   const arcs = new PipeArcs(fps.vm), dread = new Dread(sfx, voice.bank), bossSfx = new BossSfx(sfx, zoneSfx, dread), hillSfx = new HillSfx(sfx, dread), survivors = new SurvivorVoice(sfx, dread), caption = new Caption(); bossSfx.onFoot = k => fps.jolt(k); survivors.onLine = (n, t, sec, how) => caption.say(n, t, sec, how); survivors.onCut = () => caption.cut(); ui.append(caption.root); comfort(settings); settings.onChange = comfort;
   fps.hands.give(toys.core()); const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
   shift.onCams = (a, b) => net.send({ type: 'Cctv', a, b });
+  fps.where = id => avatars.get(id)?.holder.position ?? null;
   input.onKey = c => {
     if (mode === 'playing' && shift.key(c)) return;
     if (c === 'KeyM') voice.toggleMute(); if (c === 'KeyN') voice.toggleRadio(); if (c === 'KeyH' && !fps.me?.vehicle) hud.toggleHelp(); if (c === 'KeyP') { pass.enabled = !pass.enabled; forest.setPostGraded(pass.enabled); }
