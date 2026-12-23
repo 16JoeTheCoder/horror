@@ -104,12 +104,15 @@ pub fn release(sim: &mut Sim, i: usize, from: Option<&Enemy>, drag: bool, end: E
     let ahead = at + combat::aim_dir(yaw, 0.0) * 0.9;
     let ahead = Vector::new(ahead.x, sim.data.height_at(ahead.x, ahead.z) + 0.03, ahead.z);
     let clear = sim.phys.query_pipeline_with_filter(carry::solid()).cast_ray(&Ray::new(at + Vector::Y, ahead - at), 1.0, true).is_none();
-    let spot = if clear && carry::fits(sim, ahead) {
+    let spot = if clear && sim.data.edge(ahead.x, ahead.z) < sim.data.limit && carry::fits(sim, ahead) {
         ahead
     } else {
         (0..8).find_map(|k| carry::free_spot(sim, at, k as f32 * 0.785)).unwrap_or(at)
     };
-    let fling = combat::aim_dir(yaw, 0.0) * 2.5 + Vector::Y * 2.0;
+    // Never up the cliff: at its foot they are thrown back into the woods.
+    let dir = combat::aim_dir(yaw, 0.0);
+    let dir = if sim.data.edge(spot.x + dir.x * 1.5, spot.z + dir.z * 1.5) > sim.data.limit - 0.5 { Vector::new(-spot.x, 0.0, -spot.z).normalize_or_zero() } else { dir };
+    let fling = dir * 2.5 + Vector::Y * 2.0;
     let p = &mut sim.players[i];
     (p.m.pos, p.m.vel, p.m.grounded) = (spot, Vector::ZERO, false);
     sim.events.push(GameEvent::GrabEnd { target, by, saved: end == End::Saved });
@@ -120,7 +123,7 @@ pub fn release(sim: &mut Sim, i: usize, from: Option<&Enemy>, drag: bool, end: E
         End::Downed => {
             let p = &mut sim.players[i];
             p.m.vel = fling;
-            return combat::damage(sim, i, 0, 0, 2.0 * MAX_HP, spot + Vector::Y, combat::aim_dir(yaw, 0.0), 2.5, 2.0);
+            return combat::damage(sim, i, 0, 0, 2.0 * MAX_HP, spot + Vector::Y, dir, 2.5, 2.0);
         }
         End::Saved if !drag => {
             p.hp = p.hp.min(SAVED_HP);

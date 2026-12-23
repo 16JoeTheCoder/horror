@@ -651,7 +651,7 @@ impl EnemySystem {
         combat::damage(sim, i, 0, 0, dmg, to, dir, e.def.knock, e.def.lift);
     }
 
-    /// Deep in the woods, away from everybody else: where a Yoink ends.
+    /// Deep in the woods, away from everybody else and clear of the cliff: where a Yoink ends.
     fn lair(&self, sim: &Sim, e: &Enemy) -> Option<Vector> {
         let others: Vec<Vector> = sim.players.iter().filter(|p| huntable(p) && p.pid != e.target).map(|p| p.m.pos).collect();
         let size = Nav::size_of(e.def.radius);
@@ -660,7 +660,7 @@ impl EnemySystem {
             let [x, z] = self.nav.nearest([e.pos.x + a.sin() * r, e.pos.z + a.cos() * r], size)?;
             let at = Vector::new(x, sim.data.height_at(x, z), z);
             let far = others.iter().map(|o| dist2(*o, at)).fold(99.0, f32::min);
-            (dist2(at, e.pos) > 20.0 && !sim.data.indoors_at(x, z)).then_some((far, at))
+            (dist2(at, e.pos) > 20.0 && !sim.data.indoors_at(x, z) && sim.data.edge(x, z) < sim.data.limit - 3.0).then_some((far, at))
         });
         spots.max_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
     }

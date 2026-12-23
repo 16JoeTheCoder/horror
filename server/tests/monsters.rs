@@ -514,7 +514,13 @@ fn crowded(seed: u32) {
             if g.room.sim.players.iter().any(|p| p.m.vel.x.hypot(p.m.vel.z) > 0.5 && flat(e.pos, p.m.pos) < 2.0) {
                 thrown.insert(e.id, t);
             }
+            // Somebody over its shoulder is meant to be there (grab.rs); once they are let go the rule holds again.
             for p in g.room.sim.players.iter().filter(|p| p.alive()) {
+                if p.grabbed_by != 0 {
+                    deep.remove(&(e.id, p.pid));
+                    thrown.insert(e.id, t);
+                    continue;
+                }
                 let above = p.m.pos.y - e.pos.y > DESIGN.enemies[&e.kind].height;
                 let gap = if above { 9.0 } else { flat(e.pos, p.m.pos) - DESIGN.enemies[&e.kind].radius - CAPSULE_RADIUS };
                 // A blow can throw somebody right into the next monster. That may last three ticks, not longer.
