@@ -54,6 +54,8 @@ try {
   // --- light that fails ---
   /** Lowest and highest torch intensity over a second and a half, and how often it turned. */
   const torch = () => game(async () => { const l = [], t0 = performance.now(); while (performance.now() - t0 < 1500) { await new Promise(requestAnimationFrame); l.push(window.__game.forest.flashlights[0].intensity); } let turns = 0; for (let i = 2; i < l.length; i++) if ((l[i] - l[i - 1]) * (l[i - 1] - l[i - 2]) < 0) turns++; return { min: Math.min(...l), max: Math.max(...l), turns }; });
+  // The director breaks a torch now and then, on purpose. One that is failing already may finish first.
+  await until(() => game(() => { const m = window.__game.fps.me; return m.beam > 0.95 && !/flicker|dim|dead/.test(m.fault ?? ''); }), 15000); await sleep(300);
   const calm = await torch(); check('the torch is steady when nothing is near', calm.min > calm.max * 0.9, `${r2(calm.min)} to ${r2(calm.max)}`);
   await dev('hush'); nurse = setInterval(() => { void dev('heal').catch(() => {}); b.send({ type: 'DevAction', kind: 'heal' }); }, 300); await game(() => { window.__game.qaFear = 0.95; }); await dev('spawn_crawler');
   check('it fails when a monster is on you', await until(async () => { const t = await torch(); return t.min < t.max * 0.55 && t.turns >= 4 && t; }, 12000));

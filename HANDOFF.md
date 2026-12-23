@@ -12,6 +12,7 @@ Env: `PORT`, `STATIC_DIR`, `DATA_DIR`, `MAX_ROOMS` (10), `DEV_ACTIONS=0` (public
 `cargo test` in `server/`. In `client/`: `npm run typecheck`, `smoke`, `check:play`, `preview` (contact sheets in `qa/out/`).
 
 ## Deploy
+`DEPLOYMENT.md` is the whole job as a prompt for an agent on Tencent Lighthouse: instance, build, HTTPS, proof, backup, roll back.
 ```bash
 docker compose up -d --build && curl localhost:2567/health
 ```
