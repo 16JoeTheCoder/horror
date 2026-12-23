@@ -19,10 +19,14 @@ export const MOD = { allMimics: 1, butterfingers: 2, hyperRagdoll: 4, permaStorm
 export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination';
 export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'grab' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
-export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
+/** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
+export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
+export type ThrowKind = 'flare' | 'frag';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
   /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
   | 'pa'
+  /** F: in and out. Dark and quiet inside, nothing finds you. */
+  | 'locker'
   /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
   | 'door'
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
@@ -111,6 +115,9 @@ export interface CharacterInit {
 /** Box turned by yaw. mask = share of a noise that never leaves it. */
 export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number }
 export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
+export interface ThrownSnap { id: number; kind: ThrowKind; p: Vec3; fuse: number }
+/** core: a fuse core lies in it. */
+export interface TrolleySnap { id: number; p: Vec3; yaw: number; pitch: number; v: number; core: boolean }
 export interface WorldInit {
   room_code: string; auth_id: string;
   /** This client's public id, used in snapshots, events and RTC. auth_id stays private. */
@@ -128,6 +135,8 @@ export interface WorldInit {
   zones: ZoneInit[];
   /** Circles [x, z, radius] with water in them, all at the height `EnvSnap.water`. */
   pools: Vec3[];
+  /** Lines the mine trolleys run on. */
+  rails: Vec3[][];
   weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
@@ -168,6 +177,8 @@ export interface PlayerSnap {
   on_air: boolean;
   /** Pickup id of the fuse core in both hands, 0 = none. No weapon, slower; G puts it down. */
   core: number;
+  /** Interact id of the locker they hide in, 0 = none. */
+  locker: number;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -219,6 +230,10 @@ export interface EnvSnap {
   masked: boolean;
   /** Height of the water in every pool of the map. */
   water: number;
+  /** Turbines running: nobody hears a step near them. */
+  turbines: boolean;
+  /** Seconds until the lift arrives, -1 = it stands. */
+  lift: number;
 }
 export interface MatchSnap {
   /** Story: stage key from game_design.json. Survival: 'day' | 'night'. */
@@ -249,6 +264,7 @@ export interface Snapshot {
   used: number[] | null;
   /** Bear traps on the ground. Same null rule. */
   traps: TrapSnap[] | null;
+  thrown: ThrownSnap[]; trolleys: TrolleySnap[];
 }
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
@@ -304,6 +320,10 @@ export type GameEvent =
   | { kind: 'bell'; by: number; p: Vec3 }
   /** Bear trap. snap: it closed on `target` (player or monster id, 0 = shot). arm, take, lay: what `by` did with it. */
   | { kind: 'trap'; id: number; what: 'snap' | 'arm' | 'take' | 'lay'; by: number; target: number; p: Vec3 }
+  /** Tunnel `id` (its rockfall): cracking for 1.2 s, then done = shut for good. */
+  | { kind: 'collapse'; id: number; p: Vec3; done: boolean }
+  /** The trolley hit somebody (player id), or the end of the line (0). */
+  | { kind: 'trolley_hit'; id: number; target: number; p: Vec3; v: number }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

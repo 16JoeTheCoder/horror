@@ -104,8 +104,9 @@ wire_enum! {
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
-    BreakableKind { Door, Floodlight, Fusebox, Window }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Door, Seat }
+    BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
+    ThrowKind { Flare, Frag }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
     PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
@@ -238,6 +239,8 @@ pub struct WorldInit<'a> {
     pub zones: &'a [ZoneInit],
     /// Circles [x, z, radius] with water in them, all at the height `EnvSnap.water`.
     pub pools: &'a [[f32; 3]],
+    /// Lines the mine trolleys run on.
+    pub rails: &'a [Vec<[f32; 3]>],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -322,6 +325,8 @@ pub struct PlayerSnap {
     pub on_air: bool,
     /// Pickup id of the fuse core in both hands, 0 = none.
     pub core: u32,
+    /// Interact id of the locker somebody hides in, 0 = none.
+    pub locker: u32,
     pub carrying: u32,
     pub vehicle: u32,
     pub seat: u8,
@@ -445,6 +450,11 @@ pub struct EnvSnap {
     /// Height of the water in every pool of the map.
     #[serde(serialize_with = "r3")]
     pub water: f32,
+    /// Turbines running: nobody hears a step near them.
+    pub turbines: bool,
+    /// Seconds until the lift arrives, -1 = it stands.
+    #[serde(serialize_with = "r3")]
+    pub lift: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -470,6 +480,31 @@ impl Default for MatchSnap {
     fn default() -> Self {
         MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0 }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThrownSnap {
+    pub id: u32,
+    pub kind: ThrowKind,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub fuse: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrolleySnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    #[serde(serialize_with = "r3")]
+    pub pitch: f32,
+    #[serde(serialize_with = "r3")]
+    pub v: f32,
+    /// A fuse core lies in it.
+    pub core: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -506,6 +541,8 @@ pub struct Snapshot {
     pub pickups: Option<Vec<PickupSnap>>,
     pub used: Option<Vec<u32>>,
     pub traps: Option<Vec<TrapSnap>>,
+    pub thrown: Vec<ThrownSnap>,
+    pub trolleys: Vec<TrolleySnap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -704,6 +741,21 @@ pub enum GameEvent {
         target: u32,
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],
+    },
+    /// A tunnel: cracking (done = false), then shut for good.
+    Collapse {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        done: bool,
+    },
+    TrolleyHit {
+        id: u32,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        v: f32,
     },
     Explosion {
         #[serde(serialize_with = "r3a")]

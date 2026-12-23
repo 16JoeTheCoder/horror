@@ -11,6 +11,8 @@ use crate::design::DESIGN;
 use crate::noise::NoiseKind;
 use crate::director::Loot;
 use crate::protocol::{BreakableKind, GameEvent, InteractInit, InteractKind};
+use crate::locker;
+use crate::rails;
 use crate::sim::Sim;
 use crate::story;
 use crate::toys;
@@ -23,7 +25,7 @@ const DOOR_NOISE: f32 = 7.0;
 /// Gone or fixed after the first use; everything else can be used again.
 fn single(kind: InteractKind) -> bool {
     use InteractKind::*;
-    matches!(kind, Fuse | FuseSlot | Keycard | FlareBox | Gate)
+    matches!(kind, Fuse | FuseSlot | Keycard | FlareBox | Gate | Terminal)
 }
 /// Takes a fuse core instead of a fuse.
 fn core_slot(t: &InteractInit) -> bool {
@@ -39,6 +41,8 @@ pub enum Use {
     Trap(usize),
     /// A fuse core on the ground, by its place in `Sim::drops`.
     Core(usize),
+    /// The trolley, to put a core in or take it out.
+    Trolley(usize),
     Leave,
 }
 
@@ -52,7 +56,7 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
     if sim.players.iter().any(|q| q.downed && q.carried_by == 0 && q.vehicle == p.vehicle && (q.m.pos - p.m.pos).length() <= REVIVE_RANGE) {
         return None;
     }
-    if p.vehicle != 0 {
+    if p.vehicle != 0 || p.locker != 0 {
         return Some(Use::Leave);
     }
     let (eye, look) = (p.eye(), combat::aim_dir(p.m.yaw, p.m.pitch));
@@ -78,9 +82,13 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
     let full = p.traps >= toys::POCKET;
     let traps = sim.traps.iter().enumerate().filter(|(_, t)| !t.set || !full).filter_map(|(k, t)| reach(t.pos + Vector::Y * 0.1).map(|d| (Use::Trap(k), d)));
     let cores = sim.drops.iter().enumerate().filter(|(_, d)| d.what == Loot::Core).filter_map(|(k, d)| reach(d.pos + Vector::Y * 0.25).map(|r| (Use::Core(k), r)));
+    let trolleys = sim.trolleys.iter().enumerate().filter(|(_, t)| (t.core != 0) != (p.core != 0)).filter_map(|(k, t)| {
+        let at = rails::at(&sim.data.rails[t.line], t.s).0 + Vector::Y * 0.7;
+        reach(at).map(|r| (Use::Trolley(k), r))
+    });
     // Arms full: only a pump takes what is in them, and an elbow opens a door.
-    let pump = |u: &Use| matches!(u, Use::Door(_)) || matches!(u, Use::Thing(k) if core_slot(&sim.data.interacts[*k]));
-    things.chain(doors).chain(seats).chain(traps).chain(cores).filter(|u| p.core == 0 || pump(&u.0)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+    let pump = |u: &Use| matches!(u, Use::Door(_) | Use::Trolley(_)) || matches!(u, Use::Thing(k) if core_slot(&sim.data.interacts[*k]));
+    things.chain(doors).chain(seats).chain(traps).chain(cores).chain(trolleys).filter(|u| p.core == 0 || pump(&u.0)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
 }
 
 /// Called after every input was applied, in player order, so of two who press together the first gets it.
@@ -95,7 +103,11 @@ pub fn step(sim: &mut Sim) {
         let k = match nearest(sim, i) {
             None => continue,
             Some(Use::Leave) => {
-                vehicle::leave(sim, i);
+                if sim.players[i].locker != 0 {
+                    locker::leave(sim, i);
+                } else {
+                    vehicle::leave(sim, i);
+                }
                 continue;
             }
             Some(Use::Seat(k, seat)) => {
@@ -110,6 +122,13 @@ pub fn step(sim: &mut Sim) {
                 }
                 continue;
             }
+            Some(Use::Trolley(k)) => {
+                let what = if sim.trolleys[k].core == 0 { "drop" } else { "take" };
+                std::mem::swap(&mut sim.trolleys[k].core, &mut sim.players[i].core);
+                let id = sim.trolleys[k].core.max(sim.players[i].core);
+                sim.events.push(GameEvent::Core { id, what, by, p: at.into() });
+                continue;
+            }
             Some(Use::Core(k)) => {
                 if sim.players[i].carrying == 0 {
                     story::take_core(sim, i, k);
@@ -118,6 +137,12 @@ pub fn step(sim: &mut Sim) {
             }
             Some(Use::Trap(k)) => {
                 toys::take(sim, i, k);
+                continue;
+            }
+            Some(Use::Thing(k)) if sim.data.interacts[k].kind == InteractKind::Locker => {
+                if sim.players[i].carrying == 0 {
+                    locker::enter(sim, i, k);
+                }
                 continue;
             }
             Some(Use::Thing(k)) => k,
@@ -145,6 +170,8 @@ pub fn step(sim: &mut Sim) {
                 let p = t.p;
                 sim.events.push(GameEvent::Core { id: core, what: "seat", by, p });
             }
+            // A terminal asks for a card only if there is one for it.
+            InteractKind::Terminal if sim.data.interacts.iter().any(|t| t.kind == InteractKind::Keycard && t.key == key) && !sim.bag.contains(&key) => continue,
             // Needs the fuse somebody brought.
             InteractKind::FuseSlot if !sim.bag.remove(&key) => continue,
             InteractKind::Switch if key == "floodlights" => {

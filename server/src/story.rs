@@ -1,15 +1,16 @@
-//! Chapter 1 as a row of stages. A stage ends when its thing is done, brings the dead back beside the living, and moves
+//! The chapters as rows of stages. A stage ends when its thing is done, brings the dead back beside the living, and moves
 //! the place where people return to. Wiped, a stage starts again; what was seated in the pumps stays seated.
 use rapier3d::prelude::Vector;
 
+use crate::breakables;
 use crate::combat;
 use crate::constants::*;
 use crate::design::{DESIGN, StageDef};
 use crate::director::Loot;
 use crate::enemies::{EnemySystem, dist2};
-use crate::maps::{self, pinefall};
+use crate::maps::{self, pinefall, site09};
 use crate::noise::NoiseKind;
-use crate::protocol::{EnemyKind, GameEvent, InteractKind, MapId, MatchSnap};
+use crate::protocol::{BreakableKind, EnemyKind, GameEvent, InteractKind, MapId, MatchSnap, ZoneKind};
 use crate::sim::Sim;
 
 /// Seconds the water takes to leave.
@@ -30,7 +31,18 @@ pub const BELL_SEC: f32 = 20.0;
 const BELL_NOISE: f32 = 600.0;
 
 /// Where people come back in each stage.
-const BACK: [[f32; 2]; 6] = [[-92.0, 84.0], [-92.0, 84.0], [-42.0, 65.0], [-56.0, -8.0], [-56.0, -8.0], [-58.0, -51.0]];
+const BACK1: [[f32; 2]; 6] = [[-92.0, 84.0], [-92.0, 84.0], [-42.0, 65.0], [-56.0, -8.0], [-56.0, -8.0], [-58.0, -51.0]];
+const BACK2: [[f32; 2]; 8] = [[-88.0, 80.0], [-88.0, 80.0], [-37.0, 76.0], [66.0, 57.0], [92.0, 12.5], [78.0, -76.5], [79.0, -106.0], [79.0, -106.0]];
+/// The cage needs this long, and says so all the way.
+const LIFT_NOISE: f32 = 40.0;
+/// What stays locked until its stage: kind, key, stage.
+const LOCKS: [(InteractKind, &str, &str); 5] = [
+    (InteractKind::Gate, "sluice", "sluice"),
+    (InteractKind::Terminal, "crest", "crest"),
+    (InteractKind::Switch, "breaker", "breaker"),
+    (InteractKind::Switch, "lift", "lift"),
+    (InteractKind::Gate, "blast", "blast"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
@@ -41,6 +53,8 @@ pub enum Turn {
 #[derive(Debug, Default)]
 pub struct Story {
     pub on: bool,
+    /// The second chapter, on Blackwater.
+    second: bool,
     pub stage: usize,
     pub progress: u32,
     /// Seconds left in a timed stage.
@@ -49,57 +63,97 @@ pub struct Story {
     guarded: bool,
 }
 
-fn stages() -> &'static [StageDef] {
-    &DESIGN.stages["story1"]
-}
 fn id_of(sim: &Sim, kind: InteractKind, key: &str) -> Option<u32> {
     sim.data.interacts.iter().find(|t| t.kind == kind && t.key == key).map(|t| t.id)
 }
 
+/// The shutter that stands here.
+fn shutter(sim: &mut Sim, x: f32, z: f32, open: bool) {
+    let k = sim.data.breakables.iter().position(|b| b.kind == BreakableKind::Shutter && (b.p[0] - x).hypot(b.p[2] - z) < 1.6);
+    if let Some(k) = k {
+        breakables::set(sim, k, open);
+    }
+}
+
+/// The turbines stop. From here on every step in the hall is heard.
+fn quiet(sim: &mut Sim) {
+    sim.turbines = false;
+    sim.noise.zones.iter_mut().filter(|z| z.kind == ZoneKind::Turbine).for_each(|z| z.mask = 0.0);
+}
+
 impl Story {
+    fn stages(&self) -> &'static [StageDef] {
+        &DESIGN.stages[if self.second { "story2" } else { "story1" }]
+    }
+    fn zone(&self) -> [f32; 3] {
+        maps::def(if self.second { MapId::Site09 } else { MapId::Pinefall }).zones[&self.stages()[self.stage].zone]
+    }
+
     /// The first stage, on a map that has one.
     pub fn start(&mut self, sim: &mut Sim) {
-        *self = Story { on: sim.data.map == MapId::Pinefall, ..Default::default() };
+        let map = sim.data.map;
+        *self = Story { on: matches!(map, MapId::Pinefall | MapId::Site09), second: map == MapId::Site09, ..Default::default() };
         if !self.on {
             return;
         }
-        for home in pinefall::CORES {
+        let cores: &[[f32; 2]] = if self.second { &[site09::CORE] } else { &pinefall::CORES };
+        for &home in cores {
             sim.next_drop += 1;
             let id = sim.next_drop;
             sim.lay_core(id, home);
             sim.core_homes.push((id, home));
         }
-        // Rusted fast until there is a reason to turn it.
-        sim.used.extend(id_of(sim, InteractKind::Gate, "sluice"));
+        // Rusted fast, or without power, until there is a reason to touch it.
+        let locked: Vec<u32> = LOCKS.iter().filter_map(|(kind, key, _)| id_of(sim, *kind, key)).collect();
+        sim.used.extend(locked);
         self.enter(sim, 0);
     }
 
     fn enter(&mut self, sim: &mut Sim, stage: usize) {
         self.stage = stage;
         self.progress = 0;
-        self.left = stages()[stage].timer;
-        sim.back = Some(BACK[stage]);
-        if stages()[stage].key == "sluice"
-            && let Some(id) = id_of(sim, InteractKind::Gate, "sluice")
-        {
-            sim.used.remove(&id);
-            sim.used_changed = true;
+        self.left = self.stages()[stage].timer;
+        sim.back = Some(if self.second { BACK2[stage] } else { BACK1[stage] });
+        let name = self.key();
+        for (kind, key, _) in LOCKS.iter().filter(|l| l.2 == name) {
+            if let Some(id) = id_of(sim, *kind, key) {
+                sim.used.remove(&id);
+                sim.used_changed = true;
+            }
+        }
+        // What earlier stages opened is open, also when a dev action skipped them.
+        if self.second {
+            for (from, x, z) in [(2, -39.5, 78.9), (3, site09::CREST[0] - 1.5, site09::CREST_Z), (4, 92.0, -9.5), (7, site09::EXIT[0], site09::EXIT[1] - 6.1)] {
+                if stage >= from {
+                    shutter(sim, x, z, true);
+                }
+            }
+            if stage >= 4 {
+                quiet(sim);
+            }
+        }
+        // The doors of the cage: open to the mine while it waits, shut on both sides before that.
+        if name == "lift" {
+            let [x, z, _] = site09::CAGE;
+            shutter(sim, x, z + 4.0, true);
+            shutter(sim, x, z - 4.0, false);
+            sim.lift = -1.0;
         }
     }
 
     /// Dev: on to the next stage, as if this one were done.
     pub fn skip(&mut self, sim: &mut Sim) {
-        if self.on && self.stage + 1 < stages().len() {
+        if self.on && self.stage + 1 < self.stages().len() {
             self.enter(sim, self.stage + 1);
         }
     }
 
     pub fn key(&self) -> &'static str {
-        if self.on { &stages()[self.stage].key } else { "" }
+        if self.on { &self.stages()[self.stage].key } else { "" }
     }
     /// What the director may spend, 1 = as in the open.
     pub fn intensity(&self) -> f32 {
-        if self.on { 0.3 + stages()[self.stage].intensity } else { 1.0 }
+        if self.on { 0.3 + self.stages()[self.stage].intensity } else { 1.0 }
     }
 
     /// After a wipe. Cores nobody seated go back to where they were found.
@@ -110,11 +164,12 @@ impl Story {
         let seated = self.progress;
         self.enter(sim, self.stage);
         self.guarded = false;
-        if self.key() == "cores" {
+        if matches!(self.key(), "cores" | "mine") {
             self.progress = seated;
         }
         sim.drops.retain(|d| d.what != Loot::Core);
         sim.players.iter_mut().for_each(|p| p.core = 0);
+        sim.trolleys.iter_mut().for_each(|t| t.core = 0);
         for (id, home) in sim.core_homes.clone() {
             sim.lay_core(id, home);
         }
@@ -136,14 +191,35 @@ impl Story {
                     enemies.bell(sim, at, by);
                 }
                 (InteractKind::Note, "ranger1", "arrive") | (InteractKind::Radio, "parish", "radio") | (InteractKind::Gate, "sluice", "sluice") => done = true,
-                (InteractKind::FuseSlot, "core_a" | "core_b", _) => self.progress += 1,
+                (InteractKind::FuseSlot, "core_a" | "core_b" | "core_lift", _) => self.progress += 1,
+                (InteractKind::Keycard, "morgue", "town") | (InteractKind::Note, "shift_c", "code") => done = true,
+                (InteractKind::Terminal, "morgue", _) => shutter(sim, -39.5, 78.9, true),
+                (InteractKind::Terminal, "crest", _) => shutter(sim, site09::CREST[0] - 1.5, site09::CREST_Z, true),
+                (InteractKind::Switch, "breaker", "breaker") => {
+                    quiet(sim);
+                    shutter(sim, 92.0, -9.5, true);
+                    done = true;
+                }
+                (InteractKind::Switch, "lift", "lift") => {
+                    // Nobody is left behind, and nobody stands in the door.
+                    let [x, z, r] = site09::CAGE;
+                    let mut here = sim.players.iter().filter(|p| p.connected && !p.dead);
+                    if sim.lift < 0.0 && here.all(|p| (p.m.pos.x - x).abs() < r && (p.m.pos.z - z).abs() < r && p.m.pos.y < -2.0) {
+                        shutter(sim, x, z + 4.0, false);
+                        sim.lift = self.left;
+                    }
+                }
+                (InteractKind::Gate, "blast", "blast") => {
+                    shutter(sim, site09::EXIT[0], site09::EXIT[1] - 6.1, true);
+                    done = true;
+                }
                 _ => {}
             }
         }
         if !self.on {
             return None;
         }
-        let zone = maps::def(MapId::Pinefall).zones[&stages()[self.stage].zone];
+        let zone = self.zone();
         let inside = |p: Vector, room: f32| dist2(p, Vector::new(zone[0], 0.0, zone[1])) < zone[2] + room;
         match self.key() {
             // Whoever walks on without reading has arrived as well.
@@ -151,7 +227,28 @@ impl Story {
                 let [x, z, r] = maps::def(MapId::Pinefall).zones["village"];
                 done |= sim.players.iter().any(|p| p.connected && p.alive() && dist2(p.m.pos, Vector::new(x, 0.0, z)) < r);
             }
-            "cores" => done = self.progress >= stages()[self.stage].goal,
+            "crest" => done |= sim.players.iter().any(|p| p.connected && p.alive() && inside(p.m.pos, 0.0)),
+            "lift" if sim.lift >= 0.0 => {
+                sim.lift = (sim.lift - dt).max(0.0);
+                self.left = sim.lift;
+                let [x, z, _] = site09::CAGE;
+                if sim.tick.is_multiple_of(TICK_HZ as u64) {
+                    combat::make_noise(sim, NoiseKind::Engine, 0, Vector::new(x, -3.0, z), LIFT_NOISE);
+                }
+                if sim.lift <= 0.0 {
+                    shutter(sim, x, z - 4.0, true);
+                    sim.lift = -1.0;
+                    done = true;
+                }
+            }
+            "drive" => {
+                let mut here = sim.players.iter().filter(|p| p.connected && !p.dead).peekable();
+                let [x, z] = site09::EXIT;
+                if here.peek().is_some() && here.all(|p| (p.m.pos.x - x).abs() < 4.5 && (p.m.pos.z - z).abs() < 6.0) {
+                    return Some(Turn::Won);
+                }
+            }
+            "cores" | "mine" => done = self.progress >= self.stages()[self.stage].goal,
             "pumps" => {
                 // Nobody there, nothing pumped.
                 let holder = sim.players.iter().find(|p| p.connected && p.alive() && inside(p.m.pos, HOLD_ROOM)).map(|p| p.pid);
@@ -192,7 +289,7 @@ impl Story {
         if !self.on {
             return MatchSnap::default();
         }
-        let s = &stages()[self.stage];
+        let s = &self.stages()[self.stage];
         MatchSnap { stage: s.key.clone(), objective: s.objective.clone(), progress: self.progress, goal: s.goal, timer: if s.timer < 0.0 { -1.0 } else { self.left.max(0.0) }, ..Default::default() }
     }
 }

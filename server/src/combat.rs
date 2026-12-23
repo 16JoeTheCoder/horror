@@ -191,7 +191,10 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     make_noise(sim, NoiseKind::Gunshot, pid, eye, def.noise);
 }
 
+/// Source 0 = nobody made it. Monsters only follow a noise to somebody, so it then counts as whoever is nearest.
 pub fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radius: f32) {
+    let near = || sim.players.iter().filter(|p| crate::enemies::huntable(p)).min_by(|a, b| (a.m.pos - pos).length().total_cmp(&(b.m.pos - pos).length())).map_or(0, |p| p.pid);
+    let source = if source == 0 { near() } else { source };
     sim.noise.push(NoiseEvent { tick: sim.tick, kind, source, pos: pos.into(), radius });
 }
 
@@ -328,6 +331,9 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
     sim.projectiles = live;
 }
 
+/// The fastest a blow can throw a player, along the ground and up.
+const THROWN: [f32; 2] = [13.0, 7.5];
+
 /// All damage enters here. Damage from a teammate is scaled by FRIENDLY_FIRE_SCALE; v0.2 enemies
 /// pass `by = 0`, which is never a player id.
 #[allow(clippy::too_many_arguments)]
@@ -340,6 +346,12 @@ pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector
     let dmg = if p.downed { 0.0 } else { raw * if friendly { FRIENDLY_FIRE_SCALE } else { 1.0 } };
     let impulse = Vector::new(dir.x, 0.0, dir.z).normalize_or_zero() * knock + Vector::Y * lift;
     p.m.vel += impulse;
+    // A crowd hits as hard as it likes, but nobody flies over the cliff.
+    let flat = p.m.vel.x.hypot(p.m.vel.z);
+    if flat > THROWN[0] {
+        (p.m.vel.x, p.m.vel.z) = (p.m.vel.x * THROWN[0] / flat, p.m.vel.z * THROWN[0] / flat);
+    }
+    p.m.vel.y = p.m.vel.y.min(THROWN[1]);
     p.m.stagger = p.m.stagger.max(if lift > 0.0 { 0.5 } else { 0.12 });
     p.hp = (p.hp - dmg).max(0.0);
     let (target, lethal) = (p.pid, p.hp <= 0.0 && !p.downed);

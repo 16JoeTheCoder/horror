@@ -82,8 +82,14 @@ pub struct WorldData {
     pub traps: Vec<([f32; 3], f32)>,
     pub zones: Vec<ZoneInit>,
     pub pools: Vec<[f32; 3]>,
+    pub rails: Vec<Vec<[f32; 3]>>,
+    pub tunnels: Vec<crate::collapse::Tunnel>,
+    /// Whoever lands below this is dead.
+    pub pit: f32,
     /// Lines [x, z, x, z, radius] the forest keeps clear of. Server only.
     pub open: Vec<[f32; 5]>,
+    /// Solids (by index) that monsters keep off although they hang over lower ground.
+    pub avoid: Vec<usize>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
@@ -128,7 +134,11 @@ impl WorldData {
             traps: vec![],
             zones: vec![],
             pools: vec![],
+            rails: vec![],
+            tunnels: vec![],
+            pit: f32::MIN,
             open: vec![],
+            avoid: vec![],
             spawns: vec![],
             spots: vec![],
         }
@@ -333,8 +343,10 @@ impl WorldData {
 
     pub fn build_breakables(&self, w: &mut PhysicsWorld) -> Vec<Breakable> {
         let build = |b: &BreakableInit| {
-            let collider = Some(w.insert_collider(breakables::collider(b), None));
-            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: b.kind != BreakableKind::Door, collider }
+            // A tunnel is open until it falls in.
+            let open = b.kind == BreakableKind::Rockfall;
+            let collider = (!open).then(|| w.insert_collider(breakables::collider(b), None));
+            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: !matches!(b.kind, BreakableKind::Door | BreakableKind::Shutter), collider }
         };
         self.breakables.iter().map(build).collect()
     }

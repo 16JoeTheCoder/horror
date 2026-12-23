@@ -21,7 +21,7 @@ use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::story::{self, Story};
-use crate::{toys, trip, vehicle};
+use crate::{collapse, locker, rails, toys, trip, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -181,6 +181,7 @@ impl Room {
             perches: &self.sim.data.perches,
             zones: &self.sim.data.zones,
             pools: &self.sim.data.pools,
+            rails: &self.sim.data.rails,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -376,6 +377,7 @@ impl Room {
             }
             "map_camp" => self.start_on(MapId::Camp),
             "map_pinefall" => self.start_on(MapId::Pinefall),
+            "map_site09" => self.start_on(MapId::Site09),
             "map_flat" => self.start_on(MapId::Flat),
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
@@ -422,8 +424,8 @@ impl Room {
                 self.enemies.force_cut(&mut self.sim, i);
             }
             _ if kind.starts_with("tour_") => {
-                let stop = kind[5..].parse().ok().and_then(|n: usize| maps::pinefall::TOUR.get(n));
-                if let Some(&[x, z, yaw]) = stop.filter(|_| self.sim.data.map == MapId::Pinefall) {
+                let stop = kind[5..].parse().ok().and_then(|n: usize| if self.sim.data.map == MapId::Site09 { maps::site09::TOUR.get(n) } else { maps::pinefall::TOUR.get(n) });
+                if let Some(&[x, z, yaw]) = stop.filter(|_| self.story.on) {
                     let y = self.sim.data.height_at(x, z) + 0.03;
                     self.sim.teleport(i, ([x, y, z], yaw));
                 }
@@ -481,7 +483,7 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
-        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else { self.story_map });
+        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -571,6 +573,9 @@ impl Room {
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
             toys::step(&mut self.sim, &mut self.enemies, DT);
+            rails::step(&mut self.sim, &self.enemies, DT);
+            collapse::step(&mut self.sim, &self.enemies, DT);
+            locker::step(&mut self.sim, &self.enemies);
             build::step(&mut self.sim, DT);
             if self.mode == Mode::Survival {
                 self.director.score(&mut self.sim, &self.enemies, self.survival.mood(), self.survival.dark, DT);
@@ -635,6 +640,8 @@ impl Room {
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
             used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
             traps: (all_props || self.sim.traps_changed).then(|| self.sim.traps.iter().map(|t| t.snap()).collect()),
+            thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
+            trolleys: rails::snaps(&self.sim),
         }
     }
 

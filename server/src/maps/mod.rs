@@ -9,11 +9,12 @@ pub mod dig;
 pub mod endless;
 pub mod flat;
 pub mod pinefall;
+pub mod site09;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
     let mut w = match map {
-        // Site-09 gets its own builder in CS09.
-        MapId::Camp | MapId::Site09 => WorldData::generate(seed),
+        MapId::Camp => WorldData::generate(seed),
+        MapId::Site09 => site09::build(seed),
         MapId::Pinefall => pinefall::build(seed),
         MapId::Endless => endless::build(seed),
         MapId::Flat => flat::build(seed),

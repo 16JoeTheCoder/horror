@@ -108,6 +108,8 @@ pub struct Nav {
     /// Cells in a pool: which, how high the ground is, and whether each class could walk there without the water.
     wet: Vec<(usize, f32, [bool; 2])>,
     water: f32,
+    /// Shutters and rockfalls: the cells each one closes, whether they were walkable, and whether it is shut now.
+    gates: Vec<(u32, Vec<(usize, [bool; 2])>, bool)>,
     solids: Vec<Solid>,
     /// Breakable id and its solid. Paths lead through closed doors; bodies stop at them.
     doors: Vec<(u32, u16, Solid)>,
@@ -145,7 +147,7 @@ impl Nav {
         }));
         // Lintels and roofs are over a monster's head.
         let low = |p: [f32; 3], hy: f32| p[1] - hy < w.height_at(p[0], p[2]) + 1.9;
-        solids.extend(w.solids.iter().filter(|s| low(s.p, s.half[1])).map(|s| {
+        solids.extend(w.solids.iter().enumerate().filter(|(k, s)| low(s.p, s.half[1]) || w.avoid.contains(k)).map(|(_, s)| {
             if s.shape == "cylinder" {
                 return Solid::Circle { x: s.p[0], z: s.p[2], r: s.half[0] };
             }
@@ -153,13 +155,13 @@ impl Nav {
             Solid::Rect { x: s.p[0], z: s.p[2], hx: s.half[0], hz: s.half[2], sin, cos }
         }));
         let mut doors = vec![];
-        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Door | BreakableKind::Floodlight)) {
+        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Door | BreakableKind::Floodlight | BreakableKind::Shutter | BreakableKind::Rockfall)) {
             let (sin, cos) = b.yaw.sin_cos();
             let solid = Solid::Rect { x: b.p[0], z: b.p[2], hx: b.half[0], hz: b.half[2], sin, cos };
             doors.push((b.id, solids.len() as u16, solid));
             solids.push(solid);
         }
-        let mut nav = Nav { n, half, walk: [vec![], vec![]], wet: vec![], water: f32::MAX, solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], work: [None, None], want: [None, None], spare: vec![], rushed: 0, now: 0 };
+        let mut nav = Nav { n, half, walk: [vec![], vec![]], wet: vec![], water: f32::MAX, gates: vec![], solids, doors, map: w.map, built: vec![], toll: [vec![0; n * n], vec![0; n * n]], layout: 0, limit: w.limit, near: vec![vec![]; n * n], fields: vec![], work: [None, None], want: [None, None], spare: vec![], rushed: 0, now: 0 };
         for (k, s) in nav.solids.iter().enumerate() {
             let (x, z, r) = s.bounds();
             // Half a cell diagonal, the largest monster, and a little slack.
@@ -194,6 +196,22 @@ impl Nav {
             })
             .collect();
         nav.tide(WATER_HIGH);
+        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Shutter | BreakableKind::Rockfall)) {
+            let (sin, cos) = b.yaw.sin_cos();
+            let solid = Solid::Rect { x: b.p[0], z: b.p[2], hx: b.half[0], hz: b.half[2], sin, cos };
+            let cells = (0..n * n).filter(|&i| solid.distance(nav.centre(i)).0 < CLEARANCE[0]).map(|i| (i, [nav.walk[0][i], nav.walk[1][i]])).collect();
+            nav.gates.push((b.id, cells, false));
+        }
+        // Timbers and drums stand at the side. Paths keep clear of them, broken or not.
+        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Support | BreakableKind::Drum)) {
+            for i in 0..n * n {
+                let c = nav.centre(i);
+                let d = (c[0] - b.p[0]).hypot(c[1] - b.p[2]) - b.half[0].max(b.half[2]);
+                for (class, clear) in CLEARANCE.into_iter().enumerate() {
+                    nav.walk[class][i] &= d >= clear;
+                }
+            }
+        }
         nav
     }
 
@@ -219,10 +237,23 @@ impl Nav {
     }
 
     /// A broken door is no longer there; a new match hangs it again.
-    pub fn sync(&mut self, broken: impl Fn(u32) -> bool) {
+    /// True when a gate opened or shut, so paths must be made again.
+    pub fn sync(&mut self, broken: impl Fn(u32) -> bool) -> bool {
+        let mut moved = false;
+        for (id, cells, shut) in &mut self.gates {
+            let now = !broken(*id);
+            if now == *shut {
+                continue;
+            }
+            (*shut, moved) = (now, true);
+            for (i, was) in cells {
+                (self.walk[0][*i], self.walk[1][*i]) = (was[0] && !now, was[1] && !now);
+            }
+        }
         for (id, s, whole) in &self.doors {
             self.solids[*s as usize] = if broken(*id) { Solid::Circle { x: 0.0, z: 0.0, r: -1e6 } } else { *whole };
         }
+        moved
     }
 
     /// Structures changed: new tolls, and every cached field is stale from now on.

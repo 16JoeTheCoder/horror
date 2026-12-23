@@ -174,6 +174,9 @@ impl Enemy {
             _ => 0,
         }
     }
+    pub fn watches(&self, pid: u32) -> bool {
+        self.sees == pid
+    }
     fn eye(&self) -> Vector {
         self.pos + Vector::Y * (self.def.height * 0.85)
     }
@@ -203,7 +206,7 @@ fn heading(from: Vector, to: Vector) -> f32 {
     (to.x - from.x).atan2(to.z - from.z)
 }
 pub fn huntable(p: &PlayerState) -> bool {
-    p.connected && p.alive()
+    p.connected && p.alive() && (p.locker == 0 || p.shows)
 }
 /// Nothing but terrain and scenery blocks a look.
 fn sees(sim: &Sim, from: Vector, to: Vector) -> bool {
@@ -383,8 +386,10 @@ impl EnemySystem {
         if self.nav.tide(sim.water) {
             sim.layout = sim.layout.wrapping_add(1);
         }
+        if self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none())) {
+            sim.layout = sim.layout.wrapping_add(1);
+        }
         self.nav.rebuild(sim.layout, &sim.structures);
-        self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none()));
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
             self.hit(sim, h);

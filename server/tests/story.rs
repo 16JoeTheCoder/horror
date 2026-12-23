@@ -32,6 +32,9 @@ struct Game {
 
 impl Game {
     fn new(n: usize, seed: u32) -> Self {
+        Self::on(Mode::Story1, n, seed)
+    }
+    fn on(mode: Mode, n: usize, seed: u32) -> Self {
         let mut room = Room::new("TESTO".into(), seed, true);
         let c = (0..n)
             .map(|i| {
@@ -41,6 +44,7 @@ impl Game {
             })
             .collect::<Vec<_>>();
         room.story_map = MapId::Pinefall;
+        room.mode = mode;
         room.handle(c[0].pid, c[0].conn, ClientMsg::LobbyStartMatch);
         (room.director.on, room.storm.on) = (false, false);
         for k in 0..room.sim.breakables.len() {
@@ -82,12 +86,14 @@ impl Game {
     }
 
     /// Cells from one place to the walkable one nearest to another.
-    fn path(&self, from: [f32; 2], to: [f32; 2]) -> VecDeque<[f32; 2]> {
+    fn path(&self, from: [f32; 2], to: [f32; 2]) -> Option<VecDeque<[f32; 2]>> {
         let n = self.room.sim.data.size as i32;
         let half = n as f32 * 0.5;
+        // A monster goes through a lamp. A bot goes round it.
+        let lamps: Vec<[f32; 2]> = self.room.sim.data.breakables.iter().filter(|b| b.kind == BreakableKind::Floodlight).map(|b| [b.p[0], b.p[2]]).collect();
         let cell = |p: [f32; 2]| ((p[0] + half).floor() as i32, (p[1] + half).floor() as i32);
         let mid = |c: (i32, i32)| [c.0 as f32 + 0.5 - half, c.1 as f32 + 0.5 - half];
-        let open = |c: (i32, i32)| c.0 >= 0 && c.1 >= 0 && c.0 < n && c.1 < n && self.nav.walkable(mid(c), 0);
+        let open = |c: (i32, i32)| c.0 >= 0 && c.1 >= 0 && c.0 < n && c.1 < n && self.nav.walkable(mid(c), 0) && lamps.iter().all(|l| (l[0] - mid(c)[0]).hypot(l[1] - mid(c)[1]) > 0.95);
         let near = |p: [f32; 2]| {
             let c = cell(p);
             (-2..=2).flat_map(|x| (-2..=2).map(move |z| (c.0 + x, c.1 + z))).filter(|&c| open(c)).min_by(|a, b| {
@@ -112,18 +118,25 @@ impl Game {
         }
         let (mut out, mut c) = (VecDeque::new(), a);
         while c != b {
-            c = *back.get(&c).unwrap_or_else(|| panic!("no way from {from:?} to {to:?}"));
+            c = *back.get(&c)?;
             out.push_back(mid(c));
         }
-        out
+        Some(out)
     }
 
+    fn doors(&mut self) {
+        let shut = &self.room.sim.breakables;
+        if self.nav.sync(|id| shut.iter().any(|b| b.id == id && b.collider.is_none())) {
+            self.way.clear();
+        }
+    }
     /// Where to walk next. None = there.
     fn step(&mut self, i: usize, to: [f32; 2]) -> Option<InputFrame> {
+        self.doors();
         let p = self.at(i);
         let here = [p.x, p.z];
         if self.way.get(&i).is_none_or(|w| w.0 != to) {
-            let way = self.path(here, to);
+            let way = self.path(here, to).unwrap_or_else(|| panic!("no way from {here:?} to {to:?} in stage {}", self.stage()));
             self.way.insert(i, (to, way));
         }
         let way = &mut self.way.get_mut(&i).unwrap().1;
@@ -151,10 +164,12 @@ impl Game {
 
     /// Looks at a point and presses F, from a few steps around it.
     fn press(&mut self, i: usize, at: [f32; 3], done: impl Fn(&Game) -> bool) {
+        self.doors();
         for k in 0..16 {
             let (a, r) = (k as f32 * 0.785, if k < 8 { 0.9 } else { 1.5 });
             let to = [at[0] + a.sin() * r, at[2] + a.cos() * r];
-            if !self.nav.walkable(to, 0) {
+            let p = self.at(i);
+            if !self.nav.walkable(to, 0) || self.path([p.x, p.z], to).is_none() {
                 continue;
             }
             let mut goals: Vec<[f32; 2]> = (0..self.c.len()).map(|j| [self.at(j).x, self.at(j).z]).collect();
@@ -233,6 +248,59 @@ impl Game {
                     }
                     panic!("never arrived: {:?}", (0..n).map(|i| self.at(i)).collect::<Vec<_>>());
                 }
+                "town" => {
+                    let p = self.thing(InteractKind::Keycard, "morgue");
+                    self.press(0, p, |g| g.stage() != "town");
+                }
+                "code" => {
+                    let p = self.thing(InteractKind::Terminal, "morgue");
+                    self.press(0, p, |g| g.log.iter().any(|e| e["kind"] == "interact" && e["what"] == "terminal"));
+                    let p = self.thing(InteractKind::Note, "shift_c");
+                    self.press(n - 1, p, |g| g.stage() != "code");
+                }
+                "crest" => {
+                    let p = self.thing(InteractKind::Terminal, "crest");
+                    let id = self.room.sim.data.interacts.iter().find(|t| t.key == "crest").unwrap().id;
+                    self.press(0, p, |g| g.room.sim.used.contains(&id));
+                    let goals: Vec<_> = (0..n).map(|i| [62.5 + i as f32 * 1.5, 57.5]).collect();
+                    self.go(&goals);
+                }
+                "breaker" => {
+                    let p = self.thing(InteractKind::Switch, "breaker");
+                    self.press(0, p, |g| g.stage() != "breaker");
+                    assert!(!self.room.sim.turbines);
+                }
+                "mine" => {
+                    self.take_core(0);
+                    let p = self.thing(InteractKind::FuseSlot, "core_lift");
+                    self.press(0, p, |g| g.room.sim.players[0].core == 0);
+                }
+                "lift" => {
+                    let goals: Vec<_> = (0..n).map(|i| [76.9 + (i % 3) as f32 * 1.1, -83.5 - (i / 3) as f32 * 1.1]).collect();
+                    self.go(&goals);
+                    let p = self.thing(InteractKind::Switch, "lift");
+                    self.press(0, p, |g| g.room.sim.lift > 0.0);
+                    let from: Vec<_> = (0..n).map(|i| self.at(i)).collect();
+                    while self.stage() == "lift" {
+                        self.tick(|_| Default::default());
+                    }
+                    assert!((0..n).all(|i| (self.at(i) - from[i]).length() < 0.1), "the cage moved somebody");
+                }
+                "blast" => {
+                    let p = self.thing(InteractKind::Gate, "blast");
+                    self.press(0, p, |g| g.stage() != "blast");
+                }
+                "drive" => {
+                    let goals: Vec<_> = (0..n).map(|i| [120.5 + (i % 3) as f32 * 1.5, 3.5 + (i / 3) as f32 * 1.5]).collect();
+                    for _ in 0..9000 {
+                        let f: Vec<_> = (0..n).map(|i| self.step(i, goals[i])).collect();
+                        self.tick(|i| f[i].clone().unwrap_or_default());
+                        if self.room.phase != Phase::Playing {
+                            return;
+                        }
+                    }
+                    panic!("never arrived: {:?}", (0..n).map(|i| self.at(i)).collect::<Vec<_>>());
+                }
                 s => panic!("what is {s}"),
             }
         }
@@ -261,6 +329,34 @@ fn two_and_five_bots_play_the_chapter_to_the_end() {
         assert_eq!(g.log.iter().filter(|e| e["kind"] == "stage" && e["what"] == "clear").count(), 5);
         assert_eq!(g.log.iter().filter(|e| e["kind"] == "core" && e["what"] == "seat").count(), 2);
     }
+}
+
+const DAM: [&str; 8] = ["town", "code", "crest", "breaker", "mine", "lift", "blast", "drive"];
+
+#[test]
+fn bots_play_the_dam_to_the_end_and_a_wipe_restarts_any_stage() {
+    let mut g = Game::on(Mode::Story2, 5, 11);
+    for s in DAM {
+        g.play_to(s);
+        assert_eq!(g.stage(), s);
+    }
+    g.play_to("the end");
+    assert_eq!(g.room.phase, Phase::Lobby);
+    let mut g = Game::on(Mode::Story2, 2, 5);
+    for s in DAM {
+        g.play_to(s);
+        if s == "lift" {
+            // In the middle of the ride.
+            let p = g.thing(InteractKind::Switch, "lift");
+            g.go(&[[77.5, -84.0], [78.6, -84.0]]);
+            g.press(0, p, |g| g.room.sim.lift > 0.0);
+        }
+        g.wipe();
+        assert_eq!((g.stage(), g.room.phase), (s, Phase::Playing));
+        assert!(g.room.sim.players.iter().all(|p| p.alive()), "{s}");
+    }
+    g.play_to("the end");
+    assert_eq!(g.room.phase, Phase::Lobby);
 }
 
 #[test]

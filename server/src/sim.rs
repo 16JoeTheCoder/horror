@@ -138,6 +138,14 @@ pub struct PlayerState {
     pub on_air: bool,
     /// Fuse core in both hands, by its drop id. See `story.rs`.
     pub core: u32,
+    /// Hiding in this one; something saw them get in; and whether they can be found right now. See `locker.rs`.
+    pub locker: u32,
+    pub found: Option<bool>,
+    pub shows: bool,
+    /// Flares and grenades, the kind asked for, and seconds until the next throw.
+    pub nades: [u8; 2],
+    pub throw_press: u8,
+    pub throw_cd: f32,
     /// F and G went down since `interact` and `carry` last looked.
     pub use_press: bool,
     pub carry_press: bool,
@@ -154,7 +162,7 @@ impl PlayerState {
     }
     /// On a back, on a seat or in somebody's claws: something else decides where this body is.
     pub fn held(&self) -> bool {
-        self.carried_by != 0 || self.vehicle != 0 || self.grabbed_by != 0
+        self.carried_by != 0 || self.vehicle != 0 || self.grabbed_by != 0 || self.locker != 0
     }
     pub fn eye(&self) -> Vector {
         let h = if !self.alive() {
@@ -244,11 +252,12 @@ impl PlayerState {
             traps: self.traps,
             on_air: self.on_air,
             core: self.core,
+            locker: self.locker,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
             scrap: self.scrap,
-            nades: [0, 0],
+            nades: self.nades,
             atts: 0,
             has_shotgun: false,
         }
@@ -271,6 +280,13 @@ pub struct Sim {
     pub drops: Vec<Drop>,
     /// Height of the water in every pool.
     pub water: f32,
+    pub thrown: Vec<crate::throw::Thrown>,
+    pub next_thrown: u32,
+    pub trolleys: Vec<crate::rails::Trolley>,
+    /// Seconds until each tunnel is shut, 0 = holds or is done.
+    pub cracks: Vec<f32>,
+    pub turbines: bool,
+    pub lift: f32,
     /// Where each fuse core was found, by its drop id.
     pub core_homes: Vec<(u32, [f32; 2])>,
     /// Where people come back, if not at the spawn points.
@@ -309,6 +325,9 @@ pub struct Sim {
     pub tick: u64,
 }
 
+/// Flares and grenades everybody starts with.
+const START_NADES: [u8; 2] = [2, 1];
+
 impl Sim {
     pub fn new(data: Arc<WorldData>) -> Self {
         let mut phys = PhysicsWorld::new();
@@ -321,11 +340,14 @@ impl Sim {
         let rng = Rng::new(data.seed.wrapping_add(0x5EED));
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, core_homes: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: WATER_HIGH, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
         toys::place(&mut sim);
+        crate::rails::place(&mut sim);
+        sim.cracks = vec![0.0; sim.data.tunnels.len()];
+        sim.turbines = sim.data.zones.iter().any(|z| z.kind == crate::protocol::ZoneKind::Turbine);
         sim
     }
 
@@ -394,6 +416,12 @@ impl Sim {
             traps: 0,
             on_air: false,
             core: 0,
+            locker: 0,
+            found: None,
+            shows: false,
+            nades: START_NADES,
+            throw_press: 0,
+            throw_cd: 0.0,
             use_press: false,
             carry_press: false,
             scrap: 0,
@@ -439,6 +467,21 @@ impl Sim {
         ([x, self.data.height_at(x, z), z], a)
     }
 
+    /// Off the crest there is nothing to be saved from.
+    fn falls(&mut self) {
+        for i in 0..self.players.len() {
+            let p = &self.players[i];
+            if p.dead || p.m.pos.y > self.data.pit {
+                continue;
+            }
+            let pid = p.pid;
+            combat::down(self, i, 0, Vector::ZERO);
+            let p = &mut self.players[i];
+            (p.dead, p.downed, p.bleedout, p.carrying) = (true, false, 0.0, 0);
+            self.events.push(GameEvent::PlayerDied { target: pid });
+        }
+    }
+
     pub fn lay_core(&mut self, id: u32, [x, z]: [f32; 2]) {
         let pos = Vector::new(x, self.data.height_at(x, z), z);
         self.drops.push(Drop { id, pos, what: crate::director::Loot::Core, age: 0.0 });
@@ -468,6 +511,8 @@ impl Sim {
         p.trip_t = 0.0;
         p.snare_t = 0.0;
         p.core = 0;
+        p.locker = 0;
+        p.nades = START_NADES;
         p.torch = crate::torch::Torch::new();
         p.refill();
     }
@@ -490,6 +535,8 @@ impl Sim {
         toys::desks(self);
         crate::story::step(self);
         crate::torch::step(self, dt);
+        crate::throw::step(self, dt);
+        self.falls();
         crate::trip::step(self, dt);
         combat::step_life(self, dt);
         for p in &self.players {
@@ -578,6 +625,9 @@ impl Sim {
         p.light = input.flashlight;
         p.use_press |= input.revive && !prev.revive;
         p.carry_press |= input.carry && !prev.carry;
+        if input.throw_kind != 0 && prev.throw_kind == 0 {
+            p.throw_press = input.throw_kind;
+        }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
         let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };

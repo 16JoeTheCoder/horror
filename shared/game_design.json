@@ -102,8 +102,8 @@
       "zones": { "camp": [-92, 84, 14], "village": [-40, 64, 22], "chapel": [62, 38, 15], "pumps": [-66, 2, 15], "sluice": [-58, -58, 9], "landing": [-98, -98, 11] }
     },
     "site09": {
-      "name": "Site-09 Blackwater Compound", "size": 140, "grid": 91,
-      "zones": { "gatehouse": [-52, 40, 10], "dorms": [-28, 10, 13], "labs": [2, -6, 14], "servers": [6, -34, 11], "catwalk": [32, -14, 12], "dock": [54, 26, 14], "cart": [-44, 48, 5] }
+      "name": "Blackwater Dam and the Hollow Mine", "size": 280, "grid": 211,
+      "zones": { "town": [-88, 84, 20], "morgue": [-40, 86, 11], "yard": [66, 62, 13], "hall": [92, 28, 18], "spill": [82, -110, 9], "exit": [122, 4, 8] }
     },
     "endless": {
       "name": "Camp Endless", "size": 110, "grid": 71,
@@ -121,12 +121,14 @@
       { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 1.0 }
     ],
     "story2": [
-      { "key": "gate", "zone": "gatehouse", "objective": "Find a keycard and open the compound gate", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "dorms", "zone": "dorms", "objective": "Collect the shift logs. One of them has the lab code", "goal": 3, "timer": -1, "intensity": 0.45 },
-      { "key": "lockdown", "zone": "servers", "objective": "Bring up the terminals before the lockdown cycles", "goal": 3, "timer": 150, "intensity": 0.8 },
-      { "key": "array", "zone": "catwalk", "objective": "Kill the speaker array. Shoot the fuseboxes", "goal": 3, "timer": -1, "intensity": 0.8 },
-      { "key": "boss", "zone": "labs", "objective": "It is wearing the night shift. Expose the core", "goal": 1, "timer": -1, "intensity": 1.0 },
-      { "key": "escape", "zone": "dock", "objective": "Drive the Mule to the dock before the site floods", "goal": 1, "timer": 150, "intensity": 1.0 }
+      { "key": "town", "zone": "town", "objective": "Find the keycard in the foreman's house", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "code", "zone": "morgue", "objective": "Open the morgue and read the last shift log. It has the code for the dam", "goal": 1, "timer": -1, "intensity": 0.4 },
+      { "key": "crest", "zone": "yard", "objective": "Cross the dam", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall. Somebody should watch the screens", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "mine", "zone": "hall", "objective": "Bring the fuel core through the mine to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
+      { "key": "lift", "zone": "spill", "objective": "Everybody into the cage. Then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
+      { "key": "blast", "zone": "spill", "objective": "Open the blast door from the spillway shed", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "drive", "zone": "exit", "objective": "Drive. Everybody through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
     ]
   },
   "notes": {
@@ -139,6 +141,10 @@
     "bell": { "title": "Card by the bell rope", "text": "RING ONLY FOR FLOOD.\nBelow, in pencil: it brings the screaming ones. It sends the pale ones away. Decide which you have." },
     "bunker": { "title": "Transcript 11-C", "text": "SUBJECT: Hello?\nSUBJECT: Hello?\nTECH: That's me. That's my hello from Tuesday." },
     "waiver": { "title": "Liability waiver, clause 9", "text": "Guests wear a body camera at all times. Footage belongs to the insurer. Screaming is not a valid cancellation." },
+    "roster": { "title": "Duty board", "text": "Nine names. Eight are crossed out in the same handwriting.\nThe ninth is the handwriting." },
+    "curtains": { "title": "Company housing rules", "text": "Company houses. Company curtains. Curtains stay shut after siren. What stands outside is company property." },
+    "timbers": { "title": "Notice at the mine mouth", "text": "THREE TIMBERS HOLD ONE ROOF.\nBelow, by hand: they have been holding for sixty years. They are not armour. Do not hide behind them." },
+    "waiver9": { "title": "Clause 9, continued", "text": "The insurer is not liable for guests who leave by the staff exit." },
     "shift_a": { "title": "Shift log, Monday", "text": "Array plays birdsong for eight hours. Something in the woods now sings it back, one beat late." },
     "shift_b": { "title": "Shift log, Thursday", "text": "Switched the array to staff announcements. Request denied to switch it back. Request denied. Request denied." },
     "shift_c": { "title": "Shift log, undated", "text": "Lab code is the number of people on night shift. It used to be nine." }
