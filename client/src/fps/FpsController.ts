@@ -47,7 +47,7 @@ export class FpsController {
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
   private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private rocking = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
-  constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(this.vm); this.locker = new LockerView(this.vm); }
+  constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(); this.locker = new LockerView(this.vm); }
   /** Reduced flashes or motion: no head wrenched round, no lean on the Mule, no fall that spins. */
   set gentle(on: boolean) { this.calm = this.grab.gentle = this.seat.gentle = this.locker.gentle = on; } private calm = false;
   /** With every WorldInit. */
@@ -57,6 +57,7 @@ export class FpsController {
     const m = this.me; if (!m) return;
     if (e.kind === 'torch') { if (e.target === m.id && e.what === 'smack') this.hands.smack(); }
     else if (e.kind === 'explosion') { const d = Math.hypot(e.p[0] - this.camera.position.x, e.p[1] - this.camera.position.y, e.p[2] - this.camera.position.z), k = Math.max(0, 1 - d / (e.radius * FELT)); this.shock = Math.min(1, Math.max(this.shock, k * k * 1.15)); }
+    else if (e.kind === 'collapse') { const c = this.camera.position, k = Math.max(0, 1 - Math.hypot(e.p[0] - c.x, e.p[1] - c.y, e.p[2] - c.z) / 30); this.shock = Math.max(this.shock, k * (e.done ? 0.8 : 0.3)); }
     else if (e.kind === 'hit_impulse' && e.target === m.id && e.by === 0 && (this.locker.active || this.t - this.stepped < 0.25)) this.locker.rip();
     else if (e.kind === 'interact' && e.what === 'locker' && e.by === m.id) this.stepped = e.key === 'out' ? this.t : -9;
   }

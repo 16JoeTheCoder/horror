@@ -9,7 +9,7 @@ const SOUND = 343, REF = 9, MAX = 170, LONGEST = 0.9;
 /** What a horn on a pole leaves of a voice. */
 export function tannoy(ctx: BaseAudioContext, to: AudioNode): AudioNode {
   const low = filter(ctx, 'highpass', 520, 0.8), high = filter(ctx, 'lowpass', 2900, 0.9), horn = filter(ctx, 'peaking', 1450, 2.2, 11), paper = filter(ctx, 'peaking', 2350, 4, 6), drive = ctx.createGain(), level = ctx.createGain(); drive.gain.value = 2.6; level.gain.value = 0.28;
-  low.connect(filter(ctx, 'highpass', 420, 0.7)).connect(drive).connect(shaper(ctx, 0.45)).connect(horn).connect(paper).connect(high).connect(filter(ctx, 'lowpass', 3400, 0.7)).connect(level).connect(to); return low;
+  low.connect(filter(ctx, 'highpass', 420, 0.7)).connect(drive).connect(shaper(ctx, 0.45)).connect(filter(ctx, 'highpass', 40, 0.7)).connect(horn).connect(paper).connect(high).connect(filter(ctx, 'lowpass', 3400, 0.7)).connect(level).connect(to); return low;
 }
 /** The key goes down: a clunk, the amplifier wakes. It comes up: a tail of noise, cut off. */
 export function squelch(s: Synth, on: boolean, o: AudioNode) {

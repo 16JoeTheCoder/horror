@@ -94,7 +94,7 @@ export class Hud {
     this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1));
     this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult)))); cls(this.rollBox, 'ready', v.rollCd <= 0);
     this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');
-    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check ? Math.max(0, 1 - v.ads * 1.3) : 0);
+    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check && !me.locker ? Math.max(0, 1 - v.ads * 1.3) : 0);
     if (v.aim) this.cross.style.translate = this.marker.style.translate = `${(v.aim.x * innerWidth / 2).toFixed(1)}px ${(-v.aim.y * innerHeight / 2).toFixed(1)}px`;
     this.bloodV = Math.max(0, this.bloodV - dt * 0.09);
     this.markV = Math.max(0, this.markV - dt / this.markT); this.marker.style.opacity = String(Math.min(1, this.markV * 1.6)); this.marker.style.scale = String(1 + 0.35 * this.markV * this.markV);

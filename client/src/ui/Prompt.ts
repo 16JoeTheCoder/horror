@@ -13,6 +13,8 @@ const NAMED: Record<string, string> = { floodlights: 'Switch the floodlights', b
 /** A note about the bell is still a note, and the PA desk shares its key with the parish radio. */
 const what = (t: InteractInit) => (t.kind !== 'note' && t.kind !== 'pa' && t.kind !== 'keycard' && NAMED[t.key]) || USE[t.kind];
 
+/** Seconds the cage takes, and what its clock says while it stands. */
+const CAGE = 35;
 interface Line { el: HTMLElement; key: HTMLElement; say: HTMLElement }
 const line = (k: string): Line => { const key = h('kbd', {}, k), say = h('span'); return { el: h('div', { hidden: true }, key, say), key, say }; };
 
@@ -28,7 +30,8 @@ export class Prompt {
       if (a.act === 'use' && a.at.kind === 'campfire' && match && me) {
         const need = match.goal - match.progress, give = Math.min(me.scrap, need); idle = give <= 0;
         f = need <= 0 ? 'The fire is as big as it gets' : give > 0 ? `Give ${give} scrap to the fire` : `The fire wants ${need} scrap. You have none`;
-      } else if (a.act === 'use') { idle = a.missing; f = idle ? (/^core_/.test(a.at.key) ? 'Needs a fuse core' : a.at.kind === 'fuse_slot' ? 'The fuse is missing' : a.at.kind === 'terminal' ? 'It wants a keycard' : a.at.kind === 'locker' ? 'Somebody is in there' : 'Something is missing') : a.at.kind === 'pa' && me?.on_air ? 'On air. Let go to stop' : what(a.at); }
+      } else if (a.act === 'use' && a.at.key === 'lift' && match && (match.stage !== 'lift' || (match.timer >= 0 && match.timer < CAGE))) continue; // not yet, on its way, or been
+      else if (a.act === 'use') { idle = a.missing; f = idle ? (/^core_/.test(a.at.key) ? 'Needs a fuse core' : a.at.kind === 'fuse_slot' ? 'The fuse is missing' : a.at.kind === 'terminal' ? 'It wants a keycard' : a.at.kind === 'locker' ? 'Somebody is in there' : 'Something is missing') : a.at.kind === 'pa' && me?.on_air ? 'On air. Let go to stop' : what(a.at); }
       else if (a.act === 'seat') f = a.load ? `Put ${name(a.load)} on the Mule` : a.seat === 0 ? 'Drive the Mule' : 'Get on the Mule';
       else if (a.act === 'trolley') f = a.load ? 'Put the core in the trolley' : 'Take the core out';
       else if (a.act === 'leave') { f = me?.locker ? 'Step out' : 'Get off'; rest = true; }

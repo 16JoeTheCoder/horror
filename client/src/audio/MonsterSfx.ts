@@ -30,7 +30,7 @@ export class MonsterSfx {
     for (let i = 0; i < poses.length; i++) {
       const p = poses[i]; let m = this.minds.get(p.id);
       if (!m) { m = { kind: p.kind, state: p.state, stride: 0, next: 1 + Math.random() * 5, quiet: 0, run: 0, x: 0, y: 0, z: 0, masked: false }; this.minds.set(p.id, m); }
-      m.kind = p.kind; m.run = this.run; m.x = p.x; m.y = p.y; m.z = p.z; m.masked = p.kind === 'mimic' && p.phase === 1; m.quiet -= dt;
+      m.kind = p.kind; m.run = this.run; m.x = p.x; m.y = p.y; m.z = p.z; m.masked = p.kind === 'mimic' && (p.phase === 1 || p.phase === 6); m.quiet -= dt;
       const d = this.dist(p.x, p.y, p.z);
       for (const v of this.voices) if (v.id === p.id) { v.d = d; v.spot?.move(p.x, p.y + 1, p.z); }
       if (p.state !== m.state) { m.state = p.state; if (on && !m.masked) this.turn(p, d); }
