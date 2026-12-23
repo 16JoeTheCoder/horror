@@ -252,7 +252,7 @@ async function boot() {
         if (e.what === 'door') phys.setBreakable(e.id, e.key === 'shut');
         worldSfx.event(e, e.by === me ? _a.copy(fps.feet) : _a.copy(avatars.get(e.by)?.holder.position ?? fps.feet));
         if (e.by === me && e.what === 'note') note.open(e.key); else if (e.what === 'fuse') hud.say(`${nameOf(e.by)} has the fuse`); break;
-      case 'grab': if (e.target === me) { const m = interp.enemies.find(m => m.id === e.by); if (m) fps.grab.start(e.by, m.kind, e.drag); } oak.event(e, avatars.get(e.target)?.holder.position ?? fps.feet); break;
+      case 'grab': if (e.drag) hud.say(e.target === me ? 'It has you. Shoot it until it lets go' : `${nameOf(e.target)} is being dragged off. Shoot it`); if (e.target === me) { const m = interp.enemies.find(m => m.id === e.by); if (m) fps.grab.start(e.by, m.kind, e.drag); } oak.event(e, avatars.get(e.target)?.holder.position ?? fps.feet); break;
       case 'bell': oakhaven.ring(); // falls through
       case 'trap': case 'core': case 'trip': { const id = e.kind === 'trip' ? e.target : e.by; oak.event(e, avatars.get(id)?.holder.position ?? fps.feet); break; }
       case 'vehicle_crash': engine.event(e, fps.feet); break;

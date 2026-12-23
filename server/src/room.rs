@@ -459,6 +459,10 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &[], totals: &totals });
         self.phase = Phase::Lobby;
+        // The way out of Pinefall leads to the dam: the next chapter is already chosen.
+        if won && self.mode == Mode::Story1 && self.story_map == MapId::Pinefall {
+            self.mode = Mode::Story2;
+        }
         self.fresh();
         self.down_t = 0.0;
         self.load(MapId::Camp);

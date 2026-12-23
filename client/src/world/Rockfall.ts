@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { MAX_PLAYERS, type GameEvent } from '../../../shared/protocol';
 import { rng } from './terrain';
 
-const GRIT = 520, PUFFS = 260, SETTLE = 10, ROOF = 2.72, _a = new THREE.Vector3();
+const GRIT = 520, PUFFS = 260, SETTLE = 6, ROOF = 2.72, _a = new THREE.Vector3();
 
 export class Rockfall {
   /** 0..1: how hard the ground shakes now. MAIN may add it to the camera. */ shake = 0;
@@ -49,7 +49,7 @@ function dustMaterial(u: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
       } else {
         // The blow: both ways along the tunnel, fast, then hanging there and sinking.
         float o = uSlam, run = ( 1.5 + 8.5 * s.y ) * ( 1.0 - exp( - o * ( 1.3 + s.w ) ) ); p = vec3( ( s.x - 0.5 ) * 3.0 * ( 1.0 + 0.1 * run ), 0.25 + 2.2 * s.w * exp( - o * 0.10 ) + 0.3 * sin( o * 0.7 + s.x * 9.0 ), side * ( half_ - 0.2 + run ) );
-        size = 0.9 + 1.9 * ( 1.0 - exp( - o * 1.2 ) ) * ( 0.6 + s.x ); a = 0.30 * smoothstep( 0.0, 0.08, o ) * exp( - o * 0.30 ) * ( 1.0 - smoothstep( 6.5, 10.0, o ) );
+        size = 0.9 + 1.9 * ( 1.0 - exp( - o * 1.2 ) ) * ( 0.6 + s.x ); a = 0.30 * smoothstep( 0.0, 0.08, o ) * exp( - o * 0.55 ) * ( 1.0 - smoothstep( 3.5, 6.0, o ) );
       }
       vec3 w = uAt + vec3( p.x * uTurn.y + p.z * uTurn.x, p.y, - p.x * uTurn.x + p.z * uTurn.y ), light = vec3( 0.020, 0.017, 0.013 );
       for ( int i = 0; i < ${MAX_PLAYERS}; i ++ ) { vec3 t = w - uTorch[ i ].xyz; float r = max( length( t ), 0.5 ), c = dot( t / r, uAim[ i ] ); light += vec3( 0.62, 0.55, 0.45 ) * uTorch[ i ].w * ( smoothstep( 0.93, 0.985, c ) + 0.08 * smoothstep( 0.82, 0.95, c ) ) * 0.55 / ( 1.0 + 0.05 * r * r ); }
