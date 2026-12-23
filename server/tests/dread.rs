@@ -279,3 +279,30 @@ fn stalkers_peek_freeze_and_then_run() {
     println!("{peeked} peeked, {ran} ran");
     assert!(peeked >= 5 && ran == peeked, "{peeked} peeked, {ran} ran");
 }
+
+/// The dev action works beside the fire and with the director asleep, and still ends in exactly one scare.
+#[test]
+fn a_forced_silence_ends_in_one_scare_whatever_the_rules_say() {
+    let (mut sim, enemies) = world(MapId::Camp, 7, &[[2.0, 2.0]]);
+    let (mut dread, pid) = (Dread::default(), sim.players[0].pid);
+    dread.force(&mut sim, pid, 6.0);
+    let (mut scares, mut broken) = (0, 0);
+    for _ in 0..TICK_HZ * 12 {
+        dread.tick(&mut sim, &enemies, false, DT);
+        for e in sim.events.drain(..) {
+            match e {
+                GameEvent::Scare { .. } => scares += 1,
+                GameEvent::Silence { seconds, .. } if seconds == 0.0 => broken += 1,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!((scares, broken), (1, 0));
+}
+
+/// The very first match of a room runs on a finished map. It once came straight from the generator, without a branch to sit on.
+#[test]
+fn the_first_match_of_a_room_has_perches() {
+    let room = horror_server::room::Room::new("TESTP".into(), 7, true);
+    assert!(room.sim.data.perches.len() > 10, "{} perches", room.sim.data.perches.len());
+}

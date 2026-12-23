@@ -20,7 +20,7 @@ use crate::protocol::*;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
-use crate::world::{WorldData, lobby_slot};
+use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
 pub const OUTBOX_CAP: usize = 256;
@@ -85,7 +85,7 @@ pub struct Room {
 
 impl Room {
     pub fn new(code: String, seed: u32, dev_actions: bool) -> Self {
-        let data = Arc::new(WorldData::generate(seed));
+        let data = Arc::new(maps::build(MapId::Camp, seed));
         Room {
             code,
             phase: Phase::Lobby,

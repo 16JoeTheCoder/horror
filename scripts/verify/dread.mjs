@@ -15,7 +15,7 @@ try {
   const a = await q.page('Paul', { w: 1280, h: 720 }), k = a.keyboard, game = (f, x) => a.evaluate(f, x), dev = kind => game(kind => window.__game.net.send({ type: 'DevAction', kind }), kind);
   const code = await create(a), b = new Bot(`${q.url.replace('http', 'ws')}/ws`, 'Bot 0'); b.drive = () => ({ yaw: 1, flashlight: false }); await b.join(code); bots.push(b);
   await a.click('[data-qa=start]'); await until(() => game(() => window.__game.mode === 'playing'), 15000); await sleep(1200);
-  const programs = () => game(() => window.__game.renderer.info.programs.length), compiled = await programs();
+  const programs = () => game(() => window.__game.renderer.info.programs.length);
   const heard = kind => b.events.filter(e => e.kind === kind);
 
   // --- the lens ---
@@ -25,7 +25,8 @@ try {
   const [share, n] = await area(); check('health and ammo cover under 2% of the picture', n === 2 && share < 0.02, `${r2(share * 100)}%`);
 
   // --- darkness ---
-  const now = await survey(a, shot); const drop = 1 - now.woods.raw / BEFORE.woods.raw, through = 1 - now.woods.seen / BEFORE.woods.seen;
+  const now = await survey(a, shot), compiled = await programs(); // after the survey: it draws without the bodycam pass, which is a set of programs of its own
+  const drop = 1 - now.woods.raw / BEFORE.woods.raw, through = 1 - now.woods.seen / BEFORE.woods.seen;
   check('the outer woods are at least 60% darker', drop >= 0.6 && through >= 0.6, `${r2(drop * 100)}% in the scene, ${r2(through * 100)}% on screen`);
   check('  and the torch still opens them', now.beam.seen > now.woods.seen * 2, `${now.woods.seen} dark, ${now.beam.seen} lit`);
 
@@ -48,7 +49,7 @@ try {
   }
   await dev('calm'); await dev('heal'); await dev('peek'); const leans = await until(() => b.snap.enemies.find(e => e.phase === 2 || e.phase === 3), 9000); check('a stalker leans out from behind a trunk', !!leans);
   if (leans) { await game(p => { const g = window.__game, c = g.camera.position; g.input.yaw = Math.atan2(p[0] - c.x, p[2] - c.z); g.input.pitch = 0; }, leans.p); await sleep(450); await a.screenshot({ path: shot('peek') }); }
-  await dev('calm'); await dev('heal'); await dev('stage_clear'); await sleep(400);
+  await dev('calm'); await dev('clear_enemies'); await dev('heal'); await dev('stage_clear'); await sleep(1200);
 
   // --- light that fails ---
   /** Lowest and highest torch intensity over a second and a half, and how often it turned. */

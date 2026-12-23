@@ -9,10 +9,11 @@ import { terrainMaterial, triMaterial } from '../textures/triplanar';
 import { addSway, swayDepth, weather, type SwayShape } from '../textures/weather';
 import { bigOf, heightAt, outside, rng, trunkNear, woods, type WorldShape } from './terrain';
 
-/** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, so what is far away is simply gone. */
-const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0021, 0.0029, 0.0070), THICK = 0.040;
+/** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
+ *  dark side of a trunk: near trees stand out against the haze between the far ones, also where no sky shows. */
+const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0043, 0.0060, 0.0138), THICK = 0.040;
 /** What the open sky has over the air, linear: just enough that trees and cliffs stand out against it with the torch off. */
-const GLOW = new THREE.Color(0.0040, 0.0056, 0.0125);
+const GLOW = new THREE.Color(0.0026, 0.0036, 0.0080);
 /** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
 const MOON = { color: new THREE.Color(0x8b98f0), power: 0.44, at: new THREE.Vector3(-30, 50, -40) };
 const BOLT = new THREE.Color(0xdfe6ff), BOLT_POWER = 3.6;
@@ -54,12 +55,12 @@ function place(g: THREE.BufferGeometry, m: THREE.Matrix4, shade = 1) {
   return n.attributes.color ? n : tint(n, (_x, _y, _z, c) => c.setScalar(shade));
 }
 
-/** Unit pine crown: 1 m tall skirts with ragged hems. `from` is where the lowest one hangs: old trees near the open places
- *  are bare up to there, or whatever waits on their branches (Perches.ts) would sit inside the needles. */
-function pineParts(seed: number, from = 0.32) {
+/** Unit pine crown: 1 m tall skirts with ragged hems. `from` is where the lowest one hangs, above everybody's eyes on the smallest
+ *  tree: people have to see between the trunks, or nothing can look round one. Old trees near the open places are bare higher up, or whatever waits on their branches (Perches.ts) would sit inside the needles. */
+function pineParts(seed: number, from = 0.42) {
   const r = rng(seed), cones: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 6; i++) {
-    const k = i / 6, rad = (1 - k * 0.8) * 0.17, h = (0.24 - k * 0.07) * (from > 0.4 ? 0.8 : 1), n = 14, up = from + k * (0.96 - from);
+    const k = i / 6, rad = (1 - k * 0.8) * 0.17, h = (0.24 - k * 0.07) * (from > 0.5 ? 0.8 : 0.92), n = 14, up = from + k * (0.96 - from);
     const g = new THREE.ConeGeometry(rad, h, n, 1, true), pos = g.attributes.position;
     for (let v = 0; v < pos.count; v++) if (pos.getY(v) < 0) {
       const a = v % (n + 1) % n, out = a % 2 ? 0.74 : 1; // the seam column repeats the first one
@@ -67,7 +68,7 @@ function pineParts(seed: number, from = 0.32) {
     }
     g.rotateY(r() * 6); g.rotateZ((r() - 0.5) * 0.12); g.translate(0, up + h * 0.15, 0);
     const lo = up - h * 0.35;
-    cones.push(tint(flat(g), (_x, y, _z, c) => c.setHSL(0.36 - k * 0.03, 0.3, 0.13 + k * 0.05 + (y - lo < h * 0.3 ? 0.05 : 0))));
+    cones.push(tint(flat(g), (_x, y, _z, c) => c.setHSL(0.35 - k * 0.03, 0.34, 0.095 + k * 0.035 + (y - lo < h * 0.3 ? 0.035 : 0))));
   }
   return mergeGeometries(cones)!;
 }
@@ -88,7 +89,7 @@ interface Prop { kind: 0 | 1; at: THREE.Vector3; rot: THREE.Quaternion; size: TH
 export class Forest {
   readonly group = new THREE.Group();
   readonly flashlights: THREE.SpotLight[] = [];
-  readonly fireLight = new THREE.PointLight(FIRE_HOT, FIRE, 34, 1.65);
+  readonly fireLight = new THREE.PointLight(FIRE_HOT, FIRE, 34, 1.45);
   /** Soft key from the lobby camera so faces and outfits read; off while playing. */
   readonly lobbyKey = new THREE.DirectionalLight(0xcdd6ff, 0);
   readonly moon = new THREE.DirectionalLight(MOON.color, MOON.power); private dome = new THREE.HemisphereLight(DOME.sky, DOME.ground, DOME.power);

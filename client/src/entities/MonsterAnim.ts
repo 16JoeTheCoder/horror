@@ -227,9 +227,9 @@ export class MonsterAnim {
     }
     if (this.kind === 'lurker') {
       // It stands up for this, taller than anybody remembered, and only the head and one shoulder come round the tree.
-      this.hips(0.80, 0.05, 0.02); p[HX] = -0.15 * s; p[SX] = 0.26 + 0.006 * still; p[SZ] = -0.24 * s; p[HRZ] = -0.05 * s; p[DZ] = -0.42 * s; p[JAW] = 0.03; this.arm(s, 0.02, 0.07, -0.16, 0, 0.05);
+      this.hips(0.80, 0.05, 0.02); p[HX] = -0.27 * s; p[SX] = 0.26 + 0.006 * still; p[SZ] = -0.30 * s; p[HRZ] = -0.09 * s; p[DZ] = -0.42 * s; p[JAW] = 0.03; this.arm(s, 0.02, 0.07, -0.16, 0, 0.05);
     } else {
-      this.hips(0.925, 0.03, 0.0); p[HX] = -0.15 * s; p[SX] = 0.08 + 0.005 * still; p[SZ] = -0.27 * s; p[HRZ] = -0.06 * s; p[DZ] = -0.50 * s; p[DX] = 0.03; this.arm(s, -0.02, 0.06, 0.16, 1.15, 0.1);
+      this.hips(0.915, 0.03, 0.0); p[HX] = -0.25 * s; p[SX] = 0.08 + 0.005 * still; p[SZ] = -0.32 * s; p[HRZ] = -0.10 * s; p[DZ] = -0.50 * s; p[DX] = 0.03; this.arm(s, -0.02, 0.06, 0.16, 1.15, 0.1);
     }
     p[BARK + (s > 0 ? 1 : 0)] = 1; return 6;
   }
@@ -308,9 +308,9 @@ export class MonsterAnim {
 
   /** Lays a hand round the edge of the trunk: the wrist behind it, the fingers over the bark on the side people see. */
   private grip(m: MonsterPose, o: { leg: Leg; a: number; b: number; hand: number }, k: number) {
-    const t = this.trunk, s = -o.leg.side, c = Math.cos(m.yaw), n = Math.sin(m.yaw), dx = t.x - m.x, dz = t.z - m.z, x = dx * c - dz * n, z = dx * n + dz * c, long = this.kind === 'lurker', R = t.r + (long ? 0.065 : 0.055), up = long ? 1.26 : 1.36;
+    const t = this.trunk, s = -o.leg.side, c = Math.cos(m.yaw), n = Math.sin(m.yaw), dx = t.x - m.x, dz = t.z - m.z, x = dx * c - dz * n, z = dx * n + dz * c, long = this.kind === 'lurker', R = t.r + (long ? 0.09 : 0.055), up = long ? 1.26 : 1.36;
     // Angles from the edge of the trunk that it leans past: a little behind that edge, and well round the front.
-    const a = long ? -0.42 : -0.30, b = long ? 1.05 : 0.72; _t.set(x + s * R * Math.cos(a), up, z + R * Math.sin(a)); this.ik(o.leg, o.a, o.b, -1, k, 0);
+    const a = long ? -0.50 : -0.18, b = long ? 1.12 : 0.92; _t.set(x + s * R * Math.cos(a), up, z + R * Math.sin(a)); this.ik(o.leg, o.a, o.b, -1, k, 0);
     if (o.hand < 0) return; const F = this.joints[o.hand], A = this.joints[o.a], B = this.joints[o.b];
     // Fingers along the bark (-Y of the hand), palm (+Z or -Z, as modelled) towards the middle of the tree.
     _y.set(x + s * R * Math.cos(b), up - 0.10, z + R * Math.sin(b)).sub(_t).normalize().negate(); _d.set(x, up, z).sub(_t).setY(0); _d.addScaledVector(_y, -_d.dot(_y)).normalize(); _z.copy(_d).multiplyScalar(PALM); _x.crossVectors(_y, _z);

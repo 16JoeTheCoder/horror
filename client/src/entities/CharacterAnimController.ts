@@ -44,6 +44,9 @@ export class CharacterAnimController {
   locomotion = 'idle';
   aimPitch = 0;                 // radians, + = look up, clamped to +-70 deg
   ikWeight = 1;
+  /** Radians the chest turns back from its bladed hold, which has the left shoulder in front. The gun arm and the head do not turn with it.
+   *  Avatar sets it: a body whose legs go left and whose chest points right looks wrung out. 0 = exactly the clips, as the viewmodel needs them. */
+  open = 0;
   gaitRate = 1;                 // playback rate of the lower-body gait (ground speed / clip speed, negative = backwards)
   weapon: THREE.Object3D | null = null;
   readonly severed = new Set<string>();
@@ -185,9 +188,9 @@ export class CharacterAnimController {
     for (const n of ['walk', 'run', 'crouch_walk', 'limp_hop_l', 'limp_hop_r']) for (const p of ['lower:', 'full:']) this.ent(p + n).action.timeScale = this.gaitRate;
     this.additive.setEffectiveWeight(1 - fullW);
     this.mixer.update(dt);                                           // Step A
-    this.procSaved = this.proc.map(n => this.bones[n].quaternion.clone());
+    if (this.procSaved.length) this.proc.forEach((n, i) => this.procSaved[i].copy(this.bones[n].quaternion)); else this.procSaved = this.proc.map(n => this.bones[n].quaternion.clone());
     this.hipsSavedY = this.bones['hips'].position.y;
-    this.stabiliseChest(upperW);
+    this.stabiliseChest(upperW); if (this.open) this.openChest(this.open * Math.min(1, upperW));
     this.applyAimPitch(this.aimPitch * (1 - fullW));                 // Step B
     const want = this.weapon && this.stance !== 'none' && !this.upperOneShotNoIK() && !this.fullName && fullW < 0.5 &&
       !this.severed.has('upperArm_l') && !this.severed.has('forearm_l') ? 1 : 0;
@@ -255,6 +258,12 @@ export class CharacterAnimController {
     _q1.copy(hips.quaternion).invert().multiply(_q2).multiply(s1.quaternion);
     s1.quaternion.slerp(_q1, Math.min(1, w));
     this.leanComp = lean * Math.min(1, w);
+  }
+
+  private openChest(a: number) {
+    // The hold keeps both spine bones nearly upright, so their own y is the axis of the body to within a few degrees.
+    const turn = _q1.setFromAxisAngle(_v1.set(0, 1, 0), a), back = _q2.copy(turn).invert(), b = this.bones;
+    b['spine_02'].quaternion.premultiply(turn); b['clavicle_r'].quaternion.premultiply(back); b['head'].quaternion.premultiply(back);
   }
 
   // Step B: distribute camera pitch about the character's lateral axis (quaternion premultiply, no Euler).
