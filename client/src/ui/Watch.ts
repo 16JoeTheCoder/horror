@@ -50,7 +50,7 @@ export class WatchHud {
   private stamp = h('div', { class: 'stamp', role: 'alert', hidden: true }); private stampText = h('b'); private stampBy = h('span'); private stampT = 0;
   private at = false; private held = new Map<number, string>();
 
-  constructor(private input: Input) {
+  constructor(readonly input: Input) {
     this.desk.append(this.volt, h('div', { class: 'wings' }, ...this.wings), ...this.screens, this.dead, this.climb);
     this.field.append(...this.lines); this.stamp.append(this.stampText, this.stampBy);
     this.root.append(this.desk, this.field, this.stamp);

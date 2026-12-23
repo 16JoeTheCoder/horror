@@ -5,9 +5,12 @@ import type { MonsterPose } from '../net/MonsterPose';
 import type { Sfx } from './Sfx';
 import type { ZoneSfx } from './Zones';
 
+/** Seconds from cue 7 to the blow on the glass: the claws scrape first. FpsController jolts the booth then. */
+export const SLAM_AFTER = 1.4;
+
 export class StJudeSfx {
   gentle = false;
-  constructor(private sfx: Sfx, private zones: ZoneSfx) {}
+  constructor(readonly sfx: Sfx, readonly zones: ZoneSfx) {}
   build(_w: WorldInit): void {}
   clear(): void {}
   cue(_id: number, _b: Uint8Array): void {}

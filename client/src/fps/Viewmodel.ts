@@ -161,6 +161,10 @@ export class Viewmodel {
   /** Side to side and up and down with each step, about -1..1. Shared with CarryView, so shoulder and pistol move together. */
   get step() { return this.bob; }
 
+  /** Active reload locked: the magazine goes home now. */
+  snap() { if (this.at < 0) return; if (this.slot === 4) { this.fed = this.feeding; this.at = Math.max(this.at, SHUT); } else this.at = Math.max(this.at, 0.82); }
+  /** Fumbled: the hand goes back for it, 0.9 s (TAP_JAM_SEC). */
+  fumble() { if (this.at >= 0) this.at = Math.max(OUT + 0.01, this.at - 0.9); }
   fire(slot: number) {
     if (slot === 3) { this.blow = 0; for (let i = 1; i < 7; i++) this.clubWas[i] = this.club[i]; return; }
     this.ctrl.fire(); this.kick = slot === 4 ? 2.1 : 1; if (slot === 4) this.pumped = 0; const chain = this.clock - this.shot < 0.3; this.shot = this.clock;

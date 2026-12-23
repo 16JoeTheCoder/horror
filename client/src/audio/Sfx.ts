@@ -5,12 +5,12 @@ import { BLEEDOUT_SEC, MAX_HP } from '../../../shared/protocol';
 import { Insects } from './Insects';
 import { type Bus, Dial, Spot, Synth, filter, master, noiseBuffer } from './Synth';
 
-export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power' | 'shotgun' | 'rifle_suppressed' | 'pump' | 'shell' | 'inhale' | 'exhale' | 'gasp' | 'strain';
+export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power' | 'shotgun' | 'rifle_suppressed' | 'pump' | 'shell' | 'inhale' | 'exhale' | 'gasp' | 'strain' | 'lock' | 'clatter';
 /** How loud the insects are on a dry, still night. */
 const NIGHT = 0.045;
 /** A calm heart, and how loud it gets at worst: felt more than heard, far below speech and gunfire. */
 const REST = 62, HEART = 0.2;
-export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal', 'ammo', 'blackout', 'power', 'shotgun', 'rifle_suppressed', 'pump', 'shell', 'inhale', 'exhale', 'gasp', 'strain'];
+export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal', 'ammo', 'blackout', 'power', 'shotgun', 'rifle_suppressed', 'pump', 'shell', 'inhale', 'exhale', 'gasp', 'strain', 'lock', 'clatter'];
 const GUNS: ReadonlySet<SoundKind> = new Set<SoundKind>(['rifle', 'pistol', 'shotgun', 'rifle_suppressed']);
 /** What a trigger sounds like: weapon slot 1..4 and the bits of `PlayerSnap.atts`. */
 export const shotSound = (slot: number, atts: number): SoundKind => slot === 1 ? atts & 1 ? 'rifle_suppressed' : 'rifle' : slot === 2 ? 'pistol' : slot === 4 ? 'shotgun' : 'swing';
@@ -59,6 +59,8 @@ export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: numbe
     }
     case 'strain': { const o = out(0.20, 1.5); s.burst(o, 'bandpass', 430, 260, 0.04, 1, 5); s.tone(o, 'triangle', 124, 96, 0.09, 0.5, { delay: 0.01 }); s.burst(o, 'bandpass', 1900, 1500, 0.05, 0.25, 4, { delay: 0.05 }); break; } // a swallow, with nothing to swallow
     case 'swing': { const o = out(0.35); s.burst(o, 'bandpass', 380, 1500, 0.2, 0.8, 1.8, { attack: 0.06 }); s.burst(o, 'lowpass', 260, 500, 0.16, 0.3, 0.8, { attack: 0.05 }); break; }
+    case 'lock': { const o = out(0.45, 4); s.burst(o, 'bandpass', 3400, 2600, 0.025, 1, 4); s.tone(o, 'triangle', 2150, 2080, 0.09, 0.35); s.tone(o, 'sine', 190, 110, 0.07, 0.6); break; } // active reload: home at once
+    case 'clatter': { const o = out(0.9, 10); s.ticks(o, 14, 0.5, 1800, 5200, 0.8, 5); for (const hz of [640, 1130, 1790]) s.tone(o, 'triangle', hz, hz * 0.96, 0.35, 0.3, { delay: 0.05 }); s.burst(o, 'lowpass', 900, 140, 0.16, 0.9, 0.8, { delay: 0.32 }); break; } // fumbled: the magazine on the floor
     case 'clang': { const o = out(0.35, 8), f = 0.95 + r() * 0.1; for (const [h, v] of [[523, 0.45], [1187, 0.32], [2093, 0.18], [3271, 0.08]]) s.tone(o, 'sine', h * f, h * f * 0.97, 0.5 - h / 9000, v); s.burst(o, 'highpass', 3000, 2000, 0.05, 0.5); break; }
     case 'hit': { const o = out(0.4); s.tone(o, 'sine', 150, 55, 0.13, 1); s.burst(o, 'lowpass', 1200, 200, 0.08, 0.6); break; }
     case 'flesh': { // something that is mostly water: a slap, the give behind it, a wet pull
