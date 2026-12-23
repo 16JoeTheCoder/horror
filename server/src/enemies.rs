@@ -1,5 +1,7 @@
 //! Monsters: senses, states, attacks, limb health, The Extra, Dead Air and Wrong Camera. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
+pub mod predator;
+
 use std::collections::HashMap;
 
 use rapier3d::prelude::*;
@@ -10,9 +12,12 @@ use crate::combat;
 use crate::constants::*;
 use crate::design::{DESIGN, EnemyDef};
 use crate::extra::{Trails, turn};
+use crate::grab::{self, End, Grip};
 use crate::nav::{Nav, P2};
 use crate::noise::{NoiseEvent, NoiseKind};
+use crate::story;
 use crate::protocol::{EnemyKind, EnemySnap, EnemyState as S, GameEvent};
+use crate::vehicle;
 use crate::sim::{PlayerState, Sim};
 use crate::world::{G_PLAYER, G_STATIC, WorldData, groups};
 
@@ -116,6 +121,8 @@ pub struct Enemy {
     stare_t: f32,
     loose_t: f32,
     perch: Perch,
+    grip: Option<Grip>,
+    wit: predator::Cunning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -146,17 +153,29 @@ impl Enemy {
         self.scent_t = self.scent_t.max(scent);
         self.lost_t = 0.0;
     }
+    pub fn radius(&self) -> f32 {
+        self.def.radius
+    }
+    pub fn height(&self) -> f32 {
+        self.def.height
+    }
+    pub fn arms_lost(&self) -> bool {
+        self.lost("arm") > 1
+    }
     pub fn perched(&self) -> bool {
         self.perch != Perch::No
     }
     fn phase(&self) -> u8 {
         match (self.perch, self.cover) {
-            _ if self.disguised => 1,
+            _ if self.disguised => if self.wit.torch { 6 } else { 1 },
             (Perch::Fall(..), _) => 5,
             (Perch::Sit | Perch::Tell(_), _) => 4,
             (_, Some((at, side))) if self.state == S::Stalk && dist2(at, self.pos) < 0.45 => if side > 0 { 2 } else { 3 },
             _ => 0,
         }
+    }
+    pub fn watches(&self, pid: u32) -> bool {
+        self.sees == pid
     }
     fn eye(&self) -> Vector {
         self.pos + Vector::Y * (self.def.height * 0.85)
@@ -187,7 +206,7 @@ fn heading(from: Vector, to: Vector) -> f32 {
     (to.x - from.x).atan2(to.z - from.z)
 }
 pub fn huntable(p: &PlayerState) -> bool {
-    p.connected && p.alive()
+    p.connected && p.alive() && (p.locker == 0 || p.shows)
 }
 /// Nothing but terrain and scenery blocks a look.
 fn sees(sim: &Sim, from: Vector, to: Vector) -> bool {
@@ -210,11 +229,12 @@ pub struct EnemySystem {
     age: f32,
     /// Seconds until each player may see through a monster again.
     cuts: HashMap<u32, f32>,
+    plans: predator::Plans,
 }
 
 impl EnemySystem {
     pub fn new(world: &WorldData) -> Self {
-        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new() }
+        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new() }
     }
 
     /// A new stage or match on the same map. Ids keep counting, so clients never confuse two monsters.
@@ -223,6 +243,7 @@ impl EnemySystem {
         self.trails = Trails::default();
         self.age = 0.0;
         self.cuts.clear();
+        self.plans.clear();
     }
 
     /// Another map: other paths, no monsters left over.
@@ -296,6 +317,8 @@ impl EnemySystem {
             stare_t: 0.0,
             loose_t: 0.0,
             perch: Perch::No,
+            grip: None,
+            wit: Default::default(),
         });
         Some(id)
     }
@@ -350,6 +373,8 @@ impl EnemySystem {
         let id = self.spawn(sim, EnemyKind::Mimic, pos)?;
         let e = self.list.last_mut().unwrap();
         (e.pos, e.yaw, e.target, e.disguised) = (pos, yaw, pid, true);
+        // Two in three have a light of their own. It bobs a little too evenly.
+        e.wit.torch = !id.is_multiple_of(3);
         e.set(S::Stalk);
         Some(id)
     }
@@ -358,12 +383,19 @@ impl EnemySystem {
         self.ticks += 1;
         self.age += dt;
         self.nav.begin_tick();
+        if self.nav.tide(sim.water) {
+            sim.layout = sim.layout.wrapping_add(1);
+        }
+        if self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none())) {
+            sim.layout = sim.layout.wrapping_add(1);
+        }
         self.nav.rebuild(sim.layout, &sim.structures);
-        self.nav.sync(|id| sim.breakables.iter().any(|b| b.id == id && b.collider.is_none()));
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
             self.hit(sim, h);
         }
+        self.packs(sim, dt);
+        self.flares(sim);
         let mut list = std::mem::take(&mut self.list);
         let mut shrieks = vec![];
         for e in &mut list {
@@ -373,6 +405,8 @@ impl EnemySystem {
             }
             if e.disguised {
                 self.step_extra(sim, e, dt);
+            } else if e.waits() {
+                self.step_bait(sim, e);
             } else if e.perched() {
                 self.step_perched(sim, e, dt);
             } else {
@@ -399,13 +433,14 @@ impl EnemySystem {
             // mean stepping into the next, or into a trunk, so it is settled a few times. Without room anywhere, somebody
             // having been thrown into it, it takes the place that is least inside anybody, its last one included.
             let deepest = |p: P2| {
-                let inside = sim.players.iter().filter(|q| huntable(q) && q.m.pos.y - e.pos.y < e.def.height).map(|q| {
+                let inside = sim.players.iter().filter(|q| huntable(q) && !q.held() && q.m.pos.y - e.pos.y < e.def.height).map(|q| {
                     let (dx, dz, min) = (p[0] - q.m.pos.x, p[1] - q.m.pos.z, e.def.radius + CAPSULE_RADIUS);
                     let d = dx.hypot(dz);
                     let (nx, nz) = if d > 1e-3 { (dx / d, dz / d) } else { ((e.id as f32).sin(), (e.id as f32).cos()) };
                     (min - d, [q.m.pos.x + nx * min, q.m.pos.z + nz * min])
                 });
-                inside.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((-1.0, p))
+                let cart = vehicle::inside(sim, p, e.pos.y, e.def.radius);
+                inside.chain(cart).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((-1.0, p))
             };
             self.nav.resolve(&mut p, e.def.radius);
             let mut best = (deepest(e.was).0, e.was);
@@ -427,6 +462,8 @@ impl EnemySystem {
         }
         list.retain(|e| e.state != S::Dead || e.state_t < CORPSE_TICKS);
         self.list = list;
+        let list = &self.list;
+        grab::sweep(sim, |id, pid| list.iter().any(|e| e.id == id && e.state == S::Grab && e.grip.is_some_and(|g| g.pid == pid)), dt);
         self.shove_props(sim);
         self.publish(sim);
         self.dead_air(sim);
@@ -554,7 +591,7 @@ impl EnemySystem {
                     e.set(S::Attack);
                     e.attack_cd = e.def.cooldown;
                     if let Some(i) = prey {
-                        strike(sim, e, i);
+                        self.strike(sim, e, i);
                     }
                 }
             }
@@ -581,9 +618,73 @@ impl EnemySystem {
                     want = Some((open.unwrap_or(e.flee_from * -1.0), e.def.speed));
                 }
             }
+            S::Grab => {
+                let mut g = e.grip.take();
+                let end = g.as_mut().map_or(Some(End::Saved), |g| grab::hold(sim, e, g, dt));
+                match (g, end) {
+                    (Some(g), None) if sim.players.iter().any(|p| p.pid == g.pid && p.grabbed_by == e.id && huntable(p)) => {
+                        e.grip = Some(g);
+                        if g.drag {
+                            want = Some((g.to, grab::DRAG_SPEED));
+                        }
+                    }
+                    (g, end) => {
+                        e.attack_cd = 1.5;
+                        e.set(S::Stagger);
+                        if let Some(g) = g
+                            && let Some(i) = sim.players.iter().position(|p| p.pid == g.pid && p.grabbed_by == e.id)
+                        {
+                            grab::release(sim, i, Some(e), g.drag, end.unwrap_or(End::Saved));
+                        }
+                    }
+                }
+            }
             S::Dead => return,
         }
+        self.wits(sim, e, prey, &mut want, dt);
         self.walk(sim, e, want, face, dt);
+    }
+
+    /// The swing lands, or its hands close.
+    fn strike(&mut self, sim: &mut Sim, e: &mut Enemy, i: usize) {
+        let p = &sim.players[i];
+        let (to, pid) = (p.center(), p.pid);
+        sim.events.push(GameEvent::EnemyAttack { id: e.id, target: pid, p: e.eye().into() });
+        let climb = (p.m.pos.y - e.pos.y).clamp(0.0, 1.5);
+        // A roll that leaves the swing in time is a dodge.
+        if dist2(e.pos, p.m.pos) > e.def.reach * 1.2 + climb || !sees(sim, e.eye(), to) {
+            return;
+        }
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let arms = [1.0, 0.6, 0.35][e.lost("arm").min(2)];
+        let dir = combat::aim_dir(heading(e.pos, p.m.pos), 0.0);
+        let dmg = e.def.dmg * DESIGN.scaling.dmg[squad - 1] * arms;
+        if sim.players[i].grabbed_by != 0 {
+            return; // that one is taken
+        }
+        if let Some(drag) = grab::wants(sim, e, i, dmg >= sim.players[i].hp) {
+            let to = if drag { self.lair(sim, e) } else { Some(e.pos) };
+            if let Some(to) = to {
+                e.grip = Some(grab::start(sim, e, i, drag, to));
+                e.set(S::Grab);
+                return;
+            }
+        }
+        combat::damage(sim, i, 0, 0, dmg, to, dir, e.def.knock, e.def.lift);
+    }
+
+    /// Deep in the woods, away from everybody else and clear of the cliff: where a Yoink ends.
+    fn lair(&self, sim: &Sim, e: &Enemy) -> Option<Vector> {
+        let others: Vec<Vector> = sim.players.iter().filter(|p| huntable(p) && p.pid != e.target).map(|p| p.m.pos).collect();
+        let size = Nav::size_of(e.def.radius);
+        let spots = (0..24).filter_map(|k| {
+            let (a, r) = (k as f32 * 2.399, 34.0 + (k % 3) as f32 * 14.0);
+            let [x, z] = self.nav.nearest([e.pos.x + a.sin() * r, e.pos.z + a.cos() * r], size)?;
+            let at = Vector::new(x, sim.data.height_at(x, z), z);
+            let far = others.iter().map(|o| dist2(*o, at)).fold(99.0, f32::min);
+            (dist2(at, e.pos) > 20.0 && !sim.data.indoors_at(x, z) && sim.data.edge(x, z) < sim.data.limit - 3.0).then_some((far, at))
+        });
+        spots.max_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
     }
 
     fn walk(&mut self, sim: &mut Sim, e: &mut Enemy, want: Option<(Vector, f32)>, face: Option<f32>, dt: f32) {
@@ -607,12 +708,22 @@ impl EnemySystem {
         e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
         let speed = go.length();
         // Nobody opens a door for it.
-        if e.state == S::Chase
+        let visiting = e.state == S::Stalk && e.kind == EnemyKind::Lurker;
+        if (e.state == S::Chase || visiting)
             && speed > 0.0
             && e.attack_cd <= 0.0
             && let Some(id) = self.nav.door(p, e.def.radius)
             && let Some(k) = sim.breakables.iter().position(|b| b.id == id && b.collider.is_some())
         {
+            if self.try_handle(sim, e, id) {
+                return;
+            }
+            if visiting {
+                // It only wanted you to know.
+                e.flee_from = e.pos + Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+                e.set(S::Flee);
+                return;
+            }
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
             breakables::damage(sim, k, e.def.dmg, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
             e.attack_cd = e.def.cooldown;
@@ -681,7 +792,7 @@ impl EnemySystem {
                 if e.state != S::Stagger {
                     e.set(S::Attack);
                     e.attack_cd = e.def.cooldown;
-                    strike(sim, e, i);
+                    self.strike(sim, e, i);
                 }
             }
         }
@@ -751,6 +862,11 @@ impl EnemySystem {
             return;
         }
         if e.perched() {
+            return;
+        }
+        if let Some(g) = &mut e.grip {
+            // Hands full. Only pain counts now.
+            g.hurt += dmg;
             return;
         }
         e.vel += push;
@@ -905,6 +1021,39 @@ impl EnemySystem {
         self.trails.replay(pid, sim.tick).is_some_and(|(at, _)| hidden(at)) && self.spawn_extra(sim, pid).is_some()
     }
 
+    /// The bell. Shriekers come from everywhere, Lurkers near it run for as long as it hangs in the air, and a Mimic hears
+    /// nothing else.
+    pub fn bell(&mut self, sim: &mut Sim, at: Vector, by: u32) {
+        for e in self.list.iter_mut().filter(|e| e.state != S::Dead && e.grip.is_none()) {
+            match e.kind {
+                EnemyKind::Shrieker => {
+                    e.hunt(by, at, story::BELL_SEC);
+                    e.set(S::Chase);
+                }
+                EnemyKind::Lurker if dist2(e.pos, at) < story::BELL_FEAR => {
+                    e.flee_from = at;
+                    e.set(S::Flee);
+                    e.state_t = FLEE_SEC - story::BELL_SEC;
+                }
+                EnemyKind::Mimic => e.heard = sim.tick + (story::BELL_SEC * TICK_HZ as f32) as u64,
+                _ => {}
+            }
+        }
+    }
+
+    /// Jaws round its leg: it bleeds and goes nowhere for `seconds`.
+    pub fn snare(&mut self, sim: &mut Sim, id: u32, dmg: f32, seconds: f32) {
+        let Some(e) = self.get(id) else { return };
+        let at = e.pos + Vector::Y * 0.15;
+        self.hit(sim, Hit { id, by: 0, weapon: 0, dmg, at, dir: Vector::ZERO, knock: 0.0 });
+        // A hand full of somebody stays closed.
+        if let Some(e) = self.list.iter_mut().find(|e| e.id == id && e.state != S::Dead && e.grip.is_none()) {
+            e.vel = Vector::ZERO;
+            e.set(S::Stagger);
+            e.state_t = 0.4 - seconds;
+        }
+    }
+
     /// Lightning beside them: every monster in reach forgets what it was doing.
     pub fn stun(&mut self, at: Vector, radius: f32) {
         for e in self.list.iter_mut().filter(|e| e.state != S::Dead && !e.disguised && dist2(e.pos, at) < radius) {
@@ -936,7 +1085,7 @@ impl EnemySystem {
 /// Eyes and ears. Called every `SENSE_TICKS` for each monster.
 fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)>) {
     if e.state == S::Flee {
-        e.heard = sim.tick;
+        e.heard = e.heard.max(sim.tick);
         return;
     }
     let (eye, busy) = (e.eye(), !matches!(e.state, S::Idle | S::Stalk));
@@ -949,7 +1098,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
         .filter(|(_, p)| huntable(p))
         .filter_map(|(i, p)| {
             let d = dist2(p.m.pos, e.pos);
-            let light = if p.light { e.def.light_aggro } else { 1.0 };
+            let light = if p.torch.beam > 0.3 { e.def.light_aggro } else { 1.0 };
             let range = e.def.sight * light * if p.m.crouched() { 0.55 } else { 1.0 };
             let front = forward.dot(p.m.pos - e.pos) > -0.17 * d;
             // Keeps its prey unless somebody else is much closer.
@@ -969,7 +1118,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
         .filter(|n| n.tick > e.heard && loud(n) > 0.0 && sim.players.iter().any(|p| p.pid == n.source && huntable(p)))
         .max_by(|a, b| loud(a).total_cmp(&loud(b)))
         .copied();
-    e.heard = sim.tick;
+    e.heard = e.heard.max(sim.tick);
 
     if let Some(n) = noise {
         let at = Vector::from(n.pos);
@@ -1061,21 +1210,6 @@ fn cover(sim: &Sim, e: &Enemy, prey: Vector) -> Option<(Vector, i8)> {
     // Its middle just beyond the edge of the trunk: half of it shows, and so does the eye it watches with.
     let (out, r) = (tree.r + 0.14, tree.r + e.def.radius + 0.06);
     Some((at + left * (out * side as f32) + away * (r * r - out * out).max(0.0).sqrt(), side))
-}
-
-fn strike(sim: &mut Sim, e: &Enemy, i: usize) {
-    let p = &sim.players[i];
-    let (to, pid) = (p.center(), p.pid);
-    sim.events.push(GameEvent::EnemyAttack { id: e.id, target: pid, p: e.eye().into() });
-    let climb = (p.m.pos.y - e.pos.y).clamp(0.0, 1.5);
-    // A roll that leaves the swing in time is a dodge.
-    if dist2(e.pos, p.m.pos) > e.def.reach * 1.2 + climb || !sees(sim, e.eye(), to) {
-        return;
-    }
-    let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
-    let arms = [1.0, 0.6, 0.35][e.lost("arm").min(2)];
-    let dir = combat::aim_dir(heading(e.pos, p.m.pos), 0.0);
-    combat::damage(sim, i, 0, 0, e.def.dmg * DESIGN.scaling.dmg[squad - 1] * arms, to, dir, e.def.knock, e.def.lift);
 }
 
 /// Which part a hit landed on: height picks head, arms or legs, the side picks left or right.

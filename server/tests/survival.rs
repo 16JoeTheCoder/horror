@@ -238,7 +238,7 @@ fn play(squad: usize, seed: u32, nights: u32, limit_sec: usize) -> (u32, usize, 
             let a = i as f32 / squad as f32 * TAU;
             let p = room.sim.players[i].m.pos;
             let home = [a.sin() * 3.5, a.cos() * 3.5];
-            let pile = room.sim.drops.iter().filter(|d| d.scrap > 0).min_by(|a, b| (a.pos - p).length().total_cmp(&(b.pos - p).length()));
+            let pile = room.sim.drops.iter().filter(|d| matches!(d.what, horror_server::director::Loot::Scrap(_))).min_by(|a, b| (a.pos - p).length().total_cmp(&(b.pos - p).length()));
             let fetch = !room.survival.dark && room.survival.left > 14.0;
             soldier(room, i, pile.filter(|_| fetch).map_or(home, |d| [d.pos.x, d.pos.z]))
         });

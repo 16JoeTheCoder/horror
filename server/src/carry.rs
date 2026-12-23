@@ -7,6 +7,7 @@ use rapier3d::prelude::*;
 use crate::constants::*;
 use crate::protocol::GameEvent;
 use crate::sim::Sim;
+use crate::vehicle;
 use crate::world::{G_PLAYER, G_PROP, G_STATIC, groups};
 
 /// Severed bits that take a leg away.
@@ -14,11 +15,11 @@ const LEGS: u16 = 0b1_1110_0000;
 
 fn can_ride(sim: &Sim, t: usize) -> bool {
     let p = &sim.players[t];
-    p.connected && !p.dead && p.carried_by == 0 && p.carrying == 0 && (p.downed || p.limb_mask & LEGS != 0)
+    p.connected && !p.dead && !p.held() && p.carrying == 0 && (p.downed || p.limb_mask & LEGS != 0)
 }
 fn can_lift(sim: &Sim, i: usize) -> bool {
     let p = &sim.players[i];
-    p.connected && p.alive() && p.carried_by == 0 && p.limb_mask & LEGS == 0 && p.m.roll_t <= 0.0
+    p.connected && p.alive() && !p.held() && p.core == 0 && p.limb_mask & LEGS == 0 && p.m.roll_t <= 0.0
 }
 
 pub fn step(sim: &mut Sim) {
@@ -27,7 +28,11 @@ pub fn step(sim: &mut Sim) {
         if !pressed {
             continue;
         }
-        if sim.players[i].carrying != 0 {
+        if sim.players[i].core != 0 {
+            crate::story::drop_core(sim, i);
+        } else if sim.players[i].vehicle != 0 {
+            slide_over(sim, i);
+        } else if sim.players[i].carrying != 0 {
             drop_from(sim, i);
         } else if sim.players[i].carried_by != 0 {
             // Somebody with one leg may climb down by themselves.
@@ -48,6 +53,8 @@ pub fn step(sim: &mut Sim) {
                 sim.players[i].carrying = target;
                 sim.players[t].carried_by = by;
                 sim.events.push(GameEvent::Carry { by, target, on: true });
+            } else {
+                crate::toys::lay(sim, i);
             }
         }
     }
@@ -79,6 +86,31 @@ pub fn step(sim: &mut Sim) {
     }
 }
 
+/// From a passenger seat to the empty wheel.
+fn slide_over(sim: &mut Sim, i: usize) {
+    let (id, seat) = (sim.players[i].vehicle, sim.players[i].seat);
+    if seat != 0
+        && sim.players[i].alive()
+        && vehicle::rider(sim, id, 0).is_none()
+        && let Some(k) = sim.carts.iter().position(|c| c.id == id)
+    {
+        vehicle::board(sim, i, k, 0, "over");
+    }
+}
+
+/// Everything a body cannot stand in.
+pub fn solid<'a>() -> QueryFilter<'a> {
+    QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP))
+}
+
+/// Room for a standing body here?
+pub fn fits(sim: &Sim, feet: Vector) -> bool {
+    let q = sim.phys.query_pipeline_with_filter(solid());
+    let half = STAND_HEIGHT * 0.5;
+    let body = Capsule::new_y(half - CAPSULE_RADIUS, CAPSULE_RADIUS - 0.04);
+    q.intersect_shape(Pose::from_translation(feet + Vector::Y * (half + 0.05)), &body).next().is_none()
+}
+
 /// Sets the passenger down beside the carrier: in front, to the sides, behind, else where they stand.
 pub fn drop_from(sim: &mut Sim, i: usize) {
     let (by, target) = (sim.players[i].pid, std::mem::take(&mut sim.players[i].carrying));
@@ -92,7 +124,7 @@ pub fn drop_from(sim: &mut Sim, i: usize) {
 }
 
 /// Ground a metre away that a crouched body fits on and can be reached without a wall in between.
-fn free_spot(sim: &Sim, from: Vector, yaw: f32) -> Option<Vector> {
+pub fn free_spot(sim: &Sim, from: Vector, yaw: f32) -> Option<Vector> {
     let q = sim.phys.query_pipeline_with_filter(QueryFilter::new().groups(groups(G_PLAYER, G_STATIC | G_PROP)));
     let chest = from + Vector::Y * 0.7;
     let step = Vector::new(yaw.sin(), 0.0, yaw.cos()) * 0.9;

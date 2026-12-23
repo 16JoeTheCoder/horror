@@ -145,7 +145,7 @@ fn perches_hang_beside_trunks_above_open_ground() {
             }
         }
     }
-    assert!(maps::build(MapId::Pinefall, 1).perches.is_empty());
+    assert!(maps::build(MapId::Pinefall, 1).perches.len() > 12);
 }
 
 /// Runs only monsters and fear: players stand where they are put.

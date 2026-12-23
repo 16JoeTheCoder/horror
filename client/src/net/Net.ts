@@ -1,4 +1,5 @@
 import type { ClientMsg, GameEvent, ServerMsg, Snapshot, WorldInit } from '../../../shared/protocol';
+import { whole } from '../../../shared/whole';
 
 export function wsUrl(): string {
   const env = import.meta.env.VITE_WS_URL as string | undefined;
@@ -61,7 +62,7 @@ export class Net {
   private dispatch(m: ServerMsg) {
     switch (m.type) {
       case 'WorldInit': this.room = m.room_code; this.h.link(true); this.h.world(m); break;
-      case 'Snapshot': this.h.snapshot(m); break;
+      case 'Snapshot': m.players = m.players.map(whole); this.h.snapshot(m); break;
       case 'Events': for (const e of m.list) this.h.event(e); break;
       case 'RtcSignal': this.h.rtc(m.from_id, m.kind, m.payload); break;
       case 'Error':

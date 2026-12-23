@@ -1,4 +1,5 @@
 // A protocol-level player without a browser: cheap teammates for the runtime gate and the load test.
+import { whole } from '../../shared/whole.ts';
 export class Bot {
   constructor(url, name) { this.url = url; this.name = name; this.snap = null; this.world = null; this.events = []; this.msgs = []; this.seq = 0; this.bytes = 0; this.snaps = 0; this.maxSnap = 0; this.bad = 0; this.drive = null; }
   /** Resolves with the room code. drive(t, bot) returns the InputFrame fields for this tick. */
@@ -17,6 +18,7 @@ export class Bot {
   }
   get me() { return this.snap?.players.find(p => p.id === this.id); }
   onSnap(s) {
+    s.players = s.players.map(whole);
     // Unchanged lists arrive as null; keep the last full one.
     for (const k of ['enemies', 'structures', 'breakables', 'pickups', 'used']) s[k] ??= this.snap?.[k] ?? [];
     this.snap = s;

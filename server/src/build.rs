@@ -89,7 +89,7 @@ pub fn settle(data: &WorldData, kind: BuildKind, p: [f32; 3], yaw: f32) -> Optio
 pub fn check(sim: &Sim, i: usize, kind: BuildKind, p: [f32; 3], yaw: f32) -> Result<(Vector, f32), Refusal> {
     let me = &sim.players[i];
     let def = &DESIGN.buildables[&kind];
-    if !huntable(me) || me.carrying != 0 || me.carried_by != 0 || !p.iter().all(|v| v.is_finite()) || !yaw.is_finite() {
+    if !huntable(me) || me.carrying != 0 || me.held() || !p.iter().all(|v| v.is_finite()) || !yaw.is_finite() {
         return Err(Refusal::Hands);
     }
     if sim.structures.len() >= MAX_STRUCTURES {
@@ -150,7 +150,7 @@ pub fn demolish(sim: &mut Sim, i: usize, id: u32) -> bool {
     let me = &sim.players[i];
     let Some(k) = sim.structures.iter().position(|s| s.id == id) else { return false };
     let s = &sim.structures[k];
-    if !huntable(me) || me.carried_by != 0 || dist2(s.p, me.m.pos) > BUILD_RANGE {
+    if !huntable(me) || me.held() || dist2(s.p, me.m.pos) > BUILD_RANGE {
         return false;
     }
     let back = (s.def().cost as f32 * 0.5 * s.hp / s.def().hp).floor() as u16;

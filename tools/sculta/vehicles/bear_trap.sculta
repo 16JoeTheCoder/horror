@@ -1,0 +1,32 @@
+# Bear trap, 0.95 m over the springs, jaws 0.54 m across: larger than life, because people have to see it by torch from 6 m.
+# Drawn shut. The hinge runs along x at height 0.055; entities/Traps.ts lays jaw_a (front) and jaw_b (back) down to arm it.
+# A scrap of orange survey ribbon is tied to the chain: whoever laid it meant to find it again. Origin at the bottom centre.
+smooth(38)
+H = 0.055
+def rust(m,k=1.0)=m | mat("rust_iron",(0.40*k,0.205*k,0.115*k),roughness=0.85)
+def old(m)=m | mat("rust_dark",(0.22,0.125,0.08),roughness=0.9)
+def edge(m)=m | mat("steel_edge",(0.66,0.67,0.68),metallic=0.6,roughness=0.35)
+def jaw(m,n)=m | group(n,pivot=(0,0,H))
+def arc_(y,r)=tube([(0.262*cos(i*pi/10),y,H+0.245*sin(i*pi/10)) for i in range(11)],r=r,segs=6)
+# Teeth lean over to the other jaw and miss its own.
+def teeth(y,s,o)=[cone(0.021,0.002,0.088,5) | rot(-90*s,0,0) | move(0.255*cos(a),y+s*0.040,H+0.238*sin(a)) for a in [o+i*0.36 for i in range(8)]]
+a1 = jaw(rust(arc_(-0.024,0.0165)),"jaw_a")
+a2 = jaw(edge(teeth(-0.024,1,0.22)),"jaw_a")
+b1 = jaw(rust(arc_(0.024,0.0165)),"jaw_b")
+b2 = jaw(edge(teeth(0.024,-1,0.40)),"jaw_b")
+# ---- cross irons, posts at the hinge, the plate and its trigger
+f1 = old([box(0.66,0.045,0.014,at=(0,0,0.012)),box(0.040,0.44,0.012,at=(0,0,0.009))])
+f2 = rust([box(0.026,0.075,0.085,at=(s*0.285,0,0.052)) for s in [-1,1]],0.8)
+f3 = rust(cyl(0.105,0.010,12,at=(0,0,0.046)) | bevel(top_rim,0.003))
+f4 = old([cyl(0.020,0.030,8,at=(0,0,0.030)),box(0.012,0.17,0.010,at=(0.055,-0.13,0.038),rot=(6,0,0))])
+f5 = edge([cyl(0.014,0.006,6,at=(x,y,0.053)) for (x,y) in [(0.06,0.0),(-0.06,0.0),(0,0.06),(0,-0.06)]])
+# ---- leaf springs: a flat U on its side at each end, squeezing the posts
+def leaf(s)=sweep([(-0.024,-0.006),(0.024,-0.006),(0.024,0.006),(-0.024,0.006)],[(s*0.24,0,0.100),(s*0.33,0,0.092),(s*0.43,0,0.070),(s*0.468,0,0.045),(s*0.43,0,0.022),(s*0.33,0,0.016)])
+s1 = rust(leaf(1),1.15)
+s2 = rust(leaf(-1),1.15)
+# ---- chain, stake, ribbon
+c1 = old([torus(0.026,0.0065,8,rings=4,rot=(90*(i%2),0,20+14*i),at=(0.50+0.040*i,-0.012*i*i*0.5,0.020)) for i in range(5)])
+c2 = old([cyl(0.013,0.13,6,at=(0.69,-0.115,0.055)),torus(0.026,0.008,8,rings=4,at=(0.69,-0.115,0.112),rot=(80,0,30))])
+def rag(p)=sheet(p,t=0.004) | mat("cloth_ribbon",(1.0,0.33,0.04),roughness=0.8)
+r1 = rag([[(0.67,-0.120,0.128),(0.63,-0.19,0.120),(0.60,-0.26,0.060),(0.59,-0.32,0.012)],[(0.71,-0.125,0.128),(0.675,-0.205,0.105),(0.645,-0.275,0.042),(0.635,-0.33,0.010)]])
+r2 = rag([[(0.69,-0.10,0.130),(0.76,-0.06,0.115),(0.82,-0.05,0.050),(0.88,-0.03,0.010)],[(0.70,-0.13,0.130),(0.775,-0.105,0.110),(0.835,-0.095,0.045),(0.89,-0.08,0.010)]])

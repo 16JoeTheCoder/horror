@@ -25,7 +25,7 @@ export class LobbyView {
   private copyBtn = h('button', { type: 'button' }, 'Copy room code');
   private muteBtn = h('button', { type: 'button' }, 'Turn on mic');
   private startBtn = h('button', { class: 'main', type: 'button', 'data-qa': 'start' }, 'Start match');
-  private modes: { mode: Mode; el: HTMLButtonElement }[] = [{ mode: 'story1', el: h('button', { type: 'button', 'data-qa': 'mode-story' }, 'Story') }, { mode: 'survival', el: h('button', { type: 'button', 'data-qa': 'mode-endless' }, 'Camp Endless') }];
+  private modes: { mode: Mode; el: HTMLButtonElement }[] = [{ mode: 'story1', el: h('button', { type: 'button', 'data-qa': 'mode-story' }, 'Pinefall') }, { mode: 'story2', el: h('button', { type: 'button', 'data-qa': 'mode-story2' }, 'Blackwater') }, { mode: 'survival', el: h('button', { type: 'button', 'data-qa': 'mode-endless' }, 'Camp Endless') }];
   private modeRow = h('div', { class: 'seg', role: 'group', 'aria-label': 'What to play' }, ...this.modes.map(m => m.el)); private modeText = h('span');
   private wait = h('span', { class: 'perk' }); private busy = false; private room = '';
   private t = 0; private look = new THREE.Vector3(0, 1, 0);
@@ -68,8 +68,8 @@ export class LobbyView {
     });
     text(this.readyBtn, mine.ready ? 'Ready!' : 'Ready'); cls(this.readyBtn, 'on', mine.ready);
     const host = s.host_id === me, on = s.players.filter(p => p.connected), ready = on.filter(p => p.ready).length; show(this.startBtn, host);
-    const endless = s.mode === 'survival', night = bestNight(); show(this.modeRow, host); for (const m of this.modes) { const on = (m.mode === 'survival') === endless; cls(m.el, 'mine', on); m.el.setAttribute('aria-pressed', String(on)); }
-    text(this.modeText, `${host ? '' : endless ? 'Camp Endless. ' : 'Story. '}${endless ? `Build by day, hold the fire for ${design.survival.max_nights} nights.${night ? ` You have made it to night ${night}.` : ''}` : 'Go where the notes send you.'}`);
+    const endless = s.mode === 'survival', night = bestNight(); show(this.modeRow, host); for (const m of this.modes) { const on = m.mode === s.mode; cls(m.el, 'mine', on); m.el.setAttribute('aria-pressed', String(on)); }
+    text(this.modeText, `${host ? '' : endless ? 'Camp Endless. ' : s.mode === 'story2' ? 'Blackwater. ' : 'Pinefall. '}${endless ? `Build by day, hold the fire for ${design.survival.max_nights} nights.${night ? ` You have made it to night ${night}.` : ''}` : s.mode === 'story2' ? 'Chapter two. Somebody left the turbines running.' : 'Chapter one. Go where the notes send you.'}`);
     const perk = CHARACTERS[SQUAD_ORDER[mine.char_id]].perkText, hostName = s.players.find(p => p.id === s.host_id)?.name ?? 'the host';
     text(this.wait, `${perk}. ${ready} of ${on.length} ready.${host ? '' : ` ${hostName} starts the match.`}`);
   }

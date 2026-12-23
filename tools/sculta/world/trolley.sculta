@@ -1,0 +1,14 @@
+# Ore trolley of the Hollow Mine: 1.7 m long, 0.95 wide, 1.2 high, origin on the ground between the rails, front -Y. The rail head lies 0.10 above it.
+# `axle` is used twice, at y = -0.48 and +0.48 (entities/Trolley.ts); a fuse core stands on the bed at 0.42.
+def body(m)=m | group("body", pivot=(0,0,0))
+def rust(m,n="tub",k=1.0)=m | flat() | mat("rust_"+n, (0.36*k,0.22*k,0.15*k), metallic=0.3, roughness=0.85)
+def iron(m,n="i",k=1.0)=m | flat() | mat("steel_"+n, (0.22*k,0.23*k,0.24*k), metallic=0.4, roughness=0.6)
+def wood(m)=m | flat() | mat("timber_z", (0.44,0.34,0.25), roughness=0.9)
+def ring(w,l,z)=[(-w,-l*0.75),(-w*0.72,-l),(w*0.72,-l),(w,-l*0.75),(w,l*0.75),(w*0.72,l),(-w*0.72,l),(-w,l*0.75)]
+a = body(rust(loft([(0.40,ring(0.33,0.60,0)),(0.62,ring(0.44,0.74,0)),(1.12,ring(0.46,0.80,0))]) | cut(loft([(0.44,ring(0.29,0.56,0)),(0.62,ring(0.405,0.705,0)),(1.13,ring(0.425,0.765,0))]))))
+b = body(iron([box(0.94,0.05,0.07,at=(0,s*0.62,0.86)) for s in [-1,1]]+[box(0.05,1.30,0.07,at=(s*0.455,0,0.86)) for s in [-1,1]]+[box(0.06,0.05,0.50,at=(-0.46+0.92*(k%2),-0.42+0.84*(k//2),0.86)) for k in range(4)],"band",0.9))
+c = body(wood([box(0.12,1.70,0.14,at=(s*0.22,0,0.33)) for s in [-1,1]]))
+d = body(iron([box(0.10,0.14,0.16,at=(-0.24+0.48*(k%2),-0.48+0.96*(k//2),0.27)) for k in range(4)]+[cyl(0.10,0.08,10,axis="y",at=(0,s*0.88,0.33)) for s in [-1,1]]+[box(0.60,0.10,0.12,at=(0,s*0.80,0.33)) for s in [-1,1]],"frame"))
+e = body(iron([tube([(-0.36,0.79,0.95),(-0.36,0.93,1.17),(0.36,0.93,1.17),(0.36,0.79,0.95)],r=0.022)],"bar",1.5))
+f = iron([cyl(0.030,0.74,8,axis="x"),cyl(0.17,0.05,14,axis="x",at=(-0.315,0,0)),cyl(0.17,0.05,14,axis="x",at=(0.315,0,0)),cyl(0.195,0.018,14,axis="x",at=(-0.282,0,0)),cyl(0.195,0.018,14,axis="x",at=(0.282,0,0))],"wheel",1.2) | move(0,0,0.27) | group("axle", pivot=(0,0,0.27))
+g = iron([box(0.012,0.25,0.05,at=(s*0.345,0,0)) for s in [-1,1]]+[box(0.012,0.05,0.25,at=(s*0.345,0,0)) for s in [-1,1]],"spoke",2.4) | move(0,0,0.27) | group("axle", pivot=(0,0,0.27))

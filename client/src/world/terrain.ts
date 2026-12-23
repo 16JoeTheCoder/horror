@@ -1,4 +1,4 @@
-import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, RockInit, SolidInit, TreeInit, Vec3 } from '../../../shared/protocol';
+import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, MapId, RockInit, SolidInit, TreeInit, Vec3, ZoneInit } from '../../../shared/protocol';
 import { CAMP_RADIUS, CLIFF_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
 
 /** The part of WorldInit that both meshes and colliders are built from. */
@@ -7,6 +7,30 @@ export interface WorldShape {
   solids: SolidInit[]; landmarks: LandmarkInit[]; breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
   /** Branches a monster can wait on (Perches.ts). */
   perches: Vec3[];
+  /** Seed of the map: Variation.ts grows the same woods for everybody from it. The title screen has none. */
+  seed?: number; map_id?: MapId; zones?: ZoneInit[]; /** x, z, radius. */ pools?: Vec3[];
+}
+
+/** Roads of mud, the same as in server/src/maps/{pinefall,site09}.rs: x, z of both ends. */
+const ROADS: Partial<Record<MapId, readonly (readonly [number, number, number, number])[]>> = {
+  pinefall: [[-80, 80, -60, 68], [-60, 68, -18, 66], [-44, 44, -58, 16], [-24, 44, -32, 48], [-64, -12, -58, -50], [-24, -14, -52, -4], [56, 24, 48, 0], [8, 40, 48, 36], [-68, -68, -90, -90]],
+  site09: [[-84, 82, -52, 80], [-52, 80, -40, 77], [-40, 77, -30, 76], [-30, 76, -16, 60], [44, 60, 58, 60], [58, 60, 84, 46], [84, 46, 92, 41], [92, 14, 92, 6], [78, -102, 92, -112], [92, -112, 114, -96], [114, -96, 120, -70], [120, -70, 121, -6]],
+};
+/** Height at which the water of a map has always stood (WATER_HIGH). */
+export const FLOOD = -0.55;
+/** Metres from the middle of the nearest road. */
+export function roadDist(w: WorldShape, x: number, z: number): number {
+  let d = Infinity; for (const [ax, az, bx, bz] of (w.map_id && ROADS[w.map_id]) || []) { const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d;
+}
+/** 0..1: how much of this ground somebody dug out. `y` is its height. */
+export function dug(w: WorldShape, x: number, z: number, y: number): number {
+  if (y > -0.05 || !w.zones) return 0; for (const o of w.zones) if (o.p[1] < 0 && Math.abs(x - o.p[0]) < o.half[0] + 2.2 && Math.abs(z - o.p[2]) < o.half[2] + 2.2) return Math.min(1, (-0.05 - y) / 0.5); return 0;
+}
+/** Bed of a pool, up to a hand above the line where the water stood. */
+export const drowned = (w: WorldShape, x: number, z: number, y: number) => y < FLOOD + 0.22 && !!w.pools?.some(p => Math.hypot(x - p[0], z - p[1]) < p[2]);
+/** Nothing grows here: road, water or a passage. */
+export function barren(w: WorldShape, x: number, z: number, room = 0): boolean {
+  if (!w.zones?.length && !w.pools?.length) return false; const y = heightAt(w, x, z); if (isDam(w) && (y < -1.5 || onDam(w, x, z))) return true; return drowned(w, x, z, y) || dug(w, x, z, y) > 0 || roadDist(w, x, z) < 1.9 + room;
 }
 
 /** The trees that stand now. Forest.build fills it; monsters look up the trunk they hide behind. */
@@ -33,6 +57,16 @@ export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'
  *  enough that no wall ever has them. */
 export const BIG = { wreck: [0.86, 0.66, 2.05], digger: [1.3, 1.45, 1.95], block: [0.9, 0.5, 0.6], tyres: [0.36, 0.42, 0.35], woodpile: [1.1, 0.56, 0.41] } as const;
 export type BigKind = keyof typeof BIG;
+/** Blackwater Dam (server/src/maps/site09.rs). */
+export const isDam = (w: { map_id?: MapId }) => w.map_id === 'site09';
+/** A lid of planks or steel you walk on, flush with the ground: over a ditch it is earth (Forest.ts), over the canyon a grate (Dam.ts). */
+export const flush = (s: SolidInit) => s.shape === 'box' && s.half[1] <= 0.07;
+/** The road on top of the dam and the bars beside it: x from the gatehouse to the other bank, z round 60. */
+export const onDam = (w: { map_id?: MapId }, x: number, z: number) => isDam(w) && Math.abs(z - 60) < 7 && x > -18 && x < 46;
+/** Middle line of the canyon at some z. */
+export const canyonX = (z: number) => 14 + Math.sin(z * 0.045) * 4;
+/** Where the cage of the lift stands: x and z of its middle, half its width, half its length between the two gates, floor and roof. */
+export const CAGE = { x: 78, z: -84.5, half: 2, long: 4, floor: -4, roof: -1.2, /** Panels at both ends, between them the walls are bars. */ bars: 3.05, /** How far behind the bars the rock runs past. */ deep: 0.42 } as const;
 export function bigOf(s: SolidInit): BigKind | null {
   if (s.shape === 'box') for (const k in BIG) if (BIG[k as BigKind].every((v, i) => Math.abs(v - s.half[i]) < 2e-3)) return k as BigKind; return null;
 }

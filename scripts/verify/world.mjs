@@ -19,7 +19,7 @@ try {
   const camp = await game(() => ({ geo: window.__game.renderer.info.memory.geometries, map: window.__game.world.map_id })); check('a match starts in camp', camp.map === 'camp');
 
   // --- another map ---
-  const t0 = performance.now(); await dev('map_pinefall'); check('Pinefall loads in the same room', await until(() => game(() => window.__game.mode === 'playing' && window.__game.world.map_id === 'pinefall' && window.__game.fps.me && Math.hypot(window.__game.fps.feet.x + 46, window.__game.fps.feet.z - 44) < 8)), `${Math.round(performance.now() - t0)} ms`);
+  const t0 = performance.now(); await dev('map_pinefall'); check('Pinefall loads in the same room', await until(() => game(() => window.__game.mode === 'playing' && window.__game.world.map_id === 'pinefall' && window.__game.fps.me && Math.hypot(window.__game.fps.feet.x + 92, window.__game.fps.feet.z - 84) < 12)), `${Math.round(performance.now() - t0)} ms`);
   await dev('calm'); await sleep(600); await a.screenshot({ path: shot('pinefall') });
   const door = await game(() => window.__game.world.breakables.find(b => b.kind === 'door')), out = d => [door.p[0] + Math.sin(door.yaw) * d, door.p[2] + Math.cos(door.yaw) * d];
   /** Walks the browser player there with real keys and real mouse aim. */

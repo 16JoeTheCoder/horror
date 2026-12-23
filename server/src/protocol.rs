@@ -9,6 +9,10 @@ fn r3<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
     let v = if v.is_finite() { *v as f64 } else { 0.0 };
     s.serialize_f64((v * 1000.0).round() / 1000.0)
 }
+/// Left off the wire: the client fills it in again, see shared/whole.ts.
+fn zero<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
 fn r3a<S: serde::Serializer, const N: usize>(v: &[f32; N], s: S) -> Result<S::Ok, S::Error> {
     use serde::ser::SerializeSeq;
     let mut q = s.serialize_seq(Some(N))?;
@@ -41,6 +45,8 @@ pub struct InputFrame {
     /// Pulse.
     pub carry: bool,
     pub horn: bool,
+    /// Hold T: crank the torch. A press on a failing one is a smack.
+    pub crank: bool,
     /// Pulse: 1 flare, 2 frag.
     pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
@@ -98,14 +104,23 @@ macro_rules! wire_enum {
 wire_enum! {
     Phase { Lobby, Playing }
     Mode { Story1, Story2, Survival }
-    MapId { Camp, Pinefall, Site09, Endless }
+    MapId { Camp, Pinefall, Site09, Endless, Flat }
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
-    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Dead }
+    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
-    BreakableKind { Door, Floodlight, Fusebox, Window }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Door }
-    PickupKind { Ammo, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
+    BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
+    ThrowKind { Flare, Frag }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat }
+    ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
+    TorchFault { None, Dim, Flicker, Dead }
+    PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
     ClipReason { Fear, Limb, Crash, Death }
+}
+
+impl Default for TorchFault {
+    fn default() -> Self {
+        TorchFault::None
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -190,6 +205,21 @@ pub struct IndoorInit {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ZoneInit {
+    pub key: String,
+    pub kind: ZoneKind,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub half: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    /// Share of a noise's radius that never leaves, 0..1.
+    #[serde(serialize_with = "r3")]
+    pub mask: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct WorldInit<'a> {
     pub room_code: &'a str,
     pub auth_id: &'a str,
@@ -210,6 +240,11 @@ pub struct WorldInit<'a> {
     pub interacts: &'a [InteractInit],
     pub indoors: &'a [IndoorInit],
     pub perches: &'a [[f32; 3]],
+    pub zones: &'a [ZoneInit],
+    /// Circles [x, z, radius] with water in them, all at the height `EnvSnap.water`.
+    pub pools: &'a [[f32; 3]],
+    /// Lines the mine trolleys run on.
+    pub rails: &'a [Vec<[f32; 3]>],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -219,72 +254,127 @@ pub struct WorldInit<'a> {
 pub struct PlayerSnap {
     pub id: u32,
     pub name: String,
+    #[serde(skip_serializing_if = "zero")]
     pub char_id: u8,
+    #[serde(skip_serializing_if = "zero")]
     pub slot: u8,
+    #[serde(skip_serializing_if = "zero")]
     pub ready: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub connected: bool,
     /// Last InputFrame.seq applied; the client replays everything newer.
+    #[serde(skip_serializing_if = "zero")]
     pub ack: u32,
     /// Feet position.
     #[serde(serialize_with = "r3a")]
     pub p: [f32; 3],
-    #[serde(serialize_with = "r3a")]
+    #[serde(serialize_with = "r3a", skip_serializing_if = "zero")]
     pub v: [f32; 3],
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub yaw: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub pitch: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub height: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub grounded: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub crouch: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub sprint: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub aiming: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub roll_dir: i8,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub roll_t: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub roll_cd: f32,
-    #[serde(serialize_with = "r3a")]
+    #[serde(serialize_with = "r3a", skip_serializing_if = "zero")]
     pub roll_v: [f32; 2],
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub stagger: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub hp: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub downed: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub dead: bool,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub bleedout: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub revive: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub reviving: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub weapon: u8,
     /// [mag, reserve] of the held weapon.
+    #[serde(skip_serializing_if = "zero")]
     pub ammo: [u16; 2],
+    #[serde(skip_serializing_if = "zero")]
     pub jammed: bool,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub reload_t: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub clear_t: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub light: bool,
+    /// Light that really comes out of the torch, 0..1, its charge, and what is wrong with it.
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub beam: f32,
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub charge: f32,
+    #[serde(skip_serializing_if = "zero")]
+    pub fault: TorchFault,
+    #[serde(skip_serializing_if = "zero")]
+    pub cranking: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub voice: u8,
+    #[serde(skip_serializing_if = "zero")]
     pub mic: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub limbs: u16,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub fear: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub lens: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub mag_check: bool,
     /// Dead Air: the monster a dead player speaks through, 0 = none.
+    #[serde(skip_serializing_if = "zero")]
     pub haunts: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub carried_by: u32,
+    #[serde(skip_serializing_if = "zero")]
+    pub grabbed_by: u32,
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub trip_t: f32,
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub snare_t: f32,
+    #[serde(skip_serializing_if = "zero")]
+    pub traps: u8,
+    #[serde(skip_serializing_if = "zero")]
+    pub on_air: bool,
+    /// Pickup id of the fuse core in both hands, 0 = none.
+    #[serde(skip_serializing_if = "zero")]
+    pub core: u32,
+    /// Interact id of the locker somebody hides in, 0 = none.
+    #[serde(skip_serializing_if = "zero")]
+    pub locker: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub carrying: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub vehicle: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub seat: u8,
+    #[serde(skip_serializing_if = "zero")]
     pub scrap: u16,
     /// [flares, frags]
+    #[serde(skip_serializing_if = "zero")]
     pub nades: [u8; 2],
+    #[serde(skip_serializing_if = "zero")]
     pub atts: u8,
+    #[serde(skip_serializing_if = "zero")]
     pub has_shotgun: bool,
 }
 
@@ -398,6 +488,14 @@ pub struct EnvSnap {
     #[serde(serialize_with = "r3")]
     pub tension: f32,
     pub masked: bool,
+    /// Height of the water in every pool of the map.
+    #[serde(serialize_with = "r3")]
+    pub water: f32,
+    /// Turbines running: nobody hears a step near them.
+    pub turbines: bool,
+    /// Seconds until the lift arrives, -1 = it stands.
+    #[serde(serialize_with = "r3")]
+    pub lift: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -426,6 +524,42 @@ impl Default for MatchSnap {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ThrownSnap {
+    pub id: u32,
+    pub kind: ThrowKind,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub fuse: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrolleySnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    #[serde(serialize_with = "r3")]
+    pub pitch: f32,
+    #[serde(serialize_with = "r3")]
+    pub v: f32,
+    /// A fuse core lies in it.
+    pub core: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrapSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    /// Jaws open.
+    pub set: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub tick: u64,
     pub phase: Phase,
@@ -447,6 +581,9 @@ pub struct Snapshot {
     pub breakables: Option<Vec<BreakableSnap>>,
     pub pickups: Option<Vec<PickupSnap>>,
     pub used: Option<Vec<u32>>,
+    pub traps: Option<Vec<TrapSnap>>,
+    pub thrown: Vec<ThrownSnap>,
+    pub trolleys: Vec<TrolleySnap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -605,6 +742,62 @@ pub enum GameEvent {
         build: BuildKind,
     },
     Carry { by: u32, target: u32, on: bool },
+    Grab {
+        target: u32,
+        by: u32,
+        drag: bool,
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
+    GrabEnd { target: u32, by: u32, saved: bool },
+    Trip {
+        target: u32,
+        over: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Core {
+        id: u32,
+        what: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Torch { target: u32, what: &'static str },
+    Decoy {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Rattle { id: u32, door: u32, beat: u8 },
+    Bell {
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    Trap {
+        id: u32,
+        what: &'static str,
+        by: u32,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// A tunnel: cracking (done = false), then shut for good.
+    Collapse {
+        id: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        done: bool,
+    },
+    TrolleyHit {
+        id: u32,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        v: f32,
+    },
     Explosion {
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],

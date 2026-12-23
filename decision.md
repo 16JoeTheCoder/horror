@@ -129,3 +129,11 @@ Newest last. "Owner" = decided by the owner, everything else by MAIN.
 - **Horror Overhaul Amendment (owner, 2026-12-23)** is folded into CS08–CS13; full text in `checkstones/HORROR_OVERHAUL_AMENDMENT_2026-12-23.md`. CS13 is last; anything later stays backlog only.
 - **Lightweight seeded environment variation (`world/Variation.ts`)** added to CS07: varied tree heights/silhouettes (4+ families) and rock shapes (4+ families), seed-synced across clients, load-time only, zero extra frame cost, colliders match visible rocks.
 - **Post-CS13 CS15–CS20 drafts became backlog themes**, not numbered checkstones.
+
+## CS07 and CS08
+- **Tunnels are covered cuts, not a second level.** One height per point keeps monsters, navigation and prediction simple. The price is no footbridge over a path.
+- **Shelves behind tunnel walls.** Without them 70 places held whoever fell in. A test now walks every reachable place and asks whether you can leave it.
+- **Bots do not judge bosses.** The owner is right that people play far better. Bots only prove that a fight can be finished.
+- **Aiming is 58 degrees, not 52.** With real sights the weapon fills the frame by itself.
+- **Empty player fields stay off the wire.** Half of every player's data said "false" or "0". The owner also raised the limit to 300 KB/s; the saving stays, for CS09 and CS10.
+- **One gate for two checkstones.** Both change the same files; running it twice would prove the same thing twice.

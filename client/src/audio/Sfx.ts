@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import type { PlayerSnap } from '../../../shared/protocol';
 import { BLEEDOUT_SEC, MAX_HP } from '../../../shared/protocol';
-import { Dial, Spot, Synth, filter, master, noiseBuffer } from './Synth';
+import { Insects } from './Insects';
+import { type Bus, Dial, Spot, Synth, filter, master, noiseBuffer } from './Synth';
 
 export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power';
 /** How loud the insects are on a dry, still night. */
@@ -91,19 +92,28 @@ export class Sfx {
   readonly under: GainNode;
   /** The woods themselves: wind, rain, insects, fire and the score. Dread turns it down when they fall silent; nothing a player needs is in here. */
   readonly beds: GainNode;
+  /** How much of the open air gets in where you stand, 1 = you are in it. Zones.ts turns it down under a roof. */
+  readonly outside: GainNode;
+  /** The master bus. Zones.ts puts its rooms in front of it, and what drowns everything else goes straight in. */
+  readonly bus: Bus;
   /** Whether a place lies between four walls. WorldSfx knows the buildings and fills it in. */
   indoors: (x: number, y: number, z: number) => boolean = () => false;
   /** Own footsteps so far. Dread's follower listens to them. */
   steps = 0; private insects: Dial;
+  /** The turbines run and you stand beside them: nobody's steps are heard. Dam.ts sets it. */
+  drowned = false;
   /** The campfire crackles. Off while a blackout has put it out. */
   fire = true;
-  private noise: AudioBuffer; private chirp: GainNode;
+  /** Where it burns. Oakhaven.ts moves it to the fire of the map. */
+  readonly hearth = new THREE.Vector3(0, 0.4, 0);
+  /** The crickets, one patch in each direction. They fall silent where something waits. */
+  readonly night: Insects; private noise: AudioBuffer;
   private started = false; private ledTill = 0;
   constructor() {
-    const bus = master(this.ctx, this.ctx.destination); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
+    const bus = this.bus = master(this.ctx, this.ctx.destination); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
     this.listener.gain.disconnect(); this.listener.gain.connect(bus.mix);
-    this.beds = this.ctx.createGain(); this.beds.connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
-    const chirp = this.chirp = this.ctx.createGain(); chirp.gain.value = 0; chirp.connect(this.beds); this.insects = new Dial(this.ctx, chirp.gain, 1.5, 0.002); this.insects.to(NIGHT);
+    this.beds = this.ctx.createGain(); this.outside = this.ctx.createGain(); this.beds.connect(this.outside); this.outside.connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
+    const chirp = this.ctx.createGain(); chirp.gain.value = 0; chirp.connect(this.beds); this.night = new Insects(this.ctx, chirp); this.insects = new Dial(this.ctx, chirp.gain, 1.5, 0.002); this.insects.to(NIGHT);
   }
   /** From `at` (context time) for `sec` seconds one sound carries the scene: thunder, a shriek, a Brute's blow. */
   lead(at: number, sec: number) {
@@ -120,7 +130,7 @@ export class Sfx {
     return g;
   }
   play(kind: SoundKind, at: THREE.Vector3 | null = null) {
-    if (kind === 'step' && !at) this.steps++; if (!this.running) return; const gun = kind === 'rifle' || kind === 'pistol';
+    if (kind === 'step' && !at) this.steps++; if (!this.running || (kind === 'step' && this.drowned)) return; const gun = kind === 'rifle' || kind === 'pistol';
     if (!gun) { recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref)); return; }
     // The walls that answer are the shooter's. Further away the shot itself fades faster than what the valley makes of it.
     const e = this.listener.matrixWorld.elements, x = at?.x ?? e[12], y = at?.y ?? e[13], z = at?.z ?? e[14], d = Math.hypot(x - e[12], y - e[13], z - e[14]);
@@ -175,9 +185,8 @@ export class Sfx {
     const wind = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain(), lfo = this.ctx.createOscillator(), lg = this.ctx.createGain();
     wind.buffer = this.noise; wind.loop = true; f.type = 'lowpass'; f.frequency.value = 330; g.gain.value = 0.022; lfo.frequency.value = 0.09; lg.gain.value = 0.012;
     lfo.connect(lg).connect(g.gain); wind.connect(f).connect(g).connect(this.beds); wind.start(); lfo.start();
-    const night = this.ctx.createBufferSource(); night.buffer = insectBuffer(this.ctx); night.loop = true; night.connect(this.chirp); night.start(0, Math.random() * 11);
-    const at = new THREE.Vector3(0, 0.4, 0), tick = () => {
-      if (this.running && this.fire && !document.hidden) this.synth.burst(this.out(at, 0.05 + Math.random() * 0.13, 2.5, this.beds), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
+    this.night.start(insectBuffer(this.ctx)); const tick = () => {
+      if (this.running && this.fire && !document.hidden) this.synth.burst(this.out(this.hearth, 0.05 + Math.random() * 0.13, 2.5, this.beds), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
       setTimeout(tick, 60 + Math.random() * 260);
     };
     tick();

@@ -14,11 +14,14 @@ pub fn hit_points(kind: BreakableKind) -> f32 {
         BreakableKind::Window => 20.0,
         BreakableKind::Fusebox => 60.0,
         BreakableKind::Floodlight => 45.0,
+        BreakableKind::Support => 110.0,
+        BreakableKind::Drum => 18.0,
+        BreakableKind::Rockfall | BreakableKind::Shutter => 1e9,
     }
 }
 
 pub fn surface(kind: BreakableKind) -> &'static str {
-    if kind == BreakableKind::Door { "wood" } else { "metal" }
+    if matches!(kind, BreakableKind::Door | BreakableKind::Support) { "wood" } else if kind == BreakableKind::Rockfall { "world" } else { "metal" }
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +69,22 @@ pub fn swing(sim: &mut Sim, k: usize) -> Option<bool> {
     }
     sim.breakables_changed = true;
     Some(sim.breakables[k].on)
+}
+
+/// Opens or shuts something whatever stands there. The caller has seen to that.
+pub fn set(sim: &mut Sim, k: usize, open: bool) {
+    if sim.breakables[k].hp <= 0.0 || sim.breakables[k].on == open {
+        return;
+    }
+    if let Some(c) = sim.breakables[k].collider.take() {
+        sim.phys.remove_collider(c);
+    }
+    if !open {
+        let b = collider(&sim.data.breakables[k]);
+        sim.breakables[k].collider = Some(sim.phys.insert_collider(b, None));
+    }
+    sim.breakables[k].on = open;
+    sim.breakables_changed = true;
 }
 
 /// Windows count as props: they stop bodies and bullets, but not eyes.

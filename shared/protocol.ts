@@ -8,7 +8,8 @@ export type Quat = [number, number, number, number];
 export type Phase = 'lobby' | 'playing';
 export type Mode = 'story1' | 'story2' | 'survival';
 /** camp = the v0.1 clearing: lobby backdrop, and the map of every mode until its own map ships. */
-export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless';
+/** `flat` is the proving ground, dev only. */
+export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless' | 'flat';
 /** 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Slot 4 is empty until a shotgun is picked up. */
 export type WeaponSlot = 1 | 2 | 3 | 4;
 /** Bits of PlayerSnap.atts and of every *_mods mask on a weapon. */
@@ -16,13 +17,24 @@ export const ATT = { suppressor: 1, extmag: 2, reddot: 4, torch: 8 } as const;
 /** Bits of Snapshot.modifiers and LobbySetModifiers.mask. */
 export const MOD = { allMimics: 1, butterfingers: 2, hyperRagdoll: 4, permaStorm: 8 } as const;
 export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination';
-export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'dead';
+export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'grab' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
-export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window';
+/** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
+export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
+export type ThrowKind = 'flare' | 'frag';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
+  /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
+  | 'pa'
+  /** F: in and out. Dark and quiet inside, nothing finds you. */
+  | 'locker'
   /** Only in events: `id` is then the breakable, `key` 'open' or 'shut'. */
-  | 'door';
-export type PickupKind = 'ammo' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
+  | 'door'
+  /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
+  | 'seat';
+export type TorchFault = 'none' | 'dim' | 'flicker' | 'dead';
+export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
+/** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
+export type PickupKind = 'ammo' | 'mag' | 'core' | 'torch' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
 
 // ---------- client -> server ----------
 export interface InputFrame {
@@ -36,6 +48,8 @@ export interface InputFrame {
   /** Hold F: revive, else use the nearest interactable, else board or leave the cart. */
   revive: boolean;
   flashlight: boolean;
+  /** Hold T: crank the torch. A press on a failing one is a smack. */
+  crank: boolean;
   /** V. */
   mag_check: boolean;
   /** G pulse: hoist a downed or legless teammate, or put them down. */
@@ -49,7 +63,7 @@ export interface InputFrame {
 }
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
-export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn'
+export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat'
   | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall'
   | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps';
 export type ClientMsg =
@@ -83,7 +97,7 @@ export interface SolidInit { shape: 'box' | 'cylinder'; p: Vec3; half: Vec3; q: 
 export interface LandmarkInit { key: string; p: Vec3; yaw: number }
 /** p = bottom centre of the closed leaf or post. */
 export interface BreakableInit { id: number; kind: BreakableKind; p: Vec3; half: Vec3; yaw: number }
-export interface InteractInit { id: number; kind: Exclude<InteractKind, 'door'>; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
+export interface InteractInit { id: number; kind: Exclude<InteractKind, 'door' | 'seat'>; /** Note id, zone or puzzle key. */ key: string; p: Vec3; yaw: number }
 /** Walled volume that uses indoor reverb and no rain. */
 export interface IndoorInit { p: Vec3; half: Vec3; yaw: number }
 export interface WeaponInit {
@@ -98,6 +112,12 @@ export interface CharacterInit {
   bleedout_mult: number; roll_distance: number; roll_cooldown: number;
 }
 /** Sent on join, on match start and on return to the lobby. Each one fully replaces the world. */
+/** Box turned by yaw. mask = share of a noise that never leaves it. */
+export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number }
+export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
+export interface ThrownSnap { id: number; kind: ThrowKind; p: Vec3; fuse: number }
+/** core: a fuse core lies in it. */
+export interface TrolleySnap { id: number; p: Vec3; yaw: number; pitch: number; v: number; core: boolean }
 export interface WorldInit {
   room_code: string; auth_id: string;
   /** This client's public id, used in snapshots, events and RTC. auth_id stays private. */
@@ -111,6 +131,12 @@ export interface WorldInit {
   breakables: BreakableInit[]; interacts: InteractInit[]; indoors: IndoorInit[];
   /** Branches a monster can wait on. */
   perches: Vec3[];
+  /** Places with their own fog, grade and echo. The smallest one around a point counts. */
+  zones: ZoneInit[];
+  /** Circles [x, z, radius] with water in them, all at the height `EnvSnap.water`. */
+  pools: Vec3[];
+  /** Lines the mine trolleys run on. */
+  rails: Vec3[][];
   weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
@@ -124,7 +150,10 @@ export interface PlayerSnap {
   /** 0..1 */
   revive: number; reviving: boolean;
   weapon: WeaponSlot; ammo: [number, number]; jammed: boolean; reload_t: number; clear_t: number;
-  light: boolean; voice: number; mic: boolean;
+  light: boolean;
+  /** Light that really comes out of the torch 0..1, its charge 0..1, and what is wrong with it. */
+  beam: number; charge: number; fault: TorchFault; cranking: boolean;
+  voice: number; mic: boolean;
   /** Bit i set = CHOP_JOINTS[i] is severed. */
   limbs: number;
   /** 0..1 */
@@ -136,6 +165,20 @@ export interface PlayerSnap {
   haunts: number;
   /** Player id, 0 = none. */
   carried_by: number; carrying: number;
+  /** Monster id that has this player in its hands, 0 = none. `p` is then where it holds them. */
+  grabbed_by: number;
+  /** Seconds left on the ground after a fall, 0 = up. Low, no weapon, no steps. */
+  trip_t: number;
+  /** Seconds left in a bear trap: no steps, the weapon still works. */
+  snare_t: number;
+  /** Bear traps in the pocket, at most 2. G lays one. */
+  traps: number;
+  /** Speaking through the PA. */
+  on_air: boolean;
+  /** Pickup id of the fuse core in both hands, 0 = none. No weapon, slower; G puts it down. */
+  core: number;
+  /** Interact id of the locker they hide in, 0 = none. */
+  locker: number;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -185,6 +228,12 @@ export interface EnvSnap {
   tension: number;
   /** Thunder currently swallows gunfire noise. */
   masked: boolean;
+  /** Height of the water in every pool of the map. */
+  water: number;
+  /** Turbines running: nobody hears a step near them. */
+  turbines: boolean;
+  /** Seconds until the lift arrives, -1 = it stands. */
+  lift: number;
 }
 export interface MatchSnap {
   /** Story: stage key from game_design.json. Survival: 'day' | 'night'. */
@@ -213,6 +262,9 @@ export interface Snapshot {
   structures: StructureSnap[] | null; breakables: BreakableSnap[] | null; pickups: PickupSnap[] | null;
   /** Ids of used interactables. Same null rule. */
   used: number[] | null;
+  /** Bear traps on the ground. Same null rule. */
+  traps: TrapSnap[] | null;
+  thrown: ThrownSnap[]; trolleys: TrolleySnap[];
 }
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
@@ -251,6 +303,27 @@ export type GameEvent =
   | { kind: 'structure_built'; id: number; by: number; p: Vec3 }
   | { kind: 'structure_hit'; id: number; p: Vec3; impulse: Vec3; destroyed: boolean; build: BuildKind }
   | { kind: 'carry'; by: number; target: number; on: boolean }
+  /** A monster lifts somebody (`seconds` until they are down) or drags them off into the woods. 60 damage frees them. */
+  | { kind: 'grab'; target: number; by: number; drag: boolean; seconds: number }
+  | { kind: 'grab_end'; target: number; by: number; saved: boolean }
+  /** Fell over it while running backwards; `PlayerSnap.trip_t` counts the seconds on the ground. */
+  | { kind: 'trip'; target: number; over: 'corpse' | 'limb' | 'crate'; p: Vec3 }
+  /** Fuse core: taken with F, put down with G or by falling, seated in a pump. Lying ones are pickups of the kind `core`. */
+  | { kind: 'core'; id: number; what: 'take' | 'drop' | 'seat'; by: number; p: Vec3 }
+  /** fail: this torch begins to fail. crank, smack: heard by everybody near. */
+  | { kind: 'torch'; target: number; what: 'fail' | 'crank' | 'smack' }
+  /** The loud one of a pack beats on whatever is near, so that you look at it. */
+  | { kind: 'decoy'; id: number; p: Vec3 }
+  /** A hand on the handle of a shut door. After the third beat it breaks in, or goes away. */
+  | { kind: 'rattle'; id: number; door: number; beat: number }
+  /** The chapel bell rings. by 0 = nobody. */
+  | { kind: 'bell'; by: number; p: Vec3 }
+  /** Bear trap. snap: it closed on `target` (player or monster id, 0 = shot). arm, take, lay: what `by` did with it. */
+  | { kind: 'trap'; id: number; what: 'snap' | 'arm' | 'take' | 'lay'; by: number; target: number; p: Vec3 }
+  /** Tunnel `id` (its rockfall): cracking for 1.2 s, then done = shut for good. */
+  | { kind: 'collapse'; id: number; p: Vec3; done: boolean }
+  /** The trolley hit somebody (player id), or the end of the line (0). */
+  | { kind: 'trolley_hit'; id: number; target: number; p: Vec3; v: number }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

@@ -65,6 +65,8 @@ pub struct WorldData {
     pub size: f32,
     pub grid: usize,
     pub limit: f32,
+    /// Where Camp Mules stand, and which way they face.
+    pub carts: Vec<([f32; 3], f32)>,
     pub heights: Vec<f32>,
     pub trees: Vec<TreeInit>,
     pub rocks: Vec<RockInit>,
@@ -76,6 +78,22 @@ pub struct WorldData {
     pub indoors: Vec<IndoorInit>,
     /// Branches a monster can wait on, beside a trunk, above where people walk.
     pub perches: Vec<[f32; 3]>,
+    /// Bear traps lying armed, and which way they face.
+    pub traps: Vec<([f32; 3], f32)>,
+    pub zones: Vec<ZoneInit>,
+    pub pools: Vec<[f32; 3]>,
+    pub rails: Vec<Vec<[f32; 3]>>,
+    pub tunnels: Vec<crate::collapse::Tunnel>,
+    /// Whoever lands below this is dead.
+    pub pit: f32,
+    /// Lines [x, z, x, z, radius] the forest keeps clear of. Server only.
+    pub open: Vec<[f32; 5]>,
+    /// Solids (by index) that monsters keep off although they hang over lower ground.
+    pub avoid: Vec<usize>,
+    /// Solids (by index) level with the ground beside a dug way. Whoever walks below them does not notice them.
+    pub shelves: Vec<usize>,
+    /// Middle lines and half widths of the ways dug below ground.
+    pub dug: Vec<(Vec<[f32; 3]>, f32)>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
@@ -106,6 +124,7 @@ impl WorldData {
             size: MAP_SIZE,
             grid: GRID_RES,
             limit: CLIFF_RADIUS,
+            carts: vec![],
             heights: vec![],
             trees: vec![],
             rocks: vec![],
@@ -116,6 +135,16 @@ impl WorldData {
             interacts: vec![],
             indoors: vec![],
             perches: vec![],
+            traps: vec![],
+            zones: vec![],
+            pools: vec![],
+            rails: vec![],
+            tunnels: vec![],
+            pit: f32::MIN,
+            open: vec![],
+            avoid: vec![],
+            shelves: vec![],
+            dug: vec![],
             spawns: vec![],
             spots: vec![],
         }
@@ -156,6 +185,11 @@ impl WorldData {
         let cell = |v: f32| ((v / self.size + 0.5) * (self.grid - 1) as f32).floor() as isize;
         let (cx, cz, n) = (cell(x), cell(z), self.grid as isize);
         cx >= 1 && cz >= 1 && cx + 2 < n && cz + 2 < n && (cz - 1..=cz + 2).all(|iz| (cx - 1..=cx + 2).all(|ix| self.heights[(iz * n + ix) as usize] == 0.0))
+    }
+
+    /// How deep somebody whose feet are here stands in water of this height.
+    pub fn depth(&self, water: f32, p: Vector) -> f32 {
+        if self.pools.iter().any(|c| (p.x - c[0]).hypot(p.z - c[1]) < c[2]) { (water - p.y).max(0.0) } else { 0.0 }
     }
 
     pub fn indoors_at(&self, x: f32, z: f32) -> bool {
@@ -232,7 +266,7 @@ impl WorldData {
                 continue;
             }
             let y = w.height_at(x, z);
-            w.trees.push(TreeInit { p: [q(x), q(y), q(z)], r: q(rng.range(0.17, 0.34)), h: q(rng.range(7.5, 13.5)) });
+            w.trees.push(TreeInit { p: [q(x), q(y), q(z)], r: q(rng.range(0.17, 0.34)), h: q(rng.range(6.2, 14.0)) });
         }
         // Camp props: outside the 6 m spawn ring, two of them stacked.
         for i in 0..PROP_COUNT {
@@ -315,8 +349,10 @@ impl WorldData {
 
     pub fn build_breakables(&self, w: &mut PhysicsWorld) -> Vec<Breakable> {
         let build = |b: &BreakableInit| {
-            let collider = Some(w.insert_collider(breakables::collider(b), None));
-            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: b.kind != BreakableKind::Door, collider }
+            // A tunnel is open until it falls in.
+            let open = b.kind == BreakableKind::Rockfall;
+            let collider = (!open).then(|| w.insert_collider(breakables::collider(b), None));
+            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: !matches!(b.kind, BreakableKind::Door | BreakableKind::Shutter), collider }
         };
         self.breakables.iter().map(build).collect()
     }

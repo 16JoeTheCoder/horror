@@ -156,6 +156,6 @@ impl Storm {
 
     pub fn snap(&self, sim: &Sim, tension: f32, blackout: bool) -> EnvSnap {
         let speed = 1.5 + 11.0 * self.level;
-        EnvSnap { storm: self.level, rain: self.rain, wind: [self.heading.sin() * speed, self.heading.cos() * speed], daylight: 0.0, blackout, tension, masked: sim.mask_t > 0.0 }
+        EnvSnap { storm: self.level, rain: self.rain, wind: [self.heading.sin() * speed, self.heading.cos() * speed], daylight: 0.0, blackout, tension, masked: sim.mask_t > 0.0, water: sim.water, turbines: sim.turbines, lift: sim.lift }
     }
 }

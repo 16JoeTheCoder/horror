@@ -141,6 +141,8 @@ export class WorldSfx {
       const b = this.things.get(e.id), kind = b?.kind ?? 'door', now = this.sfx.ctx.currentTime, was = this.blows.get(e.id), [x, y, z] = e.p;
       if (!e.broken && was && now - was.at < 0.05) return; // a pack arriving together is one blow, not a buzz
       const blow = was ?? { n: 0, at: 0 }; blow.at = now; blow.n = e.broken ? 0 : blow.n + 1; this.blows.set(e.id, blow); const worn = Math.min(1, blow.n / WORN);
+      if (kind === 'drum') return; // it rings, and then it goes off: Gear.ts
+      if (kind === 'support') { if (e.broken) { this.sfx.lead(now, 0.9); this.play('wood_break', x, y, z); } else this.play('wood_hit', x, y, z, worn); return; }
       if (kind === 'window') this.play(e.broken ? 'glass_break' : 'glass_hit', x, y, z);
       else if (kind !== 'door') this.play(e.broken ? 'metal_break' : 'metal_hit', x, y, z);
       else if (e.broken) { this.sfx.lead(now, 0.9); this.play('wood_break', x, y, z); }
