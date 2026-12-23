@@ -146,6 +146,12 @@ pub fn step(sim: &mut Sim) {
                 continue;
             }
             Some(Use::Thing(k)) => k,
+            Some(Use::Door(k)) if sim.breakables[k].locked => {
+                let id = sim.breakables[k].id;
+                combat::make_noise(sim, NoiseKind::Door, by, at, DOOR_NOISE * 0.5);
+                sim.events.push(GameEvent::Interact { id, by, what: InteractKind::Door, key: "locked".into() });
+                continue;
+            }
             Some(Use::Door(k)) => {
                 if let Some(open) = breakables::swing(sim, k) {
                     let id = sim.breakables[k].id;

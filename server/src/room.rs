@@ -642,6 +642,7 @@ impl Room {
             traps: (all_props || self.sim.traps_changed).then(|| self.sim.traps.iter().map(|t| t.snap()).collect()),
             thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
             trolleys: rails::snaps(&self.sim),
+            npcs: self.enemies.npcs.iter().filter(|n| n.t_shown()).map(|n| n.snap()).collect(),
         }
     }
 

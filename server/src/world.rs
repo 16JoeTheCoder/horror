@@ -352,7 +352,7 @@ impl WorldData {
             // A tunnel is open until it falls in.
             let open = b.kind == BreakableKind::Rockfall;
             let collider = (!open).then(|| w.insert_collider(breakables::collider(b), None));
-            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: !matches!(b.kind, BreakableKind::Door | BreakableKind::Shutter), collider }
+            Breakable { id: b.id, kind: b.kind, hp: breakables::hit_points(b.kind), on: !matches!(b.kind, BreakableKind::Door | BreakableKind::Shutter), locked: false, collider }
         };
         self.breakables.iter().map(build).collect()
     }

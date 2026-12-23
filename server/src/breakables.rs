@@ -31,6 +31,8 @@ pub struct Breakable {
     pub hp: f32,
     /// Powered: floodlights and fuse boxes. For a door: open.
     pub on: bool,
+    /// Somebody has turned the key. It has to be broken.
+    pub locked: bool,
     /// None once it is broken, and while a door stands open.
     pub collider: Option<ColliderHandle>,
 }

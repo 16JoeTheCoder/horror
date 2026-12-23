@@ -1,6 +1,8 @@
 //! Monsters: senses, states, attacks, limb health, The Extra, Dead Air and Wrong Camera. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
 pub mod boss;
+mod hoard;
+pub mod npc;
 pub mod predator;
 
 use std::collections::HashMap;
@@ -125,6 +127,8 @@ pub struct Enemy {
     grip: Option<Grip>,
     wit: predator::Cunning,
     pub boss: boss::Boss,
+    /// Somebody it came for, and nobody else: `npc.rs`. 0 = hunts like the rest.
+    quarry: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -233,11 +237,13 @@ pub struct EnemySystem {
     /// Seconds until each player may see through a monster again.
     cuts: HashMap<u32, f32>,
     plans: predator::Plans,
+    pub npcs: Vec<npc::Npc>,
+    settled: bool,
 }
 
 impl EnemySystem {
     pub fn new(world: &WorldData) -> Self {
-        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new() }
+        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new(), npcs: vec![], settled: false }
     }
 
     /// A new stage or match on the same map. Ids keep counting, so clients never confuse two monsters.
@@ -253,6 +259,8 @@ impl EnemySystem {
     pub fn remap(&mut self, world: &WorldData) {
         self.reset();
         self.nav = Nav::new(world);
+        self.npcs.clear();
+        self.settled = false;
     }
 
     pub fn clear(&mut self) {
@@ -323,6 +331,7 @@ impl EnemySystem {
             grip: None,
             wit: Default::default(),
             boss: Default::default(),
+            quarry: 0,
         });
         Some(id)
     }
@@ -396,8 +405,12 @@ impl EnemySystem {
         self.nav.rebuild(sim.layout, &sim.structures);
         self.trails.record(sim);
         for h in std::mem::take(&mut sim.enemy_hits) {
-            self.hit(sim, h);
+            if !self.hit_npc(sim, &h) {
+                self.hit(sim, h);
+            }
         }
+        self.step_npcs(sim, dt);
+        self.hoard(sim);
         self.packs(sim, dt);
         self.flares(sim);
         let mut list = std::mem::take(&mut self.list);
@@ -413,6 +426,8 @@ impl EnemySystem {
                 self.step_bait(sim, e);
             } else if e.perched() {
                 self.step_perched(sim, e, dt);
+            } else if e.quarry != 0 && e.state != S::Dead {
+                self.step_feast(sim, e, dt);
             } else if e.is_boss() {
                 self.step_boss(sim, e, dt);
             } else {
@@ -479,6 +494,7 @@ impl EnemySystem {
     fn publish(&self, sim: &mut Sim) {
         sim.targets.clear();
         sim.threats.clear();
+        sim.targets.extend(self.npcs.iter().filter(|n| n.there()).map(|n| Target { id: n.id, pos: n.pos, radius: 0.38, height: 1.75 }));
         for e in self.list.iter().filter(|e| e.state != S::Dead) {
             sim.targets.push(Target { id: e.id, pos: e.pos, radius: e.def.radius, height: e.def.height });
             // Nobody is afraid of a friend, nor of what they have not noticed.

@@ -142,6 +142,9 @@ pub struct PlayerState {
     pub core: u32,
     /// Hiding in this one; something saw them get in; and whether they can be found right now. See `locker.rs`.
     pub locker: u32,
+    /// Where something has put this body, and for how long nobody alive has looked at it. See `hoard.rs`.
+    pub propped: u8,
+    pub unseen: f32,
     pub found: Option<bool>,
     pub shows: bool,
     /// Flares and grenades, the kind asked for, and seconds until the next throw.
@@ -255,6 +258,7 @@ impl PlayerState {
             on_air: self.on_air,
             core: self.core,
             locker: self.locker,
+            propped: self.propped,
             carrying: self.carrying,
             vehicle: self.vehicle,
             seat: self.seat,
@@ -420,6 +424,8 @@ impl Sim {
             on_air: false,
             core: 0,
             locker: 0,
+            propped: 0,
+            unseen: 0.0,
             found: None,
             shows: false,
             nades: START_NADES,
@@ -499,6 +505,7 @@ impl Sim {
         p.hp = MAX_HP;
         p.downed = false;
         p.dead = false;
+        (p.propped, p.unseen) = (0, 0.0);
         p.revive = 0.0;
         p.bleedout = 0.0;
         p.limb_mask = 0;
