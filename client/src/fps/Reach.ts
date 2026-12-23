@@ -11,7 +11,9 @@ export type Reach = { act: 'revive' | 'carry' | 'drop' | 'climb'; id: number } |
   /** Get on: `load` = the friend on your back goes there, not you. */
   | { act: 'seat'; id: number; seat: number; load: number } | { act: 'leave' } | { act: 'wheel' } | { act: 'trap'; id: number; set: boolean } | { act: 'lay'; left: number } | { act: 'core'; id: number } | { act: 'put_core' }
   /** The mine trolley: load = the core goes in, else it comes out. */
-  | { act: 'trolley'; id: number; load: boolean };
+  | { act: 'trolley'; id: number; load: boolean }
+  /** The gate of a crypt that has shut: hold F. alone = from inside, because nobody is left to do it from outside. */
+  | { act: 'heave'; id: number; alone: boolean };
 /** What moves or changes between snapshots. All of it straight from the wire, not smoothed: the server measures from the same places. */
 export interface Around { vehicles: readonly VehicleSnap[]; traps: readonly TrapSnap[]; pickups: readonly PickupSnap[]; trolleys?: readonly TrolleySnap[] }
 
@@ -26,6 +28,7 @@ type Who = 'revive' | 'carry' | 'drop' | 'climb';
 const out: Reach[] = [], hold = { act: 'revive' as Who, id: 0 }, lift = { act: 'carry' as Who, id: 0 };
 const use: { act: 'use'; at: InteractInit; missing: boolean } = { act: 'use', at: null as unknown as InteractInit, missing: false };
 const hinge = { act: 'door' as const, id: 0, open: false }, seat = { act: 'seat' as const, id: 0, seat: 0, load: 0 }, trap = { act: 'trap' as const, id: 0, set: false }, lay = { act: 'lay' as const, left: 0 }, core = { act: 'core' as const, id: 0 }, cart = { act: 'trolley' as const, id: 0, load: false };
+const gate = { act: 'heave' as const, id: 0, alone: false };
 const LEAVE = { act: 'leave' as const }, WHEEL = { act: 'wheel' as const }, PUT = { act: 'put_core' as const };
 const _l = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Vector3();
 const alive = (p: PlayerSnap) => !p.downed && !p.dead;
@@ -43,6 +46,16 @@ function freeSeat(v: VehicleSnap, feet: readonly number[], drives: boolean): num
   let best = -1, near = Infinity; _q.fromArray(v.q);
   for (let s = drives ? 0 : 1; s < CART_SEATS; s++) { if (v.seats[s]) continue; _p.fromArray(SEATS[s]).applyQuaternion(_q); const d = Math.hypot(v.p[0] + _p.x - feet[0], v.p[1] + _p.y - feet[1], v.p[2] + _p.z - feet[2]); if (d < near) { near = d; best = s; } }
   return best;
+}
+
+/** survival.rs, `crypts`: within this many metres of the gate, below the lip of the trench; inside = behind it, up to 2.2 m to the side. */
+const HEAVE = 2.4, LIP = -6, STEP = -6.5, ASIDE = 2.2;
+const behind = (p: PlayerSnap, g: readonly number[]) => (p.p[2] - g[2]) * Math.sign(g[2]) > 0 && Math.abs(p.p[0] - g[0]) < ASIDE && p.p[1] < STEP;
+function barred(w: WorldInit, doors: readonly BreakableSnap[], me: PlayerSnap, all: readonly PlayerSnap[]): boolean {
+  if (w.map_id !== 'endless' || me.p[1] >= LIP) return false;
+  for (const b of w.breakables) { if (b.kind !== 'shutter' || Math.hypot(me.p[0] - b.p[0], me.p[2] - b.p[2]) >= HEAVE || doors.find(s => s.id === b.id)?.on !== false) continue;
+    gate.id = b.id; gate.alone = behind(me, b.p); return !gate.alone || !all.some(p => p.connected && alive(p) && !behind(p, b.p)); }
+  return false;
 }
 
 let _eye: THREE.Vector3, _look: THREE.Vector3, _phys: Physics;
@@ -89,6 +102,7 @@ export function reach(w: WorldInit, used: readonly number[], doors: readonly Bre
       if (!me.core) for (const p of near.pickups) if (p.kind === 'core' && (d = dist(p.p[0], p.p[1] + 0.25, p.p[2], best)) < best) { best = d; pick = core; core.id = p.id; }
       if (near.trolleys) for (const t of near.trolleys) if (t.core !== (me.core !== 0) && (d = dist(t.p[0], t.p[1] + 0.7, t.p[2], best)) < best) { best = d; pick = cart; cart.id = t.id; cart.load = me.core !== 0; }
       if (pick === use) use.missing = use.at.kind === 'terminal' ? locked(w, used, use.at.key) : use.at.kind === 'locker' ? me.carrying !== 0 || all.some(p => p.locker === use.at.id) : isCoreSlot(use.at) ? me.core === 0 : use.at.kind === 'fuse_slot' && !carried(w, used, use.at.key);
+      if (!pick && !me.core && barred(w, doors, me, all)) pick = gate;
       if (pick && !(pick === core && me.carrying)) out.push(pick); // a friend on the back and a core before you: F does nothing
     }
   }

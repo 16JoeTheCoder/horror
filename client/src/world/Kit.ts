@@ -8,8 +8,9 @@ import { kitMaterial } from '../textures/kit';
 import { Batch, type Piece } from './Batch';
 import { bumps, mote, Mold, warp, type Look, type RGB } from './Mold';
 import { dressed, inner, inRoom, lampLight, placesOf, yawOf, zoneOf, type HouseAt, type HouseKind, type Places, type Way } from './Places';
+import { dead, farmRoom, hill, hillOf, isStone, isTower, raised, vault } from './Hill';
 import { COAL, dam, onCrest, rooms, strata } from './Dam';
-import { bigOf, CAGE, dug, flush, heightAt, isDam, outside, rng, type WorldShape } from './terrain';
+import { bigOf, CAGE, dug, flush, heightAt, isDam, isHill, landAt, outside, rng, type WorldShape } from './terrain';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = V(), _p = V();
 const { smoothstep, clamp } = THREE.MathUtils;
@@ -30,6 +31,7 @@ const SLATE: Look = { layer: 'slate', tint: [0.9, 0.95, 1.05] }, TIN: Look = { l
 /** One of each: painted red and peeling, white like a ward, a shack of old tin, a tarred barn, plaster between beams, grey boards of the quay, church stone, works brick. */
 const STYLE: Record<HouseKind, Style> = {
   cabin: { out: wood(0.62, 0.50, 0.42), in: wood(0.92, 0.80, 0.68), trim: wood(0.30, 0.25, 0.22), siding: 'boards', roof: { ...SLATE, tint: [0.8, 0.72, 0.66] }, ridge: 1.5, along: 'x', sag: 0.05, chimney: [-1.5, 2.1, -1.2] },
+  farm: { out: wood(1.10, 1.24, 1.26, true), in: { layer: 'concrete', tint: [0.98, 0.84, 0.62] }, trim: wood(0.26, 0.22, 0.19), siding: 'clap', foot: 0.45, footLook: STONE, roof: { ...SLATE, tint: [0.74, 0.70, 0.68] }, ridge: 2.9, along: 'z', sag: 0.34, chimney: [2.7, 3.6, -3.1] },
   butcher: { out: wood(0.72, 0.24, 0.18, true), in: { layer: 'concrete', tint: [1.15, 1.12, 1.0] }, trim: wood(0.52, 0.46, 0.40), siding: 'clap', roof: TIN, ridge: 1.9, along: 'z', sag: 0.12 },
   clinic: { out: wood(1.25, 1.36, 1.38, true), in: { layer: 'concrete', tint: [1.15, 1.35, 1.25] }, trim: wood(0.26, 0.46, 0.42), siding: 'clap', roof: { ...TIN, tint: [0.62, 0.72, 0.70] }, ridge: 1.3, along: 'x', sag: 0.06 },
   shack: { out: { layer: 'corrugate', tint: [0.50, 0.56, 0.54] }, in: wood(0.70, 0.62, 0.50), trim: wood(0.44, 0.38, 0.32), siding: 'plain', roof: TIN, ridge: 0.7, along: 'x', sag: 0.08 },
@@ -73,22 +75,22 @@ export class Kit {
         if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what)) continue;
         const o = homes.find(o => outside(o.h.room, s.p[0], s.p[2]) < 0.45 && s.p[1] > o.h.ground - 0.5);
         if (!o) { rest.push(s); continue; }
-        if (what === 'pew') this.pew(o.m, s); else if (what === 'altar') this.altar(o.m, s); else if (what === 'loft') this.loft(o.m, s); else if (s.half[1] < 0.101 && Math.min(s.half[0], s.half[2]) > 1.5) this.roof(o.m, o.h, s); else this.panel(o.m, o.h, s);
+        if (o.h.kind === 'farm' && s.half[1] > 0.15 && s.half[1] < 0.7 && Math.min(s.half[0], s.half[2]) > 0.2) raised(o.m, s, poseOf(s)); else if (what === 'pew') this.pew(o.m, s); else if (what === 'altar') this.altar(o.m, s); else if (what === 'loft') this.loft(o.m, s); else if (s.half[1] < 0.101 && Math.min(s.half[0], s.half[2]) > 1.5) this.roof(o.m, o.h, s); else this.panel(o.m, o.h, s);
       }
-      for (const { h, m } of homes) { for (const b of w.breakables) if ((b.kind === 'door' || b.kind === 'window') && outside(h.room, b.p[0], b.p[2]) < 0.4) this.casing(m, h, b); this.fittings(m, h); rooms(m, h); this.keep(m, h); }
-      const site = isDam(w); for (const s of rest) if (!site || !onCrest(s)) this.below(s); if (site) dam(w, this.p, this.r, (m, room = -1) => this.keep(m, null, room));
+      for (const { h, m } of homes) { for (const b of w.breakables) if ((b.kind === 'door' || b.kind === 'window') && outside(h.room, b.p[0], b.p[2]) < 0.4) this.casing(m, h, b); this.fittings(m, h); rooms(m, h); if (h.kind === 'farm') farmRoom(m, w, h, this.r); this.keep(m, h); }
+      const site = isDam(w), camp = isHill(w); for (const s of rest) if (camp ? !isStone(s) && !isTower(s) : !site || !onCrest(s)) this.below(s); if (camp) hill(w, this.p, this.r, () => new Mold(), (m, room = -1) => this.keep(m, null, room)); if (site) dam(w, this.p, this.r, (m, room = -1) => this.keep(m, null, room));
       this.duckboards(); for (const o of this.p.ways) this.floor(o);
     }
     this.shell.dispose(); this.church.dispose(); this.shell = this.batch(this.pieces, 80); this.church = this.batch(this.tall); this.pieces = []; this.tall = [];
   }
 
   /** Shade, roof and lamp light per corner, then one more piece for the batch. */
-  private keep(m: Mold, home: HouseAt | null, room = -1, look?: (p: THREE.Vector3, n: THREE.Vector3) => number) {
+  private keep(m: Mold, home: HouseAt | null, room = -1, look?: (p: THREE.Vector3, n: THREE.Vector3) => number, sealed = false) {
     if (!m.count) return; const w = this.w, idx = home ? w.indoors.indexOf(home.room) : room, b = V();
     (home?.kind === 'chapel' ? this.tall : this.pieces).push({ g: m.finish((p, n, o) => {
-      b.copy(p).addScaledVector(n, 0.07); let r = idx >= 0 && this.under(idx, b) ? idx : -1; if (r < 0 && !home) r = w.indoors.findIndex((q, i) => q.p[1] - q.half[1] < -1.5 && this.under(i, b));
+      b.copy(p).addScaledVector(n, 0.07); let r = idx >= 0 && (sealed || this.under(idx, b)) ? idx : -1; if (r < 0 && !home) r = w.indoors.findIndex((q, i) => q.p[1] - q.half[1] < -1.5 && this.under(i, b));
       if (r >= 0) { const q = w.indoors[r], s = Math.sin(q.yaw), c = Math.cos(q.yaw), dx = p.x - q.p[0], dz = p.z - q.p[2], corner = Math.max(q.half[0] - Math.abs(dx * c - dz * s), q.half[2] - Math.abs(dx * s + dz * c)); o.open = 0; o.k = 0.5 + 0.5 * Math.min(clamp(corner / 0.7, 0, 1), clamp((q.half[1] - Math.abs(p.y - q.p[1])) / 0.6 + 0.2, 0, 1)); }
-      else { const y = heightAt(w, b.x, b.z), deep = clamp(-p.y / 2.2, 0, 1); o.k = (0.58 + 0.42 * clamp((p.y - y) / 0.8, 0, 1)) * (1 - 0.35 * deep); o.open = 1 - 0.8 * deep; }
+      else { const y = heightAt(w, b.x, b.z), deep = clamp((landAt(w, p.x, p.z) - p.y) / 2.2, 0, 1); o.k = (0.58 + 0.42 * clamp((p.y - y) / 0.8, 0, 1)) * (1 - 0.35 * deep); o.open = 1 - 0.8 * deep; }
       if (look) o.k *= look(p, n); lampLight(this.p.lamps, b, n, r, o.lamp);
     }) });
   }
@@ -244,6 +246,10 @@ export class Kit {
     const cap = s.half[0] !== 0.15; // the end of a passage: its wall runs along local x
     const side = cap ? this.faceOf(w, s) : inner(w, s), len = cap ? s.half[0] : s.half[2], [, hy] = s.half, r = this.r, y0 = s.p[1] - hy, y1 = s.p[1] + hy, axis = V(cap ? 0 : 0, 0, 0);
     const n = axis.set(cap ? 0 : side, 0, cap ? side : 0).transformDirection(pose).clone(), t = V(n.z, 0, -n.x), base = V(s.p[0], 0, s.p[2]).addScaledVector(n, 0.15), P = (a: number, y: number, d: number) => V(base.x + t.x * a + n.x * d, y, base.z + t.z * a + n.z * d), F = (a: number, y: number, d: number, roll = 0) => at(0, 0, 0).makeBasis(t, UP, n).multiply(at(0, 0, 0, 0, 0, roll)).setPosition(P(a, y, d)), floor = y0 + 0.3;
+    if (isHill(w)) {
+      const list = hillOf(w).niches.get(s); if (!list) { dead(m, s, cap, P, pose, n, r); this.keep(m, null); return; }
+      const into = new Mold(), room = this.p.ways.find(o => o.key === z?.key)?.room; vault(m, into, s, list, P, n, r); this.keep(m, null); this.keep(into, null, room ? w.indoors.indexOf(room) : -1, undefined, true); return;
+    }
     if (kind === 'trench') {
       m.box(pose, ...(s.half as [number, number, number]), { ...SOIL, tint: times(SOIL.tint, 0.7) }, { cut: 0.8 });
       for (let y = y0 + 0.05; y < y1 - 0.08; y += 0.235) for (let a = -len; a < len - 0.02;) { const b = Math.min(len, a + 1.3 + r() * 1.4), slip = (r() - 0.5) * 0.03, gone = r() < 0.05; if (!gone) m.beam(P(a + 0.008, y + 0.11 + slip, 0.018), P(b - 0.008, y + 0.11 - slip + (r() < 0.08 ? -0.09 : 0), 0.018), 0.21, 0.036, n, { ...PLANK, tint: times(PLANK.tint, 0.62 + r() * 0.6) }, r() * 9, 0.8 + 0.2 * (y - y0) / (y1 - y0)); a = b; }
@@ -272,7 +278,7 @@ export class Kit {
     m.sheet(Math.max(6, Math.round(hx * 2.4)), Math.max(6, Math.round(hz * 2.2)), (u, v, p) => { back((u * 2 - 1) * (hx - 0.2), (1 - v * 2) * (hz - 0.2), p); }, (u, v) => bumps(u * hx * 1.3, v * hz * 1.3, s.p[0]) > 0.34 || Math.min(u, 1 - u) * hx < 0.18 ? FOOT : TURF, undefined, true);
     const q = V(); for (const [face, len, flip] of [[0, hz, 1], [0, hz, -1], [1, hx, 1], [1, hx, -1]] as const) { const rows = Math.max(3, Math.round((top - under) / 0.42)); m.sheet(Math.round(len * 4), rows, (u, v, p) => { const a = (u * 2 - 1) * len, lean = 1 - 0.24 * smoothstep(v, 0.45, 1) / (face ? hz : hx), x = (face ? a : hx * lean) * flip, z = (face ? hz * lean : -a) * flip; back(x * 0.999, z * 0.999, q); const y = under + (q.y - under) * v; L(x, y, z, p); if (v < 1) { const n = 0.06 * bumps(p.x * 1.7, y * 1.9, p.z * 1.7); warp(p, 0.05); p.addScaledVector(_p.set(face ? 0 : flip, 0, face ? flip : 0).transformDirection(pose), n + 0.02 * (1 - v)); } }, (_u, v) => v > 0.72 && !falls ? TURF : FOOT); }
     const g = V(), a = V(), b = V(), c = V(), blade: Look = { layer: 'canvas', tint: [0.10, 0.15, 0.055] }; for (let k = Math.round(hx * hz * 9); k > 0; k--) { const rim = this.r() < 0.4, x = rim ? (this.r() < 0.5 ? -1 : 1) * (0.86 + 0.12 * this.r()) : this.r() * 2 - 1, z = this.r() * 1.96 - 0.98; back(x * hx, z * hz, g); for (let e = 0; e < 3; e++) { const t = this.r() * 6.3, h = 0.14 + 0.30 * this.r(), q = 0.035; a.set(g.x + Math.cos(t) * q, g.y - 0.03, g.z + Math.sin(t) * q); b.set(g.x - Math.cos(t) * q, g.y - 0.03, g.z - Math.sin(t) * q); c.set(g.x + Math.sin(t * 3) * h * 0.5, g.y + h, g.z + Math.cos(t * 3) * h * 0.5); m.tri(a, b, c, blade, UP); } }
-    this.keep(m, null, -1, (p, n) => (n.y > 0.6 ? 1 : this.hollow(p, n)) * (0.55 + 0.45 * smoothstep(p.y, 0, 0.7)));
+    const land = landAt(this.w, s.p[0], s.p[2]); this.keep(m, null, -1, (p, n) => (n.y > 0.6 ? 1 : this.hollow(p, n)) * (0.55 + 0.45 * smoothstep(p.y - land, 0, 0.7)));
     // From below. The corners come down a little where nobody's head is.
     const inX = hx - (falls ? 0.5 : 0.35), drop = cave ? 0.26 : key === 'cellar' ? 0 : 0.34, k: Look = falls ? WET : mine ? COAL : cave ? ROCK : key === 'cellar' ? wood(0.42, 0.34, 0.28) : { ...STONE, tint: [0.86, 0.81, 0.72] };
     const nx = cave ? Math.round(inX * 4.4) : 8, spans: [number, number][] = [[-hz * 0.995, hz * 0.995]];

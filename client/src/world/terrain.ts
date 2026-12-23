@@ -18,16 +18,24 @@ const ROADS: Partial<Record<MapId, readonly (readonly [number, number, number, n
 };
 /** Height at which the water of a map has always stood (WATER_HIGH). */
 export const FLOOD = -0.55;
+/** Gallows Hill (server/src/maps/endless.rs): the land falls between two distances from the fire to the foot. The ring trench there: how far
+ *  out, how deep, how wide from its middle to flat land, how high its water comes, and half of what each opening takes of a turn. */
+export const HILL = { from: 50, to: 60, foot: -5, ring: 65, bed: -6.5, rim: 4.2, flood: -5.75, bridge: 0.11 } as const;
+export const isHill = (w: { map_id?: MapId }) => w.map_id === 'endless';
+/** Level of the land before anybody dug: 0 but at the foot of the hill. */
+export function landAt(w: { map_id?: MapId }, x: number, z: number): number { if (!isHill(w)) return 0; const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - HILL.from) / (HILL.to - HILL.from))); return HILL.foot * t * t * (3 - 2 * t); }
+const inTrench = (w: WorldShape, x: number, z: number) => isHill(w) && Math.abs(Math.hypot(x, z) - HILL.ring) < HILL.rim;
 /** Metres from the middle of the nearest road. */
 export function roadDist(w: WorldShape, x: number, z: number): number {
   let d = Infinity; for (const [ax, az, bx, bz] of (w.map_id && ROADS[w.map_id]) || []) { const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d;
 }
 /** 0..1: how much of this ground somebody dug out. `y` is its height. */
 export function dug(w: WorldShape, x: number, z: number, y: number): number {
-  if (y > -0.05 || !w.zones) return 0; for (const o of w.zones) if (o.p[1] < 0 && Math.abs(x - o.p[0]) < o.half[0] + 2.2 && Math.abs(z - o.p[2]) < o.half[2] + 2.2) return Math.min(1, (-0.05 - y) / 0.5); return 0;
+  if (y > -0.05 || !w.zones) return 0; if (isHill(w)) { y -= landAt(w, x, z); if (y > -0.05) return 0; if (inTrench(w, x, z)) return Math.min(1, (-0.05 - y) / 0.5); }
+  for (const o of w.zones) if (o.p[1] < 0 && Math.abs(x - o.p[0]) < o.half[0] + 2.2 && Math.abs(z - o.p[2]) < o.half[2] + 2.2) return Math.min(1, (-0.05 - y) / 0.5); return 0;
 }
 /** Bed of a pool, up to a hand above the line where the water stood. */
-export const drowned = (w: WorldShape, x: number, z: number, y: number) => y < FLOOD + 0.22 && !!w.pools?.some(p => Math.hypot(x - p[0], z - p[1]) < p[2]);
+export const drowned = (w: WorldShape, x: number, z: number, y: number) => y < (isHill(w) ? HILL.flood : FLOOD) + 0.22 && !!w.pools?.some(p => Math.hypot(x - p[0], z - p[1]) < p[2]);
 /** Nothing grows here: road, water or a passage. */
 export function barren(w: WorldShape, x: number, z: number, room = 0): boolean {
   if (!w.zones?.length && !w.pools?.length) return false; const y = heightAt(w, x, z); if (isDam(w) && (y < -1.5 || onDam(w, x, z))) return true; return drowned(w, x, z, y) || dug(w, x, z, y) > 0 || roadDist(w, x, z) < 1.9 + room;

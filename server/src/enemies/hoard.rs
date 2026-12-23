@@ -46,7 +46,7 @@ impl EnemySystem {
             for k in 0..6 {
                 let a = k as f32 * 1.05;
                 let p = [z.p[0] + a.sin() * z.half[0] * 0.7, z.p[2] + a.cos() * z.half[2] * 0.7];
-                spots.extend(self.nav.nearest(p, 0).map(|q| (Vector::new(q[0], 0.0, q[1]), a, 1)));
+                spots.extend(self.nav.nearest(p, 0).map(|q| (Vector::new(q[0], 0.0, q[1]), a + std::f32::consts::PI, 1)));
             }
         }
         for b in sim.data.breakables.iter().filter(|b| b.kind == crate::protocol::BreakableKind::Window) {

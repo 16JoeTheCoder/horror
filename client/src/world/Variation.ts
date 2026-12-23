@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { RockInit, TreeInit } from '../../../shared/protocol';
+import { hillOf } from './Hill';
 import { barren, heightAt, outside, rng, trunkNear, type WorldShape } from './terrain';
 
 export type TreeFamily = 'pine' | 'birch' | 'snag' | 'sapling';
@@ -44,13 +45,13 @@ export function rockFamily(o: RockInit): Exclude<RockFamily, 'pebbles'> | null {
 /** Decides what grows and lies where. Pure: the same world gives the same woods. `bare` says how trodden a spot is, 0 = path or floor, 1 = wild. */
 export function planWoods(w: WorldShape, wild: (x: number, z: number) => number): Woods {
   const seed = Math.imul((w.seed ?? 77) ^ 0x5bd1e995, 0x9e3779b1) >>> 0, r = rng(seed), grove = field(seed ^ 0x51, 19), rot = field(seed ^ 0x9d, 15), hue = field(seed ^ 0xc3, 27), wet = field(seed ^ 0x17, 12);
-  const high = new Set(w.perches.map(p => trunkNear(w.trees, p[0], p[2]))), stats: WoodStats = { trees: { pine: 0, birch: 0, snag: 0, sapling: 0 }, rocks: { boulder: 0, slab: 0, outcrop: 0, pebbles: 0 }, height: { min: Infinity, mean: 0, max: 0, spread: 0 } };
+  const high = new Set(w.perches.map(p => trunkNear(w.trees, p[0], p[2]))), gallows = hillOf(w).gallows, stats: WoodStats = { trees: { pine: 0, birch: 0, snag: 0, sapling: 0 }, rocks: { boulder: 0, slab: 0, outcrop: 0, pebbles: 0 }, height: { min: Infinity, mean: 0, max: 0, spread: 0 } };
   const pick = <T,>(l: readonly T[]) => l[Math.min(l.length - 1, Math.floor(r() * l.length))]; let sum = 0, square = 0;
   const trees = w.trees.map((t): TreeLook => {
     const [x, , z] = t.p, a = r(), b = r(), h = hue(x, z), perch = high.has(t);
     // Birches keep together and stay slender; dead trees stand in sour patches, and one or two anywhere.
-    const family = perch ? 'pine' : b < (rot(x, z) > 0.68 ? 0.5 : 0.05) ? 'snag' : t.r < 0.31 && a < (grove(x, z) > 0.58 ? 0.8 : 0.06) ? 'birch' : 'pine';
-    const which = perch ? 0 : Math.floor(r() * TRUNKS[family].length), old = clamp((t.r - 0.17) / 0.17, 0, 1), tone = 0.78 + r() * 0.44;
+    const hung = t === gallows?.a || t === gallows?.b, family = perch ? 'pine' : hung ? 'snag' : b < (rot(x, z) > 0.68 ? 0.5 : 0.05) ? 'snag' : t.r < 0.31 && a < (grove(x, z) > 0.58 ? 0.8 : 0.06) ? 'birch' : 'pine';
+    const which = perch || hung ? 0 : Math.floor(r() * TRUNKS[family].length), old = clamp((t.r - 0.17) / 0.17, 0, 1), tone = 0.78 + r() * 0.44;
     const tall = family === 'snag' ? 1 : family === 'birch' ? 1.04 + r() * 0.12 : 1.05 + r() * 0.1, wide = family === 'birch' ? 0.72 + r() * 0.5 : (0.74 + r() * 0.5) * (0.92 + 0.2 * old), top = t.h * tall - 0.3;
     stats.trees[family]++; sum += top; square += top * top; stats.height.min = Math.min(stats.height.min, top); stats.height.max = Math.max(stats.height.max, top);
     const bark = new THREE.Color(), leaf = new THREE.Color();

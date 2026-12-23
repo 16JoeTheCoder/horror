@@ -61,12 +61,12 @@ export class ZoneSfx {
   readonly mix: ZoneMix; private zones: readonly ZoneInit[] = [];
   /** Where the ear is now, null = in the open. */
   here: ZoneInit | null = null;
-  /** Dam.ts: the turbines stand still; and for three seconds after the breaker there is nothing at all. Gear.ts: how much cotton is in the ears, 0..1. */
-  still = false; mute = false; dull = 0;
+  /** Dam.ts: the turbines stand still; and for three seconds after the breaker there is nothing at all. Gear.ts: how much cotton is in the ears, 0..1. Boss.ts: how low the air pressure is, which feels the same. */
+  still = false; mute = false; dull = 0; press = 0;
   constructor(sfx: Sfx) { sfx.listener.gain.disconnect(); this.mix = new ZoneMix(sfx.ctx, sfx.listener.gain, sfx.bus, sfx.outside); }
   build(zones: readonly ZoneInit[]) { this.zones = zones; this.here = null; }
   /** Every frame of a match, with the ear. */
-  update(x: number, y: number, z: number): void { this.here = zoneAt(this.zones, x, y, z); const k = this.here?.kind ?? 'forest'; this.mix.set(k === 'turbine' && this.still ? 'still' : k, this.dull, this.mute); }
+  update(x: number, y: number, z: number): void { this.here = zoneAt(this.zones, x, y, z); const k = this.here?.kind ?? 'forest'; this.mix.set(k === 'turbine' && this.still ? 'still' : k, Math.max(this.dull, this.press), this.mute); }
   /** Back in the lobby. */
-  clear() { this.here = null; this.still = this.mute = false; this.dull = 0; this.mix.set('forest'); }
+  clear() { this.here = null; this.still = this.mute = false; this.dull = this.press = 0; this.mix.set('forest'); }
 }
