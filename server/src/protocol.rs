@@ -106,6 +106,7 @@ wire_enum! {
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
+    NpcState { Wait, Follow, Odd, Flee, Held, Dead }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
@@ -327,6 +328,8 @@ pub struct PlayerSnap {
     pub core: u32,
     /// Interact id of the locker somebody hides in, 0 = none.
     pub locker: u32,
+    /// Where something has put this body: 0 = where it fell, 1 = sat against a wall, 2 = stood up.
+    pub propped: u8,
     pub carrying: u32,
     pub vehicle: u32,
     pub seat: u8,
@@ -483,6 +486,21 @@ impl Default for MatchSnap {
     }
 }
 
+/// Somebody who was here before you. What they are is not on the wire.
+#[derive(Debug, Clone, Serialize)]
+pub struct NpcSnap {
+    pub id: u32,
+    pub char_id: u8,
+    pub name: &'static str,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    pub state: NpcState,
+    #[serde(serialize_with = "r3")]
+    pub speed: f32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ThrownSnap {
     pub id: u32,
@@ -543,6 +561,7 @@ pub struct Snapshot {
     pub used: Option<Vec<u32>>,
     pub traps: Option<Vec<TrapSnap>>,
     pub thrown: Vec<ThrownSnap>,
+    pub npcs: Vec<NpcSnap>,
     pub trolleys: Vec<TrolleySnap>,
 }
 
@@ -757,6 +776,21 @@ pub enum GameEvent {
         p: [f32; 3],
         #[serde(serialize_with = "r3")]
         v: f32,
+    },
+    /// Something has carried this body away while nobody looked, along `path`.
+    Hoard {
+        target: u32,
+        path: Vec<[f32; 3]>,
+        pose: &'static str,
+    },
+    /// What: found, says (`key` = which line), turns (it was never on your side), torn (`by` = monster).
+    Npc {
+        id: u32,
+        what: &'static str,
+        key: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
     },
     /// A boss announces where it will hit (`t` seconds from now, `r` metres), and says what it does. What: rise, slam,
     /// throw, land, call, ring, charge, crash, vent, phase (`r` = which).

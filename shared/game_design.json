@@ -33,7 +33,7 @@
     },
     "matriarch": {
       "name": "Island Matriarch", "hp": 3200, "speed": 4.8, "stalk_speed": 2.8, "accel": 14, "radius": 1.1, "height": 3.9, "mass": 900,
-      "dmg": 34, "reach": 3.4, "windup": 1.0, "cooldown": 2.0, "knock": 14, "lift": 6,
+      "dmg": 40, "reach": 3.8, "windup": 0.95, "cooldown": 2.0, "knock": 14, "lift": 6,
       "hearing": 1.4, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 16, "scare": 1.0,
       "limbs": ["head", "arm_l", "arm_r", "throat"], "limb_hp": [9999, 2600, 2600, 4000], "head_mult": 1.5, "cost": 60
     },

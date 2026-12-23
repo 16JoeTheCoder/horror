@@ -22,6 +22,7 @@ export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'be
 /** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
 export type ThrowKind = 'flare' | 'frag';
+export type NpcState = 'wait' | 'follow' | 'odd' | 'flee' | 'held' | 'dead';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
   /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
   | 'pa'
@@ -115,6 +116,8 @@ export interface CharacterInit {
 /** Box turned by yaw. mask = share of a noise that never leaves it. */
 export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number }
 export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
+/** Somebody who was here before you. What they are is not on the wire. */
+export interface NpcSnap { id: number; char_id: number; name: string; p: Vec3; yaw: number; state: NpcState; speed: number }
 export interface ThrownSnap { id: number; kind: ThrowKind; p: Vec3; fuse: number }
 /** core: a fuse core lies in it. */
 export interface TrolleySnap { id: number; p: Vec3; yaw: number; pitch: number; v: number; core: boolean }
@@ -179,6 +182,8 @@ export interface PlayerSnap {
   core: number;
   /** Interact id of the locker they hide in, 0 = none. */
   locker: number;
+  /** Where something has put this body: 0 = where it fell, 1 = sat against a wall, 2 = stood up. */
+  propped: 0 | 1 | 2;
   /** Vehicle id (0 = on foot) and seat 0..4, 0 = driver. */
   vehicle: number; seat: number;
   scrap: number;
@@ -264,7 +269,7 @@ export interface Snapshot {
   used: number[] | null;
   /** Bear traps on the ground. Same null rule. */
   traps: TrapSnap[] | null;
-  thrown: ThrownSnap[]; trolleys: TrolleySnap[];
+  thrown: ThrownSnap[]; npcs: NpcSnap[]; trolleys: TrolleySnap[];
 }
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
@@ -324,6 +329,10 @@ export type GameEvent =
   | { kind: 'collapse'; id: number; p: Vec3; done: boolean }
   /** The trolley hit somebody (player id), or the end of the line (0). */
   | { kind: 'trolley_hit'; id: number; target: number; p: Vec3; v: number }
+  /** Something has carried this body away while nobody looked, along `path`. */
+  | { kind: 'hoard'; target: number; path: Vec3[]; pose: 'sit' | 'stand' }
+  /** what: found, says (`key` = which line), turns (it was never on your side), torn (`by` = monster). */
+  | { kind: 'npc'; id: number; what: 'found' | 'says' | 'turns' | 'torn'; key: string; by: number; p: Vec3 }
   /** A boss announces where it will hit, `t` seconds from now, `r` metres wide. phase: `r` = which. */
   | { kind: 'boss'; id: number; what: 'rise' | 'slam' | 'throw' | 'land' | 'call' | 'ring' | 'charge' | 'crash' | 'vent' | 'phase'; p: Vec3; r: number; t: number }
   | { kind: 'explosion'; p: Vec3; radius: number }
