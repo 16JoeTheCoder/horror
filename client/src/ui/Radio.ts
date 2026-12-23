@@ -24,6 +24,17 @@ const SCRIPT: Record<string, readonly (readonly string[])[]> = {
     ['Dispatch. I have five guests on the form. I have more than five on the line.', 'Whoever is speaking, please stop repeating me.'],
   ],
 };
+/** Blackwater has no set to call from. The recorder on your chest has a receiver, and he has your number. Once per stage, unasked. */
+const BRIEF: Record<string, readonly string[]> = {
+  town: ['Dispatch. Welcome to Blackwater. Company housing, no vacancies.', 'The keycard is at the foreman\'s. He will not mind. He has been told not to.'],
+  code: ['Dispatch. The morgue is shared with the chapel. Please keep the noise down for both.', 'The last shift left a log. They left it quickly.'],
+  crest: ['Dispatch. The dam is rated for vehicles, not for running.', 'If you fall, you are off company property. We checked.'],
+  breaker: ['Dispatch. The turbines are over the legal noise limit. We are contesting that.', 'Throw the breaker. Somebody please watch the cameras. Somebody else already is.'],
+  mine: ['Dispatch. It says here the hall is quiet now. It was not quiet for your benefit.', 'The timbers were inspected in 1961. Use the trolley, not your back.'],
+  lift: ['Dispatch. The cage takes thirty-five seconds and holds five. I have six on the scale.', 'Please do not lean on the doors.'],
+  blast: ['Dispatch. Night shift, roll call. Nine present. Do not answer to a number.', 'The blast door opens from the shed. Sign the waiver there.'],
+  drive: ['Dispatch. The gate is open. Your deposit is not refundable.', 'Drive. Do not stop for colleagues.'],
+};
 const COLD = [['Dispatch. This channel is for guests.', 'You are not on the guest list. Neither is anybody else.']] as const;
 /** The set in the camp's cabin only ever picks up the camp. */
 const CABIN = [['This is Dot, your camp director! If you can hear this, dinner is at six!', 'If you cannot hear this, dinner is still at six!']] as const;
@@ -43,6 +54,12 @@ export class Radio {
     const cabin = key === 'cabin', script = cabin ? CABIN : SCRIPT[stage] ?? COLD, id = cabin ? key : stage, n = this.calls.get(id) ?? 0; this.calls.set(id, n + 1);
     this.start(cabin ? 'Dot Halloran, recorded' : WHO, script[Math.min(n, script.length - 1)]);
   }
+  /** Every frame, with `MatchSnap.stage`: he comments on a new one by himself, where there is no set to call him on. */
+  follow(stage: string): void {
+    if (stage === this.stage) return; const b = BRIEF[stage]; if (!b) { this.stage = stage; return; } if (this.left > 0) return; // a line that stands is read to its end, what was to follow is old news
+    this.stage = stage; this.queue.length = 0; this.start(WHO, b);
+  }
+  private stage = '';
   /** The server's own `radio` event. */
   say(speaker: string, msg: string): void { if (this.busy) this.queue.push(msg); else this.start(speaker, [msg]); }
   private start(who: string, lines: readonly string[]) { this.speaker = who; this.queue.push(...lines); this.left = 0; this.gap = FIRST; }
@@ -54,5 +71,5 @@ export class Radio {
     const msg = this.queue.shift()!; text(this.who, this.speaker); text(this.line, msg); show(this.root, true); this.left = BEAT + msg.length * PER_CHAR; this.onLine?.();
   }
   /** A new match: he has forgotten you. */
-  clear() { this.queue.length = 0; this.left = 0; this.calls.clear(); show(this.root, false); }
+  clear() { this.queue.length = 0; this.left = 0; this.stage = ''; this.calls.clear(); show(this.root, false); }
 }

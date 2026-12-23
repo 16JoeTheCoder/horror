@@ -100,6 +100,8 @@ export class Sfx {
   indoors: (x: number, y: number, z: number) => boolean = () => false;
   /** Own footsteps so far. Dread's follower listens to them. */
   steps = 0; private insects: Dial;
+  /** The turbines run and you stand beside them: nobody's steps are heard. Dam.ts sets it. */
+  drowned = false;
   /** The campfire crackles. Off while a blackout has put it out. */
   fire = true;
   /** Where it burns. Oakhaven.ts moves it to the fire of the map. */
@@ -128,7 +130,7 @@ export class Sfx {
     return g;
   }
   play(kind: SoundKind, at: THREE.Vector3 | null = null) {
-    if (kind === 'step' && !at) this.steps++; if (!this.running) return; const gun = kind === 'rifle' || kind === 'pistol';
+    if (kind === 'step' && !at) this.steps++; if (!this.running || (kind === 'step' && this.drowned)) return; const gun = kind === 'rifle' || kind === 'pistol';
     if (!gun) { recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref)); return; }
     // The walls that answer are the shooter's. Further away the shot itself fades faster than what the valley makes of it.
     const e = this.listener.matrixWorld.elements, x = at?.x ?? e[12], y = at?.y ?? e[13], z = at?.z ?? e[14], d = Math.hypot(x - e[12], y - e[13], z - e[14]);

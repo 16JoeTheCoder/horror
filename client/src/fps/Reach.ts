@@ -1,17 +1,19 @@
 // What F and G would do right now, for the prompt. Same rules, order, ranges and wall checks as the server:
 // `nearest` in interact.rs, `step` in carry.rs, `free_seat` in vehicle.rs and the revive rule of `step_life` in combat.rs.
 import * as THREE from 'three';
-import type { BreakableSnap, InteractInit, PickupSnap, PlayerSnap, TrapSnap, VehicleSnap, WorldInit } from '../../../shared/protocol';
+import type { BreakableSnap, InteractInit, PickupSnap, PlayerSnap, TrapSnap, TrolleySnap, VehicleSnap, WorldInit } from '../../../shared/protocol';
 import { CARRY_RANGE, CART_SEATS, INTERACT_RANGE, REVIVE_RANGE } from '../../../shared/protocol';
 import design from '../../../shared/game_design.json';
 import type { Physics } from '../physics/World';
 
-/** F revives or uses, G carries, drops, climbs, lays a trap or slides to the wheel. missing = a slot without what goes in: F does nothing there. */
+/** F revives or uses, G carries, drops, climbs, lays a trap or slides to the wheel. missing = a slot without what goes in, a terminal without its card, a locker with somebody in it: F does nothing there. */
 export type Reach = { act: 'revive' | 'carry' | 'drop' | 'climb'; id: number } | { act: 'use'; at: InteractInit; missing: boolean } | { act: 'door'; id: number; open: boolean }
   /** Get on: `load` = the friend on your back goes there, not you. */
-  | { act: 'seat'; id: number; seat: number; load: number } | { act: 'leave' } | { act: 'wheel' } | { act: 'trap'; id: number; set: boolean } | { act: 'lay'; left: number } | { act: 'core'; id: number } | { act: 'put_core' };
+  | { act: 'seat'; id: number; seat: number; load: number } | { act: 'leave' } | { act: 'wheel' } | { act: 'trap'; id: number; set: boolean } | { act: 'lay'; left: number } | { act: 'core'; id: number } | { act: 'put_core' }
+  /** The mine trolley: load = the core goes in, else it comes out. */
+  | { act: 'trolley'; id: number; load: boolean };
 /** What moves or changes between snapshots. All of it straight from the wire, not smoothed: the server measures from the same places. */
-export interface Around { vehicles: readonly VehicleSnap[]; traps: readonly TrapSnap[]; pickups: readonly PickupSnap[] }
+export interface Around { vehicles: readonly VehicleSnap[]; traps: readonly TrapSnap[]; pickups: readonly PickupSnap[]; trolleys?: readonly TrolleySnap[] }
 
 /** Bits of PlayerSnap.limbs that take a leg away. */
 const LEGS = 0b1_1110_0000;
@@ -21,7 +23,7 @@ const [HX, HY, HZ] = design.vehicle.half, SEATS = design.vehicle.seats, NONE: Ar
 type Who = 'revive' | 'carry' | 'drop' | 'climb';
 const out: Reach[] = [], hold = { act: 'revive' as Who, id: 0 }, lift = { act: 'carry' as Who, id: 0 };
 const use: { act: 'use'; at: InteractInit; missing: boolean } = { act: 'use', at: null as unknown as InteractInit, missing: false };
-const hinge = { act: 'door' as const, id: 0, open: false }, seat = { act: 'seat' as const, id: 0, seat: 0, load: 0 }, trap = { act: 'trap' as const, id: 0, set: false }, lay = { act: 'lay' as const, left: 0 }, core = { act: 'core' as const, id: 0 };
+const hinge = { act: 'door' as const, id: 0, open: false }, seat = { act: 'seat' as const, id: 0, seat: 0, load: 0 }, trap = { act: 'trap' as const, id: 0, set: false }, lay = { act: 'lay' as const, left: 0 }, core = { act: 'core' as const, id: 0 }, cart = { act: 'trolley' as const, id: 0, load: false };
 const LEAVE = { act: 'leave' as const }, WHEEL = { act: 'wheel' as const }, PUT = { act: 'put_core' as const };
 const _l = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Vector3();
 const alive = (p: PlayerSnap) => !p.downed && !p.dead;
@@ -32,6 +34,8 @@ function carried(w: WorldInit, used: readonly number[], key: string): boolean {
   let n = 0; for (const t of w.interacts) if (t.key === key && used.includes(t.id)) n += t.kind === 'fuse' || t.kind === 'keycard' ? 1 : t.kind === 'fuse_slot' ? -1 : 0;
   return n > 0;
 }
+/** A terminal asks for a card only if there is one for it on the map. */
+function locked(w: WorldInit, used: readonly number[], key: string): boolean { for (const t of w.interacts) if (t.kind === 'keycard' && t.key === key) return !used.includes(t.id); return false; }
 /** The free seat closest to these feet, -1 = full. The wheel is for people who can hold it. */
 function freeSeat(v: VehicleSnap, feet: readonly number[], drives: boolean): number {
   let best = -1, near = Infinity; _q.fromArray(v.q);
@@ -59,10 +63,10 @@ export function reach(w: WorldInit, used: readonly number[], doors: readonly Bre
       if (p.id === me.id || p.carried_by !== 0) continue;
       const d = aboard ? Math.hypot(p.p[0] - me.p[0], p.p[1] - me.p[1], p.p[2] - me.p[2]) : Math.hypot(p.p[0] - eye.x, p.p[1] - me.p[1], p.p[2] - eye.z);
       if (p.downed && p.vehicle === me.vehicle && d <= help && (d < help || !who)) { help = d; who = p.id; } // aboard, only friends aboard are in reach
-      if (legs && !aboard && p.vehicle === 0 && p.grabbed_by === 0 && p.connected && !p.dead && p.carrying === 0 && (p.downed || p.limbs & LEGS) && d <= ride && (d < ride || !load)) { ride = d; load = p.id; }
+      if (legs && !aboard && p.vehicle === 0 && p.grabbed_by === 0 && p.locker === 0 && p.connected && !p.dead && p.carrying === 0 && (p.downed || p.limbs & LEGS) && d <= ride && (d < ride || !load)) { ride = d; load = p.id; }
     }
     if (who) { if (me.carrying === 0) { hold.id = who; out.push(hold); } } // hands full: neither a revive nor anything else
-    else if (aboard) out.push(LEAVE);
+    else if (aboard || me.locker) out.push(LEAVE);
     else {
       let best = Infinity, pick: Reach | null = null, d = 0;
       for (const t of w.interacts) if (!used.includes(t.id) && (!me.core || isCoreSlot(t)) && (d = dist(t.p[0], t.p[1], t.p[2], best)) < best) { best = d; pick = use; use.at = t; }
@@ -81,10 +85,12 @@ export function reach(w: WorldInit, used: readonly number[], doors: readonly Bre
       }
       if (!me.core) for (const t of near.traps) if ((!t.set || me.traps < POCKET) && (d = dist(t.p[0], t.p[1] + 0.1, t.p[2], best)) < best) { best = d; pick = trap; trap.id = t.id; trap.set = t.set; }
       if (!me.core) for (const p of near.pickups) if (p.kind === 'core' && (d = dist(p.p[0], p.p[1] + 0.25, p.p[2], best)) < best) { best = d; pick = core; core.id = p.id; }
-      if (pick === use) use.missing = isCoreSlot(use.at) ? me.core === 0 : use.at.kind === 'fuse_slot' && !carried(w, used, use.at.key);
+      if (near.trolleys) for (const t of near.trolleys) if (t.core !== (me.core !== 0) && (d = dist(t.p[0], t.p[1] + 0.7, t.p[2], best)) < best) { best = d; pick = cart; cart.id = t.id; cart.load = me.core !== 0; }
+      if (pick === use) use.missing = use.at.kind === 'terminal' ? locked(w, used, use.at.key) : use.at.kind === 'locker' ? me.carrying !== 0 || all.some(p => p.locker === use.at.id) : isCoreSlot(use.at) ? me.core === 0 : use.at.kind === 'fuse_slot' && !carried(w, used, use.at.key);
       if (pick && !(pick === core && me.carrying)) out.push(pick); // a friend on the back and a core before you: F does nothing
     }
   }
+  if (me.locker) return out;
   if (aboard) { if (me.seat !== 0 && alive(me) && near.vehicles.some(v => v.id === me.vehicle && v.seats[0] === 0)) out.push(WHEEL); }
   else if (me.core) out.push(PUT);
   else if (me.carrying !== 0) { lift.act = 'drop'; lift.id = me.carrying; out.push(lift); }

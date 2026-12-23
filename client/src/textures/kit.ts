@@ -6,14 +6,24 @@ import { layers, type PbrKind } from './generate';
 import { KIND, roofedLights } from './triplanar';
 import { TIDE_GLSL, weather } from './weather';
 
-export const LAYERS = ['timber', 'corrugate', 'rock', 'concrete', 'metal', 'bark', 'ground', 'canvas', 'masonry', 'brick', 'slate', 'ossuary'] as const satisfies readonly PbrKind[];
+export const LAYERS = ['timber', 'corrugate', 'rock', 'concrete', 'metal', 'bark', 'ground', 'canvas', 'masonry', 'brick', 'slate', 'ossuary', 'caution'] as const satisfies readonly PbrKind[];
 export type Layer = (typeof LAYERS)[number];
 
-/** Written by world/Oakhaven.ts. */
+/** Light of a lamp in Oakhaven: a filament. */
+export const FILAMENT = new THREE.Vector3(4.3, 2.55, 1.15);
+/** Written by world/Oakhaven.ts, and by world/Blackwater.ts on the other map. */
 export const kitLight = {
-  /** Brightness of the lamps: x the ones that burn by themselves, y the ones on the pumps' line, z candles. */
+  /** Brightness of the lamps: x the ones that burn by themselves, y the ones on the pumps' line, z candles. At the dam: its own power, the mine's lamps, what passes the lift. */
   lamps: { value: new THREE.Vector3(1, 0, 1) },
+  /** Colour of the light on each of the three lines. */
+  tones: { value: [FILAMENT.clone(), FILAMENT.clone(), FILAMENT.clone()] },
+  /** Red lamps that turn: place and strength. They light what is under a roof. */
+  beacons: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  /** Angle of their mirrors, and 1 = they do not turn, they glow. */
+  spin: { value: new THREE.Vector2() },
 };
+/** The wall that runs past the cage of the lift (world/Lift.ts): how far it has sunk, and between which heights it shows. */
+export const shaft = { value: new THREE.Vector3(0, -7, 0.45) };
 const VERT_PARS = /* glsl */`
 attribute vec2 aUv; attribute vec3 aInfo, aLamp;
 varying vec2 vKitUv; varying vec3 vInfo, vLamp; flat varying float vLayer; varying vec3 vKitP; varying float vOpen;
@@ -27,14 +37,23 @@ const VERT = /* glsl */`
     int ki = int( getIndirectIndex( gl_DrawID ) ), kw = textureSize( batchingColorTexture, 0 ).x; vOpen *= texelFetch( batchingColorTexture, ivec2( ki % kw, ki / kw ), 0 ).a;
   #endif
   vKitP = ( modelMatrix * kp ).xyz;
+  #ifdef KIT_SHAFT
+    transformed.y -= kitShaft.x; vKitP.y -= kitShaft.x;
+  #endif
 }
 `;
 const FRAG_PARS = /* glsl */`
 varying vec2 vKitUv; varying vec3 vInfo, vLamp; flat varying float vLayer; varying vec3 vKitP; varying float vOpen;
-uniform mediump sampler2DArray kitAlbedo, kitDetail; uniform vec2 kitTile[${LAYERS.length}]; uniform float kitWet, kitFlash; uniform vec3 kitLamps;
+uniform mediump sampler2DArray kitAlbedo, kitDetail; uniform vec2 kitTile[${LAYERS.length}]; uniform float kitWet, kitFlash; uniform vec3 kitLamps, kitTones[3]; uniform vec4 kitBeacons[4]; uniform vec2 kitSpin;
+#ifdef KIT_SHAFT
+  uniform vec3 kitShaft;
+#endif
 ${TIDE_GLSL}
 `;
 const SAMPLE = /* glsl */`
+#ifdef KIT_SHAFT
+  if ( vKitP.y < kitShaft.y || vKitP.y > kitShaft.z ) discard;
+#endif
 int kl = int( vLayer + 0.5 ); vec3 kuv = vec3( vKitUv * kitTile[ kl ].x, float( kl ) );
 vec3 kitC = texture( kitAlbedo, kuv ).rgb; vec4 kitD = texture( kitDetail, kuv );
 float kitRough = kitD.a, kitWetness = kitWet * vOpen;
@@ -55,17 +74,27 @@ const NORMAL = /* glsl */`
 /** aLamp: light that reaches this point from lamps of their own, from the pumps' line and from candles, baked by world/Kit.ts. aInfo.y: what glows by itself, 0..2 on the first, 2..4 on the second, 4..6 on the third. */
 const LAMPS = /* glsl */`
 {
-  totalEmissiveRadiance += diffuseColor.rgb * vec3( 4.3, 2.55, 1.15 ) * dot( vLamp, kitLamps.xyz );
+  totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * kitLamps.x + kitTones[1] * vLamp.y * kitLamps.y + kitTones[2] * vLamp.z * kitLamps.z );
+  if ( kitBeacons[0].w > 0.0 && vOpen < 0.5 ) {
+    vec3 bn = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
+    for ( int i = 0; i < 4; i ++ ) {
+      vec3 bd = kitBeacons[i].xyz - vKitP; float b2 = dot( bd, bd ); if ( b2 > 324.0 ) continue;
+      float ba = kitSpin.x + float( i ) * 1.9, beam = mix( 0.05 + 2.2 * pow( max( 0.0, - dot( bd.xz, vec2( sin( ba ), cos( ba ) ) ) / ( length( bd.xz ) + 0.05 ) ), 14.0 ), 0.34, kitSpin.y );
+      totalEmissiveRadiance += diffuseColor.rgb * vec3( 5.5, 0.22, 0.12 ) * kitBeacons[i].w * beam * ( 0.2 + 0.8 * max( 0.0, dot( bn, bd ) * inversesqrt( b2 ) ) ) * pow( 1.0 - b2 / 324.0, 2.0 ) / ( 0.6 + 0.045 * b2 );
+    }
+  }
   if ( vInfo.y > 0.0 ) { float gk = floor( vInfo.y * 0.5 ), gv = vInfo.y - gk * 2.0; totalEmissiveRadiance += vColor.rgb * gv * 2.4 * ( gk < 0.5 ? kitLamps.x : gk < 1.5 ? kitLamps.y : kitLamps.z ); }
 }
 `;
 
-let material: THREE.MeshStandardMaterial | null = null, maps: ReturnType<typeof layers> | null = null;
+let material: THREE.MeshStandardMaterial | null = null, moving: THREE.MeshStandardMaterial | null = null, maps: ReturnType<typeof layers> | null = null;
 /** Geometry needs aUv (metres), aInfo (layer, glow, gloss), aLamp and color with four channels (tint, 1 = open sky). Meant for a BatchedMesh with instance colours, whose alpha is the roof over the whole instance. */
-export function kitMaterial(): THREE.MeshStandardMaterial {
-  if (material) return material;
-  const t = maps = layers(LAYERS), uniforms = { kitAlbedo: { value: t.albedo }, kitDetail: { value: t.detail }, kitTile: { value: LAYERS.map(k => new THREE.Vector2(1 / KIND[k].tile, KIND[k].metal)) }, kitWet: weather.wet, kitFlash: weather.flash, kitLamps: kitLight.lamps, uTide: weather.tide, uPools: weather.pools };
-  const m = material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide }); m.name = 'kit';
+export const kitMaterial = (): THREE.MeshStandardMaterial => material ??= make(false);
+/** The same surfaces on a plain mesh that sinks by `shaft`. */
+export const shaftMaterial = (): THREE.MeshStandardMaterial => moving ??= make(true);
+function make(sinks: boolean): THREE.MeshStandardMaterial {
+  const t = maps ??= layers(LAYERS), uniforms = { kitAlbedo: { value: t.albedo }, kitDetail: { value: t.detail }, kitTile: { value: LAYERS.map(k => new THREE.Vector2(1 / KIND[k].tile, KIND[k].metal)) }, kitWet: weather.wet, kitFlash: weather.flash, kitLamps: kitLight.lamps, kitTones: kitLight.tones, kitBeacons: kitLight.beacons, kitSpin: kitLight.spin, kitShaft: shaft, uTide: weather.tide, uPools: weather.pools };
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide }); m.name = sinks ? 'shaft' : 'kit'; if (sinks) m.defines = { ...m.defines, KIT_SHAFT: '' };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
@@ -74,4 +103,4 @@ export function kitMaterial(): THREE.MeshStandardMaterial {
   };
   m.customProgramCacheKey = () => 'kit'; return m;
 }
-export function disposeKit(): void { material?.dispose(); maps?.albedo.dispose(); maps?.detail.dispose(); material = maps = null; }
+export function disposeKit(): void { material?.dispose(); moving?.dispose(); maps?.albedo.dispose(); maps?.detail.dispose(); material = moving = maps = null; }

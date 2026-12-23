@@ -11,7 +11,8 @@ const AIR: Record<ZoneKind, Air> = {
   forest: OPEN, village: { fog: [1.05, 1.15, 1.05], thick: 1.12, dome: 0.95, tint: [0.95, 1.02, 1], moon: 1 }, trench: { fog: [1.1, 1.05, 0.72], thick: 1.25, dome: 0.62, tint: [1.05, 0.98, 0.85], moon: 0.6 },
   chapel: { fog: [0.75, 0.62, 0.72], thick: 0.85, dome: 0.55, tint: [0.92, 0.88, 1.08], moon: 0.35 }, crypt: { fog: [0.62, 0.40, 0.13], thick: 1.45, dome: 0.30, tint: [1.15, 0.95, 0.70], moon: 0 },
   cave: { fog: [0.30, 0.42, 0.20], thick: 1.25, dome: 0.26, tint: [0.85, 1.05, 0.95], moon: 0 }, waterfall: { fog: [1.0, 1.35, 0.72], thick: 1.95, dome: 0.36, tint: [0.85, 1.05, 1.1], moon: 0 },
-  dam: OPEN, turbine: { ...OPEN, moon: 0, dome: 0.4 }, mine: { ...OPEN, moon: 0, dome: 0.3, thick: 1.4 },
+  // Teal belongs to the dam and to nothing else.
+  dam: { fog: [0.62, 1.24, 1.30], thick: 0.78, dome: 1.05, tint: [0.80, 1.10, 1.10], moon: 1 }, turbine: { fog: [0.36, 0.98, 0.95], thick: 0.90, dome: 0.42, tint: [0.75, 1.10, 1.06], moon: 0 }, mine: { fog: [0.42, 0.56, 0.48], thick: 1.30, dome: 0.26, tint: [0.92, 1.05, 1], moon: 0 },
 };
 export const ZONE_KINDS = Object.keys(AIR) as ZoneKind[];
 /** What Forest.ts multiplies its night with. `still` = nothing changed since the last frame. */
@@ -26,7 +27,7 @@ export class Zones {
 
   build(w: { zones?: readonly ZoneInit[]; map_id?: MapId }): void {
     this.list = [...w.zones ?? []].sort((a, b) => a.half[0] * a.half[1] * a.half[2] - b.half[0] * b.half[1] * b.half[2]); // the first hit is the smallest
-    const maps = design.maps as unknown as Record<string, { zones?: Record<string, number[]> }>; this.village = (w.map_id && this.list.length && maps[w.map_id]?.zones?.village) || null;
+    const maps = design.maps as unknown as Record<string, { zones?: Record<string, number[]> }>; this.village = (w.map_id && this.list.length && (maps[w.map_id]?.zones?.village ?? maps[w.map_id]?.zones?.town)) || null;
     this.kind = 'forest'; this.zone = null; for (const k of ZONE_KINDS) this.weight[k] = k === 'forest' ? 1 : 0; this.mix();
   }
   /** The smallest zone around a point. */

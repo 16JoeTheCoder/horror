@@ -12,7 +12,7 @@ export class LensWeather {
     const c = (x: number) => Math.min(1, Math.max(0, x)), wet = Math.max(v.open ? c(v.rain) * c(0.55 + 0.75 * v.pitch) : 0, c(v.spray) * 0.8);
     this.rain += (wet - this.rain) * (1 - Math.exp(-dt / (wet > this.rain ? 1.6 : 5))); if (this.rain < 0.004) this.rain = 0;
     // In and out: it mists over fast and clears slowly, faster the harder you breathe.
-    const air = this.gentle ? 0 : c((v.air - 0.35) / 0.65); this.t += dt * (0.30 + 0.38 * air); const out = Math.max(0, Math.sin(this.t * 6.2832)) ** 1.6 * air; this.fog += (out - this.fog) * (1 - Math.exp(-dt / (out > this.fog ? 0.22 : 0.75))); if (this.fog < 0.004) this.fog = 0;
+    const air = this.gentle ? 0 : c((v.air - 0.18) / 0.55); this.t += dt * (0.30 + 0.38 * air); const out = Math.max(0, Math.sin(this.t * 6.2832)) ** 1.6 * air; this.fog += (out - this.fog) * (1 - Math.exp(-dt / (out > this.fog ? 0.22 : 0.75))); if (this.fog < 0.004) this.fog = 0;
   }
   clear() { this.rain = this.fog = 0; }
 }

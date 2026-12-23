@@ -9,6 +9,7 @@ import { PartBatch } from '../entities/PartBatch';
 import { FlashGate, flashGeo } from '../fx/Effects';
 import { dress, type Curl } from './ArmShapes';
 import type { HandTask, Palm } from './Hands';
+import { tint } from './Torch';
 
 const ARM = /^(upperArm|forearm|hand)_[lr]$/;
 // Weapon grip position in camera space, from the hip. Aimed, the eye goes behind the real sights: see RELIEF.
@@ -19,6 +20,7 @@ const RELIEF = [0.22, 0.34, 0], HIP_FOV = 52, ADS_FOV = 44;
 // straight when it reaches the handguard, and the right one shows its open end. Camera space; elbows bend towards ELBOW.
 const SHOULDER = [new THREE.Vector3(-0.17, -0.37, -0.36), new THREE.Vector3(-0.19, -0.36, -0.34), new THREE.Vector3(-0.17, -0.37, -0.36)];
 const ELBOW = new THREE.Vector3(-0.86, -0.50, 0.12).normalize(), TUCKED = new THREE.Vector3(-0.30, -0.95, 0.10).normalize(), STRETCH = 0.90;
+const WARM = new THREE.Color(0xfff0d0);
 const RIGHT = new THREE.Vector3(0.34, -0.44, -0.30), ELBOW_R = new THREE.Vector3(0.55, -0.82, 0.10).normalize(), SPREAD = new THREE.Vector3(0.72, -0.68, 0.10).normalize();
 /** Support hand in the weapon's own space: where the middle of the palm lies, the way back to the wrist, and where the back of the hand looks.
  *  Rifle: from below, fingers forward and across. Pistol: cupped round the other hand from the left. Pipe: at the end of it, below the right hand. */
@@ -237,7 +239,7 @@ export class Viewmodel {
   /** Points the barrel at a direction given in the main camera's space. */
   aim(cam: THREE.Camera, d: THREE.Vector3) { const k = this.lens(cam), z = Math.max(0.05, -d.z), x = d.x / z / k, y = d.y / z / k; this.pivot.rotation.set(Math.atan(y / Math.hypot(1, x)), -Math.atan(x), 0); }
 
-  update(dt: number, s: { slot: number; ads: number; speed: number; grounded: boolean; roll: number; rollDir: number; reloading: boolean; jammed: boolean; magCheck: boolean; stow: boolean; fear: number; limbs: number; fire: number; light: boolean; flash: number }) {
+  update(dt: number, s: { slot: number; ads: number; speed: number; grounded: boolean; roll: number; rollDir: number; reloading: boolean; jammed: boolean; magCheck: boolean; stow: boolean; fear: number; limbs: number; fire: number; /** What the torch gives, 0..1. */ light: number; flash: number }) {
     const c = this.ctrl;
     if (s.limbs === 0 && c.severed.size) { c.reset(); this.slot = 0; }
     CHOP_JOINTS.forEach((j, i) => { if (s.limbs & (1 << i) && !c.severed.has(j) && /_l$/.test(j) && /Arm|arm/.test(j)) c.chop(j); });
@@ -273,6 +275,6 @@ export class Viewmodel {
     this.batch.update();
     // Borrow the world's light: warm near the fire, brighter with the torch or a muzzle flash.
     const pipe = this.pipe; this.spark.intensity = pipe ? this.charge * 1.5 : 0; if (pipe && this.charge > 0) this.spark.position.set(-0.02, 0.22, 0.05).applyMatrix4(pipe.matrixWorld);
-    this.key.intensity = (0.25 + s.fire * 2.4) * (1 - 0.7 * ads); this.key.position.set(0.4, 0.8, 0.6); this.torch.intensity = (s.light ? 0.7 : 0) * (1 - 0.6 * ads) + s.flash * 0.12; this.torch.position.y = 0.05 - 0.42 * ads; // aimed, the eye lies on the gun: light from above would turn the stock into a white slab
+    this.key.intensity = (0.25 + s.fire * 2.4) * (1 - 0.7 * ads); this.key.position.set(0.4, 0.8, 0.6); this.torch.intensity = 0.7 * s.light * (1 - 0.6 * ads) + s.flash * 0.12; tint(this.torch.color, WARM, s.light); this.hemi.intensity = 1.1 + 1.5 * ads; this.torch.position.y = 0.05 - 0.42 * ads; // aimed, the eye lies on the gun: light from above would turn the stock into a white slab
   }
 }

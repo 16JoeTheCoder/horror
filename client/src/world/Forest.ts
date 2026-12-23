@@ -8,9 +8,10 @@ import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
 import { addSway, swayDepth, weather, type SwayShape } from '../textures/weather';
 import { Batch, shortened } from './Batch';
+import { furniture, thingOf } from './Kit';
 import { lampLight, placesOf, zoneOf } from './Places';
 import { air as zoneAir } from './Zones';
-import { barren, bigOf, drowned, dug, heightAt, outside, rng, roadDist, woods, type WorldShape } from './terrain';
+import { barren, bigOf, CAGE, drowned, dug, flush, heightAt, isDam, onDam, outside, rng, roadDist, woods, type WorldShape } from './terrain';
 import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks, type Woods } from './Variation';
 
 /** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
@@ -192,7 +193,7 @@ export class Forest {
     const p0 = g0.attributes.position, n0 = g0.attributes.normal, col = new Float32Array(n * n * 4), mix = new Float32Array(n * n * 3), lit = new Float32Array(n * n * 3), r = rng(5), P = placesOf(w), here = new THREE.Vector3(), sum = new THREE.Vector3();
     for (let i = 0; i < n * n; i++) {
       _c.setHSL(0.08 + r() * 0.14, 0.12, 0.8 + r() * 0.14).toArray(col, i * 4); col[i * 4 + 3] = 1;
-      const x = p0.getX(i), y = p0.getY(i), z = p0.getZ(i), hole = dug(w, x, z, y), silt = drowned(w, x, z, y), stony = hole > 0 && /cave|waterfall/.test(zoneOf(w, x, z, 2.2)?.kind ?? ''), road = THREE.MathUtils.smoothstep(roadDist(w, x, z), 1.5, 3.0);
+      const x = p0.getX(i), y = p0.getY(i), z = p0.getZ(i), hole = dug(w, x, z, y), silt = drowned(w, x, z, y), stony = hole > 0 && /cave|waterfall|mine/.test(zoneOf(w, x, z, 2.2)?.kind ?? ''), road = THREE.MathUtils.smoothstep(roadDist(w, x, z), 1.5, 3.0);
       mix[i * 3] = hole > 0 || silt ? -1 : this.wild(w, x, z) * (0.5 + r() * 0.25) - 0.75 * (1 - road);
       mix[i * 3 + 1] = THREE.MathUtils.smoothstep(0.93 - n0.getY(i), 0, 0.22) * (silt ? 0.35 : 1) * (stony ? 1 : 1 - 0.8 * hole); if (hole > 0) for (let e = 0; e < 3; e++) col[i * 4 + e] *= 1 - 0.5 * Math.min(1, hole * 3); mix[i * 3 + 2] = hole > 0 ? 0.75 : silt ? 0.4 : 0.55 * (1 - road);
       if (!P.ways.length) continue; here.set(x, y + 0.05, z); let under = -1; for (const o of P.ways) if (outside(o.room, x, z) < 0.9 && y < o.roof - 0.3) under = w.indoors.indexOf(o.room);
@@ -207,15 +208,27 @@ export class Forest {
     }
     // Cut into squares, so that only what the camera sees is drawn.
     const floors = this.floors(w), cells = Math.max(1, Math.round(size / 24)), lists: number[][] = Array.from({ length: cells * cells }, () => []), index = (v: number) => Math.min(cells - 1, Math.max(0, Math.floor((v / size + 0.5) * cells)));
-    for (let i = 0; i < p.count; i += 3) lists[index((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3) * cells + index((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3)].push(i, i + 1, i + 2);
+    // Behind the bars of the lift there is rock that moves (Lift.ts), not the slope of the dig.
+    const lift = isDam(w), gone = (i: number) => { const x = Math.abs((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3 - CAGE.x), z = Math.abs((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3 - CAGE.z); return x > CAGE.half && x < CAGE.half + 1.4 && z < CAGE.bars; };
+    for (let i = 0; i < p.count; i += 3) if (!lift || !gone(i)) lists[index((p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3) * cells + index((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3)].push(i, i + 1, i + 2);
     const pieces = lists.filter(l => l.length).map(l => { const o = new THREE.BufferGeometry(); for (const [name, a] of Object.entries(g.attributes)) { const k = a.itemSize, out = new Float32Array(l.length * k); l.forEach((v, j) => { for (let e = 0; e < k; e++) out[j * k + e] = a.array[v * k + e]; }); o.setAttribute(name, new THREE.BufferAttribute(out, k)); } return { g: o }; });
-    this.batch(terrainMaterial(), [...pieces, ...floors.map(g => ({ g }))], 'ground'); g.dispose(); g0.dispose();
+    this.batch(terrainMaterial(), [...pieces, ...floors.map(g => ({ g })), ...this.lids(w).map(g => ({ g }))], 'ground'); g.dispose(); g0.dispose();
   }
   private batch(material: THREE.Material, pieces: { g: THREE.BufferGeometry }[], name: string, far?: number) { const b = new Batch(material, [], pieces, { name, far }); this.batches.push(b); this.world.add(b.mesh); return b; }
   /** 0 = trodden bare, 1 = wild: soil around the fire, inside houses and on a step around them. */
   private wild(w: WorldShape, x: number, z: number) {
     let k = this.burning ? THREE.MathUtils.clamp((Math.hypot(x - this.hearth.x, z - this.hearth.z) - CAMP_RADIUS + 5) / 9, 0, 1) : 1;
     for (const r of w.indoors) k = Math.min(k, THREE.MathUtils.clamp((outside(r, x, z) - 0.6) / 2.4, 0, 1)); return k;
+  }
+  /** Lids over the ditches beside a dig: planks with earth on them, trodden like the ground around. */
+  private lids(w: WorldShape) {
+    const r = rng(9); return w.solids.filter(s => flush(s) && !onDam(w, s.p[0], s.p[2])).map(s => {
+      const [hx, hy, hz] = s.half, nx = Math.max(2, Math.round(hx / 0.4)), nz = Math.max(1, Math.round(hz / 0.5)), g = new THREE.PlaneGeometry(hx * 2, hz * 2, nx, nz).rotateX(-Math.PI / 2).applyQuaternion(_q.fromArray(s.q).normalize()).translate(s.p[0], 0, s.p[2]), p = g.attributes.position, n = p.count, top = s.p[1] + hy, col = new Float32Array(n * 4), mix = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        const x = p.getX(i), z = p.getZ(i); p.setY(i, Math.max(top, Math.min(top + 0.3, heightAt(w, x, z))) + 0.010 + 0.012 * r()); _c.setHSL(0.08 + r() * 0.14, 0.12, 0.8 + r() * 0.14).toArray(col, i * 4); col[i * 4 + 3] = 1; const road = THREE.MathUtils.smoothstep(roadDist(w, x, z), 1.5, 3.0); mix[i * 3] = this.wild(w, x, z) * (0.5 + r() * 0.25) - 0.75 * (1 - road); mix[i * 3 + 2] = 0.55 * (1 - road);
+      }
+      g.deleteAttribute('uv'); g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setAttribute('aMix', new THREE.BufferAttribute(mix, 3)); g.setAttribute('aLamp', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); const o = g.toNonIndexed(); g.dispose(); return o;
+    });
   }
   /** Dry earth floors, a finger above the ground they cover: no puddles and no moonlight under a roof. */
   private floors(w: WorldShape) {
@@ -258,7 +271,7 @@ export class Forest {
       stones.push(this.caster(stone(o, i, w.seed ?? 77).applyMatrix4(_m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
     });
     // Houses are drawn by Landmarks.ts, but cast from here: walls, stones and logs together are one call per pass.
-    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s)) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
+    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s) && !flush(s) && !(isDam(w) && furniture(thingOf(s)))) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
     // Pebbles are too low to cast anything worth a triangle, and nobody sees one from far away.
     const near = new Map<string, typeof this.plan.pebbles>(); for (const o of this.plan.pebbles) { const k = `${Math.floor(o.x / 14)},${Math.floor(o.z / 14)}`; const l = near.get(k); if (l) l.push(o); else near.set(k, [o]); }
     const small = [...near.values()].map(l => ({ g: pebbleMesh(l)! })); if (stones.length) this.batch(triMaterial('rock', { vertexColors: true }), stones.map(g => ({ g })), 'stones'); if (small.length) this.batch(triMaterial('rock', { vertexColors: true }), small, 'pebbles', 32);

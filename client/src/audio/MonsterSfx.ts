@@ -39,7 +39,7 @@ export class MonsterSfx {
       if (((step && m.stride > step) || m.next <= 0) && d < bestD) { best = m; bestId = p.id; bestD = d; }
       if (step && m.stride > step * 2) m.stride = step; // had to wait for a nearer one: keep the beat, do not hoard steps
     }
-    if (best && on) this.murmur(best, bestId, bestD, now);
+    if (best && on && !this.sfx.drowned) this.murmur(best, bestId, bestD, now);
     if ((this.run & 63) === 0) this.minds.forEach(this.forget);
   }
   private forget = (m: Mind, id: number) => { if (m.run !== this.run) this.minds.delete(id); };

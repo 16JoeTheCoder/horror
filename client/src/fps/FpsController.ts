@@ -1,7 +1,7 @@
 // First-person play: fixed-tick input, prediction, camera feel, ADS and the viewmodel.
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
-import type { CharacterInit, InputFrame, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
+import type { CharacterInit, GameEvent, InputFrame, InteractInit, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
 import { CARRY_SPEED_MULT, CORE_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
 import type { CharacterAssets } from '../entities/Characters';
 import type { Physics } from '../physics/World';
@@ -9,6 +9,8 @@ import { Input } from './Input';
 import { DT, Predictor, depthAt, type MoveCtx } from './Prediction';
 import { Hands } from './Hands';
 import { GrabView } from './GrabView';
+import { LockerView } from './LockerView';
+import { beamOf } from './Torch';
 import { VehicleView } from './VehicleView';
 import type { MonsterPose } from '../net/MonsterPose';
 import { Viewmodel } from './Viewmodel';
@@ -19,6 +21,10 @@ const DEADZONE = 3.8 * Math.PI / 180;
 const _d = new THREE.Vector3(), _was = new THREE.Vector3(), _iq = new THREE.Quaternion(), _seat = new THREE.Vector3();
 /** Falling over: how low the eye ends up, how far the head goes back, and how fast you go down and get up. */
 const FLOOR_EYE = 0.34, SKY = 0.95, DOWN = 15, UP = 5.5, GET_UP = 0.30;
+/** A blast: how far it is felt, in its own radii, and how hard and how long the camera takes it. */
+const FELT = 4.5, KICK = 0.085, SETTLE = 4.2;
+/** Seconds between two throws, as throw.rs has it. */
+const AGAIN = 0.7;
 export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void }
 
 export class FpsController {
@@ -30,7 +36,7 @@ export class FpsController {
   /** What holds this player, as drawn this frame. App sets all of it before `update`: the cart they sit on (its root), the monster that
    *  has them and its head, and how loud their own voice is, 0..1. Anything left null falls back to the last snapshot. */
   cart: THREE.Object3D | null = null; captor: MonsterPose | null = null; jaw: THREE.Object3D | null = null; loud = 0;
-  readonly hands: Hands; readonly grab: GrabView; readonly seat = new VehicleView(); private fall = 0;
+  readonly hands: Hands; readonly grab: GrabView; readonly seat = new VehicleView(); readonly locker: LockerView; private fall = 0; private shock = 0; private throwCd = 0;
   ads = 0; me: PlayerSnap | null = null;
   /** Current camera sway amplitude, radians. */
   sway = 0;
@@ -41,17 +47,28 @@ export class FpsController {
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
   private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private rocking = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
-  constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(this.vm); }
+  constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(this.vm); this.locker = new LockerView(this.vm); }
   /** Reduced flashes or motion: no head wrenched round, no lean on the Mule, no fall that spins. */
-  set gentle(on: boolean) { this.grab.gentle = this.seat.gentle = on; }
+  set gentle(on: boolean) { this.calm = this.grab.gentle = this.seat.gentle = this.locker.gentle = on; } private calm = false;
+  /** With every WorldInit. */
+  build(w: { interacts: readonly InteractInit[] }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = 0; }
+  /** `torch`, `explosion`, and the blow that opens a locker; everything else is ignored. */
+  event(e: GameEvent): void {
+    const m = this.me; if (!m) return;
+    if (e.kind === 'torch') { if (e.target === m.id && e.what === 'smack') this.hands.smack(); }
+    else if (e.kind === 'explosion') { const d = Math.hypot(e.p[0] - this.camera.position.x, e.p[1] - this.camera.position.y, e.p[2] - this.camera.position.z), k = Math.max(0, 1 - d / (e.radius * FELT)); this.shock = Math.min(1, Math.max(this.shock, k * k * 1.15)); }
+    else if (e.kind === 'hit_impulse' && e.target === m.id && e.by === 0 && (this.locker.active || this.t - this.stepped < 0.25)) this.locker.rip();
+    else if (e.kind === 'interact' && e.what === 'locker' && e.by === m.id) this.stepped = e.key === 'out' ? this.t : -9;
+  }
+  private stepped = -9;
   /** Something else decides where this body is. */
-  private get held() { const m = this.me!; return m.carried_by !== 0 || m.vehicle !== 0 || m.grabbed_by !== 0; }
+  private get held() { const m = this.me!; return m.carried_by !== 0 || m.vehicle !== 0 || m.grabbed_by !== 0 || m.locker !== 0; }
   /** Metres of water above the feet. */
   get depth() { const c = this.pred?.cur; return c ? depthAt(this.pools, this.water, c.x, c.y, c.z) : 0; }
 
   begin(phys: Physics, me: PlayerSnap) {
     this.pred = new Predictor(phys, me); this.me = me; this.flood(); this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true; this.input.lower(false);
-    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.fall = 0; this.hoist.set(0, 0, 0); this.load = 0;
+    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.hoist.set(0, 0, 0); this.load = 0;
   }
   end() { this.pred = null; this.input.enabled = false; this.input.release(); }
 
@@ -76,13 +93,16 @@ export class FpsController {
   update(dt: number, chars: CharacterInit[], weapons: WeaponInit[], fireLight: number, flash: number) {
     const p = this.pred, me = this.me; if (!p || !me) return;
     const c = chars[me.char_id], ctx = this.ctx(c), I = this.input; this.t += dt;
+    I.winds = this.alive && !this.held && !me.reviving && !me.core && !me.carrying && p.cur.rollT <= 0 && me.trip_t <= 0; I.failing = me.light && me.fault !== 'none'; this.throwCd -= dt;
     this.acc = Math.min(this.acc + dt, DT * 5);
     while (this.acc >= DT) {
       this.acc -= DT; const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c);
+      if (f.throw_kind && I.winds && this.throwCd <= 0 && me.nades[f.throw_kind - 1] > 0) { this.throwCd = AGAIN; this.hands.throw(f.throw_kind === 1 ? 'flare' : 'frag'); }
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
     const m = p.cur, held = this.held; _was.copy(this.feet); const seated = this.seat.update(dt, me.vehicle, me.seat, me.vehicle ? this.cart : null, I, _seat), gripped = me.grabbed_by !== 0 && this.alive;
     if (seated) this.feet.copy(_seat); else if (gripped && this.captor) this.grab.place(this.captor, this.feet); else if (me.carried_by) this.feet.copy(this.ride); else if (held) this.feet.set(m.x, m.y, m.z); else { p.view(this.acc / DT, dt, this.feet); this.feet.y -= KCC_OFFSET; }
+    const hid = this.locker.update(dt, this.alive ? me.locker : 0, I, this.feet);
     // Hoisted or set down: the eye travels there instead of appearing there. Further than any arm reaches is a respawn.
     if (held !== this.riding) { this.riding = held; this.hoist.subVectors(_was, this.feet); if (this.hoist.length() > 4) this.hoist.set(0, 0, 0); }
     this.feet.add(this.hoist.multiplyScalar(Math.exp(-7 * dt)));
@@ -90,12 +110,12 @@ export class FpsController {
     // Eye height, then the roll: a dip and a gentle bank instead of a 360 degree flip.
     const speed = Math.hypot(m.vx, m.vz), low = m.height < STAND_HEIGHT - 0.01, rolling = m.rollT > 0;
     const rollLeft = Math.max(0, m.rollT + (rolling ? DT - this.acc : 0)), env = rolling ? Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - rollLeft / ROLL_DURATION))) ** 0.8 : 0;
-    const base = !this.alive ? EYE_DOWNED : (low && !rolling) || this.riding ? EYE_CROUCH : EYE_STAND;
+    const base = !this.alive ? EYE_DOWNED : hid ? LockerView.EYE : (low && !rolling) || this.riding ? EYE_CROUCH : EYE_STAND;
     this.eye += (base - this.eye) * (1 - Math.exp(-13 * dt));
     const landed = m.grounded && !this.wasGrounded; if (landed) this.land = 1; this.wasGrounded = m.grounded; this.land *= Math.exp(-9 * dt);
     this.bank += ((rolling ? -m.rollDir * ROLL_BANK * env : this.alive ? 0 : 0.16) - this.bank) * (1 - Math.exp(-22 * dt));
 
-    const aim = this.alive && I.ads && !rolling && !gripped && me.trip_t <= 0 && !me.core && !(me.vehicle && me.seat === 0) && !me.on_air && me.weapon !== 3 && me.reload_t <= 0 && !me.jammed && !me.mag_check ? 1 : 0;
+    const aim = this.alive && I.ads && !rolling && !gripped && me.trip_t <= 0 && !me.core && !hid && !me.cranking && !(me.vehicle && me.seat === 0) && !me.on_air && me.weapon !== 3 && me.reload_t <= 0 && !me.jammed && !me.mag_check ? 1 : 0;
     this.ads += (aim - this.ads) * (1 - Math.exp(-15 * dt)); if (Math.abs(aim - this.ads) < 0.002) this.ads = aim;
     I.punchX *= Math.exp(-7 * dt); I.punchY *= Math.exp(-7 * dt);
 
@@ -120,16 +140,18 @@ export class FpsController {
     const t = this.t, f = this.fear, still = 1 - 0.45 * f, sx = this.sway * (still * Math.sin(t * 0.83) + 0.45 * f * Math.sin(t * 31) * Math.sin(t * 2.3)), sy = this.sway * (still * Math.sin(t * (1.6 + f * 2.6)) + 0.45 * f * Math.sin(t * 37 + 1));
     const camYaw = aimYaw - this.leadYaw - I.punchY * 0.35 * (1 - this.ads) + sx, camPitch = THREE.MathUtils.clamp(aimPitch - this.leadPitch - I.punchX * 0.35 * (1 - this.ads) + sy + this.seat.pitch + this.fall * (SKY - Math.max(0, aimPitch) * 0.6), -1.55, 1.55);
     this.lag.yaw = aimYaw - camYaw; this.lag.pitch = aimPitch - camPitch;
-    this.camera.rotation.set(camPitch, camYaw + Math.PI, this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
+    // A blast: up, then a shudder that dies away. It moves the picture, never the muzzle.
+    this.shock *= Math.exp(-SETTLE * dt); if (this.shock < 0.004) this.shock = 0; const hit = this.shock * (this.calm ? 0.2 : 1) * KICK, jx = hit * (Math.sin(t * 57) + 0.6 * Math.sin(t * 91 + 1)), jy = hit * (0.7 * this.shock + Math.sin(t * 63 + 2) + 0.5 * Math.sin(t * 103)), jz = hit * 0.8 * Math.sin(t * 49 + 3);
+    this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
     const fov = HIP_FOV + (ADS_FOV - HIP_FOV) * this.ads + this.grab.wide; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
-    this.camera.updateMatrixWorld(true); this.hands.update(me, dt, this.camera, seated && me.seat === 0 ? this.cart!.getObjectByName('steering') ?? null : null, this.loud);
+    this.camera.updateMatrixWorld(true); this.locker.place(this.camera); this.hands.update(me, dt, this.camera, seated && me.seat === 0 ? this.cart!.getObjectByName('steering') ?? null : null, this.loud);
 
     // The weapon and the crosshair both follow the muzzle direction, whatever the camera does.
     this.aimDir.set(Math.sin(aimYaw) * Math.cos(aimPitch), Math.sin(aimPitch), Math.cos(aimYaw) * Math.cos(aimPitch));
     _d.copy(this.aimDir).applyQuaternion(_iq.copy(this.camera.quaternion).invert()); const h = Math.tan(this.camera.fov * Math.PI / 360) * Math.max(0.05, -_d.z);
     this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
     const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
-    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light, flash });
+    this.vm.update(dt, { slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
     this.vm.aim(this.camera, _d);
   }
 
@@ -139,7 +161,7 @@ export class FpsController {
     // The server refuses to fire while the magazine is out. Hold back from the key press on, not only from its answer.
     this.checking = f.mag_check && !this.prevCheck && w.slot !== 3 ? 0.35 : Math.max(0, this.checking - DT); this.prevCheck = f.mag_check;
     const pull = f.fire && (w.auto || !this.prevFire); this.prevFire = f.fire;
-    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.core !== 0 || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
+    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.core !== 0 || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
     this.fireCd = w.slot === 3 ? w.interval / c.melee_speed : w.interval - 1e-3;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);
     if (w.slot === 3) return;

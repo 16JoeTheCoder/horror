@@ -79,7 +79,7 @@ Tri triSample( sampler2D a, sampler2D n, sampler2D r, vec2 rep, vec3 w ) {
   return t;
 }
 #ifdef TRI_TERRAIN
-varying vec3 vMix, vLamp; uniform vec3 kitLamps;
+varying vec3 vMix, vLamp; uniform vec3 kitLamps, kitTones[3];
 ${TIDE_GLSL}
 uniform sampler2D rockAlbedo, rockNormal, rockRough; uniform vec2 rockRepeat; uniform vec3 mossColor;
 /** Dirt and moss from above (one projection), stone on slopes. Height decides the borders, so they stay crisp. */
@@ -137,7 +137,7 @@ function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandar
   };
   if (terrain) {
     const r = textures('rock'), s = 0.55 / KIND.rock.tile;
-    Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x4d5f3a) }, uTide: weather.tide, uPools: weather.pools, kitLamps: kitLight.lamps });
+    Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x4d5f3a) }, uTide: weather.tide, uPools: weather.pools, kitLamps: kitLight.lamps, kitTones: kitLight.tones });
   }
   const m = new THREE.MeshStandardMaterial({ color: o.tint ?? 0xffffff, roughness: 1, metalness: k.metal, vertexColors: !!o.vertexColors, side: o.doubleSided ? THREE.DoubleSide : THREE.FrontSide });
   m.name = kind; if (terrain) m.defines = { ...m.defines, TRI_TERRAIN: '' }; if (o.cover) m.defines = { ...m.defines, TRI_HOUSE: '' }; if (o.paper) m.defines = { ...m.defines, TRI_PAPER: '' };
@@ -146,7 +146,7 @@ function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandar
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_pars_fragment>', `#include <color_pars_fragment>\n${FRAG_PARS}`).replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <map_fragment>', FRAG_SAMPLE)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * tri.hr.g;').replace('#include <emissivemap_fragment>', '#ifdef TRI_TERRAIN\n  totalEmissiveRadiance += diffuseColor.rgb * vec3( 4.3, 2.55, 1.15 ) * dot( vLamp, kitLamps );\n#endif')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * tri.hr.g;').replace('#include <emissivemap_fragment>', '#ifdef TRI_TERRAIN\n  totalEmissiveRadiance += diffuseColor.rgb * ( kitTones[0] * vLamp.x * kitLamps.x + kitTones[1] * vLamp.y * kitLamps.y + kitTones[2] * vLamp.z * kitLamps.z );\n#endif')
       .replace('#include <normal_fragment_maps>', 'normal = normalize( normal + vTriR * ( normalize( triN + tri.bump ) - triN ) * faceDirection );');
   };
   // Every kind runs the same GLSL; three.js adds its own defines (instancing, vertex colours, sides) to this key.

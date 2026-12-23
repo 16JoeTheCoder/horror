@@ -8,25 +8,31 @@ import { triMaterial } from '../textures/triplanar';
 import { DULL, Fixtures, type Lamp, lampLevel, loadGroups, strike } from './Fixtures';
 import { outside, rng, type WorldShape } from './terrain';
 
+/** What a thing is drawn as: the widest shutter is the blast door. */
+type Look = BreakableKind | 'blast';
+const lookOf = (b: BreakableInit): Look => b.kind === 'shutter' && b.half[1] > 1.5 ? 'blast' : b.kind;
 /** Half sizes the models were built to. Others are stretched to their collider. */
-const MODEL: Record<BreakableKind, Vec3> = { door: [0.55, 1.05, 0.05], window: [0.6, 0.45, 0.05], fusebox: [0.3, 0.4, 0.12], floodlight: [0.35, 1.6, 0.35] };
+const MODEL: Record<Look, Vec3> = { door: [0.55, 1.05, 0.05], window: [0.6, 0.45, 0.05], fusebox: [0.3, 0.4, 0.12], floodlight: [0.35, 1.6, 0.35], support: [0.13, 1.35, 0.13], rockfall: [1.95, 1.4, 1.5], shutter: [1.5, 1.3, 0.1], drum: [0.29, 0.44, 0.29], blast: [2.2, 1.6, 0.12] };
 /** Below these shares of its hit points a thing shows its second and its third state. */
 const HURT = 0.85, WRECKED = 0.45, PANES = 48;
 /** An open door hangs this far into the house (radians) and takes this long to get there. */
 const AJAR = 1.7, SWING_SEC = 0.25;
+/** A shutter runs for this long, and a roof that comes down falls this far in this time. */
+const SHUTTER_SEC = 1, FALL_M = 2.6, FALL_SEC = 0.24;
 /** Height of the lamps in floodlight.sculta. */
 const LAMP_UP = 2.98;
 const _c = new THREE.Color(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _h = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Model { body: THREE.BufferGeometry[]; lamp: THREE.BufferGeometry[] }
-interface Unit { b: BreakableInit; node: THREE.Object3D; body: number; lamp: number; pane: number; cover: number; hp: number; on: boolean; stage: number; shake: number; push: number; glow: number; warm: number; phase: number; /** Doors: 0 shut .. 1 open. */ swing: number; /** Floodlights only. */ light: Lamp | null }
+interface Unit { b: BreakableInit; node: THREE.Object3D; body: number; lamp: number; pane: number; cover: number; hp: number; on: boolean; stage: number; shake: number; push: number; glow: number; warm: number; phase: number; /** Doors and shutters: 0 shut .. 1 open. Rock: 1 up .. 0 down. */ swing: number; known: boolean; /** Floodlights only. */ light: Lamp | null }
 
-let models: Promise<Record<BreakableKind, Model>> | null = null;
-async function loadModels(): Promise<Record<BreakableKind, Model>> {
-  const out = {} as Record<BreakableKind, Model>;
-  await Promise.all((Object.keys(MODEL) as BreakableKind[]).map(async kind => {
-    const take = await loadGroups(`/assets/world/${kind}.glb`), body = [0, 1, 2].map(i => take(`stage${i}`)!), lamp = [0, 1, 2].map(i => take(`lamp${i}`)).filter(g => g !== null);
+let models: Promise<Record<Look, Model>> | null = null;
+async function loadModels(): Promise<Record<Look, Model>> {
+  const out = {} as Record<Look, Model>;
+  await Promise.all((Object.keys(MODEL) as Look[]).map(async kind => {
+    // What cannot be hurt, or not twice, has fewer states.
+    const take = await loadGroups(`/assets/world/${kind}.glb`), first = take('stage0')!, second = take('stage1') ?? first, body = [first, second, take('stage2') ?? second], lamp = [0, 1, 2].map(i => take(`lamp${i}`)).filter(g => g !== null);
     if (body.some(g => !g)) throw new Error(`${kind}.glb lacks a stage`); out[kind] = { body, lamp };
   }));
   return out;
@@ -38,7 +44,7 @@ export class Breakables {
   readonly ready: Promise<void>;
   private panes = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), paneMaterial(), PANES);
   private crack = new THREE.InstancedBufferAttribute(new Float32Array(PANES * 4), 4);
-  private assets: Record<BreakableKind, Model> | null = null; private shape: WorldShape | null = null;
+  private assets: Record<Look, Model> | null = null; private shape: WorldShape | null = null;
   private units = new Map<number, Unit>(); private list: Unit[] = []; private glazed: Unit[] = [];
   private t = 0;
 
@@ -56,12 +62,13 @@ export class Breakables {
     for (const u of this.list) { this.batch.drop(u.body); if (u.lamp >= 0) this.batch.drop(u.lamp); if (u.light) this.fix.unhang(u.light); }
     this.units.clear(); this.list.length = this.glazed.length = 0; this.fix.changed(); this.shape = w;
     if (this.assets) for (const b of w.breakables) {
-      const model = this.assets[b.kind], node = new THREE.Object3D(), size = MODEL[b.kind]; node.position.fromArray(b.p); node.rotation.y = b.yaw; node.scale.set(b.half[0] / size[0], b.half[1] / size[1], b.half[2] / size[2]); node.updateMatrixWorld(true);
+      const model = this.assets[lookOf(b)], node = new THREE.Object3D(), size = MODEL[lookOf(b)]; node.position.fromArray(b.p); node.rotation.y = b.yaw; node.scale.set(b.half[0] / size[0], b.half[1] / size[1], b.half[2] / size[2]); node.updateMatrixWorld(true);
       _c.setScalar(1); const cover = coverOf(b, w.indoors), body = this.batch.attachNode(node, this.batch.geometryId(model.body[0]), _c, cover);
       const lamp = model.lamp.length ? this.batch.attachNode(node, this.batch.geometryId(model.lamp[0]), _c, DULL) : -1;
-      const u: Unit = { b, node, body, lamp, pane: -1, cover, hp: 1, on: false, stage: 0, shake: 0, push: 1, glow: -1, warm: 0, phase: (b.id * 0.618) % 1, swing: 0, light: null };
+      const u: Unit = { b, node, body, lamp, pane: -1, cover, hp: 1, on: false, stage: 0, shake: 0, push: 1, glow: -1, warm: 0, phase: (b.id * 0.618) % 1, swing: 0, known: false, light: null };
       if (b.kind === 'floodlight') this.fix.hang(u.light = { at: new THREE.Vector3().fromArray(b.p), yaw: b.yaw, up: LAMP_UP * node.scale.y, on: false, level: 0 });
       if (b.kind === 'window' && this.glazed.length < PANES) { u.pane = this.glazed.length; this.glazed.push(u); }
+      if (b.kind === 'rockfall') { u.on = true; u.swing = 1; this.batch.show(body, false); } // a tunnel until it is not
       this.units.set(b.id, u); this.list.push(u); this.shine(u, 0);
     }
     this.glaze();
@@ -70,8 +77,10 @@ export class Breakables {
   /** The full list, whenever the server sends one. `on` = powered, and for a door = open. */
   sync(list: readonly BreakableSnap[]): void {
     for (const s of list) {
-      const u = this.units.get(s.id); if (!u || (u.hp === s.hp && u.on === s.on)) continue;
-      const was = u.hp > 0, whole = s.hp > 0; u.on = s.on; if (u.hp !== s.hp) { u.hp = s.hp; this.state(u); } if (was !== whole) this.show(u, whole);
+      const u = this.units.get(s.id); if (!u) continue; const fresh = !u.known; u.known = true; if (u.hp === s.hp && u.on === s.on) continue;
+      const was = u.hp > 0, whole = s.hp > 0, turned = u.on !== s.on; u.on = s.on; if (turned && u.b.kind === 'rockfall') { this.batch.show(u.body, !s.on); u.swing = s.on || !fresh ? 1 : 0; this.hang(u, u.swing); this.fix.changed(); continue; }
+      // Whoever joins late finds it open.
+      if (turned && fresh && u.b.kind === 'shutter') this.hang(u, +s.on); if (u.hp !== s.hp) { u.hp = s.hp; this.state(u); } if (was !== whole) this.show(u, whole);
     }
   }
 
@@ -89,7 +98,8 @@ export class Breakables {
     for (const u of this.list) {
       if (u.hp <= 0) continue;
       if (u.shake > 0) { u.shake = Math.max(0, u.shake - dt * (u.b.kind === 'floodlight' ? 0.7 : 2.6)); this.pose(u); if (u.pane >= 0) glass = true; }
-      if (u.b.kind === 'door' && u.swing !== +u.on) this.hang(u, THREE.MathUtils.clamp(u.swing + (u.on ? dt : -dt) / SWING_SEC, 0, 1));
+      const run = u.b.kind === 'door' ? SWING_SEC : u.b.kind === 'shutter' ? SHUTTER_SEC : u.b.kind === 'rockfall' && !u.on ? FALL_SEC : 0;
+      if (run && u.swing !== +u.on) { this.hang(u, THREE.MathUtils.clamp(u.swing + (u.on ? dt : -dt) / run, 0, 1)); if (u.swing === 0 && u.b.kind === 'rockfall') u.shake = 1; }
       if (u.lamp < 0) continue;
       u.warm = u.on ? Math.min(1, u.warm + dt / 0.9) : 0; const t = this.t * 9 + u.phase * 40;
       this.shine(u, u.light ? strike(u.warm, u.stage, u.phase, this.t) : u.stage === 2 && Math.sin(t * 1.7) * Math.sin(t * 0.61 + 2) * Math.sin(t * 0.23 + u.phase * 9) <= 0 ? 0 : u.warm);
@@ -100,12 +110,12 @@ export class Breakables {
 
   // ---------- one thing ----------
   private state(u: Unit) {
-    const stage = u.hp > HURT ? 0 : u.hp > WRECKED ? 1 : 2, m = this.assets?.[u.b.kind];
+    const stage = u.hp > HURT ? 0 : u.hp > WRECKED ? 1 : 2, m = this.assets?.[lookOf(u.b)];
     if (u.pane >= 0) { this.crack.setZ(u.pane, u.hp >= 1 ? 0 : 1 + stage); this.crack.needsUpdate = true; }
     if (stage === u.stage || !m) return; u.stage = stage; this.batch.setGeometryIdAt(u.body, this.batch.geometryId(m.body[stage])); if (u.lamp >= 0) this.batch.setGeometryIdAt(u.lamp, this.batch.geometryId(m.lamp[stage])); this.batch.dirty = true;
   }
   private show(u: Unit, on: boolean) {
-    this.batch.show(u.body, on); if (u.lamp >= 0) this.batch.show(u.lamp, on); this.batch.dirty = true; u.shake = u.warm = 0; if (on) this.hang(u, u.b.kind === 'door' && u.on ? 1 : 0); if (u.pane >= 0) this.glaze();
+    this.batch.show(u.body, on); if (u.lamp >= 0) this.batch.show(u.lamp, on); this.batch.dirty = true; u.shake = u.warm = 0; if (on) this.hang(u, (u.b.kind === 'door' || u.b.kind === 'shutter') && u.on ? 1 : 0); if (u.pane >= 0) this.glaze();
     if (u.light) u.light.on = on && u.on; this.fix.changed(); // a doorway lets the floodlights in
   }
   /** Turns the leaf. An open one stands inside with both faces, so the moon must leave its front as well. */
@@ -118,7 +128,12 @@ export class Breakables {
   private pose(u: Unit) {
     const b = u.b, k = u.shake * u.shake * u.push, n = u.node; n.position.fromArray(b.p); n.rotation.set(0, b.yaw, 0);
     if (k) { if (b.kind === 'floodlight') { const a = Math.sin(this.t * 13) * 0.05 * k; n.rotation.set(a * Math.cos(b.yaw), b.yaw, -a * Math.sin(b.yaw)); } else { const d = Math.sin(this.t * 62) * 0.022 * k + 0.010 * k; n.position.x += Math.sin(b.yaw) * d; n.position.z += Math.cos(b.yaw) * d; n.rotation.y += Math.sin(this.t * 47) * 0.012 * k; } }
-    if (u.swing > 0) {
+    if (b.kind === 'shutter') {
+      // Rolled up into its box, foot first. The blast door goes down into the ground, which hides it for good.
+      const e = u.swing * u.swing * (3 - 2 * u.swing); if (lookOf(b) === 'blast') n.position.y -= b.half[1] * 2.02 * e; else { const left = 1 - 0.95 * e; n.scale.y = b.half[1] / MODEL.shutter[1] * left; n.position.y += b.half[1] * 2 * (1 - left); }
+      if (u.swing > 0 && u.swing < 1) n.position.x += Math.sin(this.t * 71) * 0.004;
+    } else if (b.kind === 'rockfall') { const down = 1 - u.swing; n.position.y += FALL_M * (1 - down * down); }
+    else if (u.swing > 0) {
       // About the hinges: the edge at -X, on the inner face, so that the leaf clears the wall it turns into.
       const e = u.swing * u.swing * (3 - 2 * u.swing); _v.set(b.half[0], 0, b.half[2]).applyAxisAngle(UP, AJAR * e + Math.sin(this.t * 47) * 0.03 * k).add(_h.set(-b.half[0], 0, -b.half[2])).applyAxisAngle(UP, b.yaw);
       n.position.fromArray(b.p).add(_v); n.rotation.set(0, b.yaw + AJAR * e + Math.sin(this.t * 47) * 0.03 * k, 0);
@@ -198,7 +213,15 @@ export const SHARDS = (b: BreakableInit): Shard[] => {
     const t = 0.012; add('metal', [x * 0.62, y, t], [-x * 0.38, y, z - t]); add('metal', [x * 0.38, y, t], [x * 0.62, y, z - t]); add('metal', [x, y, t], [0, y, t - z]);
     for (const s of [-1, 1]) { add('metal', [t, y, z - t * 2], [s * (x - t), y, 0]); add('metal', [x - t * 2, t, z - t * 2], [0, y + s * (y - t), 0]); }
     for (let i = 0; i < 4; i++) add('metal', [x * 0.30, y * 0.30, z * 0.45], [x * (i % 2 ? 0.42 : -0.42), y * (i < 2 ? 0.55 : 1.42), 0]);
-  } else {
+  } else if (b.kind === 'support') {
+    // Snapped in the middle, and long splinters where it did.
+    for (const [lo, hi, k] of [[0, 0.40, 1], [0.44, 0.72, 0.95], [0.74, 1, 0.95]]) for (const s of [-1, 1]) add('timber', [x * 0.48 * k, y * (hi - lo), z * 0.95 * k], [s * x * 0.5, y * (hi + lo), 0]);
+    for (let i = 0; i < 9; i++) add('timber', [0.014 + r() * 0.014, 0.07 + r() * 0.13, 0.014], [(r() - 0.5) * x * 2, y * (0.7 + r() * 0.5), (r() - 0.5) * z * 2]);
+  } else if (b.kind === 'drum') {
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; add('metal', [x * 0.36, y * (0.34 + r() * 0.22), 0.012], [Math.cos(a) * x * 0.8, y * (0.6 + r() * 0.8), Math.sin(a) * z * 0.8]); }
+    for (const e of [0.03, 1.97]) add('metal', [x * 0.8, 0.012, z * 0.8], [0, y * e, 0]);
+  } else if (b.kind === 'shutter') { for (let i = 0; i < 12; i++) add('metal', [x * 0.24, y * 0.3, z * 0.4], [x * ((i % 4) * 0.5 - 0.75), y * (0.33 + 0.67 * Math.floor(i / 4)), 0]); }
+  else if (b.kind === 'floodlight') {
     // Foot, mast in three lengths, bar, two heads and their glasses.
     const h = y * 2; add('metal', [x * 0.95, 0.025, 0.04], [0, 0.025, 0]); add('metal', [0.04, 0.025, x * 0.95], [0, 0.03, 0]);
     for (let i = 0; i < 3; i++) add('metal', [0.034, h * 0.145, 0.034], [0, h * (0.16 + 0.29 * i), 0]); add('metal', [x * 0.97, 0.025, 0.025], [0, h * 0.876, 0]);

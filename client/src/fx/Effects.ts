@@ -44,6 +44,11 @@ export class Effects {
     if (!this.gate.pass(this.now)) return;
     this.flashLight.position.copy(at); this.eased = chain; if (chain) { this.hold = HOLD; this.steady = level * STEADY; } this.flashLight.intensity = Math.max(this.flashLight.intensity, chain ? this.steady : level);
   }
+  /** An explosion borrows the light of the guns: larger, further, and slower to go. size 1 = a grenade. */
+  blast(at: THREE.Vector3, size: number) {
+    if (!this.gate.pass(this.now)) return; const l = this.flashLight; l.position.copy(at); l.distance = 34; this.hold = 0; this.eased = false; this.slow = 1; l.intensity = Math.max(l.intensity, 190 * size * (this.gentle ? 0.25 : 1));
+  }
+  private slow = 0;
   /** The flame at the muzzle. A gun that keeps firing keeps its flame lit instead of blinking. */
   private flare(at: THREE.Vector3, dir: THREE.Vector3, size: number) {
     let f = this.fs[0]; for (const o of this.fs) { if (this.now - o.last < 1.2 && o.at.distanceToSquared(at) < 2) { f = o; break; } if (o.last < f.last) f = o; }
@@ -67,7 +72,8 @@ export class Effects {
     this.tracers.count = n; if (n) this.tracers.instanceMatrix.needsUpdate = true;
     n = 0; for (const f of this.fs) if (f.t > 0) { this.flashes.setMatrixAt(n++, f.m); f.t -= dt; }
     this.flashes.count = n; if (n) this.flashes.instanceMatrix.needsUpdate = true;
-    this.hold -= dt; this.flashLight.intensity = Math.max(this.flashLight.intensity * Math.exp((this.eased && this.hold <= 0 ? -9 : -28) * dt), this.hold > 0 ? this.steady : 0);
+    this.hold -= dt; this.flashLight.intensity = Math.max(this.flashLight.intensity * Math.exp((this.slow ? -6.5 : this.eased && this.hold <= 0 ? -9 : -28) * dt), this.hold > 0 ? this.steady : 0);
+    if (this.slow && this.flashLight.intensity < 1.5) { this.slow = 0; this.flashLight.distance = 12; }
     n = 0;
     for (const s of this.ps) {
       if (s.t <= 0) continue; s.t -= dt; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt);

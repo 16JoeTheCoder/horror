@@ -3,14 +3,15 @@
 // (what stands still, what moves) and one for the glass. MAIN tells it what happened: ring(), pumps(k), sluice(k).
 // Nothing here has a collider, so it hangs, hugs a wall, lies flat, or fills a box the server has made solid.
 import * as THREE from 'three';
-import { kitLight, kitMaterial } from '../textures/kit';
+import { FILAMENT, kitLight, kitMaterial } from '../textures/kit';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 import { Batch, type Piece } from './Batch';
 import { BELFRY, thingOf, type Pane } from './Kit';
 import { bumps, loadKit, Mold, mote, type Look } from './Mold';
 import { dressed, inner, inRoom, placesOf, yawOf, zoneOf } from './Places';
-import { heightAt, rng, type WorldShape } from './terrain';
+import { Swings } from './Swing';
+import { heightAt, isDam, rng, type WorldShape } from './terrain';
 import type { Body } from './Water';
 
 const PARISH = ['bell', 'hook', 'carcass', 'stag', 'bear', 'fox', 'owl', 'skull', 'bones', 'coffin', 'candles', 'cross', 'drip', 'stretcher'] as const, WORKS = ['pump', 'flywheel', 'rod', 'wheel', 'rack', 'cage', 'lantern', 'speaker', 'sandbag', 'boat'] as const, OWN = ['curtain', 'rope', 'shelf', 'pole', 'riser'] as const;
@@ -18,12 +19,10 @@ type Thing = (typeof PARISH)[number] | (typeof WORKS)[number] | (typeof OWN)[num
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _e = new THREE.Euler(), _s = V(1, 1, 1), _p = V();
 const { clamp, smoothstep } = THREE.MathUtils;
 
-/** Hangs from a point and swings. `len` = where a shoulder meets it, below the pivot. */
-interface Swing { id: number; p: THREE.Vector3; yaw: number; len: number; heavy: number; ax: number; az: number; vx: number; vz: number; size: number }
 interface Turner { id: number; p: THREE.Vector3; yaw: number; kind: 'flywheel' | 'rod' | 'wheel' | 'rack' | 'bell' | 'rope'; k: number }
 
 /** Things too simple for a model. */
-function own(): Record<(typeof OWN)[number], THREE.BufferGeometry> {
+export function own(): Record<(typeof OWN)[number], THREE.BufferGeometry> {
   const cloth: Look = { layer: 'canvas', tint: [0.52, 0.54, 0.48] }, rope: Look = { layer: 'canvas', tint: [0.42, 0.33, 0.20] }, wood: Look = { layer: 'timber', tint: [0.42, 0.34, 0.28], lie: true }, make = (f: (m: Mold) => void) => { const m = new Mold(); f(m); return m.finish(); };
   return {
     curtain: make(m => { for (const e of [1, -1]) m.sheet(18, 13, (u, v, p) => { const a = e > 0 ? u : 1 - u, h = 0.12 + 0.10 * (1 - v); p.set((a - 0.5) * 1.7, -2.05 * (1 - v) + 0.09 * Math.sin(a * 11) * (1 - v), Math.sin(a * 25) * 0.05 * (0.4 + h * 4) + e * 0.003); }, (u, v) => { const a = e > 0 ? u : 1 - u; const d = Math.hypot(a - 0.62, (v - 0.5) * (v < 0.5 ? 0.55 : 1.5)) + 0.07 * bumps(a * 14, v * 9, 3), k = clamp((0.24 - d) * 9, 0, 1); return { ...cloth, tint: [0.52 - 0.40 * k, 0.54 - 0.50 * k, 0.48 - 0.45 * k] }; }, [1.7, 2.05], true); m.beam(V(-0.9, 0.02, 0), V(0.9, 0.02, 0), 0.02, 0.02, V(0, 1, 0), { layer: 'metal', tint: [0.4, 0.4, 0.4] }); }),
@@ -39,7 +38,7 @@ export class Oakhaven {
   readonly ready: Promise<void>;
   private geo: THREE.BufferGeometry[] | null = null; private w: WorldShape | null = null; private panes: readonly Pane[] = [];
   private still: Batch; private moving: Batch; private glass: THREE.Mesh; private fall = { value: -1 }; private time = 0;
-  private swings: Swing[] = []; private turners: Turner[] = []; private bell = { a: 0, v: 0, rung: 0 }; private power = 0; private powerWant = 0; private spin = 0; private turned = 0; private turnWant = 0; private dark = false;
+  private swings = new Swings(); private turners: Turner[] = []; private bell = { a: 0, v: 0, rung: 0 }; private power = 0; private powerWant = 0; private spin = 0; private turned = 0; private turnWant = 0; private dark = false;
 
   constructor(private scene: THREE.Object3D) {
     this.still = this.batch('parish', [{ g: mote() }]); this.moving = this.batch('swinging', [{ g: mote() }]);
@@ -50,11 +49,11 @@ export class Oakhaven {
 
   /** After every world build and after Kit.build, which cut the glass. */
   build(w: WorldShape, panes: readonly Pane[]): void {
-    this.w = w; this.panes = panes; this.swings = []; this.turners = []; this.power = this.powerWant = this.turned = this.turnWant = this.spin = 0; this.bell = { a: 0, v: 0, rung: 0 }; this.fall.value = -1; kitLight.lamps.value.set(1, 0, 1);
+    this.w = w; this.panes = panes; this.swings.clear(); this.turners = []; this.power = this.powerWant = this.turned = this.turnWant = this.spin = 0; this.bell = { a: 0, v: 0, rung: 0 }; this.fall.value = -1; kitLight.lamps.value.set(1, 0, 1); for (const t of kitLight.tones.value) t.copy(FILAMENT); for (const b of kitLight.beacons.value) b.set(0, 0, 0, 0);
     this.glass.geometry.dispose(); this.glass.geometry = this.pane(panes); this.glass.visible = panes.length > 0;
     const still: Piece[] = [], moving: Piece[] = [], r = rng((w.seed ?? 3) ^ 0x7a11), id = (n: Thing) => ALL.indexOf(n), put = (n: Thing, p: THREE.Vector3, yaw = 0, o: { size?: number; pitch?: number; roll?: number; open?: number; tint?: number } = {}) => { still.push({ g: id(n), at: new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch ?? 0, yaw, o.roll ?? 0, 'YXZ')), V(1, 1, 1).multiplyScalar(o.size ?? 1)), tint: new THREE.Color().setScalar(o.tint ?? 1), open: o.open ?? 0 }); };
-    const hang = (n: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, size = 1) => { this.swings.push({ id: moving.length, p, yaw, len: len * size, heavy, ax: 0, az: 0, vx: 0, vz: 0, size }); moving.push({ g: id(n), open: 0 }); }, turn = (kind: Turner['kind'], p: THREE.Vector3, yaw: number, k = 0, open = 0) => { this.turners.push({ id: moving.length, p, yaw, kind, k }); moving.push({ g: id(kind), open }); };
-    if (this.geo && dressed(w)) {
+    const hang = (n: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, size = 1) => { this.swings.add(moving.length, p, yaw, len, heavy, size); moving.push({ g: id(n), open: 0 }); }, turn = (kind: Turner['kind'], p: THREE.Vector3, yaw: number, k = 0, open = 0) => { this.turners.push({ id: moving.length, p, yaw, kind, k }); moving.push({ g: id(kind), open }); };
+    if (this.geo && dressed(w) && !isDam(w)) { // the dam is furnished by Blackwater.ts, all but its glass
       const P = placesOf(w);
       for (const h of P.houses) {
         const R = (x: number, y: number, z: number) => inRoom(h.room, x, z, h.ground + y), [hx, hy, hz] = h.room.half, yaw = h.room.yaw, W = Math.PI / 2;
@@ -76,7 +75,7 @@ export class Oakhaven {
       for (const l of w.landmarks) if (l.key === 'pump') { const p = V(...l.p), at = (x: number, y: number, z: number) => V(x, y, z).applyAxisAngle(V(0, 1, 0), l.yaw).add(p); put('pump', p, l.yaw); put('riser', p, l.yaw); turn('flywheel', at(1.34, 0.88, 0), l.yaw); turn('rod', at(-1.05, 1.36, -0.10), l.yaw, 0); turn('rod', at(-0.20, 1.36, -0.10), l.yaw, Math.PI); }
         else if (l.key === 'speaker') { const y = l.p[1] - 4.2; put('pole', V(l.p[0], y, l.p[2]), l.yaw, { open: 1 }); put('speaker', V(...l.p), l.yaw, { open: 1 }); }
       const inHouse = (i: number) => P.houses.some(h => w.indoors.indexOf(h.room) === i);
-      for (const l of P.lamps) { if (l.shape === 'lantern') hang('lantern', l.p.clone(), l.yaw, 0.3, 1.2); else { put(l.shape, l.p, l.yaw, { open: l.room < 0 ? 1 : 0 }); if (l.shape === 'candles' && inHouse(l.room)) put('shelf', l.p, l.yaw + (w.indoors[l.room].half[2] > 7 ? Math.PI : 0)); } }
+      for (const l of P.lamps) { if (l.shape === 'lantern') hang('lantern', l.p.clone(), l.yaw, 0.3, 1.2); else if (l.shape === 'cage' || l.shape === 'candles') { put(l.shape, l.p, l.yaw, { open: l.room < 0 ? 1 : 0 }); if (l.shape === 'candles' && inHouse(l.room)) put('shelf', l.p, l.yaw + (w.indoors[l.room].half[2] > 7 ? Math.PI : 0)); } }
       for (const o of P.ways) if (o.kind === 'crypt' && o.key !== 'cellar') {
         const [hx, , hz] = o.room.half, end = o.key === 'ossuary_end', y = (p: THREE.Vector3) => p.setY(heightAt(w, p.x, p.z) + 0.015);
         for (let i = 0, n = Math.round(hz * 2.4); i < n; i++) { const e = r() < 0.5 ? -1 : 1, z = (r() * 2 - 1) * (hz - 0.4), p = y(inRoom(o.room, e * (hx - 0.14 - r() * 0.16), z)); if (r() < 0.62) put('skull', p, r() * 6, { roll: (r() - 0.5) * 1.2, pitch: (r() - 0.5) * 0.8, size: 0.95 + r() * 0.2, tint: 0.6 + r() * 0.4 }); else put('bones', p, r() * 6, { size: 0.7 + r() * 0.4, tint: 0.6 + r() * 0.4 }); }
@@ -102,24 +101,19 @@ export class Oakhaven {
   get glassFallen() { return this.fall.value >= 0; }
 
   update(dt: number, eye: THREE.Vector3, bodies: readonly Body[]): void {
-    this.time += dt; const t = this.time; if (this.fall.value >= 0 && this.fall.value < 30) this.fall.value += dt;
+    this.time += dt; const t = this.time; if (this.fall.value >= 0 && this.fall.value < 30) this.fall.value += dt; if (this.w && isDam(this.w)) return;
     this.power += clamp(this.powerWant - this.power, -dt * 0.5, dt * 0.5); this.turned += (this.turnWant - this.turned) * Math.min(1, dt * 5); this.spin += dt * this.power ** 1.5 * 8.5;
     const k = this.power, stutter = k > 0.9 ? 0.92 + 0.08 * Math.sin(t * 31) * Math.sin(t * 7.3) : k > 0.05 ? (Math.sin(t * 13) * Math.sin(t * 5.1 + 2) * Math.sin(t * 2.3) > 0.12 - k * 0.55 ? 0.35 + 0.55 * k : 0.04) : 0;
     kitLight.lamps.value.set((this.dark ? 0.03 : 1) * (0.88 + 0.08 * Math.sin(t * 6.1) + 0.04 * Math.sin(t * 17)), (this.dark ? 0 : 1) * stutter * smoothstep(k, 0, 0.15), 0.80 + 0.13 * Math.sin(t * 8.3) * Math.sin(t * 3.1 + 1) + 0.07 * Math.sin(t * 23));
     if (!this.swings.length && !this.turners.length) return; this.push(dt, eye, bodies); this.pose(dt);
   }
-  /** A pendulum per thing. Whoever brushes past pushes it away; the draught never lets it hang quite still. */
   private push(dt: number, eye: THREE.Vector3, bodies: readonly Body[]) {
-    const h = Math.min(dt, 0.033), t = this.time; for (const s of this.swings) {
-      if (s.p.distanceToSquared(eye) > 1600) continue; let fx = 0.02 * Math.sin(t * 0.9 + s.id * 1.7), fz = 0.02 * Math.sin(t * 0.7 + s.id * 2.9);
-      for (const b of bodies) { const dx = s.p.x + s.ax * s.len - b.x, dz = s.p.z + s.az * s.len - b.z, d = Math.hypot(dx, dz); if (d < 0.62 && s.p.y - s.len < b.y + 2.3 && s.p.y > b.y) { const f = (0.62 - d) * (14 + 26 * Math.min(4, b.speed)) / (s.heavy * (d + 0.05)); fx += dx * f; fz += dz * f; } }
-      const g = 9.8 / Math.max(0.35, s.len), drag = 0.42; s.vx += (-g * Math.sin(s.ax) + fx * 3 - s.vx * drag) * h; s.vz += (-g * Math.sin(s.az) + fz * 3 - s.vz * drag) * h; s.ax = clamp(s.ax + s.vx * h, -0.9, 0.9); s.az = clamp(s.az + s.vz * h, -0.9, 0.9);
-    }
+    const h = Math.min(dt, 0.033); this.swings.push(dt, this.time, eye, bodies);
     const b = this.bell; b.v += (-7.5 * Math.sin(b.a) - 0.22 * b.v) * h; b.a += b.v * h; if (b.rung > 0) b.rung = Math.max(0, b.rung - dt / 14);
   }
   private pose(_dt: number) {
     const m = this.moving, ids = m.ids, set = (id: number) => m.mesh.setMatrixAt(ids[id], _m);
-    for (const s of this.swings) { _q.setFromEuler(_e.set(-s.az, 0, s.ax)).multiply(_r.setFromAxisAngle(_p.set(0, 1, 0), s.yaw)); set((_m.compose(s.p, _q, _s.setScalar(s.size)), s.id)); }
+    this.swings.pose(m);
     _s.setScalar(1); for (const o of this.turners) {
       _r.setFromAxisAngle(_p.set(0, 1, 0), o.yaw); _p.copy(o.p); const shake = this.power * 0.004 * Math.sin(this.time * 47 + o.k);
       if (o.kind === 'flywheel') _q.setFromEuler(_e.set(this.spin, 0, 0)); else if (o.kind === 'bell') _q.setFromEuler(_e.set(0, 0, this.bell.a * 0.62)); else if (o.kind === 'wheel') _q.setFromEuler(_e.set(0, 0, -this.turned * 14)); else if (o.kind === 'rope') _q.setFromEuler(_e.set(Math.sin(this.bell.a * 0.8) * 0.035, 0, Math.sin(this.time * 1.3) * 0.004 + this.bell.v * 0.008)); else _q.identity();

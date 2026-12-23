@@ -7,12 +7,14 @@ import { Vitals } from './Vitals';
 
 const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['F', 'use, or hold to revive'], ['G', 'carry or put down'], ['B', 'build, in Camp Endless'], ['T', 'flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'show or hide this list'],
+  ['1 2 3', 'weapons'], ['R', 'reload'], ['Hold R', 'clear a jam (or tap twice)'], ['V', 'check the magazine'], ['Z', 'throw a flare'], ['X', 'throw a grenade'], ['F', 'use, or hold to revive'], ['G', 'carry or put down'], ['B', 'build, in Camp Endless'], ['T', 'flashlight, or hit it when it fails'], ['Hold T', 'wind the flashlight'], ['M', 'mute'], ['P', 'bodycam picture on / off'], ['H', 'show or hide this list'],
 ];
 /** Only while the server allows dev actions. App.ts owns the keys, so it can pass its own list. */
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match']];
 /** Seconds the hum warning takes to leave after the pipe is away. */
 const RELEASE = 0.18;
+/** Charge from which on the torch is worth a mark (torch.rs dims it below 0.2). */
+const LOW_CELL = 0.22;
 /** Whether the key list stands, remembered between matches. null = never touched: hidden, and mentioned once. */
 const KEEP = 'horror.keys';
 const wanted = (): boolean | null => { try { const v = localStorage.getItem(KEEP); return v === null ? null : v === '1'; } catch { return null; } };
@@ -29,6 +31,9 @@ export class Hud {
   private mag = h('b'); private reserve = h('span'); private wname = h('span', { class: 'wname' });
   private slots = [1, 2, 3].map(n => h('span', { class: 'slot' }, String(n)));
   private mic = h('i'); private micBox = h('div', { class: 'mic' }, h('span', {}, 'Mic'), h('div', { class: 'track' }, this.mic)); private micText = this.micBox.firstChild as HTMLElement;
+  /** The recorder's own warning about the torch, there only while it needs winding or a blow. */
+  private cell = h('div', { class: 'cell', 'data-qa': 'torch', hidden: true }, h('i'), h('span')); private cellText = this.cell.lastChild as HTMLElement;
+  private flares = h('span'); private frags = h('span');
   private roll = h('i'); private rollBox = h('div', { class: 'roll' }, h('span', {}, 'Roll'), h('div', { class: 'track' }, this.roll));
   private prompt = h('div', { class: 'prompt', role: 'status', hidden: true }); private promptText = h('span'); private promptBar = h('i');
   private hurt = h('div', { class: 'hurt' });
@@ -46,12 +51,12 @@ export class Hud {
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
-      h('div', { class: 'vitals' }, this.micBox, this.rollBox, this.vitals.root),
-      h('div', { class: 'arms' }, h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
+      h('div', { class: 'vitals' }, this.cell, this.micBox, this.rollBox, this.vitals.root),
+      h('div', { class: 'arms' }, h('div', { class: 'kit nades', 'data-qa': 'nades' }, this.flares, this.frags), h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
   }
   /** H. The choice holds until it is made again, in later matches too. */
   toggleHelp() { this.help.hidden = !this.help.hidden; try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
-  private told = false;
+  private told = false; private had = [-1, -1];
   /** Your shot landed. weak = where it hurts: a larger, ember-coloured mark that stays twice as long. */
   hit(weak = false) {
     if (!weak && this.markV > 0.35 && this.marker.classList.contains('weak')) return; // pellets of one shot: the weak spot wins
@@ -69,7 +74,7 @@ export class Hud {
   /** The `blackout` event, or env.blackout every frame: it speaks only when that changes. */
   blackout(on: boolean) { if (on === this.dark) return; this.dark = on; this.say(on ? 'The power is out. Torches still work' : 'The power is back'); }
   /** The `pickup` event. by = the teammate who took it, null = you. */
-  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Picked up one magazine per gun' : `${by} picked up the ammo`); }
+  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Picked up one magazine per gun' : `${by} picked up the ammo`); else if (item === 'flare' || item === 'frag') this.say(`${by ?? 'You'} found a ${item === 'flare' ? 'flare' : 'grenade'}`); }
   damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); this.bloodV = Math.min(1, this.bloodV + 0.15 + n / 50); }
   /** Blood on the lens, 0..1, for BodycamPass. Fades over about ten seconds. */
   get blood() { return this.bloodV; }
@@ -84,6 +89,8 @@ export class Hud {
     if (!this.told) { this.told = true; if (wanted() === null) this.say('H shows the keys'); }
     this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);
     const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.ammo, 'few', !melee && v.mag <= 5); cls(this.ammo, 'out', !melee && v.mag === 0); text(this.wname, NAMES[me.weapon - 1]);
+    const [flares, frags] = me.nades; show(this.flares, flares > 0); show(this.frags, frags > 0); if (flares !== this.had[0]) text(this.flares, `Z  ${flares === 1 ? 'flare' : `${flares} flares`}`); if (frags !== this.had[1]) text(this.frags, `X  ${frags === 1 ? 'grenade' : `${frags} grenades`}`); this.had[0] = flares; this.had[1] = frags;
+    const bad = me.fault !== 'none', weak = alive && !me.vehicle && !me.locker && (bad || me.charge < LOW_CELL); show(this.cell, weak); if (weak) { cls(this.cell, 'bad', bad); this.cell.style.setProperty('--p', String(me.charge)); text(this.cellText, bad ? 'T' : 'Hold T'); }
     this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1));
     this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult)))); cls(this.rollBox, 'ready', v.rollCd <= 0);
     this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');

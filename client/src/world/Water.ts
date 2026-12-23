@@ -7,11 +7,11 @@ import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 import { inRoom, placesOf } from './Places';
 import { air } from './Zones';
-import { FLOOD, outside, type WorldShape } from './terrain';
+import { canyonX, FLOOD, isDam, outside, type WorldShape } from './terrain';
 
 /** Somebody or something that moves. A MonsterPose is one. */
 export interface Body { x: number; y: number; z: number; speed: number }
-const RINGS = 8, FILM = 0.045;
+const RINGS = 8, FILM = 0.045, /** The river below the dam. */ RIVER = -15.2;
 
 const VERT_PARS = /* glsl */`
 attribute vec4 aWater; uniform float uLevel, uTime; varying vec4 vWater; varying vec3 vAt;`;
@@ -79,6 +79,7 @@ export class Water {
       }
     };
     if (this.pools.length) cell((x, z) => this.pools.some(p => Math.hypot(x - p[0], z - p[1]) < p[2] + 1), FLOOD, -99);
+    if (isDam(w)) cell((x, z) => Math.abs(x - canyonX(z)) < 19, RIVER, RIVER);
     for (const o of placesOf(w).ways) if (o.kind === 'waterfall') {
       // A film on the floor, too thin to slow anybody, and a veil down the long wall.
       const level = o.floor + FILM; cell((x, z) => outside(o.room, x, z) < 1.4, level, level); const hx = o.room.half[0], a = new THREE.Vector3(), W = 1.9, top = o.roof + 0.02, H = top - o.floor, N = 14, M = 10, foot = inRoom(o.room, -hx + 0.75, 0, 0, a); this.u.uFoot.value.set(foot.x, foot.z, 1);

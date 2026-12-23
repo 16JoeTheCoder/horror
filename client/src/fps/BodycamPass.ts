@@ -119,7 +119,7 @@ void main() {
   col = mix(col, vec3(0.20, 0.006, 0.010) * (around * 1.6 + 0.05) + col * vec3(0.30, 0.02, 0.02), blood.z * 0.90);
   col = col * (1.0 - 0.10 * bead) + glow * bead * 0.55;
   if (fog > 0.003) { // breath comes from below and clears from the middle outwards
-    float m = fog * smoothstep(1.15, 0.10, length(vec2(c.x * 0.75, c.y + 0.95))) * (0.72 + 0.28 * hash(floor(gl_FragCoord.xy / 3.0))); col = mix(col, glow * 0.85 + around * 0.18 + vec3(0.040, 0.046, 0.054), clamp(m * 0.85, 0.0, 0.85));
+    float m = fog * smoothstep(1.15, 0.10, length(vec2(c.x * 0.75, c.y + 0.95))) * (0.72 + 0.28 * hash(floor(gl_FragCoord.xy / 3.0))); col = mix(col, glow * 0.80 + around * 0.30 + vec3(0.070, 0.080, 0.092), clamp(m * 0.82, 0.0, 0.80));
   }
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
   float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));

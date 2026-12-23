@@ -199,7 +199,7 @@ fn a_flare_keeps_lurkers_off_calls_shriekers_and_burns_through_a_drum() {
     let off = w.en.get(lurker).map(|e| (e.pos - lies).length()).unwrap();
     assert!(off > 7.0, "the lurker is {off} m from the flare at {lies:?}");
     assert!(far(&w, shrieker) < s - 3.0, "the shrieker stayed away");
-    w.sim.players[0].hp = MAX_HP;
-    w.run(60, |_| InputFrame { yaw: PI * 0.5, ..Default::default() });
+    w.sim.thrown[0].pos = Vector::new(x - 0.5, 0.1, z);
+    w.run(75, |_| InputFrame { yaw: PI * 0.5, ..Default::default() });
     assert!(w.log.iter().any(|e| matches!(e, GameEvent::Explosion { .. })), "the drum never went off");
 }

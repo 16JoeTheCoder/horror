@@ -8,7 +8,8 @@ import { kitMaterial } from '../textures/kit';
 import { Batch, type Piece } from './Batch';
 import { bumps, mote, Mold, warp, type Look, type RGB } from './Mold';
 import { dressed, inner, inRoom, lampLight, placesOf, yawOf, zoneOf, type HouseAt, type HouseKind, type Places, type Way } from './Places';
-import { bigOf, dug, heightAt, outside, rng, type WorldShape } from './terrain';
+import { COAL, dam, onCrest, rooms, strata } from './Dam';
+import { bigOf, CAGE, dug, flush, heightAt, isDam, outside, rng, type WorldShape } from './terrain';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = V(), _p = V();
 const { smoothstep, clamp } = THREE.MathUtils;
@@ -16,12 +17,14 @@ const at = (x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) => ne
 const poseOf = (s: SolidInit) => new THREE.Matrix4().compose(V(...s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1));
 const times = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
-/** Sizes that mean a thing instead of a wall (server/src/maps/pinefall.rs). */
-export const THING = { pew: [1.2, 0.45, 0.22], pole: [0.09, 2.1, 0.09], pump: [1.6, 0.8, 0.9], loft: [3.9, 0.08, 1.3], low: [1.5, 0.65, 1.0], altar: [1.1, 0.5, 0.45] } as const;
+/** Sizes that mean a thing instead of a wall (server/src/maps/{pinefall,site09}.rs). */
+export const THING = { pew: [1.2, 0.45, 0.22], pole: [0.09, 2.1, 0.09], pump: [1.6, 0.8, 0.9], loft: [3.9, 0.08, 1.3], low: [1.5, 0.65, 1.0], altar: [1.1, 0.5, 0.45], locker: [0.38, 1.0, 0.34], turbine: [2.2, 1.3, 1.9], slab: [1.0, 0.45, 0.4] } as const;
+/** Drawn elsewhere: Oakhaven.ts, Blackwater.ts, entities/Locker.ts. They cast their own shadow. */
+export const furniture = (k: ReturnType<typeof thingOf>) => k === 'pole' || k === 'pump' || k === 'locker' || k === 'turbine' || k === 'slab';
 export const thingOf = (s: SolidInit) => { for (const k in THING) if (THING[k as keyof typeof THING].every((v, i) => Math.abs(v - s.half[i]) < 2e-3)) return k as keyof typeof THING; return null; };
 
 type Siding = 'clap' | 'batten' | 'boards' | 'plain' | 'frame';
-interface Style { out: Look; in: Look; trim: Look; siding: Siding; /** Stone or brick up to this height. */ foot?: number; footLook?: Look; roof: Look; /** Height of the ridge over the eaves, and which local axis it runs along. */ ridge: number; along: 'x' | 'z'; sag: number; chimney?: readonly [number, number, number] }
+interface Style { out: Look; in: Look; trim: Look; siding: Siding; /** Stone or brick up to this height. */ foot?: number; footLook?: Look; roof: Look; /** Height of the ridge over the eaves, and which local axis it runs along. */ ridge: number; along: 'x' | 'z'; sag: number; /** A slab with a kerb round it instead of a gable. */ flat?: boolean; chimney?: readonly [number, number, number] }
 const wood = (r: number, g: number, b: number, lie = false): Look => ({ layer: 'timber', tint: [r, g, b], lie });
 const SLATE: Look = { layer: 'slate', tint: [0.9, 0.95, 1.05] }, TIN: Look = { layer: 'corrugate', tint: [0.72, 0.72, 0.72] }, STONE: Look = { layer: 'masonry', tint: [1, 0.98, 0.94] }, BRICK: Look = { layer: 'brick', tint: [1, 0.95, 0.92] }, PLASTER: Look = { layer: 'concrete', tint: [1.35, 1.24, 1.02] };
 /** One of each: painted red and peeling, white like a ward, a shack of old tin, a tarred barn, plaster between beams, grey boards of the quay, church stone, works brick. */
@@ -36,6 +39,14 @@ const STYLE: Record<HouseKind, Style> = {
   chapel: { out: STONE, in: { layer: 'masonry', tint: [1.12, 1.06, 0.95] }, trim: { layer: 'concrete', tint: [1.1, 1.06, 0.95] }, siding: 'plain', roof: SLATE, ridge: 5.2, along: 'z', sag: 0.10 },
   pumphouse: { out: BRICK, in: { layer: 'brick', tint: [1.1, 1.15, 1.1] }, trim: { layer: 'concrete', tint: [0.75, 0.74, 0.70] }, siding: 'plain', roof: { ...TIN, tint: [0.66, 0.56, 0.48] }, ridge: 1.5, along: 'x', sag: 0.03, chimney: [-3.9, 5.6, -2.9] },
   shed: { out: { layer: 'corrugate', tint: [0.42, 0.54, 0.50] }, in: wood(0.74, 0.70, 0.60), trim: wood(0.40, 0.37, 0.33), siding: 'plain', roof: TIN, ridge: 0.6, along: 'z', sag: 0.03 },
+  // Blackwater: what the company painted, it painted in the same two pots.
+  foreman: { out: wood(0.50, 0.92, 0.88, true), in: wood(0.80, 0.76, 0.64), trim: wood(0.80, 0.80, 0.72), siding: 'clap', roof: TIN, ridge: 1.7, along: 'x', sag: 0.05, chimney: [1.9, 2.4, -1.1] },
+  company: { out: wood(0.36, 0.58, 0.56, true), in: wood(0.66, 0.68, 0.58), trim: wood(0.52, 0.54, 0.48), siding: 'clap', roof: { ...TIN, tint: [0.56, 0.50, 0.46] }, ridge: 1.3, along: 'x', sag: 0.10, chimney: [-1.6, 1.9, 0.9] },
+  morgue: { out: { layer: 'brick', tint: [0.86, 0.94, 0.90] }, in: { layer: 'concrete', tint: [1.15, 1.34, 1.28] }, trim: { layer: 'concrete', tint: [0.80, 0.86, 0.84] }, siding: 'plain', foot: 0.5, footLook: STONE, roof: SLATE, ridge: 3.3, along: 'z', sag: 0.08 },
+  security: { out: { layer: 'concrete', tint: [0.88, 0.98, 0.96] }, in: { layer: 'concrete', tint: [1.0, 1.10, 1.04] }, trim: { layer: 'metal', tint: [0.26, 0.34, 0.33] }, siding: 'plain', roof: { ...SLATE, tint: [0.5, 0.5, 0.5] }, ridge: 0.5, along: 'x', sag: 0, flat: true },
+  hall: { out: { layer: 'concrete', tint: [0.82, 0.94, 0.92] }, in: { layer: 'concrete', tint: [1.05, 1.16, 1.12] }, trim: { layer: 'concrete', tint: [0.58, 0.66, 0.65] }, siding: 'plain', foot: 0.8, footLook: { layer: 'concrete', tint: [0.55, 0.62, 0.60] }, roof: { ...SLATE, tint: [0.5, 0.5, 0.5] }, ridge: 0.8, along: 'z', sag: 0, flat: true },
+  post: { out: { layer: 'concrete', tint: [0.78, 0.84, 0.82] }, in: { layer: 'concrete', tint: [0.95, 1.0, 0.94] }, trim: { layer: 'metal', tint: [0.24, 0.28, 0.27] }, siding: 'plain', roof: { ...SLATE, tint: [0.5, 0.5, 0.5] }, ridge: 0.4, along: 'x', sag: 0, flat: true },
+  bunker: { out: { layer: 'concrete', tint: [0.66, 0.72, 0.70] }, in: { layer: 'concrete', tint: [0.78, 0.84, 0.82] }, trim: { layer: 'concrete', tint: [0.46, 0.50, 0.50] }, siding: 'plain', roof: { ...SLATE, tint: [0.5, 0.5, 0.5] }, ridge: 0.9, along: 'x', sag: 0, flat: true },
   wheelhouse: { out: wood(0.44, 0.46, 0.46), in: wood(0.72, 0.68, 0.60), trim: wood(0.30, 0.29, 0.28), siding: 'boards', foot: 0.9, footLook: STONE, roof: { ...SLATE, tint: [0.72, 0.84, 0.78] }, ridge: 1.9, along: 'z', sag: 0.14 },
 };
 const SOIL: Look = { layer: 'ground', tint: [0.62, 0.54, 0.44], gloss: 0.12 }, TURF: Look = { layer: 'ground', tint: [0.42, 1.10, 0.66] }, FOOT: Look = { layer: 'rock', tint: [0.40, 0.46, 0.34] }, ROCK: Look = { layer: 'rock', tint: [0.60, 0.50, 0.44], gloss: 0.25 }, WET: Look = { layer: 'rock', tint: [0.50, 0.46, 0.45], gloss: 0.6 }, PLANK: Look = wood(0.52, 0.43, 0.34), DUCK: Look = wood(0.58, 0.50, 0.40), SHEET: Look = { layer: 'corrugate', tint: [0.50, 0.56, 0.54] }, BONES: Look = { layer: 'ossuary', tint: [1, 0.96, 0.88] };
@@ -59,14 +70,14 @@ export class Kit {
     if (dressed(w)) {
       const homes = this.p.houses.map(h => ({ h, m: new Mold() })), rest: SolidInit[] = [];
       for (const s of w.solids) {
-        if (s.shape !== 'box' || bigOf(s)) continue; const what = thingOf(s); if (what === 'pole' || what === 'pump') continue; // Oakhaven.ts draws those
+        if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what)) continue;
         const o = homes.find(o => outside(o.h.room, s.p[0], s.p[2]) < 0.45 && s.p[1] > o.h.ground - 0.5);
         if (!o) { rest.push(s); continue; }
         if (what === 'pew') this.pew(o.m, s); else if (what === 'altar') this.altar(o.m, s); else if (what === 'loft') this.loft(o.m, s); else if (s.half[1] < 0.101 && Math.min(s.half[0], s.half[2]) > 1.5) this.roof(o.m, o.h, s); else this.panel(o.m, o.h, s);
       }
-      for (const { h, m } of homes) { for (const b of w.breakables) if ((b.kind === 'door' || b.kind === 'window') && outside(h.room, b.p[0], b.p[2]) < 0.4) this.casing(m, h, b); this.fittings(m, h); this.keep(m, h); }
-      for (const s of rest) this.below(s);
-      this.duckboards(); for (const o of this.p.ways) this.floor(o); this.brow();
+      for (const { h, m } of homes) { for (const b of w.breakables) if ((b.kind === 'door' || b.kind === 'window') && outside(h.room, b.p[0], b.p[2]) < 0.4) this.casing(m, h, b); this.fittings(m, h); rooms(m, h); this.keep(m, h); }
+      const site = isDam(w); for (const s of rest) if (!site || !onCrest(s)) this.below(s); if (site) dam(w, this.p, this.r, (m, room = -1) => this.keep(m, null, room));
+      this.duckboards(); for (const o of this.p.ways) this.floor(o);
     }
     this.shell.dispose(); this.church.dispose(); this.shell = this.batch(this.pieces, 80); this.church = this.batch(this.tall); this.pieces = []; this.tall = [];
   }
@@ -125,6 +136,11 @@ export class Kit {
     const st = STYLE[h.kind], pose = poseOf(s), [x, y, z] = s.half, r = this.r, trim = st.trim, K = (px: number, py: number, pz: number) => V(px, py, pz).applyMatrix4(pose);
     m.box(pose, x, y, z, f => f === 'y' ? { ...st.in, layer: 'timber', tint: times(h.kind === 'chapel' ? [0.62, 0.52, 0.42] : st.in.layer === 'timber' ? st.in.tint : [0.72, 0.62, 0.52], 0.75) } : trim, { cut: 0.8 });
     for (const e of [-1, 1]) { m.beam(K(-x - 0.03, -0.02, e * (z + 0.015)), K(x + 0.03, -0.02, e * (z + 0.015)), y * 2 + 0.07, 0.03, V(0, 0, e).transformDirection(pose), trim); m.beam(K(e * (x + 0.015), -0.02, -z), K(e * (x + 0.015), -0.02, z), y * 2 + 0.07, 0.03, V(e, 0, 0).transformDirection(pose), trim); }
+    if (st.flat) {
+      for (const e of [-1, 1]) { m.box(pose.clone().multiply(at(0, y + 0.13, e * (z - 0.09))), x, 0.15, 0.09, trim, { cut: 1.2 }); m.box(pose.clone().multiply(at(e * (x - 0.09), y + 0.13, 0)), 0.09, 0.15, z - 0.18, trim, { cut: 1.2 }); } m.box(pose.clone().multiply(at(0, y + 0.02, 0)), x - 0.18, 0.02, z - 0.18, st.roof, { cut: 1.5 });
+      const n = Math.max(1, Math.round(x / 3)); for (let i = 0; i < n; i++) { const q = K(((i + 0.5) / n * 2 - 1) * (x - 1), y + 0.35, (i % 2 ? -0.4 : 0.35) * z); m.box(at(q.x, q.y, q.z, yawOf(s)), 0.32, 0.38, 0.32, { layer: 'metal', tint: [0.30, 0.34, 0.33] }); m.box(at(q.x, q.y + 0.42, q.z, yawOf(s)), 0.42, 0.04, 0.42, { layer: 'metal', tint: [0.22, 0.25, 0.25] }); }
+      const wide = x > z, run = (wide ? x : z) - 0.4, k = Math.max(2, Math.round(run / 1.4)), len = (wide ? z : x) - 0.42; for (let i = 0; i < k; i++) { const a = ((i + 0.5) / k * 2 - 1) * run, d = h.kind === 'hall' ? 0.22 : 0.08; m.beam(wide ? K(a, -y - d, -len) : K(-len, -y - d, a), wide ? K(a, -y - d, len) : K(len, -y - d, a), d * 0.9, d * 2, UP, h.kind === 'hall' ? { layer: 'metal', tint: [0.24, 0.36, 0.35] } : trim); } return;
+    }
     // Beams across the short way, above every head.
     const wide = x > z, len = (wide ? z : x) - 0.4, run = (wide ? x : z) - 0.4, n = Math.max(1, Math.round(run * 2 / 1.15)), B = h.kind === 'chapel' ? 0.13 : 0.055; for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n * 2 - 1) * run; m.beam(wide ? K(a, -y - B, -len) : K(-len, -y - B, a), wide ? K(a, -y - B, len) : K(len, -y - B, a), B * 1.7, B * 2, UP, { ...trim, layer: 'timber', tint: [0.36, 0.29, 0.24] }, r() * 9); }
     // The gable. It stands on the flat roof that shots and feet know of, and hangs a hand further out.
@@ -166,7 +182,7 @@ export class Kit {
     const P = (a: number, up: number, z: number) => V(a, up, z).applyMatrix4(pose), n = V(0, 0, 1).transformDirection(pose);
     for (const e of [-1, 1]) {
       const z = e * (0.12 + T); for (const a of [-1, 1]) m.beam(P(a * (x + W), sill ? -0.06 : 0, z), P(a * (x + W), y * 2, z), W * 2, T * 2, n, pale, r() * 9); m.beam(P(-x - W * 2 - 0.03, y * 2 + W, z), P(x + W * 2 + 0.03, y * 2 + W, z), W * 2, T * 2.6, n, pale, r() * 9); if (sill) m.beam(P(-x - W * 2 - 0.03, -0.035, e * 0.155), P(x + W * 2 + 0.03, -0.035, e * 0.155), 0.07, 0.07, UP, pale, r() * 9);
-      if (church && sill) this.lancet(m, (a, up, d) => P(a, up, e * (0.12 + d)), e, 1.0, 4.1, 0.52, pale);
+      if ((church || h.kind === 'morgue') && sill) this.lancet(m, (a, up, d) => P(a, up, e * (0.12 + d)), e, church ? 1.0 : 1.12, church ? 4.1 : 2.55, church ? 0.52 : 0.42, pale);
     }
   }
   /** A pointed window with coloured glass, from `y0` to `y1` above the sill. F(across, up, off the wall). */
@@ -218,6 +234,12 @@ export class Kit {
   private below(s: SolidInit) {
     const w = this.w, z = zoneOf(w, s.p[0], s.p[2]), kind = z?.kind ?? 'cave', wall = s.half[0] === 0.15 || s.half[2] === 0.15, m = new Mold(), pose = poseOf(s);
     if (!wall && thingOf(s) !== 'low') { this.cover(s, kind, z?.key ?? ''); return; }
+    if (kind === 'mine') {
+      // The cage has bars where this wall would be.
+      const c = Math.cos(yawOf(s)), long = s.half[2], cut = s.half[0] === 0.15 && Math.abs(s.p[0] - CAGE.x) < 3 && Math.abs(c) > 0.99 && Math.abs(s.p[2] - CAGE.z) < long + CAGE.long, parts: SolidInit[] = []; if (!cut) parts.push(s);
+      else for (const [a, b] of [[s.p[2] - long, CAGE.z - CAGE.long], [CAGE.z + CAGE.long, s.p[2] + long]]) if (b - a > 0.1) parts.push({ ...s, p: [s.p[0], s.p[1], (a + b) / 2], half: [s.half[0], s.half[1], (b - a) / 2] });
+      for (const o of parts) m.box(poseOf(o), ...(o.half as [number, number, number]), COAL, { cut: 0.40, warp: 0.085 }); this.keep(m, null, -1, strata); return;
+    }
     if (kind === 'cave' || kind === 'waterfall') { m.box(pose, ...(s.half as [number, number, number]), kind === 'waterfall' ? WET : ROCK, { cut: 0.42, warp: 0.085 }); this.keep(m, null, -1, this.hollow); return; }
     const cap = s.half[0] !== 0.15; // the end of a passage: its wall runs along local x
     const side = cap ? this.faceOf(w, s) : inner(w, s), len = cap ? s.half[0] : s.half[2], [, hy] = s.half, r = this.r, y0 = s.p[1] - hy, y1 = s.p[1] + hy, axis = V(cap ? 0 : 0, 0, 0);
@@ -245,18 +267,21 @@ export class Kit {
 
   /** Outside a barrow: rock at its foot, turf on its back. Inside a ceiling that suits what it covers. */
   private cover(s: SolidInit, kind: string, key: string) {
-    const [hx, hy, hz] = s.half, pose = poseOf(s), m = new Mold(), i = new Mold(), under = s.p[1] - hy, top = s.p[1] + hy, L = (x: number, y: number, z: number, p: THREE.Vector3) => p.set(x, 0, z).applyMatrix4(pose).setY(y), falls = kind === 'waterfall', cave = kind === 'cave' || falls;
+    const [hx, hy, hz] = s.half, pose = poseOf(s), m = new Mold(), i = new Mold(), under = s.p[1] - hy, top = s.p[1] + hy, L = (x: number, y: number, z: number, p: THREE.Vector3) => p.set(x, 0, z).applyMatrix4(pose).setY(y), falls = kind === 'waterfall', mine = kind === 'mine', cave = kind === 'cave' || falls || mine;
     const rise = falls ? 1.8 : 1.15, back = (x: number, z: number, p: THREE.Vector3) => { const e = Math.max(Math.abs(x) / hx, Math.abs(z) / hz, Math.hypot(x / hx, z / hz) * 0.80), d = Math.min(hx - Math.abs(x), hz - Math.abs(z)); L(x, top + rise * (1 - e * e) - (falls ? 0.15 : 0.85) * (1 - smoothstep(d, 0, 0.9)) ** 2, z, p); p.y += 0.26 * bumps(p.x * 0.7, 3, p.z * 0.7) * smoothstep(d, 0, 0.6); };
     m.sheet(Math.max(6, Math.round(hx * 2.4)), Math.max(6, Math.round(hz * 2.2)), (u, v, p) => { back((u * 2 - 1) * (hx - 0.2), (1 - v * 2) * (hz - 0.2), p); }, (u, v) => bumps(u * hx * 1.3, v * hz * 1.3, s.p[0]) > 0.34 || Math.min(u, 1 - u) * hx < 0.18 ? FOOT : TURF, undefined, true);
     const q = V(); for (const [face, len, flip] of [[0, hz, 1], [0, hz, -1], [1, hx, 1], [1, hx, -1]] as const) { const rows = Math.max(3, Math.round((top - under) / 0.42)); m.sheet(Math.round(len * 4), rows, (u, v, p) => { const a = (u * 2 - 1) * len, lean = 1 - 0.24 * smoothstep(v, 0.45, 1) / (face ? hz : hx), x = (face ? a : hx * lean) * flip, z = (face ? hz * lean : -a) * flip; back(x * 0.999, z * 0.999, q); const y = under + (q.y - under) * v; L(x, y, z, p); if (v < 1) { const n = 0.06 * bumps(p.x * 1.7, y * 1.9, p.z * 1.7); warp(p, 0.05); p.addScaledVector(_p.set(face ? 0 : flip, 0, face ? flip : 0).transformDirection(pose), n + 0.02 * (1 - v)); } }, (_u, v) => v > 0.72 && !falls ? TURF : FOOT); }
     const g = V(), a = V(), b = V(), c = V(), blade: Look = { layer: 'canvas', tint: [0.10, 0.15, 0.055] }; for (let k = Math.round(hx * hz * 9); k > 0; k--) { const rim = this.r() < 0.4, x = rim ? (this.r() < 0.5 ? -1 : 1) * (0.86 + 0.12 * this.r()) : this.r() * 2 - 1, z = this.r() * 1.96 - 0.98; back(x * hx, z * hz, g); for (let e = 0; e < 3; e++) { const t = this.r() * 6.3, h = 0.14 + 0.30 * this.r(), q = 0.035; a.set(g.x + Math.cos(t) * q, g.y - 0.03, g.z + Math.sin(t) * q); b.set(g.x - Math.cos(t) * q, g.y - 0.03, g.z - Math.sin(t) * q); c.set(g.x + Math.sin(t * 3) * h * 0.5, g.y + h, g.z + Math.cos(t * 3) * h * 0.5); m.tri(a, b, c, blade, UP); } }
     this.keep(m, null, -1, (p, n) => (n.y > 0.6 ? 1 : this.hollow(p, n)) * (0.55 + 0.45 * smoothstep(p.y, 0, 0.7)));
     // From below. The corners come down a little where nobody's head is.
-    const inX = hx - (falls ? 0.5 : 0.35), drop = cave ? 0.26 : key === 'cellar' ? 0 : 0.34, k: Look = falls ? WET : cave ? ROCK : key === 'cellar' ? wood(0.42, 0.34, 0.28) : { ...STONE, tint: [0.86, 0.81, 0.72] };
-    const nx = cave ? Math.round(inX * 4.4) : 8, nz = Math.round(hz * (cave ? 4.2 : 1.6)); i.sheet(nx, nz, (u, v, p) => { const x = (u * 2 - 1) * inX, c = (Math.abs(x) / inX) ** 5; L(x, under - 0.006 - drop * c, (v * 2 - 1) * hz * 0.995, p); if (cave) p.y -= 0.10 * (0.5 + 0.5 * bumps(p.x * 1.3, 7, p.z * 1.3)); }, k, undefined, !cave);
+    const inX = hx - (falls ? 0.5 : 0.35), drop = cave ? 0.26 : key === 'cellar' ? 0 : 0.34, k: Look = falls ? WET : mine ? COAL : cave ? ROCK : key === 'cellar' ? wood(0.42, 0.34, 0.28) : { ...STONE, tint: [0.86, 0.81, 0.72] };
+    const nx = cave ? Math.round(inX * 4.4) : 8, spans: [number, number][] = [[-hz * 0.995, hz * 0.995]];
+    // Over the cage of the lift there is a grate, and the shaft above it (Dam.ts).
+    if (mine && Math.abs(s.p[0] - CAGE.x) < 0.5 && Math.abs(s.p[2] - CAGE.z) < hz) { const f = Math.sign(Math.cos(yawOf(s))), a = (CAGE.z - s.p[2]) * f; spans.splice(0, 1, [-hz * 0.995, a - CAGE.long], [a + CAGE.long, hz * 0.995]); }
+    for (const [z0, z1] of spans) i.sheet(nx, Math.max(2, Math.round((z1 - z0) * (cave ? 2.1 : 0.8))), (u, v, p) => { const x = (u * 2 - 1) * inX, c = (Math.abs(x) / inX) ** 5; L(x, under - 0.006 - drop * c, z0 + (z1 - z0) * v, p); if (cave) p.y -= 0.10 * (0.5 + 0.5 * bumps(p.x * 1.3, 7, p.z * 1.3)); }, k, undefined, !cave);
     if (!cave) for (let z = -hz + 0.6; z < hz; z += key === 'cellar' ? 1.05 : 2.3) { let last: THREE.Vector3 | null = null; if (key === 'cellar') { i.beam(L(-inX, under - 0.07, z, V()), L(inX, under - 0.07, z, V()), 0.13, 0.14, UP, wood(0.36, 0.30, 0.25), z); continue; } for (let a = 0; a <= 8; a++) { const x = (a / 4 - 1) * inX, c = L(x, under - 0.05 - drop * (Math.abs(x) / inX) ** 5, z, V()); if (last) i.beam(last, c, 0.26, 0.10, UP, { ...STONE, tint: [0.98, 0.93, 0.83] }, a); last = c; } }
-    if (cave) this.drips(i, s, under, falls, key);
-    this.keep(i, null, this.p.ways.length ? this.w.indoors.indexOf(this.p.ways.reduce((b, o) => Math.hypot(o.room.p[0] - s.p[0], o.room.p[2] - s.p[2]) < Math.hypot(b.room.p[0] - s.p[0], b.room.p[2] - s.p[2]) ? o : b).room) : -1, cave ? this.hollow : undefined);
+    if (cave && !mine) this.drips(i, s, under, falls, key);
+    this.keep(i, null, this.p.ways.length ? this.w.indoors.indexOf(this.p.ways.reduce((b, o) => Math.hypot(o.room.p[0] - s.p[0], o.room.p[2] - s.p[2]) < Math.hypot(b.room.p[0] - s.p[0], b.room.p[2] - s.p[2]) ? o : b).room) : -1, mine ? strata : cave ? this.hollow : undefined);
   }
   /** Stalactites: short in the passages, where they end above two metres, long in the chamber, with their stumps below them. */
   private drips(m: Mold, s: SolidInit, under: number, falls: boolean, key: string) {
@@ -265,15 +290,6 @@ export class Kit {
       const edge = r() < 0.6, x = (edge ? (r() < 0.5 ? -1 : 1) * (0.55 + 0.3 * r()) : (r() - 0.5) * 1.1) * (hx - 0.6), p = V(x, 0, (r() * 2 - 1) * (hz - 0.8)).applyMatrix4(pose), floor = heightAt(this.w, p.x, p.z), room = Math.max(0, under - 0.06 - floor - 2.02), len = falls ? (0.35 + 1.75 * r() ** 2.2) : Math.min(room, 0.12 + 0.42 * r()); if (floor > -1 || len < 0.1) continue;
       for (let c = 0; c < 1 + r() * 3; c++) { const a = r() * 6.3, d = c ? 0.12 + r() * 0.22 : 0, l = len * (c ? 0.35 + r() * 0.4 : 1), q = V(p.x + Math.cos(a) * d, under + 0.04, p.z + Math.sin(a) * d); m.spike(q, 0.035 + l * 0.085, V(q.x + (r() - 0.5) * 0.05, under - l, q.z + (r() - 0.5) * 0.05), 6, k, r() * 6); }
       if (falls && len > 0.9 && edge) m.spike(V(p.x, floor - 0.04, p.z), 0.12, V(p.x, floor + 0.16 + 0.1 * r(), p.z), 6, k, r() * 6); // low enough to step over
-    }
-  }
-  /** The hill over the falls hangs higher than the walls below it reach: rock closes the gap. */
-  private brow() {
-    const w = this.w; for (const s of w.solids) {
-      if (s.shape !== 'box' || s.half[1] !== 0.2 || s.half[0] < 5) continue; const pose = poseOf(s), m = new Mold(), [hx, , hz] = s.half, under = s.p[1] - s.half[1], p0 = V();
-      const deep = (p: THREE.Vector3) => { let y = Math.min(0.25, heightAt(w, p.x, p.z)); for (const o of this.p.ways) if (o.kind === 'cave' && outside(o.room, p.x, p.z) < 0.5) y = Math.max(y, o.roof - 0.1); return y > -0.6 ? y - 0.25 : 0.0; };
-      for (const [face, len, flip] of [[0, hz, 1], [0, hz, -1], [1, hx, 1], [1, hx, -1]] as const) for (const e of [0, 1]) m.sheet(Math.round(len * 4), 4, (u, v, p) => { const a = (u * 2 - 1) * len * (e ? -1 : 1), i = e ? 0.42 : 0.06; p.set(face ? a * flip : (hx - i) * flip, 0, face ? (hz - i) * flip : -a * flip).applyMatrix4(pose); p0.copy(p); const y = deep(p0); p.y = y + (under + 0.1 - y) * v; warp(p, 0.09); }, e ? WET : FOOT);
-      this.keep(m, null, -1, this.hollow);
     }
   }
   /** Flags in the crypts, over the ground the server knows. */
