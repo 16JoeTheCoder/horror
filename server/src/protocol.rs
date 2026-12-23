@@ -860,6 +860,26 @@ pub enum GameEvent {
         #[serde(serialize_with = "r3")]
         t: f32,
     },
+    /// The last seconds were worth keeping: tape `slot` (0..2) now holds snapshots `tick_from..tick_to`. `stamp` is what
+    /// began it and `by` who, 0 = nobody. `level` is the share of full scale of a scream.
+    Highlight {
+        slot: u8,
+        tick_from: u64,
+        tick_to: u64,
+        subject: u32,
+        reason: &'static str,
+        stamp: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3")]
+        level: f32,
+    },
+    /// A rule that always held did not, twice a match at most. What: breaker, fire, screen (only `target` sees it).
+    Sabotage {
+        what: &'static str,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
     Explosion {
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],

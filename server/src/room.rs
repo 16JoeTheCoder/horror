@@ -10,6 +10,9 @@ use tokio::time::MissedTickBehavior;
 
 use crate::voices;
 use crate::arms;
+use crate::blame;
+use crate::highlights::Highlights;
+use crate::memory;
 use crate::auth::Identity;
 use crate::build;
 use crate::characters::CHARACTERS;
@@ -83,6 +86,7 @@ pub struct Room {
     pub dev_actions: bool,
     /// Nobody gets ready without a microphone or saying so. Off with the dev actions: bots have neither.
     pub mic_gate: bool,
+    pub highlights: Highlights,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
     conns: HashMap<u32, Conn>,
@@ -111,6 +115,7 @@ impl Room {
             unlocked: 0,
             dev_actions,
             mic_gate: !dev_actions,
+            highlights: Highlights::default(),
             clock: 0,
             conns: HashMap::new(),
             next_pid: 1,
@@ -521,6 +526,7 @@ impl Room {
             self.story.start(&mut self.sim);
         }
         arms::stock(&mut self.sim);
+        self.highlights.reset();
         self.send_world_to_all();
     }
 
@@ -621,6 +627,9 @@ impl Room {
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
             trip::watch(&mut self.sim, |id| self.enemies.get(id).map(|e| e.pos), DT);
+            memory::step(&mut self.sim, &mut self.director);
+            blame::watch(&mut self.sim);
+            self.highlights.tick(&mut self.sim, now);
             self.check_wipe();
         }
         self.flush_events();

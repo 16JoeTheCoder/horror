@@ -1,4 +1,5 @@
 //! What a voice gives away: at the mouth, at the PA, and out of every walkie somebody else carries. And holding your breath.
+use crate::blame::{self, Stamp};
 use crate::constants::*;
 use crate::noise::{NoiseEvent, NoiseKind};
 use crate::sim::{PlayerState, Sim};
@@ -10,6 +11,8 @@ pub const RADIO_FROM: f32 = 18.0;
 const LEAK: f32 = 0.4;
 const LEAK_EVERY: f32 = 0.5;
 const LOUDEST: f32 = 30.0;
+/// From here on it was a scream.
+const SCREAM: u8 = 190;
 /// Ticks between two reports of the same voice.
 const REPEAT: u64 = 10;
 /// Seconds of air, and how many times faster it comes back.
@@ -52,7 +55,11 @@ pub fn speak(sim: &mut Sim, i: usize) {
     }
     let (tick, kind, from) = (sim.tick, NoiseKind::Voice, p.m.pos);
     let (radius, on) = (p.voice_level as f32 / 255.0 * LOUDEST, !p.radio_off);
-    sim.noise.push(NoiseEvent { tick, kind, source: p.pid, pos: p.eye().into(), radius });
+    let (pid, level) = (p.pid, p.voice_level);
+    sim.noise.push(NoiseEvent { tick, kind, source: pid, pos: p.eye().into(), radius });
+    if level >= SCREAM {
+        blame::note(sim, Stamp::Screamed, pid, 0, from, level as f32 / 255.0);
+    }
     if !on {
         return;
     }

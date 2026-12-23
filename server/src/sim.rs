@@ -160,6 +160,8 @@ pub struct PlayerState {
     pub unseen: f32,
     pub found: Option<bool>,
     pub shows: bool,
+    /// Seconds something has stood at the door of the locker, listening.
+    pub listened: f32,
     /// Flares and grenades, the kind asked for, and seconds until the next throw.
     pub nades: [u8; 2],
     pub throw_press: u8,
@@ -313,6 +315,11 @@ pub struct Sim {
     pub lift: f32,
     /// Where each fuse core was found, by its drop id.
     pub core_homes: Vec<(u32, [f32; 2])>,
+    /// What the last seconds were whose fault, and what this match has taught the monsters.
+    pub causes: Vec<crate::blame::Cause>,
+    pub memory: crate::memory::Memory,
+    /// Whoever does the damage right now, for things that break later.
+    pub hitter: u32,
     /// Where people come back, if not at the spawn points.
     pub back: Option<[f32; 2]>,
     /// What lies around to fall over.
@@ -365,7 +372,7 @@ impl Sim {
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
         let sea = data.sea;
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -413,6 +420,7 @@ impl Sim {
             no_mic: false,
             radio_off: false,
             leak_cd: 0.0,
+            listened: 0.0,
             breath: 0.0,
             gasp_t: 0.0,
             atts: [0; 4],

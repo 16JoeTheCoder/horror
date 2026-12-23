@@ -3,6 +3,7 @@ use rapier3d::prelude::*;
 use serde::Serialize;
 
 use crate::arms;
+use crate::blame::{self, Stamp};
 use crate::breakables;
 use crate::characters;
 use crate::constants::*;
@@ -177,7 +178,9 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         let rounds = if running { std::mem::take(&mut p.mag[w]) } else { 0 };
         if rounds > 0 {
             let at = p.m.pos;
+            let by = p.pid;
             director::leave(sim, at, Loot::Mag { weapon: w as u8, rounds });
+            blame::note(sim, Stamp::ReloadedRunning, by, by, at, 0.0);
         }
         return;
     }
@@ -271,6 +274,7 @@ fn swing(sim: &mut Sim, i: usize) {
         && let Some(k) = breakables::index_of(sim, h)
     {
         let (at, kind) = (eye + look * d, sim.breakables[k].kind);
+        sim.hitter = pid;
         breakables::damage(sim, k, def.dmg, at, flat * knock);
         sim.events.push(GameEvent::Impact { p: at.into(), n: (-flat).into(), surface: breakables::surface(kind) });
     }
@@ -343,6 +347,7 @@ pub fn step_projectiles(sim: &mut Sim, dt: f32) {
             "wood"
         } else if let Some(k) = breakables::index_of(sim, h) {
             let kind = sim.breakables[k].kind;
+            sim.hitter = b.owner;
             breakables::damage(sim, k, b.dmg(), at, dir * def.knock);
             breakables::surface(kind)
         } else if let Some(body) = sim.phys.colliders[h].parent() {

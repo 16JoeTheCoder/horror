@@ -537,6 +537,14 @@ impl EnemySystem {
                     let a = near.map_or(0.0, |p| heading(e.pos, p.m.pos)) + sim.rng.range(-1.4, 1.4);
                     let d = sim.rng.range(3.0, 9.0);
                     e.lead = e.pos + Vector::new(a.sin() * d, 0.0, a.cos() * d);
+                    // They have learnt where people go.
+                    if sim.memory.hides >= crate::memory::HIDES && sim.rng.f() < 0.6 {
+                        let front = |t: &crate::protocol::InteractInit| Vector::new(t.p[0] + t.yaw.sin(), e.pos.y, t.p[2] + t.yaw.cos()) ;
+                        let doors = sim.data.interacts.iter().filter(|t| t.kind == crate::protocol::InteractKind::Locker).map(front);
+                        if let Some(at) = doors.filter(|a| (1.2..18.0).contains(&dist2(*a, e.pos))).min_by(|a, b| dist2(*a, e.pos).total_cmp(&dist2(*b, e.pos))) {
+                            (e.lead, e.wander_t) = (at, dist2(at, e.pos) / (e.def.stalk_speed * 0.6) + crate::locker::LISTEN + 1.0);
+                        }
+                    }
                 }
                 if dist2(e.pos, e.lead) > 1.0 {
                     want = Some((e.lead, e.def.stalk_speed * 0.6));
@@ -747,6 +755,7 @@ impl EnemySystem {
                 return;
             }
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
+            sim.hitter = 0;
             breakables::damage(sim, k, e.def.dmg, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
             e.attack_cd = e.def.cooldown;
             e.set(S::Attack);

@@ -264,7 +264,9 @@ impl Survival {
         if who.is_empty() || enemies.alive() >= MAX_ENEMIES {
             return false;
         }
-        let (pid, at) = who[(sim.rng.next_u64() % who.len() as u64) as usize];
+        // Whoever has been the loudest tonight is on their mind.
+        let loud = sim.memory.loudest().filter(|_| sim.rng.f() < 0.5).and_then(|l| who.iter().find(|w| w.0 == l));
+        let (pid, at) = loud.copied().unwrap_or(who[(sim.rng.next_u64() % who.len() as u64) as usize]);
         if matches!(kind, EnemyKind::Crawler | EnemyKind::Lurker) && sim.rng.f() < 0.1 && enemies.perch(sim, kind, at).is_some() {
             return true;
         }

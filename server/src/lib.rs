@@ -1,5 +1,6 @@
 pub mod arms;
 pub mod auth;
+pub mod blame;
 pub mod breakables;
 pub mod build;
 pub mod carry;
@@ -14,9 +15,11 @@ pub mod enemies;
 pub mod extra;
 pub mod fear;
 pub mod grab;
+pub mod highlights;
 pub mod interact;
 pub mod locker;
 pub mod maps;
+pub mod memory;
 pub mod metrics;
 pub mod nav;
 pub mod net;

@@ -282,6 +282,7 @@ export interface Snapshot {
   traps: TrapSnap[] | null;
   thrown: ThrownSnap[]; npcs: NpcSnap[]; trolleys: TrolleySnap[];
 }
+export type BlameStamp = 'act_of_god' | 'rang_bell' | 'own_trap' | 'sealed_in' | 'screamed' | 'shot_friend' | 'held_pipe' | 'reloaded_running' | 'own_grenade' | 'crashed_mule' | 'breaker_tripped' | 'fire_went_low' | 'camera_lied';
 export type GameEvent =
   | { kind: 'hit_impulse'; target: number; by: number; weapon: number; dmg: number; p: Vec3; impulse: Vec3; ragdoll: boolean }
   | { kind: 'shot_fx'; by: number; weapon: WeaponSlot; p: Vec3; dir: Vec3 }
@@ -346,6 +347,10 @@ export type GameEvent =
   | { kind: 'npc'; id: number; what: 'found' | 'says' | 'turns' | 'torn'; key: string; by: number; p: Vec3 }
   /** A boss announces where it will hit, `t` seconds from now, `r` metres wide. phase: `r` = which. */
   | { kind: 'boss'; id: number; what: 'rise' | 'slam' | 'throw' | 'land' | 'call' | 'ring' | 'charge' | 'crash' | 'vent' | 'phase'; p: Vec3; r: number; t: number }
+  /** Keep the snapshots tick_from..tick_to as tape `slot` (0..2). `stamp` is what began it, `by` who (0 = nobody), `level` how loud a scream was, 0..1. */
+  | { kind: 'highlight'; slot: number; tick_from: number; tick_to: number; subject: number; reason: 'death' | 'limb' | 'grab' | 'crash' | 'guest' | 'boss' | 'fear'; stamp: BlameStamp; by: number; level: number }
+  /** A rule that always held did not, twice a match at most. screen: only `target` sees somebody on it who is not there. fire: it keeps nothing away for 14 s. */
+  | { kind: 'sabotage'; what: 'breaker' | 'fire' | 'screen'; target: number; p: Vec3 }
   | { kind: 'explosion'; p: Vec3; radius: number }
   | { kind: 'pickup'; id: number; by: number; item: PickupKind }
   | { kind: 'interact'; id: number; by: number; what: InteractKind; key: string }

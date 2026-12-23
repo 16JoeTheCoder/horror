@@ -181,7 +181,7 @@ impl Director {
     /// Whose turn it is. Straying from the squad makes it far more likely to be yours.
     pub fn pick(&self, sim: &mut Sim) -> Option<usize> {
         let near = |i: usize| sim.players.iter().enumerate().any(|(j, q)| j != i && huntable(q) && dist2(q.m.pos, sim.players[i].m.pos) < DESIGN.director.isolation_dist);
-        let w: Vec<f32> = (0..sim.players.len()).map(|i| if !huntable(&sim.players[i]) { 0.0 } else if near(i) { 1.0 } else { STRAY }).collect();
+        let w: Vec<f32> = (0..sim.players.len()).map(|i| if !huntable(&sim.players[i]) { 0.0 } else if near(i) { 1.0 } else { STRAY } * sim.memory.weight(sim.players[i].pid)).collect();
         let mut at = sim.rng.f() * w.iter().sum::<f32>();
         w.iter().position(|w| {
             at -= w;

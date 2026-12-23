@@ -415,6 +415,7 @@ impl EnemySystem {
         for k in 0..sim.breakables.len() {
             let p = sim.data.breakables[k].p;
             if sim.breakables[k].collider.is_some() && (p[0] - at.x).hypot(p[2] - at.z) < r {
+                sim.hitter = 0;
                 breakables::damage(sim, k, e.def.dmg * 2.0, p.into(), Vector::Y * 3.0);
             }
         }
