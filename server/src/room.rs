@@ -559,6 +559,10 @@ impl Room {
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
             self.settle(pid, Some(won));
         }
+        // The way out of Pinefall leads to the dam: the next chapter is already chosen.
+        if won && self.mode == Mode::Story1 && self.story_map == MapId::Pinefall {
+            self.mode = Mode::Story2;
+        }
         self.fresh();
         self.down_t = 0.0;
         self.load(MapId::Camp);

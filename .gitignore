@@ -10,5 +10,7 @@ data/
 # Playtest screenshots stay local; the report is kept.
 qa/cs06b/*
 !qa/cs06b/REPORT.md
+qa/cs08/*
+!qa/cs08/REPORT.md
 # New gate pictures stay local; the ones already tracked are the record.
 qa/cs*_*.png
