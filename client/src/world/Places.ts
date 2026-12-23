@@ -61,8 +61,8 @@ function damLamps(p: Places, w: WorldShape, lamp: (room: IndoorInit, x: number, 
   const W = Math.PI / 2, wall = (x: number, y: number, z: number, yaw: number, line: 0 | 1, power: number) => p.lamps.push({ p: new THREE.Vector3(x, y, z), yaw, line, power, shape: 'cage', room: -1, far: 11 });
   for (const h of p.houses) {
     const [hx, hy, hz] = h.room.half, top = h.ground + hy * 2, r = h.room;
-    if (h.kind === 'foreman' || h.kind === 'company') lamp(r, 0.4, top - 0.12, -0.2, 1, h.kind === 'foreman' ? 0.6 : 0.34, 'lantern'); else if (h.kind === 'morgue') for (const z of [-4.2, 0.2, 4.4]) lamp(r, 0, top - 0.02, z, 0, 0.95, 'tube', 0, 10);
-    else if (h.kind === 'security') lamp(r, 0.2, top - 0.02, -0.6, 0, 0.62, 'tube'); else if (h.kind === 'hall') for (const x of [-5.4, 5.4]) for (const z of [-7.4, 0, 7.4]) lamp(r, x, h.ground + 5.35, z, 0, 5.2, 'pendant', 0, 15);
+    if (h.kind === 'foreman' || h.kind === 'company') lamp(r, 0.4, top - 0.12, -0.2, 1, h.kind === 'foreman' ? 0.6 : 0.34, 'lantern'); else if (h.kind === 'morgue') for (const z of [-4.2, 0.2, 4.4]) lamp(r, 0, top - 0.02, z, 0, 2.6, 'tube', 0, 11);
+    else if (h.kind === 'security') lamp(r, 0.2, top - 0.02, -0.6, 0, 3.4, 'tube', 0, 9); else if (h.kind === 'hall') for (const x of [-5.4, 5.4]) for (const z of [-7.4, 0, 7.4]) lamp(r, x, h.ground + 5.35, z, 0, 5, 'pendant', 0, 17);
     else if (h.kind === 'post') lamp(r, 0.3, h.ground + 2.2, -hz, 1, 0.55, 'cage'); else for (const e of [-1, 1]) lamp(r, e * hx, h.ground + 3.0, 1.2, 1, 1.3, 'cage', -e * W, 11);
   }
   for (const o of p.ways) {
@@ -72,6 +72,8 @@ function damLamps(p: Places, w: WorldShape, lamp: (room: IndoorInit, x: number, 
   }
   const lift = p.ways.find(o => outside(o.room, CAGE.x, CAGE.z) < -1); if (lift) { const y = CAGE.floor + 1.7; for (const e of [-1, 1]) for (const z of [-1.6, 1.6]) lamp(lift.room, e * (CAGE.half + 0.2), y, inLocal(lift.room, CAGE.z + z), 2, 0.8, 'none'); lamp(lift.room, 0, CAGE.roof - 0.14, inLocal(lift.room, CAGE.z), 1, 0.4, 'none'); }
   // Outside: over both doors of the hall, at the gatehouse, over the mouth of the mine and where the lift comes out.
+  // And half way down both faces of the dam: without them nobody could tell how far it goes.
+  for (const e of [-1, 1]) for (const x of [6, 14, 22]) { let d = 2.6; while (d < 6 && heightAt(w, x, 60 + e * d) > -8.5) d += 0.02; p.lamps.push({ p: new THREE.Vector3(x, -8.4, 60 + e * (d + 0.12)), yaw: e > 0 ? 0 : Math.PI, line: 0, power: 7, shape: 'cage', room: -1, far: 9 }); }
   const hall = p.houses.find(h => h.kind === 'hall'); if (hall) { const r = hall.room, [, , hz] = r.half; for (const e of [-1, 1]) { const q = inRoom(r, 0.5, e * (hz + 0.24)); wall(q.x, 3.35, q.z, r.yaw + (e > 0 ? 0 : Math.PI), 0, 1.5); } }
   for (const e of [-1, 1]) wall(-15.71, 2.05, 60 + e * 2.9 - (e > 0 ? 1.0 : 0), -W, 0, 1.0); wall(-15.29, 2.9, 60, W, 0, 1.1); wall(92, 0.2, -5.54, 0, 1, 1.5); wall(78, 0.2, -94.62, Math.PI, 1, 1.3);
 }

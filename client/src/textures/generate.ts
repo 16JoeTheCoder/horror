@@ -128,9 +128,9 @@ const SURFACES: Record<PbrKind, () => Work> = {
     const h = field(), rough = field(), blot = fbm(51, 3, 3, 5, 0.6), fine = fbm(52, 64, 64, 2), pores = cells(53, 22), cr = cells(54, 2), warp = fbm(55, 6, 6, 4);
     return { h, rough, relief: 3.5, paint(i, x, y, c) {
       const j = ((y + Math.round((warp[i] - 0.5) * 90)) & MASK) * S + ((x + Math.round((warp[(i + 5000) % N] - 0.5) * 90)) & MASK), crack = 1 - step(0.004, 0.022, cr.f2[j] - cr.f1[j]);
-      const pore = pores.id[i] % 5 === 0 ? 1 - step(0.12, 0.24, pores.f1[i]) : 0;
+      const pore = pores.id[i] % 11 === 0 ? 1 - step(0.10, 0.22, pores.f1[i]) : 0;
       h[i] = 0.7 + (blot[i] - 0.5) * 0.25 + fine[i] * 0.12 - pore * 0.4 - crack * 0.6; rough[i] = 0.88 - step(0.55, 0.75, blot[i]) * 0.2;
-      mix(c, 0x5c5c5a, 0xa09e98, clamp((blot[i] - 0.25) * 1.8)); gain(c, 0.9 + fine[i] * 0.2); over(c, 0x222020, Math.max(pore * 0.7, crack * 0.85)); over(c, 0x464430, step(0.6, 0.8, warp[i]) * 0.4);
+      mix(c, 0x5c5c5a, 0xa09e98, clamp((blot[i] - 0.25) * 1.8)); gain(c, 0.9 + fine[i] * 0.2); over(c, 0x222020, Math.max(pore * 0.55, crack * 0.6)); over(c, 0x464430, step(0.6, 0.8, warp[i]) * 0.4);
     } };
   },
   /** Hazard paint worn down to steel. */

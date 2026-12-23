@@ -134,7 +134,7 @@ export class Kit {
 
   private roof(m: Mold, h: HouseAt, s: SolidInit) {
     const st = STYLE[h.kind], pose = poseOf(s), [x, y, z] = s.half, r = this.r, trim = st.trim, K = (px: number, py: number, pz: number) => V(px, py, pz).applyMatrix4(pose);
-    m.box(pose, x, y, z, f => f === 'y' ? { ...st.in, layer: 'timber', tint: times(h.kind === 'chapel' ? [0.62, 0.52, 0.42] : st.in.layer === 'timber' ? st.in.tint : [0.72, 0.62, 0.52], 0.75) } : trim, { cut: 0.8 });
+    m.box(pose, x, y, z, f => f === 'y' ? st.flat ? { ...st.in, layer: h.kind === 'hall' ? 'corrugate' : 'concrete', tint: times(st.in.tint, h.kind === 'hall' ? 0.42 : 0.62) } : { ...st.in, layer: 'timber', tint: times(h.kind === 'chapel' ? [0.62, 0.52, 0.42] : st.in.layer === 'timber' ? st.in.tint : [0.72, 0.62, 0.52], 0.75) } : trim, { cut: 0.8 });
     for (const e of [-1, 1]) { m.beam(K(-x - 0.03, -0.02, e * (z + 0.015)), K(x + 0.03, -0.02, e * (z + 0.015)), y * 2 + 0.07, 0.03, V(0, 0, e).transformDirection(pose), trim); m.beam(K(e * (x + 0.015), -0.02, -z), K(e * (x + 0.015), -0.02, z), y * 2 + 0.07, 0.03, V(e, 0, 0).transformDirection(pose), trim); }
     if (st.flat) {
       for (const e of [-1, 1]) { m.box(pose.clone().multiply(at(0, y + 0.13, e * (z - 0.09))), x, 0.15, 0.09, trim, { cut: 1.2 }); m.box(pose.clone().multiply(at(e * (x - 0.09), y + 0.13, 0)), 0.09, 0.15, z - 0.18, trim, { cut: 1.2 }); } m.box(pose.clone().multiply(at(0, y + 0.02, 0)), x - 0.18, 0.02, z - 0.18, st.roof, { cut: 1.5 });

@@ -31,6 +31,7 @@ if ( ! falling ) {
   vec3 w1 = texture2D( uWaves, vAt.xz * 0.21 + uTime * vec2( 0.010, 0.006 ) ).xyz, w2 = texture2D( uWaves, vAt.zx * 0.47 - uTime * vec2( 0.013, -0.009 ) ).xyz, w3 = texture2D( uWaves, vAt.xz * 1.7 + uTime * vec2( -0.05, 0.07 ) ).xyz;
   slope = ( w1.xy - 0.5 ) * 0.34 + ( w2.xy - 0.5 ) * 0.22 + ( w3.xy - 0.5 ) * ( 0.05 + 0.40 * uRain * vWater.z ); slope *= smoothstep( 0.0, 0.25, depth ) * 0.8 + 0.2;
   for ( int i = 0; i < ${RINGS}; i ++ ) { vec4 r = uRings[i]; if ( r.z <= 0.0 ) continue; vec2 d = vAt.xz - r.xy; float l = length( d ) + 1e-4, e = r.z * exp( - l * 0.85 ) * smoothstep( 0.0, 0.25, l ); slope += d / l * cos( l * 11.0 - r.w ) * e * 0.55; foam += e * smoothstep( 0.45, 1.0, sin( l * 11.0 - r.w ) ) * 0.30; }
+  if ( vWater.y > -50.0 && vWater.y < -10.0 ) slope *= 0.30; // far below: one dark sheet, no glitter
   // Where the falls come down the film boils.
   float splash = uFoot.z > 0.0 ? 1.0 - smoothstep( 0.2, 2.6, distance( vAt.xz, uFoot.xy ) ) : 0.0; if ( splash > 0.0 && vWater.y > -50.0 ) { vec2 c = texture2D( uWaves, vAt.xz * 1.3 + vec2( uTime * 0.6, - uTime * 0.8 ) ).xy; slope += ( c - 0.5 ) * splash * 1.6; foam += splash * smoothstep( 0.52, 0.75, c.x * 0.5 + c.y * 0.5 ) * 0.8; }
   // Scum along the shore, moving with the waves.
@@ -55,7 +56,7 @@ export class Water {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.13, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide }); m.name = 'water'; this.u.uWaves.value = waves();
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.u); s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`).replace('#include <map_fragment>', SURFACE).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( roughness + 0.5 * foam + ( falling ? 0.35 : 0.0 ), 0.05, 1.0 );')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`).replace('#include <map_fragment>', SURFACE).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( roughness + 0.5 * foam + ( falling ? 0.35 : 0.0 ), 0.05, 1.0 ); if ( vWater.y > -50.0 && vWater.y < -10.0 && ! falling ) roughnessFactor = 0.42;')
         .replace('#include <normal_fragment_maps>', 'if ( falling ) normal = normalize( normal + vec3( slope, 0.0 ) ); else normal = normalize( mat3( viewMatrix ) * vec3( slope.x, 1.0, slope.y ) );').replace('#include <lights_fragment_begin>', roofedLights('vWater.z'))
         // There is no sky to mirror, so the haze stands in for it: the flatter the look, the brighter. Lightning lies on the water for an instant.
         .replace('#include <emissivemap_fragment>', `float graze = pow( 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 ), 4.0 );

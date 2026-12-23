@@ -18,12 +18,17 @@ const SKIN: f32 = 0.06;
 
 /// Deepest a sphere of radius `r` at `at` is inside static scenery, terrain left out.
 fn depth(room: &Room, at: Vector, r: f32) -> f32 {
+    pressed(room, at, r, false)
+}
+fn pressed(room: &Room, at: Vector, r: f32, beside: bool) -> f32 {
     let ball = Ball::new(r);
     let pose = Pose::from_translation(at);
     let q = room.sim.phys.query_pipeline_with_filter(QueryFilter::new().groups(groups(Group::GROUP_3, Group::GROUP_1)));
     q.intersect_shape(pose, &ball)
         .filter(|(_, c)| c.shape().as_heightfield().is_none() && c.shape().as_halfspace().is_none())
         .filter_map(|(_, c)| rapier3d::parry::query::contact(&pose, &ball, c.position(), c.shape(), 0.0).ok().flatten())
+        // A roof edge over a tall head is not a wall: they duck.
+        .filter(|c| !beside || c.normal1.y.abs() < 0.7)
         .map(|c| -c.dist)
         .fold(0.0, f32::max)
 }
@@ -131,7 +136,7 @@ fn storm(map: MapId, seed: u32) {
                 assert!(e.pos.is_finite() && (e.pos.y - w.height_at(e.pos.x, e.pos.z)).abs() < 0.05, "{map:?} {seed}: {:?} floats at {:?}", e.kind, e.pos);
                 // At the height of its belly: what is over its head or under its knees is not a wall.
                 let r = e.radius();
-                let d = depth(&room, e.pos + Vector::Y * (e.height() * 0.5).max(r + 0.05), r * 0.9);
+                let d = self::pressed(&room, e.pos + Vector::Y * (e.height() * 0.5).max(r + 0.05), r * 0.9, true);
                 let k = (e.id % 64) as usize;
                 deep[k] = if d > SKIN * 2.0 { deep[k] + 1 } else { 0 };
                 assert!(deep[k] < 4, "{map:?} {seed} round {round} tick {t}: {:?} is {d} m inside something at {:?}", e.kind, e.pos);

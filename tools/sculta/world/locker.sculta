@@ -1,0 +1,12 @@
+# Steel locker, 0.76 x 0.68 x 2.0 m, origin bottom centre, front -Y. Hollow, with slats at the height of the eyes. `door` hangs on its left edge
+# as seen from outside; entities/Locker.ts swings it.
+def body(m)=m | group("body", pivot=(0,0,0))
+def door(m)=m | group("door", pivot=(-0.355,-0.325,0))
+def tin(m,n,k=1.0)=m | flat() | mat("steel_"+n, (0.27*k,0.40*k,0.38*k), metallic=0.4, roughness=0.6)
+a = body(tin([box(0.76,0.02,2.0,at=(0,0.33,1.0)),box(0.02,0.66,2.0,at=(-0.37,0,1.0)),box(0.02,0.66,2.0,at=(0.37,0,1.0)),box(0.76,0.68,0.03,at=(0,0,1.985)),box(0.76,0.66,0.09,at=(0,0.01,0.045))],"a"))
+b = body(tin([box(0.72,0.30,0.015,at=(0,0.17,1.80)),box(0.05,0.03,0.10,at=(-0.15,0.31,1.62)),box(0.05,0.03,0.10,at=(0.15,0.31,1.62))],"shelf",0.6))
+c = door(tin([box(0.70,0.022,1.24,at=(0,-0.327,0.72)),box(0.70,0.022,0.16,at=(0,-0.327,1.885)),box(0.10,0.022,0.47,at=(-0.30,-0.327,1.575)),box(0.10,0.022,0.47,at=(0.30,-0.327,1.575))],"door",1.12))
+d = door(tin([box(0.52,0.014,0.062,at=(0,-0.327,1.375+0.0785*k),rot=(-38,0,0)) for k in range(6)],"slat",0.9))
+e = door(tin([box(0.30,0.012,0.022,at=(0,-0.338,0.26+0.05*k)) for k in range(4)]+[box(0.60,0.010,0.03,at=(0,-0.340,z)) for z in [0.62,1.20]],"rib",0.8))
+f = door([box(0.035,0.035,0.16,at=(0.29,-0.355,1.05)),cyl(0.02,0.02,8,axis="y",at=(0.29,-0.342,0.93))] | flat() | mat("rust_grip", (0.20,0.15,0.12), metallic=0.4, roughness=0.7))
+g = door(box(0.12,0.006,0.06,at=(0,-0.341,1.90)) | flat() | mat("sign_white", (0.70,0.68,0.58), roughness=0.8))

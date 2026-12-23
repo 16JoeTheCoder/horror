@@ -1,5 +1,6 @@
 //! Monster navigation: a 1 m walkable grid built once per map from the static solids, flow fields
 //! towards any goal cell, and exact circle-against-solid push-out. No physics engine involved.
+use crate::maps;
 use crate::build::Structure;
 use crate::constants::*;
 use crate::protocol::{BreakableKind, MapId};
@@ -147,7 +148,10 @@ impl Nav {
         }));
         // Lintels and roofs are over a monster's head.
         let low = |p: [f32; 3], hy: f32| p[1] - hy < w.height_at(p[0], p[2]) + 1.9;
-        solids.extend(w.solids.iter().enumerate().filter(|(k, s)| !w.shelves.contains(k) && (low(s.p, s.half[1]) || w.avoid.contains(k))).map(|(_, s)| {
+        let first = solids.len();
+        let kept: Vec<usize> = (0..w.solids.len()).filter(|k| w.shelves.contains(k) || low(w.solids[*k].p, w.solids[*k].half[1]) || w.avoid.contains(k)).collect();
+        let shelf: Vec<bool> = (0..first).map(|_| false).chain(kept.iter().map(|k| w.shelves.contains(k))).collect();
+        solids.extend(kept.iter().map(|&k| &w.solids[k]).map(|s| {
             if s.shape == "cylinder" {
                 return Solid::Circle { x: s.p[0], z: s.p[2], r: s.half[0] };
             }
@@ -170,7 +174,8 @@ impl Nav {
             for iz in span(z) {
                 for ix in span(x) {
                     let c = [ix as f32 * CELL + CELL * 0.5 - half, iz as f32 * CELL + CELL * 0.5 - half];
-                    if s.distance(c).0 < reach {
+                    // A shelf is in the way of whoever stands beside it, not of whoever walks in the tunnel under it.
+                    if s.distance(c).0 < reach && !(shelf.get(k).is_some_and(|s| *s) && w.dug.iter().any(|(pts, half)| maps::dig::along(pts, c[0], c[1]).0 < *half + 0.75)) {
                         nav.near[iz * n + ix].push(k as u16);
                     }
                 }
@@ -187,17 +192,6 @@ impl Nav {
                         && nav.near[i].iter().filter(|s| !nav.doors.iter().any(|d| d.1 == **s)).all(|&s| nav.solids[s as usize].distance([x, z]).0 >= clear)
                 })
                 .collect();
-        }
-        for s in w.shelves.iter().map(|&k| &w.solids[k]) {
-            let (sin, cos) = (2.0 * s.q[1].atan2(s.q[3])).sin_cos();
-            let flat = Solid::Rect { x: s.p[0], z: s.p[2], hx: s.half[0], hz: s.half[2], sin, cos };
-            for i in 0..n * n {
-                let c = nav.centre(i);
-                let y = w.height_at(c[0], c[1]);
-                if y < -0.15 && y > -2.0 && flat.distance(c).0 < CLEARANCE[0] {
-                    (nav.walk[0][i], nav.walk[1][i]) = (false, false);
-                }
-            }
         }
         nav.wet = (0..n * n)
             .filter_map(|i| {

@@ -82,6 +82,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
             low.min(y + (h - y) * smoothstep(p.half + 0.35, p.half + 1.8, d))
         })
     });
+    w.dug.extend(all.iter().map(|p| (p.pts.clone(), p.half)));
     for (k, p) in all.iter().enumerate() {
         let inside = |x: f32, z: f32| all.iter().enumerate().any(|(j, o)| j != k && along(&o.pts, x, z).0 < o.half - 0.05);
         let own = |x: f32, z: f32| along(&p.pts, x, z).0 < p.half - 0.02;
@@ -125,9 +126,12 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
                 }
                 // Without it whoever steps off a wall stands three metres down, where no monster comes and nobody gets out.
                 let out = (p.half + 2.0 * WALL + lip + SHELF[0]) * side;
+                // Far enough past both ends to meet round the outside of a bend.
+                let past = p.half + 2.0 * SHELF[0] + 0.5;
+                let n = ((len + 2.0 * past) / BIT).ceil() as usize;
                 let mut from: Option<f32> = None;
                 for i in 0..=n {
-                    let t = i as f32 * BIT - p.half;
+                    let t = i as f32 * BIT - past;
                     let mid = t + BIT * 0.5;
                     let edge = |o: f32| (ax + ux * mid + uz * (out + o), az + uz * mid - ux * (out + o));
                     let keep = i < n && [-1.0f32, 0.0, 1.0].iter().all(|k| { let (x, z) = edge(k * SHELF[0]); clear(x, z) }) && [-1.0f32, 0.0, 1.0].iter().any(|k| { let (x, z) = edge(k * SHELF[0]); w.height_at(x, z) < -0.3 });

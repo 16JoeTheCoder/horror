@@ -1,0 +1,85 @@
+# Machines and fittings of Blackwater Dam (client/src/world/Blackwater.ts, Dam.ts). Same rules as works.sculta: one group per
+# model, front -Y, pivot where it turns, hangs or touches the wall. The start of a material's name is the kit layer;
+# glow_wick = the dam's own power, glow_cage = lamps of the mine, glow_candle = red beacons.
+def put(m,n,x,z=0)=m | move(x,0,0) | group(n, pivot=(x,0,z))
+def iron(m,n="a",k=1.0)=m | flat() | mat("metal_"+n, (0.25*k,0.26*k,0.27*k), metallic=0.4, roughness=0.6)
+def teal(m,n="t",k=1.0)=m | flat() | mat("metal_"+n, (0.16*k,0.40*k,0.38*k), metallic=0.3, roughness=0.55)
+def pale(m,n="p",k=1.0)=m | flat() | mat("metal_"+n, (0.72*k,0.74*k,0.72*k), metallic=0.3, roughness=0.5)
+def red(m,n="r",k=1.0)=m | flat() | mat("metal_"+n, (0.60*k,0.09*k,0.05*k), metallic=0.3, roughness=0.5)
+def haz(m,n="h")=m | flat() | mat("caution_"+n, (0.95,0.95,0.95), roughness=0.6)
+def conc(m,n="a",k=1.0)=m | flat() | mat("concrete_"+n, (0.80*k,0.82*k,0.80*k), roughness=0.95)
+def cloth(m,n,r,g,b)=m | flat() | mat("canvas_"+n, (r,g,b), roughness=0.95)
+def wood(m,n="a",k=1.0)=m | flat() | mat("timber_"+n, (0.80*k,0.62*k,0.46*k), roughness=0.9)
+def stone(m,n,r,g,b)=m | flat() | mat("rock_"+n, (r,g,b), roughness=0.5)
+def glow(m,n,r,g,b)=m | flat() | mat("glow_"+n, (r,g,b), emissive=(r,g,b))
+
+# ---- turbine: fills the collider 4.4 x 3.8 x 2.6. Its axle runs along x, a flywheel faces each aisle; the rotor is its own group ----
+T = 1.42
+t1 = put(conc([box(4.4,3.8,0.30,at=(0,0,0.15)),box(2.3,2.5,0.34,at=(0,0,0.45))]), "turbine", 0)
+t2 = put(teal([cyl(1.18,2.10,26,axis="x",at=(0,0,T))]), "turbine", 0)
+t3 = put(teal([pipe(1.27,1.10,0.13) | rot(0,90,0) | move(x-0.065,0,T) for x in [-0.98,-0.34,0.34,0.98]]+[box(1.9,0.12,0.16,at=(0,s*1.16,T)) for s in [-1,1]],"t2",0.72), "turbine", 0)
+t4 = put(iron([box(0.34,0.72,1.12,at=(s*1.42,0,0.86)) for s in [-1,1]]+[cyl(0.30,0.36,14,axis="x",at=(s*1.42,0,T)) for s in [-1,1]]+[box(1.10,0.70,0.20,at=(0,0,2.52))],"b",0.9), "turbine", 0)
+t5 = put(iron([box(0.05,0.05,1.10,at=(-2.14+1.07*(k%5),1.84*(1-2*(k//5)),0.85)) for k in range(10)]+[box(0.05,0.05,1.10,at=(2.14*(1-2*(k//2)),-0.6+1.2*(k%2),0.85)) for k in range(4)],"c",1.5), "turbine", 0)
+t6 = put(haz([box(4.33,0.05,0.07,at=(0,s*1.84,1.38)) for s in [-1,1]]+[box(0.05,3.63,0.07,at=(s*2.14,0,1.38)) for s in [-1,1]]), "turbine", 0)
+t7 = put(iron([box(4.33,0.035,0.04,at=(0,s*1.84,0.90)) for s in [-1,1]]+[box(0.035,3.63,0.04,at=(s*2.14,0,0.90)) for s in [-1,1]],"d",1.4), "turbine", 0)
+t8 = put(teal([box(0.95,0.44,1.35,at=(0.55,-1.52,0.98)),box(0.60,0.40,0.95,at=(-0.75,1.52,0.78))],"t3",0.9), "turbine", 0)
+t9 = put(pale([cyl(0.10,0.03,14,axis="y",at=(0.30+0.25*k,-1.755,1.45)) for k in range(3)]), "turbine", 0)
+ta = put(red([cyl(0.045,0.04,10,axis="y",at=(0.30,-1.76,1.12)),cyl(0.045,0.04,10,axis="y",at=(0.80,-1.76,1.12))],"r"), "turbine", 0)
+tb = put(iron([tube([(-0.55,1.50,0.3),(-0.55,1.50,0.95),(-0.55,1.05,1.25)],r=0.17),tube([(0.75,1.62,0.3),(0.75,1.62,1.9),(0.75,0.62,2.35)],r=0.12),tube([(-0.95,-1.55,0.3),(-0.95,-1.55,1.05),(-0.95,-1.0,1.05)],r=0.14)],"e",1.2), "turbine", 0)
+r1 = put(iron([cyl(0.115,4.0,12,axis="x",at=(0,0,T)),cyl(0.21,0.24,12,axis="x",at=(-1.85,0,T)),cyl(0.21,0.24,12,axis="x",at=(1.85,0,T))],"f",1.7), "rotor", 5, T)
+r2 = put(iron([pipe(0.98,0.80,0.16) | rot(0,90,0) | move(s*1.85-0.08,0,T) for s in [-1,1]],"g",1.25), "rotor", 5, T)
+r3 = put(iron([box(0.09,0.12,0.72,at=(0,0,0.50)) | rot((k%6)*60,0,0) | move(1.85*(1-2*(k//6)),0,T) for k in range(12)],"i",1.0), "rotor", 5, T)
+r4 = put(pale([box(0.175,0.34,0.20,at=(0,0,0.885)) | move(s*1.85,0,T) for s in [-1,1]],"mark",1.3), "rotor", 5, T)
+
+# ---- morgue: two tables 2.0 x 0.8 x 0.9, one with somebody under the sheet, one with nobody any more; a drawer for the wall ----
+def table()=[box(2.0,0.80,0.05,at=(0,0,0.625)),box(2.0,0.04,0.07,at=(0,-0.38,0.67)),box(2.0,0.04,0.07,at=(0,0.38,0.67)),box(0.04,0.80,0.07,at=(-0.98,0,0.67)),box(0.04,0.80,0.07,at=(0.98,0,0.67)),box(0.24,0.42,0.60,at=(-0.45,0,0.30)),box(0.24,0.42,0.60,at=(0.45,0,0.30)),box(0.9,0.30,0.05,at=(0,0,0.20))]
+s1 = put(cloth(table(),"steel",0.50,0.55,0.54), "slab", 9)
+_c = [(-0.93,0.13,0.80,0.06),(-0.80,0.14,0.86,0.07),(-0.66,0.12,0.79,0.09),(-0.52,0.27,0.85,0.16),(-0.25,0.29,0.88,0.20),(0.05,0.25,0.82,0.18),(0.35,0.22,0.79,0.17),(0.62,0.18,0.77,0.14),(0.80,0.17,0.80,0.12),(0.88,0.16,0.85,0.10),(0.91,0.15,0.68,0.10)]
+s2 = put(cloth(sheet([[(x,-w-0.06,0.655),(x,-w,0.68),(x,-w*0.72,h-0.05),(x,-w*0.25,h),(x,w*0.25,h),(x,w*0.72,h-0.05),(x,w,0.68),(x,w+0.06,0.655)] for (x,w,h,k) in _c],t=0.012),"sheet",0.72,0.73,0.66), "slab", 9)
+s3 = put(cloth([box(0.14,0.10,0.10,at=(0.925,s*0.07,0.74),rot=(0,-70,0)) for s in [-1,1]],"foot",0.45,0.40,0.36), "slab", 9)
+s4 = put(cloth([box(0.10,0.006,0.055,at=(0.975,0.085,0.72),rot=(0,20,80))],"tag",0.80,0.72,0.50), "slab", 9)
+s5 = put(cloth(table(),"steel",0.50,0.55,0.54), "slab_bare", 12)
+s6 = put(cloth(sheet([[(0.10+0.02*j,-0.36+0.06*j+0.02*sin(j*2),0.665),(0.35,-0.36+0.06*j,0.72+0.03*sin(j*1.7)),(0.60,-0.36+0.06*j,0.70+0.05*cos(j*1.1)),(0.93-0.02*j,-0.36+0.06*j,0.668)] for j in range(12)],t=0.012),"thrown",0.66,0.67,0.60), "slab_bare", 12)
+s7 = put(cloth([cyl(0.24,0.008,12,at=(-0.55,0.02,0.654)) | scale(1,0.9,1),cyl(0.13,0.008,10,at=(-0.10,-0.10,0.654))],"blood",0.16,0.012,0.012), "slab_bare", 12)
+d1 = put(cloth([box(0.74,0.030,0.60,at=(0,-0.015,0)),box(0.62,0.012,0.48,at=(0,-0.034,0))],"door",0.40,0.46,0.45), "drawer", 14)
+d2 = put(iron([box(0.20,0.03,0.045,at=(0.18,-0.055,0.0)),cyl(0.02,0.10,8,at=(-0.345,-0.036,0.18)),cyl(0.02,0.10,8,at=(-0.345,-0.036,-0.18))],"j",1.3), "drawer", 14)
+d3 = put(cloth([box(0.13,0.008,0.08,at=(-0.12,-0.043,0.10))],"card",0.78,0.74,0.58), "drawer", 14)
+
+# ---- lamps: enamel pendant and strip light (pivot = ceiling), beacon on a bracket (pivot = wall) ----
+p1 = put(iron([cyl(0.012,1.05,6,at=(0,0,-0.525)),cyl(0.05,0.10,10,at=(0,0,-1.02))],"k",1.2), "pendant", 16)
+p2 = put(teal(revolve([(0.05,-1.02),(0.30,-1.20),(0.31,-1.24),(0.29,-1.22),(0.05,-1.06)],16),"shade",1.0), "pendant", 16)
+p3 = put(glow([sphere(0.075,10,rings=6,at=(0,0,-1.15))],"wick",0.62,1.0,0.94), "pendant", 16)
+q1 = put(pale([box(1.30,0.16,0.06,at=(0,0,-0.03))],"tray",0.7), "tube", 18)
+q2 = put(glow([cyl(0.020,1.20,8,axis="x",at=(0,s*0.045,-0.085)) for s in [-1,1]],"wick2",0.62,1.0,0.94), "tube", 18)
+b1 = put(iron([box(0.16,0.03,0.20,at=(0,-0.015,-0.02)),box(0.06,0.20,0.04,at=(0,-0.11,-0.06)),cyl(0.105,0.06,14,at=(0,-0.20,-0.03))]+[tube([(0.10*cos(k*90*pi/180),-0.20+0.10*sin(k*90*pi/180),0.0),(0.10*cos(k*90*pi/180),-0.20+0.10*sin(k*90*pi/180),0.13),(0.0,-0.20,0.215)],r=0.006) for k in range(4)],"l",1.1), "beacon", 20)
+b2 = put(glow([cyl(0.075,0.12,12,at=(0,-0.20,0.06)),sphere(0.075,12,rings=6,at=(0,-0.20,0.12))],"candle",1.0,0.06,0.03), "beacon", 20)
+
+# ---- security room: a wall screen; the picture itself (1.20 x 0.675) is a mesh of its own 12 cm off the wall ----
+m1 = put(iron([box(1.38,0.09,0.86,at=(0,-0.045,0))],"m",0.55), "monitor", 22)
+m2 = put(iron([box(1.38,0.05,0.085,at=(0,-0.105,s*0.3875)) for s in [-1,1]]+[box(0.085,0.05,0.86,at=(s*0.6475,-0.105,0)) for s in [-1,1]],"n",0.8), "monitor", 22)
+m3 = put(glow([box(0.03,0.006,0.012,at=(0.58,-0.133,-0.39))],"candle3",1.0,0.08,0.05), "monitor", 22)
+
+# ---- mine: ore in the wall (stands out 12 cm), lumps on the floor (18 cm high), the end of the line, a miner's lamp hook ----
+def crys(x,z,l,r,a,b)=cyl(r,l,6,at=(0,0,l/2-0.05)) | add(cone(r,0.004,r*1.5,6,at=(0,0,l-0.05+r*0.75))) | rot(a,b,0) | move(x,0,z)
+o1 = put(stone([crys(-0.10,0.02,0.15,0.045,74,-24),crys(-0.035,0.085,0.16,0.050,78,-10),crys(0.045,0.02,0.17,0.056,84,14),crys(0.125,0.085,0.12,0.040,68,30),crys(0.0,-0.075,0.13,0.046,98,2),crys(-0.15,-0.055,0.10,0.034,104,-34),crys(0.135,-0.045,0.10,0.036,96,34),crys(0.03,0.155,0.09,0.032,62,6)],"ore",0.10,0.78,0.70), "ore", 24)
+o0 = put(stone([icosphere(0.17,1) | scale(1.35,0.24,1.0)],"bed",0.34,0.36,0.37), "ore", 24)
+o2 = put(stone([icosphere(0.13,0,at=(0,0,0.05)),icosphere(0.10,0,at=(0.20,0.06,0.04),rot=(20,40,0)),icosphere(0.09,0,at=(-0.17,0.10,0.03),rot=(50,10,0)),icosphere(0.07,0,at=(0.05,-0.18,0.03),rot=(0,30,60)),icosphere(0.06,0,at=(-0.12,-0.13,0.02))],"lump",0.42,0.44,0.45), "lump", 26)
+o3 = put(stone([icosphere(0.08,0,at=(0.09,0.16,0.04),rot=(30,0,30)),icosphere(0.055,0,at=(0.26,-0.08,0.03)),icosphere(0.05,0,at=(-0.27,0.0,0.03))],"lump2",0.12,0.72,0.66), "lump", 26)
+e1 = put(wood([box(1.30,0.20,0.20,at=(0,0,0.10)),box(0.16,0.55,0.12,at=(-0.4,0.30,0.06)),box(0.16,0.55,0.12,at=(0.4,0.30,0.06))],"buf",0.6), "buffer", 28)
+e2 = put(haz([box(1.30,0.012,0.16,at=(0,-0.106,0.10))],"buf"), "buffer", 28)
+
+# ---- lift: dial over the far gate and its needle (pivot = its hub), the winch wheel up in the shaft ----
+l1 = put(iron([cyl(0.36,0.05,24,axis="y",at=(0,-0.025,0)),pipe(0.38,0.33,0.03) | rot(90,0,0) | move(0,-0.045,0)],"o",0.8), "dial", 30)
+l2 = put(pale([box(0.018,0.01,0.07,at=(0,-0.055,0.27)) | rot(0,a,0) for a in [-80,-60,-40,-20,0,20,40,60,80]],"tick",1.2), "dial", 30)
+l3 = put(red([box(0.03,0.01,0.09,at=(0,-0.056,0.27)) | rot(0,s*98,0) for s in [-1,1]],"end"), "dial", 30)
+l4 = put(red([box(0.026,0.012,0.27,at=(0,-0.068,0.10)),cyl(0.035,0.03,10,axis="y",at=(0,-0.065,0))],"needle",1.3), "needle", 32)
+
+# ---- outside: a hand wheel on a pipe stub, a cable reel lying down is too tall, so only signs ----
+v1 = put(red([torus(0.20,0.018,16,rings=5,rot=(90,0,0),at=(0,-0.20,0)),box(0.38,0.02,0.03,at=(0,-0.20,0)),box(0.03,0.02,0.38,at=(0,-0.20,0))],"wheel"), "valve", 34)
+v2 = put(iron([cyl(0.03,0.20,8,axis="y",at=(0,-0.10,0)),cyl(0.11,0.05,12,axis="y",at=(0,-0.025,0))],"q"), "valve", 34)
+g1 = put(pale(text3d("BLACKWATER DAM",height=0.34,depth=0.03) | rot(90,0,0) | align(x,center,0) | align(y,max,0) | align(z,center,0),"sign",1.0), "sign_dam", 40)
+g2 = put(pale(text3d("HOLLOW MINE",height=0.30,depth=0.03) | rot(90,0,0) | align(x,center,0) | align(y,max,0) | align(z,center,0),"sign2",1.0), "sign_mine", 46)
+g3 = put(pale(text3d("SPILLWAY",height=0.16,depth=0.02) | rot(90,0,0) | align(x,center,0) | align(y,max,0) | align(z,center,0),"sign3",1.0), "sign_spill", 50)
+g4 = put(teal([box(5.3,0.02,0.52,at=(0,0.012,0))],"plate",0.30), "sign_dam", 40)
+g5 = put(teal([box(3.9,0.02,0.46,at=(0,0.012,0))],"plate2",0.30), "sign_mine", 46)
+g6 = put(teal([box(1.7,0.02,0.28,at=(0,0.007,0))],"plate3",0.30), "sign_spill", 50)
