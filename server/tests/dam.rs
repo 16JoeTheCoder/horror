@@ -182,3 +182,24 @@ fn falling_from_the_crest_is_one_death() {
     assert!(p.dead && p.m.pos.y < -9.0, "{:?} dead {}", p.m.pos, p.dead);
     assert_eq!(w.log.iter().filter(|e| matches!(e, GameEvent::PlayerDied { .. })).count(), 1);
 }
+
+#[test]
+fn a_flare_keeps_lurkers_off_calls_shriekers_and_burns_through_a_drum() {
+    let mut w = World::new(&[[66.0, 57.0, 0.0]]);
+    let (x, z) = w.sim.data.breakables.iter().find(|b| b.kind == BreakableKind::Drum && (b.p[0] - 75.0).abs() < 0.1).map(|b| (b.p[0], b.p[2])).unwrap();
+    // The hand stands beside it and drops the flare at its foot.
+    w.sim.teleport(0, ([x - 1.6, 0.03, z], 0.0));
+    let lurker = w.en.spawn(&w.sim, EnemyKind::Lurker, Vector::new(x - 6.0, 0.0, z - 5.0)).unwrap();
+    let shrieker = w.en.spawn(&w.sim, EnemyKind::Shrieker, Vector::new(x - 4.0, 0.0, z - 22.0)).unwrap();
+    let far = |w: &World, id| w.en.get(id).map(|e| (e.pos.x - x).hypot(e.pos.z - z)).unwrap();
+    let s = far(&w, shrieker);
+    w.run(1, |_| InputFrame { throw_kind: 1, yaw: PI * 0.5, pitch: -0.9, ..Default::default() });
+    w.run(60, |_| InputFrame { yaw: PI * 0.5, ..Default::default() });
+    let lies = w.sim.thrown[0].pos;
+    let off = w.en.get(lurker).map(|e| (e.pos - lies).length()).unwrap();
+    assert!(off > 7.0, "the lurker is {off} m from the flare at {lies:?}");
+    assert!(far(&w, shrieker) < s - 3.0, "the shrieker stayed away");
+    w.sim.players[0].hp = MAX_HP;
+    w.run(60, |_| InputFrame { yaw: PI * 0.5, ..Default::default() });
+    assert!(w.log.iter().any(|e| matches!(e, GameEvent::Explosion { .. })), "the drum never went off");
+}

@@ -65,6 +65,8 @@ const WALL: f32 = 0.15;
 /// Walls stand this far out of the ground, and covers this far: more than a jump.
 const PARAPET: f32 = 0.25;
 const MOUND: f32 = 1.75;
+/// A shelf over the ditch the grid leaves behind a wall: from the wall outward, half that width, half its thickness.
+const SHELF: [f32; 2] = [1.15, 0.06];
 /// Length of the pieces a wall is tried in.
 const BIT: f32 = 0.5;
 
@@ -83,12 +85,21 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
     for (k, p) in all.iter().enumerate() {
         let inside = |x: f32, z: f32| all.iter().enumerate().any(|(j, o)| j != k && along(&o.pts, x, z).0 < o.half - 0.05);
         let own = |x: f32, z: f32| along(&p.pts, x, z).0 < p.half - 0.02;
+        // Over a covered way it vanishes in the mound. Over an open one it would be a bridge.
+        let clear = |x: f32, z: f32| {
+            all.iter().all(|o| {
+                let covered = |s: &[[f32; 3]]| o.roof.is_some() && s[0][1] == s[1][1];
+                along(&o.pts, x, z).0 > o.half + 0.25 || o.pts.windows(2).all(|s| covered(s) || along(s, x, z).0 > o.half + 0.25)
+            })
+        };
         for s in p.pts.windows(2) {
             let ([ax, ay, az], [bx, by, bz]) = (s[0], s[1]);
             let (dx, dz) = (bx - ax, bz - az);
             let len = dx.hypot(dz);
             let (ux, uz, yaw) = (dx / len, dz / len, dx.atan2(dz));
             let low = ay.min(by) - 0.3;
+            // Under a cover the wall ends in it, and never beside it: one flat face outside, no gap inside.
+            let (top, lip) = p.roof.filter(|_| ay == by).map_or((PARAPET, 0.0), |head| (ay + head + 0.1, 0.5 - 2.0 * WALL));
             for side in [-1.0f32, 1.0] {
                 let out = (p.half + WALL) * side;
                 // A little past both ends, to close the outside of a bend.
@@ -105,8 +116,27 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
                         (true, None) => from = Some(t),
                         (false, Some(a)) => {
                             let m = (a + t) * 0.5;
-                            let at = [ax + ux * m + uz * out, (low + PARAPET) * 0.5, az + uz * m - ux * out];
-                            w.solid_box(at, [WALL, (PARAPET - low) * 0.5, (t - a) * 0.5], yaw);
+                            let at = [ax + ux * m + uz * out, (low + top) * 0.5, az + uz * m - ux * out];
+                            w.solid_box(at, [WALL, (top - low) * 0.5, (t - a) * 0.5], yaw);
+                            from = None;
+                        }
+                        _ => {}
+                    }
+                }
+                // Without it whoever steps off a wall stands three metres down, where no monster comes and nobody gets out.
+                let out = (p.half + 2.0 * WALL + lip + SHELF[0]) * side;
+                let mut from: Option<f32> = None;
+                for i in 0..=n {
+                    let t = i as f32 * BIT - p.half;
+                    let mid = t + BIT * 0.5;
+                    let edge = |o: f32| (ax + ux * mid + uz * (out + o), az + uz * mid - ux * (out + o));
+                    let keep = i < n && [-1.0f32, 0.0, 1.0].iter().all(|k| { let (x, z) = edge(k * SHELF[0]); clear(x, z) }) && [-1.0f32, 0.0, 1.0].iter().any(|k| { let (x, z) = edge(k * SHELF[0]); w.height_at(x, z) < -0.3 });
+                    match (keep, from) {
+                        (true, None) => from = Some(t),
+                        (false, Some(a)) => {
+                            let m = (a + t) * 0.5;
+                            w.shelves.push(w.solids.len());
+                            w.solid_box([ax + ux * m + uz * out, -SHELF[1], az + uz * m - ux * out], [SHELF[0], SHELF[1], (t - a) * 0.5], yaw);
                             from = None;
                         }
                         _ => {}
@@ -117,7 +147,7 @@ pub fn dig(w: &mut WorldData, all: &[Passage]) {
                 let last = end == p.pts[0] || end == p.pts[p.pts.len() - 1];
                 let (x, z) = (end[0] + ux * sign * (p.half + WALL), end[2] + uz * sign * (p.half + WALL));
                 if last && y < -0.1 && !inside(end[0] + ux * sign * p.half * 0.9, end[2] + uz * sign * p.half * 0.9) {
-                    w.solid_box([x, (low + PARAPET) * 0.5, z], [p.half + 2.0 * WALL, (PARAPET - low) * 0.5, WALL], yaw);
+                    w.solid_box([x, (low + top) * 0.5, z], [p.half + 2.0 * WALL, (top - low) * 0.5, WALL], yaw);
                 }
             }
             if let Some(head) = p.roof

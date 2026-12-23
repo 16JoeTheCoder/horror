@@ -395,6 +395,7 @@ impl EnemySystem {
             self.hit(sim, h);
         }
         self.packs(sim, dt);
+        self.flares(sim);
         let mut list = std::mem::take(&mut self.list);
         let mut shrieks = vec![];
         for e in &mut list {

@@ -90,6 +90,8 @@ pub struct WorldData {
     pub open: Vec<[f32; 5]>,
     /// Solids (by index) that monsters keep off although they hang over lower ground.
     pub avoid: Vec<usize>,
+    /// Solids (by index) level with the ground beside a dug way. Whoever walks below them does not notice them.
+    pub shelves: Vec<usize>,
     /// One pose per player slot.
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
@@ -139,6 +141,7 @@ impl WorldData {
             pit: f32::MIN,
             open: vec![],
             avoid: vec![],
+            shelves: vec![],
             spawns: vec![],
             spots: vec![],
         }

@@ -160,3 +160,112 @@ fn nothing_with_a_body_is_ever_inside_anything_solid() {
         }
     });
 }
+
+/// Wherever a player can land, a player can leave: from every hollow and gap that no monster's map knows, some way of
+/// walking and jumping leads back to where the map does.
+#[test]
+fn there_is_no_hole_nobody_gets_out_of() {
+    std::thread::scope(|s| {
+        for map in MAPS {
+            s.spawn(move || pits(map));
+        }
+    });
+}
+
+fn pits(map: MapId) {
+    use horror_server::{maps, nav::Nav, sim::Sim};
+    let data = std::sync::Arc::new(maps::build(map, 7));
+    let nav = Nav::new(&data);
+    let mut open = std::collections::HashSet::new();
+    let cell = |x: f32, z: f32| (x.floor() as i32, z.floor() as i32);
+    let mut todo: Vec<_> = data.spawns.iter().map(|s| cell(s.0[0], s.0[2])).collect();
+    while let Some((x, z)) = todo.pop() {
+        if nav.walkable([x as f32 + 0.5, z as f32 + 0.5], 0) && open.insert((x, z)) {
+            todo.extend([(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)]);
+        }
+    }
+    // Shut doors and shutters part the map; every part with room in it counts as a place to be.
+    let n = data.size as i32 / 2;
+    let mut seen = open.clone();
+    for (x, z) in (-n..n).flat_map(|x| (-n..n).map(move |z| (x, z))) {
+        let (mut part, mut todo) = (vec![], vec![(x, z)]);
+        while let Some((x, z)) = todo.pop() {
+            if nav.walkable([x as f32 + 0.5, z as f32 + 0.5], 0) && seen.insert((x, z)) {
+                part.push((x, z));
+                todo.extend([(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)]);
+            }
+        }
+        if part.len() > 12 {
+            open.extend(part);
+        }
+    }
+    let mut sim = Sim::new(data.clone());
+    sim.add_player(1, "a".into(), "P".into(), 0, 0, ([0.0, 0.0, 0.0], 0.0));
+    sim.players[0].connected = true;
+    sim.phys.step();
+    let down = |sim: &Sim, x: f32, z: f32| {
+        let y = data.height_at(x, z);
+        let f = QueryFilter::new().groups(groups(Group::GROUP_3, Group::GROUP_1));
+        sim.phys.query_pipeline_with_filter(f).cast_ray(&Ray::new(Vector::new(x, y + 6.0, z), -Vector::Y), 20.0, true).map(|h| y + 6.0 - h.1)
+    };
+    // Where feet can get from where the map is open: over anything no higher than a good jump. A yard behind four mounds is nowhere.
+    let mut reach: std::collections::HashMap<(i32, i32), f32> = open.iter().map(|&(x, z)| ((x, z), data.height_at(x as f32 + 0.5, z as f32 + 0.5))).collect();
+    let mut todo: Vec<_> = reach.keys().copied().collect();
+    while let Some((x, z)) = todo.pop() {
+        let from = reach[&(x, z)];
+        for c in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+            if !reach.contains_key(&c)
+                && let Some(y) = down(&sim, c.0 as f32 + 0.5, c.1 as f32 + 0.5)
+                && y < from + 1.5
+            {
+                reach.insert(c, y);
+                todo.push(c);
+            }
+        }
+    }
+    let mut tried = 0;
+    let (mut stuck, mut rng) = (vec![], Rng::new(5));
+    for (cx, cz) in (-n..n).flat_map(|x| (-n..n).map(move |z| (x, z))) {
+        let (x, z) = (cx as f32 + 0.5, cz as f32 + 0.5);
+        if open.contains(&(cx, cz)) || data.edge(x, z) > data.limit - 2.0 {
+            continue;
+        }
+        let y = data.height_at(x, z);
+        let Some(&feet) = reach.get(&(cx, cz)) else { continue };
+        if feet > y + 0.5 || feet < data.pit {
+            continue;
+        }
+        tried += 1;
+        let mut free = false;
+        // A way out is a way out for every place it leads through.
+        let mut way = vec![(cx, cz)];
+        'ways: for k in 0..16 {
+            way.truncate(1);
+            sim.teleport(0, ([x, feet + 0.05, z], 0.0));
+            let yaw = k as f32 * std::f32::consts::TAU / 16.0 + rng.range(-0.1, 0.1);
+            for t in 0..180 {
+                let seq = sim.players[0].ack + 1;
+                sim.players[0].queue.push_back(InputFrame { seq, move_z: 1.0, sprint: true, jump: t % 12 == 0, yaw: yaw + if t > 90 { 0.7 } else { 0.0 }, ..Default::default() });
+                sim.step(DT);
+                let p = sim.players[0].m.pos;
+                let (here, stands) = (cell(p.x, p.z), (p.y - data.height_at(p.x, p.z)).abs() < 0.6);
+                if stands && way.last() != Some(&here) {
+                    way.push(here);
+                }
+                if p.y < data.pit || open.contains(&here) && stands {
+                    free = true;
+                    break 'ways;
+                }
+            }
+        }
+        if sim.players[0].dead {
+            sim.respawn(0);
+        }
+        if free {
+            open.extend(way);
+        } else {
+            stuck.push([x, feet, z]);
+        }
+    }
+    assert!(stuck.is_empty(), "{map:?}: {} of {tried} places hold whoever falls in: {:.1?}", stuck.len(), stuck.iter().step_by(stuck.len().div_ceil(24)).collect::<Vec<_>>());
+}

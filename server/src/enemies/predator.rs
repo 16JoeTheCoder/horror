@@ -3,6 +3,7 @@
 //! broken, and a torch lying in the leaves is not always lost.
 use super::*;
 use crate::director::Loot;
+use crate::protocol::ThrowKind;
 use crate::torch;
 
 /// Seconds a dart lasts, and until the same monster shies again.
@@ -13,6 +14,8 @@ const COMMIT: f32 = 5.0;
 /// Beats on a handle before anything breaks, and between two of them.
 pub const RATTLES: u8 = 3;
 pub const RATTLE_GAP: f32 = 1.5;
+/// A flare keeps a Lurker this far off, and calls a Shrieker from this far.
+const FLARE: [f32; 2] = [9.0, 32.0];
 /// How often packs are looked at, how near its members have to be, and how long one plan holds.
 const LOOK: u64 = 30;
 const PACK: f32 = 30.0;
@@ -123,6 +126,25 @@ impl EnemySystem {
         e.attack_cd = RATTLE_GAP;
         sim.events.push(GameEvent::Rattle { id: e.id, door, beat: e.wit.rattles });
         true
+    }
+
+    /// A burning flare: no Lurker comes into its light, every Shrieker wants to know what it is.
+    pub(super) fn flares(&mut self, sim: &Sim) {
+        if !sim.tick.is_multiple_of(5) {
+            return;
+        }
+        for t in sim.thrown.iter().filter(|t| t.kind == ThrowKind::Flare) {
+            for e in self.list.iter_mut().filter(|e| e.state != S::Dead && e.grip.is_none() && !e.disguised && !e.perched()) {
+                let d = dist2(e.pos, t.pos);
+                if e.kind == EnemyKind::Lurker && d < FLARE[0] && e.state != S::Flee {
+                    e.flee_from = t.pos;
+                    e.set(S::Flee);
+                } else if e.kind == EnemyKind::Shrieker && d < FLARE[1] && e.state == S::Idle {
+                    e.hunt(t.owner, t.pos, 0.0);
+                    e.set(S::Chase);
+                }
+            }
+        }
     }
 
     /// Three on the same person, and one of them can be quiet: they share the work.

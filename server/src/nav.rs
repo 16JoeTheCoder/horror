@@ -147,7 +147,7 @@ impl Nav {
         }));
         // Lintels and roofs are over a monster's head.
         let low = |p: [f32; 3], hy: f32| p[1] - hy < w.height_at(p[0], p[2]) + 1.9;
-        solids.extend(w.solids.iter().enumerate().filter(|(k, s)| low(s.p, s.half[1]) || w.avoid.contains(k)).map(|(_, s)| {
+        solids.extend(w.solids.iter().enumerate().filter(|(k, s)| !w.shelves.contains(k) && (low(s.p, s.half[1]) || w.avoid.contains(k))).map(|(_, s)| {
             if s.shape == "cylinder" {
                 return Solid::Circle { x: s.p[0], z: s.p[2], r: s.half[0] };
             }
@@ -155,7 +155,7 @@ impl Nav {
             Solid::Rect { x: s.p[0], z: s.p[2], hx: s.half[0], hz: s.half[2], sin, cos }
         }));
         let mut doors = vec![];
-        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Door | BreakableKind::Floodlight | BreakableKind::Shutter | BreakableKind::Rockfall)) {
+        for b in w.breakables.iter().filter(|b| matches!(b.kind, BreakableKind::Door | BreakableKind::Floodlight | BreakableKind::Shutter | BreakableKind::Rockfall | BreakableKind::Support | BreakableKind::Drum)) {
             let (sin, cos) = b.yaw.sin_cos();
             let solid = Solid::Rect { x: b.p[0], z: b.p[2], hx: b.half[0], hz: b.half[2], sin, cos };
             doors.push((b.id, solids.len() as u16, solid));
@@ -187,6 +187,17 @@ impl Nav {
                         && nav.near[i].iter().filter(|s| !nav.doors.iter().any(|d| d.1 == **s)).all(|&s| nav.solids[s as usize].distance([x, z]).0 >= clear)
                 })
                 .collect();
+        }
+        for s in w.shelves.iter().map(|&k| &w.solids[k]) {
+            let (sin, cos) = (2.0 * s.q[1].atan2(s.q[3])).sin_cos();
+            let flat = Solid::Rect { x: s.p[0], z: s.p[2], hx: s.half[0], hz: s.half[2], sin, cos };
+            for i in 0..n * n {
+                let c = nav.centre(i);
+                let y = w.height_at(c[0], c[1]);
+                if y < -0.15 && y > -2.0 && flat.distance(c).0 < CLEARANCE[0] {
+                    (nav.walk[0][i], nav.walk[1][i]) = (false, false);
+                }
+            }
         }
         nav.wet = (0..n * n)
             .filter_map(|i| {

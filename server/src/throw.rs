@@ -17,6 +17,8 @@ const RADIUS: f32 = 0.06;
 const AGAIN: f32 = 0.7;
 /// More than this in the air at once, and the oldest goes.
 const MOST: usize = 12;
+/// What a flare does to a drum per second.
+const BURN: f32 = 9.0;
 /// A drum, in metres and points.
 pub const DRUM: [f32; 3] = [5.0, 140.0, 13.0];
 
@@ -110,6 +112,16 @@ pub fn step(sim: &mut Sim, dt: f32) {
         t.fuse > 0.0
     });
     sim.thrown = list;
+    // A flare lying against a drum burns through it, in bites of half a second.
+    let burns = sim.tick.is_multiple_of(TICK_HZ as u64 / 2);
+    for f in sim.thrown.clone().iter().filter(|t| burns && t.kind == ThrowKind::Flare) {
+        for k in 0..sim.breakables.len() {
+            let p = sim.data.breakables[k].p;
+            if sim.breakables[k].kind == BreakableKind::Drum && sim.breakables[k].hp > 0.0 && (p[0] - f.pos.x).hypot(p[2] - f.pos.z) < 0.75 && (f.pos.y - p[1]).abs() < 1.2 {
+                breakables::damage(sim, k, BURN * 0.5, p.into(), Vector::ZERO);
+            }
+        }
+    }
     // Drums that broke last tick go off now, so a row of them goes off as a row.
     for k in 0..sim.breakables.len() {
         let b = &mut sim.breakables[k];
