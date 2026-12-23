@@ -12,6 +12,10 @@ export class Input {
   /** Extra aim offset from recoil; sent to the server so shots go where the crosshair is. */
   punchY = 0; punchX = 0;
   enabled = false;
+  /** Slots that hold something: 4 once there is a shotgun. FpsController sets it. */
+  slots: 3 | 4 = 3;
+  /** Key pressed -> key meant. Everything in the game speaks of the keys meant; only this class knows the others. */
+  keys: Record<string, string> = {};
   /** Hands free for the crank, and a lit torch that is failing: then every press on T hits it. FpsController sets both. */
   winds = false; failing = false;
   onKey?: (code: string) => void;
@@ -34,11 +38,12 @@ export class Input {
   constructor(private canvas: HTMLElement, private qa: boolean) {
     addEventListener('keydown', e => {
       if (!this.enabled || (e.target as HTMLElement).tagName === 'INPUT') return;
-      if (['Space', 'Tab', 'KeyF', 'KeyD', 'KeyS', 'KeyR'].includes(e.code) || e.code.startsWith('Arrow')) if (!e.metaKey && !(e.ctrlKey && e.code === 'KeyR')) e.preventDefault();
+      const code = this.keys[e.code] ?? e.code;
+      if (['Space', 'Tab', 'KeyF', 'KeyD', 'KeyS', 'KeyR'].includes(code) || e.code.startsWith('Arrow')) if (!e.metaKey && !(e.ctrlKey && e.code === 'KeyR')) e.preventDefault();
       if (e.repeat || e.ctrlKey || e.metaKey) return;
-      this.press(e.code);
+      this.press(code);
     });
-    addEventListener('keyup', e => { this.down.delete(e.code); if (e.code === 'KeyT') this.letGo(); });
+    addEventListener('keyup', e => { const code = this.keys[e.code] ?? e.code; this.down.delete(code); if (code === 'KeyT') this.letGo(); });
     addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.release(); });
@@ -58,7 +63,7 @@ export class Input {
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false; });
     addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
-    addEventListener('wheel', e => { if (this.enabled && this.locked && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : 2)) % 3 + 1) as WeaponSlot; }, { passive: true });
+    addEventListener('wheel', e => { if (this.enabled && this.locked && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : this.slots - 1)) % this.slots + 1) as WeaponSlot; }, { passive: true });
   }
 
   get locked() { return this.qa || document.pointerLockElement === this.canvas; }
@@ -78,7 +83,7 @@ export class Input {
     if (c === 'KeyQ' || (c === 'KeyA' && twice)) this.roll = -1;
     if (c === 'KeyE' || (c === 'KeyD' && twice)) this.roll = 1;
     if (c === 'KeyR' && twice) this.clear = true;
-    if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3') this.weapon = Number(c[5]) as WeaponSlot;
+    if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3' || (c === 'Digit4' && this.slots > 3)) this.weapon = Number(c[5]) as WeaponSlot;
     if (c === 'KeyT') { this.wound = now; this.blow = this.winds && this.failing; }
     this.onKey?.(c);
   }
@@ -97,7 +102,7 @@ export class Input {
       seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
       yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),
       jump: k('Space'), sprint: k('ShiftLeft') || k('ShiftRight'), crouch: k('KeyC'), ads: this.ads && !this.building, fire: (this.fire || this.firePulse) && !this.building,
-      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, crank: this.winding, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'),
+      reload: k('KeyR'), clear_jam: this.clear, revive: k('KeyF'), flashlight: this.light, crank: this.winding, mag_check: k('KeyV'), carry: this.pulse.has('KeyG'), horn: k('KeyH'), hold: k('KeyB'),
       throw_kind: this.pulse.has('KeyZ') ? 1 : this.pulse.has('KeyX') ? 2 : 0, roll_dir: this.roll, weapon_slot: this.weapon,
     };
     this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = this.blow = false; return f;
