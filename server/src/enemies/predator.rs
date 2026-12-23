@@ -166,7 +166,12 @@ impl EnemySystem {
             let trunk = sim.data.trees.iter().filter(|t| t.r > 0.2).map(|t| Vector::from(t.p)).filter(|t| (2.5..7.0).contains(&dist2(*t, at))).min_by(|a, b| dist2(*a, at).total_cmp(&dist2(*b, at)));
             let Some(trunk) = trunk else { continue };
             let away = Vector::new(trunk.x - at.x, 0.0, trunk.z - at.z).normalize_or_zero();
-            let Some(id) = self.spawn(sim, EnemyKind::Lurker, trunk + away * 0.9) else { return false };
+            let from = trunk + away * 0.9;
+            // The trunk may be nearer to somebody than the light is.
+            if sim.players.iter().any(|p| huntable(p) && dist2(p.m.pos, from) < DESIGN.director.min_spawn_dist + 2.0) {
+                continue;
+            }
+            let Some(id) = self.spawn(sim, EnemyKind::Lurker, from) else { return false };
             crate::director::leave(sim, Vector::new(at.x, sim.data.height_at(at.x, at.z), at.z), Loot::Torch);
             let drop = sim.next_drop;
             let e = self.list.iter_mut().find(|e| e.id == id).unwrap();
