@@ -13,6 +13,8 @@ const KNOWN: f32 = 16.0;
 const DRAG_OUT: f32 = 2.0;
 /// From the middle of the locker to the free floor in front of it.
 pub const STEP_OUT: f32 = 0.95;
+/// From its middle to its door, where a hand takes hold of it.
+pub const FRONT: f32 = 0.36;
 
 pub fn enter(sim: &mut Sim, i: usize, k: usize) {
     let t = &sim.data.interacts[k];
