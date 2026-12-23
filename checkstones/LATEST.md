@@ -1,9 +1,9 @@
 # LATEST: CS14 built, all checkstones done
 
 1. Read `CHECKSTONE_14.md` (rules, numbers, gaps). The gate that covers CS09 to CS14 is `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS14`.
-2. Next work comes from the backlog, `MASTER_PLAN.md` section 5. Best first: B27 (one too many at the gate) and B22 (the replay shows what the cameras saw).
+2. Next work comes from the backlog, `MASTER_PLAN.md` section 5. B22, B27, B28, B29 and B31 are built.
 3. Work in `~/Documents/horror` itself, never in a worktree under /tmp. Save with a commit and a push at every milestone.
-4. Going live is done by the owner's deployment agent: `HANDOFF.md`.
+4. Going live is done by the owner's deployment agent, with `DEPLOYMENT.md` as its prompt.
 
 - [x] CS01 Tooling, story bible, contracts, gate, harness
 - [x] CS02 Bodycam, materials, ragdolls, match loop

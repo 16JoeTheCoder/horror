@@ -17,6 +17,8 @@
 | Flares | Burn twice as fast within 12 m of anything that hunts, on every map |
 | Camera seventeen | Not in the directory. The booth from behind, and somebody behind you |
 | The moved camera | One of 14 is turned while nobody looks |
+| One too many | At the gate, and at the fire after a win, there is one more than there should be. Looked at, it is gone |
+| The shift on tape | The replay cuts to the camera that covered the moment and says who was watching it, or that nobody was |
 | Own voice, relief, last call | The desk speaker, the stairs behind you, the lobby after a win. Voice stays in client memory |
 
 ## Client
@@ -38,9 +40,13 @@
 | At the desk, both screens live | 385k triangles, 60 fps; a CCTV pass costs up to 29 draw calls |
 | Pinefall, Blackwater, Gallows Hill, same test | at most 68 draw calls and 430k triangles, 60 fps |
 | Player's own view, standing still in five rooms | 2,095 frames, no wall missing in any |
-| Soak, 10 rooms for an hour on one CPU | PENDING |
+| Memory between matches, `tests/soak.rs`: 120 matches in five modes, 36 minutes of play in 12 seconds | level to within 6 KB; 8 KB lost per match on purpose fails it |
+| Real sockets and clocks, 10 rooms for an hour on one CPU (23 monsters each) | 79.5 MB early, 79.6 MB at the end; tick p99 5.9 ms |
 
 Pictures: `client/qa/out/cs14_{control_core_dual_cctv,morgue_gurneys_drawers,isolation_cascade_flicker,paired_task_props,blast_door_closed,secret_basement_contrast}.png` (local, `client/qa/cs14.mjs` makes them).
+
+## Playtest
+Eight tickets, `qa/cs14/REPORT.md`. Fixed: the opening films of CS13 had never played for anybody (the first snapshot of a match went out before the film was chosen), the text at the open gate, the record card, the Done button, the rifle across the screens. Not bugs: the restart (the script's own lockdown), the dark of the blackout, names through walls (on purpose, up to 30 m). Found on the way: the lobby screen was white for four commits.
 
 ## Gaps
 - Nobody has listened to anything, and no human squad has played it.

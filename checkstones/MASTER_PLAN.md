@@ -654,7 +654,7 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 | B19 (building in CS14) | **The operator is alone.** Once a shift the desk speaker plays the operator's own voice from a minute ago, out of a wing where nobody is. They will send somebody to look | `VoiceBank`, desk speaker | H | L | next |
 | B20 (building in CS14) | **Camera seventeen.** Stepping past the last camera sometimes shows one that is not in the directory: the booth, from behind | CCTV, The Extra | H | L | next |
 | B21 (building in CS14) | **Sign the register.** Bodies have numbers, the register on the desk has names. Reading both out over the radio tells which bags are safe; the register is wrong once | `MorgueBodyState`, notes | H | M | next |
-| B22 | **Your shift is on tape.** The replay cuts to what the cameras saw of the moment, and who was looking at another screen | replay, `Cctv` message | H | M | next |
+| B22 | **Your shift is on tape.** The replay cuts to what the cameras saw of the moment, and who was looking at another screen | replay, `Cctv` message | H | M | built |
 | B23 | **Radio check.** Dispatch calls every wing by name every two minutes. Whoever does not answer is written off out loud | radio, No Mic flag | M | L | later |
 | B24 (building in CS14) | **Borrowed crank.** The door crank is turned from the other side while nobody is out there | `DOOR_EVENT`, wing noise | H | L | later |
 
@@ -668,11 +668,11 @@ One pass after every checkstone. Value and work: L, M, H. "Fits" is where it wou
 |---|---|---|---|---|---|
 | B25 (building in CS14) | **The telephone.** It rings and is heard outside until somebody picks it up. "Day shift" tells the truth; "Night shift" does not, because that is you | noise, `radio` event | H | L | CS14 |
 | B26 (building in CS14) | **Three o'clock.** Half way through the shift nine seconds of nothing, then all four halls die towards the booth at once | `HALL_CASCADE`, silence | H | L | CS14 |
-| B27 | **One too many at the gate.** At dawn the count at the exit says one more than there are players. Leaving without counting takes it along into the lobby: somebody sits at the campfire and never gets ready | The Extra, lobby | H | M | next |
-| B28 | **Relief.** A player who has sat at the desk for two minutes hears the next one come up the steps to take over. Nobody comes | own steps, `Dread` | H | L | next |
-| B29 | **Toe tag.** A dead player's own number and name are added to the register, and a table that was empty has a bag on it | register, `Props` | H | M | next |
+| B27 | **One too many at the gate.** At dawn the count at the exit says one more than there are players. Leaving without counting takes it along into the lobby: somebody sits at the campfire and never gets ready | The Extra, lobby | H | M | built |
+| B28 | **Relief.** A player who has sat at the desk for two minutes hears the next one come up the steps to take over. Nobody comes | own steps, `Dread` | H | L | built |
+| B29 | **Toe tag.** A dead player's own number and name are added to the register, and a table that was empty has a bag on it | register, `Props` | H | M | built |
 | B30 | **The camera was moved.** Between two looks a camera points a few degrees further than before, towards where you are going to be | CCTV | M | L | next |
-| B31 | **Last call.** After the shift is won the phone rings once in the lobby. It is the day shift, asking why nobody relieved them | telephone, lobby | M | L | next |
+| B31 | **Last call.** After the shift is won the phone rings once in the lobby. It is the day shift, asking why nobody relieved them | telephone, lobby | M | L | built |
 
 ### Post-CS13 expansion epics (backlog only; no numbered CS until the owner reorders)
 | Theme | Scope |
