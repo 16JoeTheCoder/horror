@@ -1,6 +1,6 @@
 # CHECKSTONE 14: Night Watch, St. Jude
 
-**Status: BUILT, gate pending.** Spec: `CS14_NIGHT_WATCH_SPEC.md`. One gate covers CS09 to CS14.
+**Status: DONE.** Gate 12 of 12 on an RTX 3060, 2026-12-23. Spec: `CS14_NIGHT_WATCH_SPEC.md`. One gate covers CS09 to CS14.
 
 ## Server
 - `watch.rs`: one battery, four doors, four floodlights, 16 cameras, four jobs for two people, bodies that rise, breaches of the booth, the blackout, the end. `cue.rs`: what is over in a moment goes out as a few bytes. `maps/st_jude.rs`: the plan. `blame.rs`: five new stamps.
@@ -30,8 +30,20 @@
 - `collision.rs`: every note on every map has something on it.
 
 ## Measured
-PENDING
+| What | Value |
+|---|---|
+| Server tests | 201 passed, 0 failed |
+| Four rooms of five, 34 monsters each, two CPUs | tick p50 0.75 ms, p99 3.4 ms, worst 5.9 ms; 38.9 MB; 168 KB/s per player |
+| St. Jude, worst of 12 views with 35 monsters and the storm | 80 draw calls, 432k triangles, 60 fps (median 16.7 ms, 95% 16.8 ms) at 1280x720 |
+| At the desk, both screens live | 385k triangles, 60 fps; a CCTV pass costs up to 29 draw calls |
+| Pinefall, Blackwater, Gallows Hill, same test | at most 68 draw calls and 430k triangles, 60 fps |
+| Player's own view, standing still in five rooms | 2,095 frames, no wall missing in any |
+| Soak, 10 rooms for an hour on one CPU | PENDING |
+
+Pictures: `client/qa/out/cs14_{control_core_dual_cctv,morgue_gurneys_drawers,isolation_cascade_flicker,paired_task_props,blast_door_closed,secret_basement_contrast}.png` (local, `client/qa/cs14.mjs` makes them).
 
 ## Gaps
 - Nobody has listened to anything, and no human squad has played it.
+- Walls were missing in three off-camera test captures. Never in the player's view; cause unknown.
+- Lockers and cranks do not catch the floodlight; wheelchairs have no colliders.
 - The Docker image was not built: this machine has no Docker.
