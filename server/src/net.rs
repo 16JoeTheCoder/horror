@@ -96,7 +96,7 @@ async fn socket(app: App, addr: Option<IpAddr>, ws: WebSocket) {
         let mut ping = tokio::time::interval(Duration::from_secs(15));
         loop {
             let msg = tokio::select! {
-                m = rx.recv() => match m { Some(t) => Message::Text(t), None => break },
+                m = rx.recv() => match m { Some(t) => crate::cue::message(t), None => break },
                 _ = ping.tick() => Message::Ping(Default::default()),
             };
             if sink.send(msg).await.is_err() {

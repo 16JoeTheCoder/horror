@@ -49,6 +49,8 @@ pub struct InputFrame {
     pub crank: bool,
     /// Hold B: hold your breath.
     pub hold: bool,
+    /// Pulse: the one try at a faster reload.
+    pub tap: bool,
     /// Pulse: 1 flare, 2 frag.
     pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
@@ -89,6 +91,8 @@ pub enum ClientMsg {
     MicState { on: bool },
     NoMic { on: bool },
     Radio { on: bool },
+    /// Cameras on the two screens of the desk, 0 = walked away from it.
+    Cctv { a: u8, b: u8 },
     Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
     Demolish { id: u32 },
     ClipCaptured { reason: ClipReason },
@@ -107,15 +111,17 @@ macro_rules! wire_enum {
 }
 wire_enum! {
     Phase { Lobby, Playing }
-    Mode { Story1, Story2, Survival }
-    MapId { Camp, Pinefall, Site09, Endless, Flat }
+    Mode { Story1, Story2, Survival, Watch, Lockdown }
+    /// What has been broken this time (CS14).
+    TaskKind { Keys, Fuse, Drum, Code }
+    MapId { Camp, Pinefall, Site09, Endless, Flat, StJude }
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
     NpcState { Wait, Follow, Odd, Flee, Held, Dead }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
     PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
@@ -539,11 +545,58 @@ pub struct MatchSnap {
     pub opening: f32,
     /// Which film.
     pub film: u8,
+    /// The night shift, ten times a second; left out in between and in every other mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<WatchSnap>,
+}
+
+/// What the desk in St. Jude knows (CS14).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WatchSnap {
+    #[serde(serialize_with = "r3")]
+    pub power: f32,
+    /// Bits: 0 blackout, 1 steam in wing D, 2 the gate is open, 3 one may do the work of two, 4 lockdown.
+    pub flags: u8,
+    /// Floodlights, by wing.
+    pub lights: u8,
+    /// Cameras that show nothing, bit 0 = camera 1.
+    pub cams: u16,
+    /// Bodies that are not on their table any more, bit 0 = table 1.
+    pub gone: u32,
+    /// Seconds until the generator can be cranked again.
+    pub cool: u8,
+    pub valves: u8,
+    /// Something climbs: 1 in the dumbwaiter, 2 in the vent.
+    pub breach: u8,
+    /// Dead player, and what stands over them.
+    pub guards: Vec<[u32; 2]>,
+    pub holds: Vec<HoldSnap>,
+    pub task: Option<TaskSnap>,
+}
+/// How far somebody is with the thing they hold.
+#[derive(Debug, Clone, Serialize)]
+pub struct HoldSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3")]
+    pub k: f32,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskSnap {
+    pub kind: TaskKind,
+    /// Which pair of switches.
+    pub pair: u8,
+    /// Seconds until it costs power.
+    #[serde(serialize_with = "r3")]
+    pub due: f32,
+    pub keys: [bool; 2],
+    /// The order of the three switches. Shown on screen B, and nowhere else.
+    pub code: [u8; 3],
+    pub step: u8,
 }
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0 }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None }
     }
 }
 

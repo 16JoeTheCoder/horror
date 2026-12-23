@@ -7,6 +7,7 @@ use crate::blame::{self, Stamp};
 use crate::breakables;
 use crate::characters;
 use crate::constants::*;
+use crate::cue;
 use crate::director::{self, Loot};
 use crate::enemies::{Hit, Target};
 use crate::fear;
@@ -160,6 +161,19 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     }
 
     if p.reload_t > 0.0 {
+        if input.tap && !prev.tap && !p.tapped {
+            // One try each time. In the window the magazine is home at once, beside it everybody hears.
+            p.tapped = true;
+            let off = (1.0 - p.reload_t / RELOAD_SEC - TAP_AT).abs();
+            let good = off <= (TAP_CALM + (TAP_FEAR - TAP_CALM) * p.fear.clamp(0.0, 1.0)) * 0.5;
+            p.reload_t = if good { dt } else { p.reload_t + TAP_JAM_SEC };
+            let (by, at) = (p.pid, p.m.pos);
+            if !good {
+                make_noise(sim, NoiseKind::Melee, by, at, 14.0);
+            }
+            cue::send(sim, cue::RELOAD_FEEDBACK, &[by as u8, !good as u8]);
+        }
+        let p = &mut sim.players[i];
         p.reload_t = (p.reload_t - dt).max(0.0);
         if p.reload_t == 0.0 {
             let n = p.cap(w).saturating_sub(p.mag[w]).min(p.reserve[w]);
@@ -172,7 +186,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let asked = std::mem::take(&mut p.reload_ask) > 0.0;
     let wants_reload = asked || (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
     if def.mag > 0 && wants_reload && p.mag[w] < p.cap(w) && p.reserve[w] > 0 && !busy {
-        p.reload_t = RELOAD_SEC;
+        (p.reload_t, p.tapped) = (RELOAD_SEC, false);
         // At a run nobody puts the old magazine away: what is left in it falls to the ground.
         let running = input.sprint && input.move_z > 0.0 && p.m.vel.x.hypot(p.m.vel.z) > WALK_SPEED + 0.5;
         let rounds = if running { std::mem::take(&mut p.mag[w]) } else { 0 };
@@ -431,6 +445,12 @@ pub fn sever_random(sim: &mut Sim, t: usize, impulse: Vector) {
     sim.events.push(GameEvent::LimbSever { target: p.pid, limb: LIMBS[limb], impulse: impulse.into() });
 }
 
+/// On the ground, and can be helped up here.
+pub fn fallen(sim: &Sim, t: usize) -> bool {
+    let p = &sim.players[t];
+    p.downed || p.dead && p.connected && sim.raise_dead
+}
+
 /// Revive holds and bleedout. Server time, once per tick.
 pub fn step_life(sim: &mut Sim, dt: f32) {
     let n = sim.players.len();
@@ -441,7 +461,7 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
         if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.grabbed_by == 0 && p.carrying == 0 {
             let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
             target = (0..n)
-                .filter(|&t| t != r && sim.players[t].downed && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)
+                .filter(|&t| t != r && fallen(sim, t) && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)
                 .min_by(|&a, &b| dist(a).total_cmp(&dist(b)));
         }
         if let Some(t) = target {
@@ -454,15 +474,15 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
     }
     for t in 0..n {
         let p = &mut sim.players[t];
-        if p.dead {
+        if p.dead && !sim.raise_dead {
             // No timer brings anyone back: see `Room::stage_clear`, `Room::dawn` and `Room::wipe`.
             continue;
-        } else if p.downed {
+        } else if p.downed || p.dead {
             if let Some((r, speed)) = helper[t] {
                 // Bleedout pauses while someone is working on them.
                 p.revive += dt * speed;
-                if p.revive >= REVIVE_HOLD_SEC - 1e-4 {
-                    p.downed = false;
+                if p.revive >= sim.revive_sec - 1e-4 {
+                    (p.downed, p.dead, p.propped, p.unseen) = (false, false, 0, 0.0);
                     p.hp = REVIVE_HP;
                     p.revive = 0.0;
                     p.bleedout = 0.0;
@@ -471,6 +491,8 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
                     let by = sim.players[r].pid;
                     sim.events.push(GameEvent::PlayerRevived { target, by });
                 }
+            } else if p.dead {
+                p.revive = 0.0;
             } else {
                 p.revive = 0.0;
                 p.bleedout -= dt;

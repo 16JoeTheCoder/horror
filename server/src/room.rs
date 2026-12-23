@@ -14,7 +14,9 @@ use crate::arms;
 use crate::blame;
 use crate::highlights::Highlights;
 use crate::memory;
+use crate::cue;
 use crate::store::{self, Profile, Store};
+use crate::watch::Watch;
 use crate::tally::Tally;
 use crate::auth::Identity;
 use crate::build;
@@ -83,6 +85,7 @@ pub struct Room {
     pub director: Director,
     pub storm: Storm,
     pub survival: Survival,
+    pub watch: Watch,
     pub story: Story,
     /// Where a story match starts.
     pub story_map: MapId,
@@ -116,6 +119,7 @@ impl Room {
             director: Director::default(),
             storm: Storm::default(),
             survival: Survival::default(),
+            watch: Watch::default(),
             story: Story::default(),
             story_map: MapId::Camp,
             sim: Sim::new(data),
@@ -342,6 +346,7 @@ impl Room {
                 self.sim.players[i].ready &= !lobby || on || self.sim.players[i].mic || !self.mic_gate;
             }
             ClientMsg::Radio { on } => self.sim.players[i].radio_off = !on,
+            ClientMsg::Cctv { a, b } => self.sim.players[i].cctv = [a.min(16), b.min(16)],
             ClientMsg::ClipCaptured { .. } => {
                 if !lobby {
                     self.tally.clip(pid);
@@ -465,13 +470,25 @@ impl Room {
                 self.mode = Mode::Survival;
                 self.start_on(MapId::Endless);
             }
+            "map_watch" | "map_lockdown" => {
+                self.mode = if kind == "map_watch" { Mode::Watch } else { Mode::Lockdown };
+                self.start_on(MapId::StJude);
+            }
+            "watch_keys" => self.watch.sabotage(&mut self.sim, TaskKind::Keys),
+            "watch_fuse" => self.watch.sabotage(&mut self.sim, TaskKind::Fuse),
+            "watch_drum" => self.watch.sabotage(&mut self.sim, TaskKind::Drum),
+            "watch_code" => self.watch.sabotage(&mut self.sim, TaskKind::Code),
+            "watch_dark" => self.watch.blackout(&mut self.sim),
+            "watch_breach" => self.watch.break_in(&mut self.sim, &mut self.enemies, 0),
+            "watch_vent" => self.watch.break_in(&mut self.sim, &mut self.enemies, 1),
+            "watch_open" => (self.watch.left, self.watch.done) = (0.0, 3),
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
             "unlock" => {
                 let p = Profile { badges: u32::MAX >> (32 - store::BADGES.len()), ..self.profiles.get(&pid).cloned().unwrap_or_default() };
                 self.set_profile(pid, p);
             }
-            "skip" => self.survival.left = 0.0,
+            "skip" => (self.survival.left, self.watch.left) = (0.0, 0.0),
             // The state of the hill on a late night, without playing the ones before it.
             _ if kind.starts_with("night_") => self.survival.night = kind[6..].parse().unwrap_or(1),
             "fort" => self.fort(i),
@@ -520,6 +537,7 @@ impl Room {
                     MapId::Site09 => maps::site09::TOUR.get(n),
                     MapId::Pinefall => maps::pinefall::TOUR.get(n),
                     MapId::Endless => maps::endless::TOUR.get(n),
+                    MapId::StJude => maps::st_jude::TOUR.get(n),
                     _ => None,
                 });
                 if let Some(&[x, z, yaw]) = stop {
@@ -584,14 +602,22 @@ impl Room {
         if !list.is_empty() {
             self.broadcast(&ServerMsg::Events { list: &list });
         }
+        let cues = std::mem::take(&mut self.sim.cues);
+        if !cues.is_empty() {
+            self.publish(cue::pack(&cues));
+        }
     }
 
     pub fn start_match(&mut self) {
         self.tally = Tally::default();
-        self.start_on(if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
+        self.start_on(if self.night_shift() { MapId::StJude } else if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
         if self.films {
             (self.opening, self.film) = (OPENING_SEC, (self.sim.rng.next_u64() % FILMS) as u8);
         }
+    }
+
+    fn night_shift(&self) -> bool {
+        matches!(self.mode, Mode::Watch | Mode::Lockdown)
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -607,6 +633,8 @@ impl Room {
         }
         if self.mode == Mode::Survival {
             self.survival.start(&mut self.sim);
+        } else if self.night_shift() {
+            self.watch.start(&mut self.sim, self.mode == Mode::Lockdown);
         } else {
             self.story.start(&mut self.sim);
         }
@@ -655,7 +683,7 @@ impl Room {
         if self.down_t < WIPE_SEC {
             return;
         }
-        if self.mode == Mode::Survival {
+        if self.mode == Mode::Survival || self.night_shift() {
             return self.end_match(false);
         }
         self.fresh();
@@ -704,6 +732,12 @@ impl Room {
                     }
                     _ => {}
                 }
+            } else if self.night_shift() {
+                self.director.score(&mut self.sim, &self.enemies, self.watch.mood(), true, DT);
+                if self.watch.tick(&mut self.sim, &mut self.enemies, DT).is_some() {
+                    self.end_match(true);
+                    return true;
+                }
             } else {
                 self.director.tick(&mut self.sim, &mut self.enemies, self.story.intensity(), DT);
                 match self.story.tick(&mut self.sim, &mut self.enemies, DT) {
@@ -738,7 +772,7 @@ impl Room {
         if self.phase != Phase::Playing {
             return MatchSnap::default();
         }
-        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else { self.story.snap() };
+        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies) } else { self.story.snap() };
         MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, ..m }
     }
 
@@ -775,7 +809,9 @@ impl Room {
 
     /// Serialises once. A client whose outbox is full (about 8 s behind) is disconnected.
     fn broadcast(&mut self, msg: &ServerMsg) {
-        let text: Utf8Bytes = msg.json().into();
+        self.publish(msg.json().into());
+    }
+    fn publish(&mut self, text: Utf8Bytes) {
         let dead: Vec<u32> = self.conns.iter().filter(|(_, c)| c.tx.try_send(text.clone()).is_err()).map(|(p, _)| *p).collect();
         for pid in dead {
             self.drop_conn(pid);

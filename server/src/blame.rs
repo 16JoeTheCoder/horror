@@ -25,6 +25,11 @@ pub enum Stamp {
     BreakerTripped,
     FireWentLow,
     CameraLied,
+    LockedOut,
+    DroppedBulkhead,
+    IgnoredBag,
+    SecretBasement,
+    CampedCorpse,
 }
 impl Stamp {
     pub fn key(self) -> &'static str {
@@ -43,7 +48,17 @@ impl Stamp {
             BreakerTripped => "breaker_tripped",
             FireWentLow => "fire_went_low",
             CameraLied => "camera_lied",
+            LockedOut => "locked_out",
+            DroppedBulkhead => "dropped_bulkhead",
+            IgnoredBag => "ignored_bag",
+            SecretBasement => "secret_basement",
+            CampedCorpse => "camped_corpse",
         }
+    }
+    /// St. Jude has its own five, and says them at once: the byte in the cue.
+    pub fn code(self) -> Option<u8> {
+        use Stamp::*;
+        [LockedOut, DroppedBulkhead, IgnoredBag, SecretBasement, CampedCorpse].iter().position(|s| *s == self).map(|k| k as u8)
     }
     /// Counts for everybody near, not only for the one it happened to.
     fn spreads(self) -> bool {

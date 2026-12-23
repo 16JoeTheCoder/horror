@@ -104,6 +104,8 @@ pub struct PlayerState {
     pub clear_t: f32,
     /// Seconds a press of R is remembered while the hands are still on a jam.
     pub reload_ask: f32,
+    /// This reload has had its one try.
+    pub tapped: bool,
     pub clear_commit: bool,
 
     pub light: bool,
@@ -151,6 +153,8 @@ pub struct PlayerState {
     pub snare_t: f32,
     pub traps: u8,
     pub on_air: bool,
+    /// Cameras on the two screens in front of this one, 0 = not at the desk.
+    pub cctv: [u8; 2],
     /// Fuse core in both hands, by its drop id. See `story.rs`.
     pub core: u32,
     /// Hiding in this one; something saw them get in; and whether they can be found right now. See `locker.rs`.
@@ -322,6 +326,11 @@ pub struct Sim {
     pub hitter: u32,
     /// `MOD` bits of this match.
     pub mods: u8,
+    /// Hold to bring somebody back, and whether that also works on the dead (CS14).
+    pub revive_sec: f32,
+    pub raise_dead: bool,
+    /// This tick's bytes: `cue.rs`.
+    pub cues: Vec<u8>,
     /// Where people come back, if not at the spawn points.
     pub back: Option<[f32; 2]>,
     /// What lies around to fall over.
@@ -374,7 +383,7 @@ impl Sim {
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
         let sea = data.sea;
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -433,6 +442,7 @@ impl Sim {
             reload_t: 0.0,
             clear_t: 0.0,
             reload_ask: 0.0,
+            tapped: false,
             clear_commit: false,
             light: false,
             torch: crate::torch::Torch::new(),
@@ -458,6 +468,7 @@ impl Sim {
             snare_t: 0.0,
             traps: 0,
             on_air: false,
+            cctv: [0; 2],
             core: 0,
             locker: 0,
             propped: 0,
@@ -659,7 +670,7 @@ impl Sim {
         }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { DRUM_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

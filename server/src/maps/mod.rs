@@ -11,6 +11,7 @@ pub mod endless;
 pub mod flat;
 pub mod pinefall;
 pub mod site09;
+pub mod st_jude;
 
 pub fn build(map: MapId, seed: u32) -> WorldData {
     let mut w = match map {
@@ -19,6 +20,7 @@ pub fn build(map: MapId, seed: u32) -> WorldData {
         MapId::Pinefall => pinefall::build(seed),
         MapId::Endless => endless::build(seed),
         MapId::Flat => flat::build(seed),
+        MapId::StJude => st_jude::build(seed),
     };
     // Site-09 has pipes instead (CS08).
     if matches!(map, MapId::Camp | MapId::Endless | MapId::Pinefall) {
@@ -64,6 +66,7 @@ pub fn def(map: MapId) -> &'static MapDef {
         MapId::Site09 => "site09",
         MapId::Endless => "endless",
         MapId::Flat => "flat",
+        MapId::StJude => "st_jude",
     };
     &DESIGN.maps[key]
 }

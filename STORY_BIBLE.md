@@ -7,7 +7,7 @@ Five strangers won a free weekend at **Pinefall Adventure Retreat**, on what is 
 
 **Tone: the threat is sincere, the people are not.** Monsters are never jokes. The comedy comes from physics, bad equipment, corporate paperwork and friends making it worse. No winking dialogue, no memes, no pop-culture lines. If a scene is not frightening with the sound off or funny with the monsters off, it is not finished.
 
-**Nothing cheats.** Whatever frightens you was really there, and whatever made you look foolish was your own doing. No figures only one screen shows, no dice for clumsiness. (Owner's rule, 2026-12-22.)
+**Nothing cheats.** Whatever frightens you was really there, and whatever made you look foolish was your own doing. No figures only one screen shows, no dice for clumsiness. (Owner's rule, 2026-12-22.) One exception, confirmed by the owner on 2026-12-23: at most twice a match a security camera may show one player somebody who is not there, and the tape says so afterwards.
 
 ## The Echo
 A growth in the island's soil that learns by listening. It copies sounds first, then the throats that make them. Rules every system obeys:

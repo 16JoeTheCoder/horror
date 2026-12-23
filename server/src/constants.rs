@@ -53,6 +53,12 @@ constants! {
     EYE_DOWNED: f32 = 0.45;
     JAM_CLEAR_SEC: f32 = 0.85;
     RELOAD_SEC: f32 = 1.35;
+    /// Active reload (CS14): middle of the window as a share of the bar, its width when calm and when terrified.
+    TAP_AT: f32 = 0.55;
+    TAP_CALM: f32 = 0.18;
+    TAP_FEAR: f32 = 0.08;
+    /// What fumbling it costs.
+    TAP_JAM_SEC: f32 = 0.9;
     VOICE_NOISE_MIN: u8 = 40;
     CAMP_RADIUS: f32 = 14.0;
     CLIFF_RADIUS: f32 = 46.0;
@@ -82,6 +88,9 @@ constants! {
     CARRY_RANGE: f32 = 2.2;
     CARRY_SPEED_MULT: f32 = 0.75;
     CORE_SPEED_MULT: f32 = 0.75;
+    /// A full drum (CS14) goes by this id, and is heavier than a core.
+    DRUM_ID: u32 = 90;
+    DRUM_SPEED_MULT: f32 = 0.72;
     CARRY_LIFT: f32 = 0.8;
     INTERACT_RANGE: f32 = 2.6;
     // building (CS06)

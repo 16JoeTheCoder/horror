@@ -46,6 +46,12 @@ export const EYE_CROUCH = 1.02;
 export const EYE_DOWNED = 0.45;
 export const JAM_CLEAR_SEC = 0.85;
 export const RELOAD_SEC = 1.35;
+/** Active reload (CS14): middle of the window as a share of the bar, its width when calm and when terrified. */
+export const TAP_AT = 0.55;
+export const TAP_CALM = 0.18;
+export const TAP_FEAR = 0.08;
+/** What fumbling it costs. */
+export const TAP_JAM_SEC = 0.9;
 export const VOICE_NOISE_MIN = 40;
 export const CAMP_RADIUS = 14.0;
 export const CLIFF_RADIUS = 46.0;
@@ -73,6 +79,9 @@ export const THUNDER_SPEED = 120.0;
 export const CARRY_RANGE = 2.2;
 export const CARRY_SPEED_MULT = 0.75;
 export const CORE_SPEED_MULT = 0.75;
+/** A full drum (CS14) goes by this id, and is heavier than a core. */
+export const DRUM_ID = 90;
+export const DRUM_SPEED_MULT = 0.72;
 /** The passenger's feet hang this high above the carrier's. */
 export const CARRY_LIFT = 0.8;
 export const INTERACT_RANGE = 2.6;

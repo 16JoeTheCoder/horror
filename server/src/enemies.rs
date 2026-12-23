@@ -2,6 +2,7 @@
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
 pub mod boss;
 mod hoard;
+pub mod linger;
 pub mod npc;
 pub mod predator;
 
@@ -129,6 +130,8 @@ pub struct Enemy {
     pub boss: boss::Boss,
     /// Somebody it came for, and nobody else: `npc.rs`. 0 = hunts like the rest.
     quarry: u32,
+    /// Whose body it stays near: `linger.rs`.
+    pub guard: linger::Guard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -332,6 +335,7 @@ impl EnemySystem {
             wit: Default::default(),
             boss: Default::default(),
             quarry: 0,
+            guard: Default::default(),
         });
         Some(id)
     }
@@ -962,6 +966,11 @@ impl EnemySystem {
                 p.haunts = 0;
                 continue;
             }
+            // Whatever stands over the body speaks with its voice.
+            if let Some(e) = self.list.iter().find(|e| e.guard.pid == p.pid && e.state != S::Dead) {
+                p.haunts = e.id;
+                continue;
+            }
             let now = near.iter().find(|n| n.0 == p.haunts);
             p.haunts = match (now, best) {
                 (Some(n), Some(b)) if n.1 <= b.1 + 5.0 => n.0,
@@ -1019,7 +1028,11 @@ impl EnemySystem {
 
     /// Survival: everybody knows where the camp is. The nearest player to each monster, again and again.
     pub fn press(&mut self, sim: &Sim) {
-        for e in self.list.iter_mut().filter(|e| !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
+        self.press_but(sim, &[]);
+    }
+    /// All but these.
+    pub fn press_but(&mut self, sim: &Sim, but: &[u32]) {
+        for e in self.list.iter_mut().filter(|e| !but.contains(&e.id) && !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
             let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
             let Some(p) = near else { continue };
             let new = e.target != p.pid;
