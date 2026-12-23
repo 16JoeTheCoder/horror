@@ -13,6 +13,10 @@ export const weather = {
   strike: { value: new THREE.Vector2() },
   /** xy = wind direction times strength (0..1), z and w = slow and fast phase. */
   sway: { value: new THREE.Vector4(0, 0, 0, 0) },
+  /** The water of the map (world/Water.ts): height now, height it stood at for sixty years, how wet what it left behind still is, slime 0..1. */
+  tide: { value: new THREE.Vector4(-99, -99, 0, 0) },
+  /** Up to four pools: x, z, radius. A radius of 0 is none. */
+  pools: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
 };
 
 /** base = local y of the root, height = metres above it at which a plant leans `amp` metres in a full storm. */
@@ -54,3 +58,14 @@ export function addSway<T extends THREE.Material>(m: T, o: SwayShape): T {
 }
 /** What a torch's shadow map draws a swaying plant with. One per mesh: three.js sets its side to match the caster. */
 export const swayDepth = (o: SwayShape) => addSway(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), o);
+
+/** GLSL: how much of a point at world `p` was under water until lately (x: soaked, y: grown over). Needs `uTide` and `uPools`. */
+export const TIDE_GLSL = /* glsl */`
+uniform vec4 uTide; uniform vec3 uPools[4];
+vec2 tideAt( vec3 p, float ragged ) {
+  if ( uTide.y < -50.0 || p.y > uTide.y + 0.5 ) return vec2( 0.0 );
+  float in4 = 0.0; for ( int i = 0; i < 4; i ++ ) in4 = max( in4, 1.0 - smoothstep( uPools[i].z - 1.0, uPools[i].z + 0.5, distance( p.xz, uPools[i].xy ) ) );
+  float line = uTide.y + 0.10 + ragged * 0.16;
+  return in4 * vec2( ( 1.0 - smoothstep( line - 0.03, line + 0.05, p.y ) ) * uTide.z, ( 1.0 - smoothstep( line - 0.10, line - 0.02, p.y ) ) * uTide.w );
+}
+`;

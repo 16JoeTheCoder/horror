@@ -3,6 +3,7 @@ import { BLEEDOUT_SEC, JAM_CLEAR_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '
 import type { MicState } from '../audio/VoiceChat';
 import { cls, h, show, text } from './dom';
 import { settings } from './Settings';
+import { Vitals } from './Vitals';
 
 const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'sprint'], ['Space', 'jump'], ['C', 'crouch'], ['Q / E', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
@@ -24,7 +25,7 @@ export class Hud {
   private marker = h('div', { class: 'marker' });
   /** Opens the settings panel. Shown with the pause overlay. */
   private gear = h('button', { class: 'gear', type: 'button', 'data-qa': 'settings-open', onclick: () => settings.open() }, 'Settings');
-  private hp = h('b'); private hpBar = h('i'); private ammo!: HTMLElement;
+  private vitals = new Vitals(); private ammo!: HTMLElement;
   private mag = h('b'); private reserve = h('span'); private wname = h('span', { class: 'wname' });
   private slots = [1, 2, 3].map(n => h('span', { class: 'slot' }, String(n)));
   private mic = h('i'); private micBox = h('div', { class: 'mic' }, h('span', {}, 'Mic'), h('div', { class: 'track' }, this.mic)); private micText = this.micBox.firstChild as HTMLElement;
@@ -45,7 +46,7 @@ export class Hud {
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar));
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
-      h('div', { class: 'vitals' }, this.micBox, this.rollBox, h('div', { class: 'hp', 'data-qa': 'vitals' }, h('span', {}, 'HP'), this.hp, h('div', { class: 'track' }, this.hpBar))),
+      h('div', { class: 'vitals' }, this.micBox, this.rollBox, this.vitals.root),
       h('div', { class: 'arms' }, h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
   }
   /** H. The choice holds until it is made again, in later matches too. */
@@ -77,15 +78,16 @@ export class Hud {
   update(dt: number, me: PlayerSnap, others: PlayerSnap[], v: { ads: number; spread: number; mic: MicState; level: number; canRevive: PlayerSnap | null; mag: number; rollCd: number; rollMult: number;
     /** Muzzle position on screen in NDC. */ aim?: { x: number; y: number };
     /** Living teammates whose camera a dead player can switch to, and the one on screen ('' = own body). */ cams?: number; watching?: string;
-    /** Survival brings the dead back at dawn, story when the stage is clear. */ survival?: boolean }) {
+    /** Survival brings the dead back at dawn, story when the stage is clear. */ survival?: boolean;
+    /** Sfx.bpm and Sfx.beat. Without them the monitor makes up a pulse from fear. */ bpm?: number; beat?: number }) {
     const alive = !me.downed && !me.dead;
     if (!this.told) { this.told = true; if (wanted() === null) this.say('H shows the keys'); }
-    text(this.hp, String(Math.ceil(me.hp))); this.hpBar.style.setProperty('--p', String(me.hp / MAX_HP)); cls(this.root, 'low', alive && me.hp <= 30);
+    this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);
     const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.ammo, 'few', !melee && v.mag <= 5); cls(this.ammo, 'out', !melee && v.mag === 0); text(this.wname, NAMES[me.weapon - 1]);
     this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1));
     this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult)))); cls(this.rollBox, 'ready', v.rollCd <= 0);
     this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');
-    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check ? 1 - v.ads * 0.92 : 0);
+    this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check ? Math.max(0, 1 - v.ads * 1.3) : 0);
     if (v.aim) this.cross.style.translate = this.marker.style.translate = `${(v.aim.x * innerWidth / 2).toFixed(1)}px ${(-v.aim.y * innerHeight / 2).toFixed(1)}px`;
     this.bloodV = Math.max(0, this.bloodV - dt * 0.09);
     this.markV = Math.max(0, this.markV - dt / this.markT); this.marker.style.opacity = String(Math.min(1, this.markV * 1.6)); this.marker.style.scale = String(1 + 0.35 * this.markV * this.markV);
@@ -111,7 +113,7 @@ export class Hud {
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
     if (!alive) {
       text(this.downTitle, me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
-      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your own camera, still recording. Click for the next one' : 'Your own camera, still recording') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. Yell for help`);
+      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your own camera, still recording. Click for the next one' : 'Your own camera, still recording') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. ${v.cams ? 'Yell for help' : 'Nobody is coming'}`);
       show(this.downWhen, me.dead); show(this.downVoice, me.dead);
       if (me.dead) {
         text(this.downWhen, v.survival ? 'You are back at dawn' : 'You are back when the stage is clear');

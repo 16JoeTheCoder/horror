@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { RockInit, TreeInit } from '../../../shared/protocol';
-import { heightAt, outside, rng, trunkNear, type WorldShape } from './terrain';
+import { barren, heightAt, outside, rng, trunkNear, type WorldShape } from './terrain';
 
 export type TreeFamily = 'pine' | 'birch' | 'snag' | 'sapling';
 export type RockFamily = 'boulder' | 'slab' | 'outcrop' | 'pebbles';
@@ -65,7 +65,7 @@ export function planWoods(w: WorldShape, wild: (x: number, z: number) => number)
   // close by: it never grows into the open, where it would be mistaken for cover.
   const sprouts: Sprout[] = [], pebbles: Pebble[] = [], reach = w.map_size / 2 - 5.5, CELL = 3.1, cells = Math.ceil(reach / CELL), free = (x: number, z: number, room: number) => !w.rocks.some(o => Math.hypot(o.p[0] - x, o.p[2] - z) < Math.max(o.half[0], o.half[2]) + room) && !w.indoors.some(o => outside(o, x, z) < 1) && !w.solids.some(s => Math.hypot(s.p[0] - x, s.p[2] - z) < Math.max(s.half[0], s.half[2]) + room);
   for (let iz = -cells; iz < cells; iz++) for (let ix = -cells; ix < cells; ix++) {
-    const x = (ix + 0.1 + 0.8 * r()) * CELL, z = (iz + 0.1 + 0.8 * r()) * CELL, u = r(), v = r(), size = r(), shape = r(), wildness = wild(x, z); if (Math.max(Math.abs(x), Math.abs(z)) > reach || wildness < 0.7) continue;
+    const x = (ix + 0.1 + 0.8 * r()) * CELL, z = (iz + 0.1 + 0.8 * r()) * CELL, u = r(), v = r(), size = r(), shape = r(), wildness = wild(x, z); if (Math.max(Math.abs(x), Math.abs(z)) > reach || wildness < 0.7 || barren(w, x, z, 0.5)) continue;
     let close = 0, touch = false; for (const t of w.trees) { const d = Math.hypot(t.p[0] - x, t.p[2] - z); if (d < 4.4) close++; if (d < t.r + 0.55) { touch = true; break; } } if (touch) continue;
     if (close >= 2 && u < 0.12 + 0.5 * smoothstep(wet(x, z), 0.35, 0.75) && free(x, z, 0.4)) {
       const birch = grove(x, z) > 0.58, kind = shape < 0.38 ? 3 : birch && shape < 0.8 ? 2 : shape < 0.7 ? 0 : 1, tall = kind === 3 ? 0.42 + size * 0.42 : 0.75 + size * size * 1.75;

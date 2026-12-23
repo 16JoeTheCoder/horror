@@ -1,11 +1,11 @@
 // Client-side prediction. `step` mirrors server/src/sim.rs step_motion line for line, on the same
 // Rapier character controller and colliders, so replaying unacknowledged inputs lands on the same spot.
 import * as THREE from 'three';
-import type { InputFrame, PlayerSnap } from '../../../shared/protocol';
+import type { InputFrame, PlayerSnap, Vec3 } from '../../../shared/protocol';
 import {
   ADS_SPEED_MULT, AIR_ACCEL, CAPSULE_RADIUS, CROUCH_HEIGHT, CROUCH_SPEED, DOWNED_SPEED, GRAVITY, GROUND_ACCEL, JUMP_SPEED, KCC_OFFSET,
   MAX_SLOPE_DEG, CLIMB_SPEED, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAND_HEIGHT, STEP_HEIGHT,
-  STEP_MIN_WIDTH, TICK_HZ, WALK_SPEED,
+  STEP_MIN_WIDTH, TICK_HZ, WADE_DEEP, WADE_FROM, WADE_SLOW, WALK_SPEED,
 } from '../../../shared/protocol';
 import { G_MOVE, G_MOVE_LEVEL, RAPIER, type Physics } from '../physics/World';
 
@@ -26,6 +26,13 @@ export interface MoveCtx {
   rollDistance: number; rollCooldown: number;
 }
 
+/** `wade` in sim.rs: the share of their speed somebody keeps in water this deep. */
+export function wade(depth: number): number { const t = Math.min(1, Math.max(0, (depth - WADE_FROM) / (WADE_DEEP - WADE_FROM))); return 1 - WADE_SLOW * t * t * (3 - 2 * t); }
+/** `WorldData::depth`: how far these feet are under the water of a pool, 0 on dry land. */
+export function depthAt(pools: readonly Vec3[], water: number, x: number, y: number, z: number): number {
+  for (const c of pools) if (Math.hypot(x - c[0], z - c[1]) < c[2]) return Math.max(0, water - y); return 0;
+}
+
 const fromSnap = (s: PlayerSnap): Motion => ({
   x: s.p[0], y: s.p[1], z: s.p[2], vx: s.v[0], vy: s.v[1], vz: s.v[2], height: s.height, grounded: s.grounded,
   rollDir: s.roll_dir, rollT: s.roll_t, rollCd: s.roll_cd, rvx: s.roll_v[0], rvz: s.roll_v[1], stagger: s.stagger,
@@ -36,6 +43,8 @@ export class Predictor {
   /** Visual error left to blend out after a correction. */
   readonly offset = new THREE.Vector3();
   readonly stats = { corrections: 0, snaps: 0, worst: 0, snapshots: 0 };
+  /** Pools of the map, and the height of the water in them. FpsController keeps both up to date. */
+  pools: readonly Vec3[] = []; water = 0; private readonly wet = {} as MoveCtx;
   private wasHeld = false;
   private pending: { f: InputFrame; after: Motion }[] = [];
   private col: RAPIER.Collider;
@@ -50,9 +59,15 @@ export class Predictor {
     k.setMaxSlopeClimbAngle(MAX_SLOPE_DEG * Math.PI / 180); k.setMinSlopeSlideAngle(MAX_SLOPE_DEG * Math.PI / 180);
   }
 
+  /** What `apply_input` in sim.rs does before it moves somebody: water slows them by how deep they stand right now. Each
+   *  replayed input therefore asks again, from where it starts. */
+  private apply(m: Motion, f: InputFrame, ctx: MoveCtx): Motion {
+    if (!this.pools.length) return this.step(m, f, ctx); Object.assign(this.wet, ctx).speedMult *= wade(depthAt(this.pools, this.water, m.x, m.y, m.z)); return this.step(m, f, this.wet);
+  }
+
   /** Applies one input immediately. */
   push(f: InputFrame, ctx: MoveCtx) {
-    this.prev = this.cur; this.cur = this.step(this.cur, f, ctx);
+    this.prev = this.cur; this.cur = this.apply(this.cur, f, ctx);
     this.pending.push({ f, after: this.cur });
     if (this.pending.length > 90) this.pending.shift();
   }
@@ -65,7 +80,7 @@ export class Predictor {
     // queued: the server walks with them as soon as the feet are back on the ground.
     if (ctx.held) { this.cur = this.prev = fromSnap(s); this.offset.set(0, 0, 0); this.wasHeld = true; return; }
     if (this.wasHeld) { // set down: a new place by order of the server, not a mistake. FpsController carries the eye over.
-      this.wasHeld = false; let m = fromSnap(s), p = m; for (const e of this.pending) { p = m; m = e.after = this.step(m, e.f, ctx); }
+      this.wasHeld = false; let m = fromSnap(s), p = m; for (const e of this.pending) { p = m; m = e.after = this.apply(m, e.f, ctx); }
       this.cur = m; this.prev = p; return;
     }
     const srv = fromSnap(s), a = acked ?? (this.pending.length ? null : this.cur);
@@ -73,7 +88,7 @@ export class Predictor {
       && a.height === srv.height && Math.abs(a.rollT - srv.rollT) < 0.005) return;
     const old = this.cur;
     let m = srv, p = srv;
-    for (const e of this.pending) { p = m; m = e.after = this.step(m, e.f, ctx); }
+    for (const e of this.pending) { p = m; m = e.after = this.apply(m, e.f, ctx); }
     this.cur = m; if (this.pending.length) this.prev = p; else this.prev = m;
     const ex = old.x - m.x, ey = old.y - m.y, ez = old.z - m.z, err = Math.hypot(ex, ey, ez);
     if (err < 1e-4) return;

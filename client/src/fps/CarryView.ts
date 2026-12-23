@@ -1,10 +1,12 @@
 // What the carrier sees of the teammate on their back: one arm hanging over the left shoulder, or a leg if that is
 // all there is. Limp when they are down, holding on when they are not. The pistol stays alone in the right hand.
+// Between the limb and the edge of the picture lies the side of the body it belongs to, and your own arm round it (Hands.ts).
 // Built from the passenger's own skin, drawn in the arms' draw call, and kept to the left edge of the picture.
 import * as THREE from 'three';
 import { CHOP_JOINTS } from '../entities/CharacterAnimController';
 import { SQUAD_ORDER } from '../../../shared/characters';
 import type { PlayerSnap } from '../../../shared/protocol';
+import { dress, flank } from './ArmShapes';
 import type { Viewmodel } from './Viewmodel';
 
 type Limb = 'arm' | 'leg';
@@ -24,10 +26,13 @@ export class CarryView {
   private readonly swing = new THREE.Group(); private pieces = new Map<string, Piece>(); private on: Piece | null = null; private k = 0;
   private a = [0, 0]; private w = [0, 0]; private yaw = NaN; private t = 0; private vy = 0;
 
+  private sides: THREE.Mesh[] = []; private last = 0;
   constructor(private vm: Viewmodel) {
     this.swing.name = 'passenger'; this.swing.visible = false;
     for (let c = 0; c < SQUAD_ORDER.length; c++) {
-      const { ctrl } = vm.assets.spawn(c);
+      const { ctrl } = vm.assets.spawn(c); for (const h of Object.values(dress(ctrl.bones)!)) if (h) h.mesh.geometry = h.as.hold;
+      const shirt = ctrl.bones['upperArm_l'].children.find(o => (o as THREE.Mesh).isMesh && /_shell_/.test(o.name)) as THREE.Mesh, side = new THREE.Mesh(flank(shirt), shirt.material as THREE.Material);
+      side.name = 'flank'; side.visible = false; side.frustumCulled = false; side.scale.setScalar(0.82); side.position.set(-0.655, -0.13, -0.67); side.rotation.set(0.20, 0.30, -0.16); this.swing.add(side); this.sides.push(side);
       for (const kind of ['arm', 'leg'] as const) for (const side of ['l', 'r'] as const) {
         const [top, mid, end] = (kind === 'arm' ? ['upperArm', 'forearm', 'hand'] : ['thigh', 'shin', 'foot']).map(n => ctrl.bones[`${n}_${side}`]);
         const g = new THREE.Group(); g.visible = false; g.add(top); top.position.set(0, 0, 0); this.swing.add(g);
@@ -43,6 +48,7 @@ export class CarryView {
     const want = rider && me.carrying && !me.downed && !me.dead ? 1 : 0; this.t += dt;
     if (rider && want) this.pick(rider);
     this.k += (want - this.k) * (1 - Math.exp(-(want ? 6 : 14) * dt)); if (!want && this.k < 0.02) this.k = 0;
+    for (let i = 0; i < this.sides.length; i++) this.sides[i].visible = i === (rider?.char_id ?? this.last); if (rider) this.last = rider.char_id;
     this.vm.load = want; this.swing.visible = this.k > 0 && !!this.on; if (!this.swing.visible) { this.yaw = NaN; return; }
     // Two damped pendulums, pushed by the steps, by turning and by landing.
     const speed = Math.hypot(me.v[0], me.v[2]), run = Math.min(1, speed / 4), limp = !rider || rider.downed ? 1 : 0.45, s = this.vm.step;

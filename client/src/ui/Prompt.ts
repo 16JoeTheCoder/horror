@@ -7,7 +7,10 @@ const USE: Record<InteractInit['kind'], string> = {
   note: 'Read the note', fuse: 'Take the fuse', fuse_slot: 'Put the fuse in', switch: 'Flip the switch', gate: 'Open the gate', radio: 'Listen to the radio',
   flare_box: 'Take a flare', keycard: 'Take the keycard', terminal: 'Use the terminal', campfire: 'Tend the fire', pa: 'Hold to speak over the PA',
 };
-const what = (t: InteractInit) => t.kind === 'switch' && t.key === 'floodlights' ? 'Switch the floodlights' : USE[t.kind];
+/** Things with a name of their own, by key. */
+const NAMED: Record<string, string> = { floodlights: 'Switch the floodlights', bell: 'Ring the bell', sluice: 'Turn the sluice wheel', parish: 'Call Dispatch', core_a: 'Put the core in', core_b: 'Put the core in' };
+/** A note about the bell is still a note, and the PA desk shares its key with the parish radio. */
+const what = (t: InteractInit) => (t.kind !== 'note' && t.kind !== 'pa' && NAMED[t.key]) || USE[t.kind];
 
 interface Line { el: HTMLElement; key: HTMLElement; say: HTMLElement }
 const line = (k: string): Line => { const key = h('kbd', {}, k), say = h('span'); return { el: h('div', { hidden: true }, key, say), key, say }; };
@@ -18,19 +21,26 @@ export class Prompt {
 
   /** Every frame, with the answer of `reach`. An empty list hides it. match and me: what F would give to the campfire. */
   set(r: readonly Reach[], name: (id: number) => string, match?: MatchSnap, me?: PlayerSnap | null): void {
-    let f = '', g = '', idle = false, stay = false;
+    let f = '', g = '', idle = false, stay = false, rest = false;
     for (let i = 0; i < r.length; i++) {
       const a = r[i];
       if (a.act === 'use' && a.at.kind === 'campfire' && match && me) {
         const need = match.goal - match.progress, give = Math.min(me.scrap, need); idle = give <= 0;
         f = need <= 0 ? 'The fire is as big as it gets' : give > 0 ? `Give ${give} scrap to the fire` : `The fire wants ${need} scrap. You have none`;
-      } else if (a.act === 'use') { idle = a.missing; f = idle ? (a.at.kind === 'fuse_slot' ? 'The fuse is missing' : 'Something is missing') : what(a.at); }
+      } else if (a.act === 'use') { idle = a.missing; f = idle ? (/^core_/.test(a.at.key) ? 'Needs a fuse core' : a.at.kind === 'fuse_slot' ? 'The fuse is missing' : 'Something is missing') : a.at.kind === 'pa' && me?.on_air ? 'On air. Let go to stop' : what(a.at); }
+      else if (a.act === 'seat') f = a.load ? `Put ${name(a.load)} on the Mule` : a.seat === 0 ? 'Drive the Mule' : 'Get on the Mule';
+      else if (a.act === 'leave') { f = 'Get off'; rest = true; }
+      else if (a.act === 'trap') f = a.set ? 'Take the bear trap' : 'Set the bear trap';
+      else if (a.act === 'core') f = 'Pick up the core. It takes both hands';
+      else if (a.act === 'put_core') { g = 'Put the core down'; stay = true; }
+      else if (a.act === 'wheel') { g = 'Take the wheel'; stay = true; }
+      else if (a.act === 'lay') { g = a.left > 1 ? `Lay a bear trap (${a.left})` : 'Lay a bear trap'; stay = true; }
       else if (a.act === 'door') f = a.open ? 'Shut the door' : 'Open the door';
       else if (a.act === 'carry') g = `Carry ${name(a.id)}`;
       else if (a.act === 'drop') { g = `Put ${name(a.id)} down`; stay = true; }
       else if (a.act === 'climb') { g = 'Climb down'; stay = true; }
     }
-    show(this.f.el, !!f); if (f) { text(this.f.say, f); show(this.f.key, !idle); cls(this.f.el, 'idle', idle); }
+    show(this.f.el, !!f); if (f) { text(this.f.say, f); show(this.f.key, !idle); cls(this.f.el, 'idle', idle); cls(this.f.el, 'stay', rest); }
     show(this.g.el, !!g); if (g) { text(this.g.say, g); cls(this.g.el, 'stay', stay); }
   }
 }

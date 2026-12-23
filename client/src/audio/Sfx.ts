@@ -1,24 +1,33 @@
 // Synthesised sound effects: no audio files to load.
 import * as THREE from 'three';
-import { Spot, Synth, master, noiseBuffer } from './Synth';
+import type { PlayerSnap } from '../../../shared/protocol';
+import { BLEEDOUT_SEC, MAX_HP } from '../../../shared/protocol';
+import { Insects } from './Insects';
+import { type Bus, Dial, Spot, Synth, filter, master, noiseBuffer } from './Synth';
 
 export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power';
+/** How loud the insects are on a dry, still night. */
+const NIGHT = 0.045;
+/** A calm heart, and how loud it gets at worst: felt more than heard, far below speech and gunfire. */
+const REST = 62, HEART = 0.2;
 export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal', 'ammo', 'blackout', 'power'];
 
-/** One sound, built from layers. out(volume, reach) opens its place in the world. */
-export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: number) => AudioNode) {
+/** One sound, built from layers. out(volume, reach) opens its place in the world. Gunfire only: room = fired between four walls, tail = how much of the answer reaches you. */
+export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: number) => AudioNode, room = false, tail = 1) {
   const r = Math.random;
   switch (kind) {
-    case 'rifle': { // crack, body, chest, bolt, then the valley
-      const o = out(0.86, 14), f = 0.94 + r() * 0.12;
-      s.burst(o, 'highpass', 3600 * f, 1500, 0.03, 0.75); s.burst(o, 'lowpass', 5600 * f, 230, 0.3, 1.25, 0.8, { hold: 0.018 }); s.tone(o, 'sine', 150 * f, 36, 0.3, 1.05, { hold: 0.02 }); s.tone(o, 'square', 190 * f, 48, 0.07, 0.22);
-      s.burst(o, 'bandpass', 760, 210, 0.75, 0.3, 0.6, { delay: 0.03, attack: 0.03 }); s.burst(o, 'bandpass', 3900, 2700, 0.024, 0.16, 5, { delay: 0.058 }); s.burst(o, 'bandpass', 2500, 1900, 0.03, 0.12, 5, { delay: 0.086 });
-      s.burst(s.gain(0.42, s.echo), 'lowpass', 2400 * f, 180, 0.26, 1); break;
+    case 'rifle': { // the crack, the blast behind it, the weight under it, the bolt, and then whatever stands around answers
+      const o = out(1, 14), f = 0.94 + r() * 0.12;
+      s.burst(o, 'highpass', 5200 * f, 2400, 0.02, 1.5); s.burst(o, 'bandpass', 2700 * f, 900, 0.055, 1.5, 0.7, { hold: 0.004 }); s.burst(o, 'lowpass', 7000 * f, 240, 0.24, 1.7, 0.8, { hold: 0.016 });
+      s.tone(o, 'sine', 170 * f, 36, 0.4, 1.35, { hold: 0.035 }); s.tone(o, 'triangle', 88 * f, 33, 0.3, 0.5, { hold: 0.03 });
+      s.burst(o, 'bandpass', 3700, 2600, 0.022, 0.34, 5, { delay: 0.056 }); s.burst(o, 'bandpass', 2300, 1700, 0.03, 0.30, 5, { delay: 0.088 }); s.tone(o, 'triangle', 1430 * f, 1390, 0.05, 0.07, { delay: 0.09 });
+      const a = s.gain((room ? 0.30 : 0.12) * tail, room ? s.walls : s.valley); s.burst(a, 'lowpass', 3000 * f, 200, 0.16, 1.1, 0.8, { hold: 0.01 }); s.tone(a, 'sine', 150 * f, 42, 0.2, 1.1, { hold: 0.02 }); break;
     }
-    case 'pistol': { // suppressed: gas, a cough of low end and the slide; hardly any echo
-      const o = out(0.44, 3.5), f = 0.94 + r() * 0.12;
-      s.burst(o, 'bandpass', 2500 * f, 620, 0.085, 1, 1.2); s.burst(o, 'highpass', 5200, 3000, 0.05, 0.22, 0.7, { delay: 0.006 }); s.tone(o, 'sine', 210 * f, 62, 0.07, 0.6);
-      s.burst(o, 'bandpass', 3300, 2500, 0.018, 0.34, 6, { delay: 0.042 }); s.burst(o, 'bandpass', 2300, 1700, 0.024, 0.30, 6, { delay: 0.079 }); s.burst(s.gain(0.05, s.echo), 'lowpass', 1500, 300, 0.09, 1); break;
+    case 'pistol': { // suppressed: a cough of gas with a fist behind it, then the slide, which is the sharpest thing about it
+      const o = out(0.42, 4), f = 0.94 + r() * 0.12;
+      s.burst(o, 'bandpass', 2700 * f, 640, 0.07, 1.2, 1.1); s.burst(o, 'highpass', 5400, 3000, 0.035, 0.4, 0.7, { delay: 0.003 }); s.burst(o, 'lowpass', 1500 * f, 150, 0.13, 1, 0.8, { hold: 0.008 }); s.tone(o, 'sine', 200 * f, 50, 0.15, 1.05, { hold: 0.012 });
+      s.burst(o, 'bandpass', 3500, 2600, 0.018, 0.55, 6, { delay: 0.040 }); s.burst(o, 'bandpass', 2300, 1700, 0.026, 0.5, 6, { delay: 0.077 }); s.tone(o, 'triangle', 1900 * f, 1860, 0.04, 0.08, { delay: 0.078 });
+      const a = s.gain((room ? 0.10 : 0.035) * tail, room ? s.walls : s.valley); s.burst(a, 'lowpass', 1500 * f, 180, 0.1, 1); s.tone(a, 'sine', 140 * f, 50, 0.12, 0.8); break;
     }
     case 'swing': { const o = out(0.35); s.burst(o, 'bandpass', 380, 1500, 0.2, 0.8, 1.8, { attack: 0.06 }); s.burst(o, 'lowpass', 260, 500, 0.16, 0.3, 0.8, { attack: 0.05 }); break; }
     case 'clang': { const o = out(0.35, 8), f = 0.95 + r() * 0.1; for (const [h, v] of [[523, 0.45], [1187, 0.32], [2093, 0.18], [3271, 0.08]]) s.tone(o, 'sine', h * f, h * f * 0.97, 0.5 - h / 9000, v); s.burst(o, 'highpass', 3000, 2000, 0.05, 0.5); break; }
@@ -61,78 +70,121 @@ export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: numbe
   }
 }
 
+/** Night insects, eleven seconds of them: three crickets that chirp in their own time, and a field further off that never stops. */
+function insectBuffer(c: BaseAudioContext): AudioBuffer {
+  const rate = c.sampleRate, sec = 11, n = rate * sec, b = c.createBuffer(2, n, rate), L = b.getChannelData(0), R = b.getChannelData(1);
+  for (const [hz, every, pulses, vol, pan] of [[4180, 0.62, 3, 0.5, 0.15], [4560, 0.81, 4, 0.34, 0.9], [3890, 1.13, 3, 0.42, 0.55]]) for (let t = Math.random() * every; t < sec - 0.3; t += every * (Math.random() < 0.1 ? 2.4 : 0.94 + Math.random() * 0.12)) {
+    const v = vol * (0.7 + Math.random() * 0.3); for (let p = 0; p < pulses; p++) { const at = Math.floor((t + p * 0.036) * rate), len = Math.floor(0.021 * rate); for (let i = 0; i < len; i++) { const x = Math.sin(i / rate * hz * 6.2832) * Math.sin(Math.PI * i / len) * v; L[at + i] += x * (1 - pan); R[at + i] += x * pan; } }
+  }
+  // The field: whole numbers of cycles in the buffer, so the loop has no seam.
+  for (const [hz, beat, v] of [[4933, 27, 0.05], [5211, 31, 0.04], [5527, 23, 0.03]]) for (let i = 0; i < n; i++) { const t = i / rate, x = Math.sin(t * hz * 6.2832) * (0.5 + 0.5 * Math.sin(t * beat * 6.2832)) * v; L[i] += x; R[(i + 977) % n] += x; }
+  return b;
+}
+
 export class Sfx {
+  /** For scripts/verify: the same recipes on an OfflineAudioContext. */
+  static readonly bench = { recipe, master, Synth, Spot };
   readonly listener = new THREE.AudioListener();
   readonly ctx = this.listener.context as AudioContext;
   /** Shared by every other sound module, so all of them use one noise bank, one valley and one limiter. */
   readonly synth: Synth;
   /** What gives way while one sound carries the scene. The score plays into this. */
   readonly under: GainNode;
+  /** The woods themselves: wind, rain, insects, fire and the score. Dread turns it down when they fall silent; nothing a player needs is in here. */
+  readonly beds: GainNode;
+  /** How much of the open air gets in where you stand, 1 = you are in it. Zones.ts turns it down under a roof. */
+  readonly outside: GainNode;
+  /** The master bus. Zones.ts puts its rooms in front of it, and what drowns everything else goes straight in. */
+  readonly bus: Bus;
+  /** Whether a place lies between four walls. WorldSfx knows the buildings and fills it in. */
+  indoors: (x: number, y: number, z: number) => boolean = () => false;
+  /** Own footsteps so far. Dread's follower listens to them. */
+  steps = 0; private insects: Dial;
   /** The campfire crackles. Off while a blackout has put it out. */
   fire = true;
-  private noise: AudioBuffer;
+  /** Where it burns. Oakhaven.ts moves it to the fire of the map. */
+  readonly hearth = new THREE.Vector3(0, 0.4, 0);
+  /** The crickets, one patch in each direction. They fall silent where something waits. */
+  readonly night: Insects; private noise: AudioBuffer;
   private started = false; private ledTill = 0;
   constructor() {
-    this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput());
-    this.listener.gain.disconnect(); this.listener.gain.connect(master(this.ctx, this.ctx.destination));
-    this.under = this.ctx.createGain(); this.under.connect(this.listener.getInput());
+    const bus = this.bus = master(this.ctx, this.ctx.destination); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
+    this.listener.gain.disconnect(); this.listener.gain.connect(bus.mix);
+    this.beds = this.ctx.createGain(); this.outside = this.ctx.createGain(); this.beds.connect(this.outside); this.outside.connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
+    const chirp = this.ctx.createGain(); chirp.gain.value = 0; chirp.connect(this.beds); this.night = new Insects(this.ctx, chirp); this.insects = new Dial(this.ctx, chirp.gain, 1.5, 0.002); this.insects.to(NIGHT);
   }
   /** From `at` (context time) for `sec` seconds one sound carries the scene: thunder, a shriek, a Brute's blow. */
   lead(at: number, sec: number) {
     const g = this.under.gain; this.ledTill = Math.max(this.ledTill, at + sec); g.cancelScheduledValues(at);
     g.setTargetAtTime(0.1, at, 0.05); g.setTargetAtTime(1, this.ledTill, 0.9);
   }
-  /** Must run inside a user gesture. */
-  unlock() { void this.ctx.resume().catch(() => undefined); if (!this.started) { this.started = true; this.ambience(); } }
+  /** Must run inside a user gesture. The two echoes are computed here: with the first shot they would cost a frame. */
+  unlock() { void this.ctx.resume().catch(() => undefined); if (!this.started) { this.started = true; this.ambience(); void this.synth.valley; void this.synth.walls; } }
   get running() { return this.ctx.state === 'running'; }
 
-  private out(at: THREE.Vector3 | null, vol: number, ref = 6): AudioNode {
+  private out(at: THREE.Vector3 | null, vol: number, ref = 6, to: AudioNode = this.listener.getInput()): AudioNode {
     const g = this.ctx.createGain(); g.gain.value = vol;
-    if (at) { const p = new Spot(this.ctx, this.listener.getInput(), ref); p.move(at.x, at.y, at.z); g.connect(p.panner); } else g.connect(this.listener.getInput());
+    if (at) { const p = new Spot(this.ctx, to, ref); p.move(at.x, at.y, at.z); g.connect(p.panner); } else g.connect(to);
     return g;
   }
-  play(kind: SoundKind, at: THREE.Vector3 | null = null) { if (this.running) recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref)); }
+  play(kind: SoundKind, at: THREE.Vector3 | null = null) {
+    if (kind === 'step' && !at) this.steps++; if (!this.running) return; const gun = kind === 'rifle' || kind === 'pistol';
+    if (!gun) { recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref)); return; }
+    // The walls that answer are the shooter's. Further away the shot itself fades faster than what the valley makes of it.
+    const e = this.listener.matrixWorld.elements, x = at?.x ?? e[12], y = at?.y ?? e[13], z = at?.z ?? e[14], d = Math.hypot(x - e[12], y - e[13], z - e[14]);
+    recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref, this.synth.loud), this.indoors(x, y, z), 24 / (24 + d));
+  }
+  /** Rain and daylight send the insects home. StormSfx passes the weather on every frame. */
+  weather(rain: number, day: number) { this.insects.to(NIGHT * Math.max(0, 1 - 2.2 * rain) * Math.max(0, 1 - 2 * day)); }
 
-  // Fear: two looping voices built once. A beat or a breath only schedules ramps on them.
-  private body: { out: GainNode; beat: GainNode; osc: OscillatorNode; breath: GainNode; band: BiquadFilterNode } | null = null;
-  private beatT = 0; private breathT = 0; private inhale = false; private fearOut = 0;
-  /** Heartbeat and breath in the player's own chest. level 0..1; silent at 0. Call every frame. */
-  fear(level: number, dt: number) {
-    if (!this.running) return;
-    const x = level > 0.04 ? Math.min(1, (level - 0.04) / 0.96) : 0; if (!this.body) { if (!x) return; this.body = this.makeBody(); }
-    const b = this.body, t = this.ctx.currentTime;
-    if (Math.abs(x - this.fearOut) > 0.02 || (x === 0) !== (this.fearOut === 0)) { this.fearOut = x; const g = b.out.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(x === 0 ? 0 : 0.08 + 0.5 * x, t + 0.25); }
-    if (!x) { this.beatT = this.breathT = 0; return; }
+  // The player's own chest: two looping voices built once. A beat or a breath only schedules ramps on them.
+  /** Beats per minute, 0 = dead. Counts on without sound, for the monitor. */
+  bpm = REST; /** 0..1, jumps to 1 with every beat and fades. */ beat = 0;
+  private body: { heart: GainNode; osc: OscillatorNode; breath: GainNode; band: BiquadFilterNode } | null = null;
+  private beatT = 0; private breathT = 0; private inhale = false; private effort = 0; private shock = 0; private hp = MAX_HP;
+  /** Heart and breath of `me`, moving at `speed` m/s: fear, running and wounds drive them. Every frame of a match. */
+  pulse(me: Pick<PlayerSnap, 'fear' | 'hp' | 'downed' | 'dead' | 'bleedout'>, speed: number, dt: number) {
+    const on = me.dead ? 0 : 1, run = me.downed ? 0 : speed > 5.5 ? 1 : speed > 3 ? 0.3 : 0, wound = Math.min(1, Math.max(0, 1 - me.hp / MAX_HP));
+    this.effort += (run - this.effort) * (1 - Math.exp(-dt / (run > this.effort ? 4.5 : 9))); if (me.hp < this.hp - 0.5) this.shock = Math.min(1, this.shock + (this.hp - me.hp) / 35); this.hp = me.hp; this.shock *= Math.exp(-dt / 5);
+    // Down: it races, and then it runs out with the blood.
+    const goal = me.downed ? 44 + 96 * Math.min(1, me.bleedout / BLEEDOUT_SEC) : Math.min(182, REST + 66 * me.fear + 46 * this.effort + 34 * this.shock + 26 * wound * wound);
+    const felt = Math.max(me.fear * 1.1 - 0.12, this.effort * 0.55 - 0.12, this.shock * 0.8, me.downed ? 0.8 : wound * 1.1 - 0.45);
+    if (!on) { this.bpm = this.effort = this.shock = 0; this.hp = MAX_HP; } else if (!this.bpm) this.bpm = REST; else this.bpm += (goal - this.bpm) * (1 - Math.exp(-dt / (goal > this.bpm ? 1.3 : 4)));
+    this.chest(on * felt, on * Math.max(me.fear, this.effort * 0.75), dt);
+  }
+  /** Fear alone, for callers without a player. level 0..1; silent at 0. */
+  fear(level: number, dt: number) { this.bpm = REST + 80 * level; this.chest(level * 1.1 - 0.05, level, dt); }
+  /** How hard the heart is felt and how hard the lungs work, 0..1. */
+  private chest(felt: number, air: number, dt: number) {
+    this.beat *= Math.exp(-8 * dt); const x = Math.min(1, Math.max(0, felt)), on = this.running; if (!this.bpm) { this.beat = this.beatT = 0; return; }
+    if (on && !this.body && (x || air > 0.1)) this.body = this.makeBody(); const b = this.body, t = this.ctx.currentTime;
     if ((this.beatT -= dt) <= 0) {
-      this.beatT = 60 / (58 + 88 * x); const gap = Math.min(0.24, this.beatT * 0.32);
-      this.thump(t, 0.95); this.thump(t + gap, 0.6);
+      this.beatT = Math.max(0.02, this.beatT + 60 / this.bpm); this.beat = 1;
+      if (on && b && x > 0.02) { const v = HEART * (0.35 + 0.65 * x) * Math.min(1, x * 5); this.thump(t, v); this.thump(t + Math.min(0.24, 60 / this.bpm * 0.32), v * 0.6); }
     }
     if ((this.breathT -= dt) <= 0) {
-      this.inhale = !this.inhale; const half = (this.inhale ? 0.85 : 1.15) * (1.75 - 1.15 * x); this.breathT = half;
-      const v = Math.max(0, x - 0.12) * (this.inhale ? 0.20 : 0.27), g = b.breath.gain, f = b.band.frequency;
-      g.setTargetAtTime(v, t, half * 0.16); g.setTargetAtTime(0, t + half * 0.5, half * 0.13);
-      f.setTargetAtTime(this.inhale ? 1500 + 500 * x : 620, t, half * 0.3);
+      this.inhale = !this.inhale; const half = (this.inhale ? 0.85 : 1.15) * (1.75 - 1.15 * Math.min(1, air)); this.breathT = half; const v = Math.max(0, air - 0.12) * (this.inhale ? 0.11 : 0.15); if (!on || !b || v <= 0) return;
+      const g = b.breath.gain, f = b.band.frequency; g.setTargetAtTime(v, t, half * 0.16); g.setTargetAtTime(0, t + half * 0.5, half * 0.13); f.setTargetAtTime(this.inhale ? 1500 + 500 * air : 620, t, half * 0.3);
     }
   }
   private thump(t: number, v: number) {
-    const b = this.body!; b.osc.frequency.setValueAtTime(92, t); b.osc.frequency.exponentialRampToValueAtTime(44, t + 0.09);
-    b.beat.gain.setTargetAtTime(v, t, 0.006); b.beat.gain.setTargetAtTime(0, t + 0.045, 0.035);
+    const b = this.body!; b.osc.frequency.setValueAtTime(82, t); b.osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+    b.heart.gain.setTargetAtTime(v, t, 0.007); b.heart.gain.setTargetAtTime(0, t + 0.045, 0.035);
   }
   private makeBody() {
-    const c = this.ctx, out = c.createGain(), beat = c.createGain(), osc = c.createOscillator(), low = c.createBiquadFilter(), breath = c.createGain(), band = c.createBiquadFilter(), air = c.createBufferSource();
-    out.gain.value = beat.gain.value = breath.gain.value = 0; osc.type = 'triangle'; osc.frequency.value = 50; low.type = 'lowpass'; low.frequency.value = 210;
-    air.buffer = this.noise; air.loop = true; band.type = 'bandpass'; band.frequency.value = 900; band.Q.value = 0.9;
-    osc.connect(beat).connect(low).connect(out); air.connect(band).connect(breath).connect(out); out.connect(this.listener.getInput()); osc.start(); air.start();
-    return { out, beat, osc, breath, band };
+    const c = this.ctx, heart = c.createGain(), osc = c.createOscillator(), breath = c.createGain(), band = filter(c, 'bandpass', 900, 0.9), air = c.createBufferSource(), out = this.listener.getInput();
+    heart.gain.value = breath.gain.value = 0; osc.type = 'sine'; osc.frequency.value = 50; air.buffer = this.noise; air.loop = true;
+    osc.connect(heart).connect(filter(c, 'lowpass', 130)).connect(out); air.connect(band).connect(breath).connect(out); osc.start(); air.start();
+    return { heart, osc, breath, band };
   }
 
-  /** Wind bed plus fire crackle at the camp. */
+  /** Wind, insects, and the fire crackling at the camp. */
   private ambience() {
     const wind = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain(), lfo = this.ctx.createOscillator(), lg = this.ctx.createGain();
     wind.buffer = this.noise; wind.loop = true; f.type = 'lowpass'; f.frequency.value = 330; g.gain.value = 0.022; lfo.frequency.value = 0.09; lg.gain.value = 0.012;
-    lfo.connect(lg).connect(g.gain); wind.connect(f).connect(g).connect(this.listener.getInput()); wind.start(); lfo.start();
-    const at = new THREE.Vector3(0, 0.4, 0), tick = () => {
-      if (this.running && this.fire && !document.hidden) this.synth.burst(this.out(at, 0.05 + Math.random() * 0.13, 2.5), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
+    lfo.connect(lg).connect(g.gain); wind.connect(f).connect(g).connect(this.beds); wind.start(); lfo.start();
+    this.night.start(insectBuffer(this.ctx)); const tick = () => {
+      if (this.running && this.fire && !document.hidden) this.synth.burst(this.out(this.hearth, 0.05 + Math.random() * 0.13, 2.5, this.beds), 'bandpass', 1800 + Math.random() * 2600, 900, 0.018 + Math.random() * 0.03, 1, 1.2);
       setTimeout(tick, 60 + Math.random() * 260);
     };
     tick();
