@@ -32,7 +32,7 @@ export class Note {
   private key1 = h('kbd', {}, 'F');
   private title = h('h2'); private body = h('p'); private sheet = h('div', { class: 'sheet' }, this.title, this.body);
   readonly root = h('div', { class: 'note', role: 'status', hidden: true }, ink(), this.sheet, h('div', { class: 'away' }, this.key1, ' puts it away'));
-  private key = ''; private from: { x: number; z: number } | null = null; private echo = ''; private echoTill = 0;
+  private key = ''; private from: { x: number; z: number } | null = null; private echo = ''; private echoTill = 0; private late: readonly string[] | null = null;
   get shown() { return !this.root.hidden; }
 
   constructor() {
@@ -51,12 +51,17 @@ export class Note {
     if (key === this.echo && performance.now() < this.echoTill) { this.echo = ''; return; }
     const list = key === REGISTER && jude.watch, n = Object.hasOwn(NOTES, key) ? NOTES[key] : list ? { title: 'Cold storage, register', text: 'One line for each table. Whoever is sure signs the name.' } : null; if (!n) return;
     text(this.key1, settings.keyName('KeyF')); this.key = key; this.from = null; this.echo = ''; const hand = HAND.test(key); text(this.title, n.title);
-    this.sheet.className = `sheet ${hand ? 'hand' : 'plastic'}`; if (hand) scrawl(this.body, n.text); else this.body.textContent = n.text; this.sheet.querySelector('ol')?.remove(); if (list) this.sheet.append(h('ol', { class: 'register' }, ...register(jude.seed, jude.watch!.tags).map(t => h('li', {}, h('span', {}, t))))); show(this.root, true);
+    this.sheet.className = `sheet ${hand ? 'hand' : 'plastic'}`; if (hand) scrawl(this.body, n.text); else this.body.textContent = n.text; this.sheet.querySelector('ol')?.remove(); if (list) this.sheet.append(h('ol', { class: 'register' }, ...register(jude.seed, jude.watch!.tags).map(t => h('li', {}, h('span', {}, t))))); this.late = null; this.tag(); show(this.root, true);
   }
   /** Every frame while playing. Walking away puts the note back. */
   near(feet: { x: number; z: number }): void {
-    if (!this.shown) return; this.from ??= { x: feet.x, z: feet.z };
+    if (!this.shown) return; this.tag(); this.from ??= { x: feet.x, z: feet.z };
     if (Math.hypot(feet.x - this.from.x, feet.z - this.from.z) > AWAY) this.close();
   }
   close(): void { show(this.root, false); }
+  /** Below the twenty, in somebody's hand: each of you who is dead now. Up again, and the line was never there. */
+  private tag() {
+    if (this.key !== REGISTER || this.late === jude.dead) return; const ol = this.sheet.querySelector('ol'); if (!ol) return; this.late = jude.dead; ol.querySelectorAll('.late').forEach(e => e.remove());
+    for (const name of this.late) { const s = h('span'); scrawl(s, name); ol.append(h('li', { class: 'late' }, s)); }
+  }
 }

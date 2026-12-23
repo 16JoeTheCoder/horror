@@ -253,4 +253,8 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 @media (max-width: 1000px) { .desk { max-width: calc(100vw - 32px); bottom: 96px; } }
 @media (prefers-reduced-motion: reduce) { .stamp.hit, .tap.bad { animation: none; } }
 /* the register: two columns, and where nobody is sure, only the line */
-.sheet .register { margin: .7em 0 0; padding: 0 0 0 1.7em; columns: 2; column-gap: 2.6em; font-size: .86em; line-height: 1.36; font-variant-numeric: tabular-nums; } .sheet .register li { break-inside: avoid; } .sheet .register li::marker { color: #6b7280; font-size: .9em; } .sheet .register span { display: block; min-height: 1.36em; border-bottom: 1px solid rgb(27 34 48 / .35); }
+.sheet:has(.register) { max-height: 80vh; font-size: clamp(18px, 2.35vh, 26px); }
+.sheet .register { margin: .7em 0 0; padding: 0 0 0 1.7em; columns: 2; column-gap: 2.6em; font-size: .86em; line-height: 1.36; font-variant-numeric: tabular-nums; } .sheet .register li { break-inside: avoid; } .sheet .register li::marker { color: #6b7280; font-size: .9em; } .sheet .register li > span { display: block; min-height: 1.36em; border-bottom: 1px solid rgb(27 34 48 / .35); }
+.sheet .register .late { color: #23294a; font-size: 1.12em; line-height: 1.22; } .sheet .register .late > span { filter: url(#ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sheet .register .late span span { display: inline-block; }
+/* somebody calls in the lobby: over the buttons, not on them */
+.radio.lobby { bottom: 41vh; }
