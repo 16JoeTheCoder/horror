@@ -9,7 +9,7 @@ import type { Site, Slab, Wing } from './Site';
 import { rows, within } from './Site';
 
 const CUT = 0.8, YARD = 2.2, LIFT = 0.022, EDGE = 0.245;
-const MOSS = L('ground', 0.42, 0.52, 0.36), PARAPET = L('concrete', 0.44, 0.48, 0.44), PARAPET_IN = L('metal', 0.34, 0.40, 0.36), CEIL = L('metal', 0.26, 0.28, 0.28);
+const MOSS = L('ground', 0.42, 0.52, 0.36), PARAPET = L('concrete', 0.44, 0.48, 0.44), PARAPET_IN = L('concrete', 0.34, 0.42, 0.36, 0.25), CEIL = L('metal', 0.26, 0.28, 0.28);
 const cuts = (lo: number, hi: number, at: readonly number[]) => { const a = [lo, ...at.filter(v => v > lo + 0.012 && v < hi - 0.012).sort((x, y) => x - y), hi]; return a.filter((v, i) => !i || v - a[i - 1] > 0.004 || i === a.length - 1); };
 
 export function walls(site: Site) {

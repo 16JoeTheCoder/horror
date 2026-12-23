@@ -4,11 +4,11 @@ import type { Look, Mold, RGB } from '../Mold';
 import { bumps } from '../Mold';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
-const _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 export const at = (x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, s = 1) => new THREE.Matrix4().compose(V(x, y, z), _q.setFromEuler(_e.set(pitch, yaw, roll, 'YXZ')), V(s, s, s));
 export const L = (layer: Look['layer'], r: number, g: number, b: number, gloss = 0, glow = 0): Look => ({ layer, tint: [r, g, b], gloss, glow });
 export const times = (k: Look, s: number): Look => ({ ...k, tint: k.tint.map(v => v * s) as unknown as RGB });
-export const BLOOD = L('concrete', 0.46, 0.026, 0.018, 0.8), OLD = L('concrete', 0.30, 0.095, 0.055, 0.35), BLACK = L('metal', 0.03, 0.03, 0.032), IRON = L('metal', 0.20, 0.20, 0.20), CHROME = L('metal', 0.72, 0.74, 0.74, 0.7), COPPER = L('metal', 0.50, 0.29, 0.17, 0.3), CLOTH = L('canvas', 0.80, 0.78, 0.68), SKIN_ = L('plaster', 0.66, 0.62, 0.52, 0.35), BONE = L('ossuary', 0.95, 0.88, 0.72), WHITE = L('plaster', 0.92, 0.92, 0.86);
+export const BLOOD = L('concrete', 0.46, 0.026, 0.018, 0.8), OLD = L('concrete', 0.30, 0.095, 0.055, 0.35), BLACK = L('metal', 0.03, 0.03, 0.032), IRON = L('metal', 0.20, 0.20, 0.20), CHROME = L('metal', 0.72, 0.74, 0.74, 0.7), COPPER = L('metal', 0.50, 0.29, 0.17, 0.3), CLOTH = L('canvas', 0.80, 0.78, 0.68), SKIN_ = L('concrete', 0.70, 0.68, 0.56, 0.3), BONE = L('ossuary', 0.95, 0.88, 0.72), WHITE = L('plaster', 0.92, 0.92, 0.86);
 /** Glow lines of the shader: 0 the lamp's own circuit, 1 the red strobes, 2 fire and candles. */
 export const lit = (line: 0 | 1 | 2, power: number, r: number, g: number, b: number): Look => L('plaster', r, g, b, 0, line * 2 + power);
 
@@ -33,7 +33,8 @@ export function blot(m: Mold, at: THREE.Matrix4, rx: number, rz: number, k: Look
 }
 /** Something ran down from here: thin tongues along -z of `at`. */
 export function runs(m: Mold, at: THREE.Matrix4, wide: number, long: number, n: number, k: Look, r: () => number) {
-  for (let i = 0; i < n; i++) { const x = (r() - 0.5) * wide, w = 0.008 + r() * 0.022, l = long * (0.25 + 0.75 * r()), P = (a: number, b: number) => V(a, 0, b).applyMatrix4(at); m.quad(P(x - w, 0), P(x - w * 0.7, l), P(x + w * 0.7, l), P(x + w, 0), k); m.tri(P(x - w * 0.7, l), P(x, l + w * 3), P(x + w * 0.7, l), k); }
+  const P = (a: number, b: number, h = 0) => V(a, h, b).applyMatrix4(at); blot(m, at.clone().multiply(_m.makeTranslation(0, 0.0006, 0)), wide * 0.5, 0.03 + long * 0.05, k, wide * 31 + n, 0.7);
+  for (let i = 0; i < n; i++) { const x = (r() + r() - 1) * wide * 0.5, w = 0.004 + r() * r() * 0.016, l = long * (0.15 + 0.85 * r() * r()), y = -0.02 * r(), h = 0.0002 * i; m.tri(P(x, y - w * 5, h), P(x - w, y, h), P(x + w, y, h), k); m.quad(P(x - w, y, h), P(x - w * 0.45, l, h), P(x + w * 0.45, l, h), P(x + w, y, h), k); m.tri(P(x - w * 0.45, l, h), P(x, l + w * 4, h), P(x + w * 0.45, l, h), k); }
 }
 /** Four fingers and a palm that slid. */
 export function hand(m: Mold, at: THREE.Matrix4, k: Look, slid: number, seed: number) {

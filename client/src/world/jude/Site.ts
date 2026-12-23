@@ -64,12 +64,12 @@ const _d = new THREE.Vector3();
 function nearest(P: Plan, x: number, y: number, z: number, room: number): Lamp | null { let best: Lamp | null = null, d = 1e9; for (const l of P.lamps) { if (l.warm || l.dir || l.room !== room) continue; const e = Math.hypot(l.p.x - x, l.p.z - z); if (e < d) { d = e; best = l; } } if (best || room < 0) return best; for (const l of P.lamps) { if (l.warm || l.dir) continue; const e = Math.hypot(l.p.x - x, l.p.y - y, l.p.z - z); if (e < 6.3 && e < d) { d = e; best = l; } } return best; }
 /** Lines half way between the lamps of a room, on x and on z. */
 export function rows(P: Plan, room: number): [number[], number[]] { const mid = (f: (l: Lamp) => number) => { const a = [...new Set(P.lamps.filter(l => l.room === room && !l.warm && !l.dir).map(l => Math.round(f(l) * 100) / 100))].sort((x, y) => x - y); return a.slice(1).map((v, i) => (v + a[i]) / 2); }; return P.rooms[room]?.style === 'hub' ? [[0], [0]] : [mid(l => l.p.x), mid(l => l.p.z)]; }
-/** `Plan.bake` without the floods: a corner knows one circuit, and theirs is dark for most of the night. What a neighbour adds counts half, so that the edge of a dead lamp is soft. */
+/** `Plan.bake` without the floods: a corner knows one circuit, and theirs is dark for most of the night. What a neighbour adds counts half, so that the edge of a dead lamp is soft. Tubes that hang high carry further, or the floors under them would be black. */
 export function shine(P: Plan, p: THREE.Vector3, n: THREE.Vector3 | null, room: number, out: THREE.Vector3): THREE.Vector3 {
   const own = nearest(P, p.x, p.y, p.z, room); let sum = 0, warm = 0;
   for (const l of P.lamps) {
-    if (l.dir) continue; const d2 = _d.subVectors(l.p, p).lengthSq(); if (d2 > l.far * l.far || (l.room !== room && (l.room < 0 || room < 0 || d2 > 40))) continue;
-    const d = Math.sqrt(d2) || 1e-3, face = n ? 0.2 + 0.8 * Math.max(0, n.dot(_d) / d) : 0.8, e = l.power * face / (0.5 + d2 * 0.45) * (1 - d / l.far) ** 2 * (l.room !== room ? 0.35 : 1); if (l.warm) warm += e; else sum += l === own ? e : e * 0.5;
+    if (l.dir) continue; const high = l.kind === 'tube' && l.room >= 0 && l.p.y - P.rooms[l.room].floor > 3.9, far = high ? 14 : l.far, d2 = _d.subVectors(l.p, p).lengthSq(); if (d2 > far * far || (l.room !== room && (l.room < 0 || room < 0 || d2 > 40))) continue;
+    const d = Math.sqrt(d2) || 1e-3, face = n ? 0.2 + 0.8 * Math.max(0, n.dot(_d) / d) : 0.8, e = l.power * face / (0.5 + d2 * (high ? 0.17 : 0.45)) * (1 - d / far) ** 2 * (l.room !== room ? 0.35 : 1); if (l.warm) warm += e; else sum += l === own ? e : e * 0.5;
   }
   return out.set(Math.min(sum, 3), own?.circuit ?? 0, Math.min(warm, 3));
 }

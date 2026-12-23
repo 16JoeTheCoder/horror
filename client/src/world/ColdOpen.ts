@@ -241,7 +241,7 @@ export class ColdOpen {
         else if (t > 1.2) { it.state = 'stalk'; it.speed = 1.55; it.yaw = -Math.PI / 2; this.walk(it, dt); it.at.z = Math.min(1.1, it.at.z + dt * 0.12); }
       }
       // One failure of the power. When the light is back nobody stands there.
-      this.dark = t > 24.4 && t < 26; lamp.power = t < 18 || this.dark ? 0 : 260; if (t > 25 && man.p[1] > -40) man.p[1] = -60;
+      this.dark = t > 24.4 && t < 26; lamp.power = t < 18 || this.dark ? 0 : 60; if (t > 25 && man.p[1] > -40) man.p[1] = -60;
     } };
   }
 }

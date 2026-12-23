@@ -45,14 +45,17 @@ export class Props {
   /** Scraps of a bag that burst. They are the last slots of the litter. */
   private scraps: { i: number; p: THREE.Vector3; v: THREE.Vector3; spin: number; t: number }[] = []; private nextScrap = 0;
 
+  /** The telephone on the desk: what lies on it, and its lamp. Two plain meshes. */
+  private phone: { set: THREE.Mesh; lamp: THREE.Mesh; home: THREE.Matrix4; moved: boolean } | null = null; private ring = false; private t = 0;
+
   constructor(readonly plan: Plan) {
     this.root.name = 'jude_props'; this.root.matrixAutoUpdate = false; const r = rng(plan.w.seed ^ 0x9e11);
-    this.tables(r); this.wards(r); this.lamps(); this.hanging(r); this.small(r); this.bones(r); for (const c of this.crowds) c.close();
+    this.tables(r); this.wards(r); this.lamps(); this.hanging(r); this.small(r); this.bones(r); this.telephone(); for (const c of this.crowds) c.close();
   }
   private crowd(name: string, m: Mold, max: number, o: { sway?: boolean; clutter?: boolean } = {}) { const c = new Crowd(this.plan, name, m, max, o.sway); this.crowds.push(c); this.root.add(c.mesh); if (o.clutter) this.clutter.push(c.mesh); return c; }
 
   private tables(r: () => number) {
-    const P = this.plan, gurney = this.crowd('gurneys', shape.gurney(), 24), number = this.crowd('numbers', shape.stroke(), 320), bag = this.crowd('bags', shape.bag(false), 14), open = this.open = this.crowd('open_bags', shape.bag(true), 14), sheet = this.crowd('sheets', shape.shroud(), 12), corpse = this.crowd('corpses', shape.corpse(), 8), smears = this.smears = this.crowd('tracks', shape.smear(), 44), paint = new THREE.Color(0.95, 0.93, 0.80);
+    const P = this.plan, gurney = this.crowd('gurneys', shape.gurney(), 24), number = this.crowd('numbers', shape.stroke(), 320), bag = this.crowd('bags', shape.bag(false), 14), open = this.open = this.crowd('open_bags', shape.bag(true), 14), sheet = this.crowd('sheets', shape.shroud(), 12), corpse = this.crowd('corpses', shape.corpse(), 8), smears = this.smears = this.crowd('tracks', shape.smear(), 44), paint = new THREE.Color(1.5, 1.45, 1.2);
     for (let n = 1; n <= 20; n++) {
       const l = P.one(`body_${n}`); if (!l) { this.bodies.push(null); continue; } const [x, y, z] = l.p, foot = -1;
       gurney.put(at(x, 0, z, l.yaw), { tint: 0.75 + r() * 0.35, up: 0.9 });
@@ -103,7 +106,18 @@ export class Props {
     const P = this.plan, bone = this.crowd('bones', shape.bone(), 130, { clutter: true }), skull = this.crowd('skulls', shape.skull(), 52, { clutter: true }), tone = () => { const k = 0.6 + r() * 0.45; return new THREE.Color(k, k * 0.94, k * 0.82); };
     // Heaped along the feet of the walls of the ossuary and round the altar, never where somebody walks.
     for (const [i, o] of P.rooms.entries()) { if (o.wing !== 4 || !i) continue; const b = o.r, n = Math.round(b.half[2] * (o.style === 'bones' || i === 3 ? 3.4 : 1.3)); for (let k = 0; k < n; k++) { const e = r() < 0.5 ? -1 : 1, d = b.half[0] - 0.10 - r() * 0.24, a = (r() * 2 - 1) * (b.half[2] - 0.6), s = Math.sin(b.yaw), c = Math.cos(b.yaw), x = b.p[0] + e * d * c + a * s, z = b.p[2] - e * d * s + a * c, y = P.ground(x, z) + FLOOR; if (P.rooms.some((q, j) => j !== i && q.wing === 4 && outside(q.r, x, z) < 0)) continue; if (r() < 0.27) skull.put(at(x, y, z, r() * 6, (r() - 0.5) * 0.7, (r() - 0.5) * 1.1, 0.9 + r() * 0.2), { tint: tone(), up: 0.5 }); else bone.put(at(x, y + 0.02 + r() * 0.06, z, r() * 6, (r() - 0.5) * 0.5, r() * 6, 0.8 + r() * 0.4), { tint: tone(), up: 0.5 }); } }
-    const altar = P.one('altar'); if (altar) { for (const [x, z, yaw] of [[-0.85, 0.1, 0.4], [0.86, -0.1, -0.5], [0.66, 0.25, -0.1]] as const) skull.put(at(altar.p[0] + x, DEEP + 1.0, altar.p[2] + z, yaw), { tint: tone(), up: 0.4 }); for (let i = 0; i < 22; i++) { const a = r() * Math.PI, d = 0.9 + r() * 0.5; (i % 4 ? bone : skull).put(at(altar.p[0] + Math.cos(a) * d * 1.5, DEEP + FLOOR + 0.03, altar.p[2] - 0.35 + Math.sin(a) * d * 0.5 + 0.7, r() * 6, 0, r() * 6), { tint: tone(), up: 0.4 }); } }
+    const altar = P.one('altar'); if (altar) { for (const [x, z, yaw] of [[-0.85, 0.1, 0.4], [0.86, -0.1, -0.5], [0.66, 0.25, -0.1]] as const) skull.put(at(altar.p[0] + x, DEEP + 1.0, altar.p[2] + z, yaw), { tint: tone(), up: 0.4 }); for (let i = 0; i < 22; i++) { const a = r() * Math.PI, d = 0.9 + r() * 0.5; const x = altar.p[0] + Math.cos(a) * d * 1.5, z = altar.p[2] + 0.35 + Math.sin(a) * d * 0.5; (i % 4 ? bone : skull).put(at(x, P.ground(x, z) + FLOOR + 0.02, z, r() * 6, 0, r() * 6), { tint: tone(), up: 0.4 }); } }
+  }
+
+  private telephone() {
+    const l = this.plan.one('phone'); if (!l) return; const home = at(l.p[0], l.p[1], l.p[2], l.yaw).multiply(at(0, 0.118, -0.018)), light = shine(this.plan, _p.fromArray(l.p).setY(l.p[1] + 0.3), null, this.plan.roomAt(l.p[0], l.p[1] + 0.3, l.p[2], 0.1), V()); light.y = 0;
+    const make = (name: string, m: Mold, pose: THREE.Matrix4) => { const o = new THREE.Mesh(m.finish((_p, _n, q) => { q.open = 0; q.lamp.copy(light); }), judeMaterial()); o.name = name; o.matrixAutoUpdate = false; o.matrix.copy(pose); this.root.add(o); return o; };
+    this.phone = { set: make('jude_handset', shape.handset(), home), lamp: make('jude_pilot', shape.pilot(), at(l.p[0], l.p[1], l.p[2], l.yaw).multiply(at(0.075, 0.018, 0.083, 0, 0.3))), home, moved: false }; this.phone.lamp.visible = false;
+  }
+  /** Two strokes of the bell, a breath, two strokes. The cradle feels every one. Gentle: it lies still and a lamp glows. */
+  private tremble() {
+    const o = this.phone; if (!o) return; o.lamp.visible = this.ring && this.gentle; const beat = this.t % 3, on = this.ring && !this.gentle && (beat < 0.45 || beat > 0.65 && beat < 1.1); if (!on && !o.moved) return; o.moved = on;
+    o.set.matrix.copy(o.home); if (on) o.set.matrix.multiply(_r.makeRotationFromEuler(new THREE.Euler(0, Math.sin(this.t * 97) * 0.025, Math.sin(this.t * 83) * 0.035)).setPosition(0, 0.0025 * Math.abs(Math.sin(this.t * 90)), 0)); o.set.matrixWorldNeedsUpdate = true;
   }
 
   // ---------- the dead ----------
@@ -112,7 +126,7 @@ export class Props {
     if (id === CUE.twitch) { if (b[1] === 2) { this.take(o, true); o.trust = TRUST; } else if (o.gone) return; else if (b[1] === 1 && o.open >= 0 && !o.zipped) o.zip = ZIP; else o.jerk = this.gentle ? JERK * 3 : JERK; }
     else if (id === CUE.riser) { this.take(o, true); o.trust = TRUST; this.burst(o); }
   }
-  sync(s: WatchSnap, _broken: readonly BreakableSnap[]): void { this.bodies.forEach((o, i) => { if (!o || o.trust > 0) return; const gone = (s.gone >> i & 1) === 1; if (gone !== o.gone) this.take(o, gone); }); }
+  sync(s: WatchSnap, _broken: readonly BreakableSnap[]): void { this.ring = s.ring; this.bodies.forEach((o, i) => { if (!o || o.trust > 0) return; const gone = (s.gone >> i & 1) === 1; if (gone !== o.gone) this.take(o, gone); }); }
   private take(o: Body, gone: boolean) { o.gone = gone; if (!gone) o.zipped = false; o.jerk = o.zip = 0; this.lay(o); this.smears.set(o.smear, gone ? o.smearAt : NONE); }
   /** Puts it on its table, moved by `extra`. An opened bag is a thing of its own. */
   private lay(o: Body, extra?: THREE.Matrix4) { const m = o.gone ? NONE : extra ? _m.multiplyMatrices(o.home, extra) : o.home; o.kind.set(o.i, o.zipped ? NONE : m); if (o.open >= 0) this.open.set(o.open, o.zipped ? m : NONE); }
@@ -121,6 +135,7 @@ export class Props {
       if (this.gentle) { s.p.add(V(Math.cos(a) * 0.9 * e, 0, Math.sin(a) * 0.9 * e)); s.p.y = FLOOR + 0.01; s.t = 0; this.litter.set(s.i, at(s.p.x, s.p.y, s.p.z, a, 0, 0, 0.9)); } }
   }
   update(dt: number, _camera: THREE.Vector3): void {
+    this.t += dt; this.tremble();
     for (const o of this.bodies) {
       if (!o) continue; if (o.trust > 0) o.trust -= dt; if (o.jerk <= 0 && o.zip <= 0) continue;
       if (o.zip > 0) { o.zip -= dt; const k = 1 - Math.max(0, o.zip) / ZIP; if (!o.zipped && k > 0.55) o.zipped = true; const e = Math.sin(k * Math.PI) * (this.gentle ? 0.05 : 0.12); this.lay(o, o.zip > 0 ? _r.makeScale(1, 1 + e, 1) : undefined); continue; }
@@ -129,5 +144,5 @@ export class Props {
     }
     for (const s of this.scraps) { if (s.t <= 0) continue; s.t -= dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); s.v.multiplyScalar(1 - 1.6 * dt); const low = this.plan.ground(s.p.x, s.p.z) + FLOOR + 0.01, down = s.p.y <= low || s.t <= 0; if (down) { s.p.y = low; s.t = 0; } this.litter.set(s.i, down ? at(s.p.x, low, s.p.z, s.spin, 0, 0, 0.9) : at(s.p.x, s.p.y, s.p.z, s.spin + s.t * 7, s.t * 9, s.t * 5, 0.9)); }
   }
-  dispose(): void { this.root.removeFromParent(); for (const c of this.crowds) c.dispose(); this.crowds.length = this.clutter.length = this.bodies.length = this.scraps.length = 0; }
+  dispose(): void { this.root.removeFromParent(); for (const c of this.crowds) c.dispose(); if (this.phone) for (const o of [this.phone.set, this.phone.lamp]) o.geometry.dispose(); this.phone = null; this.crowds.length = this.clutter.length = this.bodies.length = this.scraps.length = 0; }
 }

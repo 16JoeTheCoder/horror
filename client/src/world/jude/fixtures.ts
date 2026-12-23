@@ -10,8 +10,8 @@ import type { Site, Slab } from './Site';
 
 const CAUTION = L('caution', 0.95, 0.85, 0.5), FLOOR = 0.03, HALF = Math.PI / 2;
 const mul = (a: THREE.Matrix4, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) => a.clone().multiply(at(x, y, z, yaw, pitch, roll));
-/** The plane of a screen, turned a little towards whoever stands between the two. A hangs on the left of whoever looks at the desk, as its keys do: that is +x, the mark of B. */
-export function screenPose(plan: Plan, i: 0 | 1): THREE.Matrix4 { const l = plan.one(i ? 'screen_a' : 'screen_b'), e = i ? -1 : 1; return at(l?.p[0] ?? e * 0.95, l?.p[1] ?? CORE + 1.3, (l?.p[2] ?? 4.35) - 0.05, Math.PI + e * 0.36); }
+/** The plane of a screen, turned a little towards whoever stands between the two. */
+export function screenPose(plan: Plan, i: 0 | 1): THREE.Matrix4 { const l = plan.one(i ? 'screen_b' : 'screen_a'), e = Math.sign(l?.p[0] ?? (i ? -1 : 1)); return at(l?.p[0] ?? e * 0.95, l?.p[1] ?? CORE + 1.3, (l?.p[2] ?? 4.35) + 0.06, Math.PI + e * 0.2); }
 
 export function fixtures(site: Site) {
   const r = rng(site.w.seed ^ 0x51de);
@@ -37,7 +37,7 @@ function stencil(m: Mold, base: THREE.Matrix4, text: string, size: number, k: Lo
 
 // ---------- the booth ----------
 function booth(site: Site) {
-  const m = site.mold('hub'), glow = site.mold('hub', 0), P = site.plan, paint = L('metal', 0.33, 0.39, 0.35, 0.15), half = 2.9;
+  const m = site.mold('hub'), glow = site.mold('hub', 0), P = site.plan, paint = L('concrete', 0.33, 0.41, 0.35, 0.3), half = 2.9;
   for (let k = 0; k < 8; k++) { const l = P.one(`pane_${k}`); if (!l) continue; const b = at(l.p[0], l.p[1], l.p[2], l.yaw); for (const x of [-half, -half / 3, half / 3, half]) m.box(mul(b, x, 0, 0), 0.035, 1.15, 0.075, DARK, { skip: 'yY', cut: 0.8 }); for (const y of [-1.12, 1.12]) m.box(mul(b, 0, y, 0), half, 0.035, 0.075, DARK, { cut: 1 }); m.box(mul(b, 0, -1.17, -0.17), half, 0.02, 0.06, paint, { cut: 1 }); }
   // The desk: steel, scratched, with the two sets on it.
   for (const s of site.of('desk')) {
@@ -45,7 +45,7 @@ function booth(site: Site) {
     for (const e of [-1.45, -0.72, 0.72, 1.45]) for (let i = 0; i < 3; i++) { m.box(at(x + e, y - 0.27 + i * 0.27, z - hz + 0.012), 0.33, 0.12, 0.012, times(paint, 1.25)); m.box(at(x + e, y - 0.23 + i * 0.27, z - hz - 0.006), 0.07, 0.008, 0.012, CHROME); }
     // Sixteen keys for sixteen cameras, and their little lamps.
     for (const e of [-1, 1]) { const b = at(x + e * 0.95, top + 0.03, z - 0.27, Math.PI, -0.3); m.box(b, 0.42, 0.018, 0.09, BLACK); for (let i = 0; i < 8; i++) { m.box(mul(b, -0.35 + i * 0.1, 0.026, 0.02), 0.034, 0.012, 0.03, L('plaster', 0.62, 0.58, 0.46)); glow.box(mul(b, -0.35 + i * 0.1, 0.021, -0.05), 0.01, 0.006, 0.01, i % 5 === 1 ? lit(0, 1.3, 1, 0.12, 0.05) : lit(0, 1.0, 0.35, 1, 0.35)); } }
-    m.quad(...flat(at(x + 1.62, top + 0.004, z - 0.12, 0.3), 0.15, 0.21), WHITE); m.quad(...flat(at(x + 1.5, top + 0.007, z - 0.16, -0.2), 0.15, 0.21), times(WHITE, 0.85)); lathe(m, at(x - 1.72, top, z - 0.2), [[0.036, 0], [0.042, 0.09], [0.036, 0.09], [0.032, 0.02], [0, 0.02]], 10, L('plaster', 0.72, 0.70, 0.62, 0.5), { smooth: false });
+    m.quad(...flat(at(x + 1.62, top + 0.004, z - 0.12, 0.3), 0.15, 0.21), WHITE); m.quad(...flat(at(x + 1.5, top + 0.007, z - 0.16, -0.2), 0.15, 0.21), times(WHITE, 0.85)); lathe(m, at(x - 1.83, top, z - 0.2), [[0.036, 0], [0.042, 0.09], [0.036, 0.09], [0.032, 0.02], [0, 0.02]], 10, L('plaster', 0.72, 0.70, 0.62, 0.5), { smooth: false });
     hand(m, at(x + 0.36, top + 0.004, z - 0.28, 0.3), BLOOD, 0.13, 4); runs(m, mul(at(x + 0.38, top, z - hz - 0.004), 0, 0, 0, 0, HALF), 0.12, 0.4, 4, BLOOD, rng(9));
     // Voltmeter between them.
     m.box(at(x, top + 0.42, z + 0.28), 0.15, 0.13, 0.07, BLACK); for (const e of [-0.1, 0.1]) m.box(at(x + e, top + 0.14, z + 0.28), 0.015, 0.15, 0.02, IRON); glow.quad(...face(at(x, top + 0.42, z + 0.208, Math.PI), 0.125, 0.105), lit(0, 0.05, 1, 0.80, 0.50)); m.beam(V(x, top + 0.36, z + 0.204), V(x + 0.06, top + 0.49, z + 0.204), 0.008, 0.003, V(0, 0, -1), BLACK);
@@ -57,6 +57,11 @@ function booth(site: Site) {
       m.quad(q(bx * O[0], by * O[1], 0.035), q(ax * O[0], ay * O[1], 0.035), q(ax * O[0], ay * O[1], -0.16), q(bx * O[0], by * O[1], -0.16), k); m.quad(q(bx * O[0], by * O[1], -0.16), q(ax * O[0], ay * O[1], -0.16), q(ax * 0.3, ay * 0.22 - 0.04, -0.34), q(bx * 0.3, by * 0.22 - 0.04, -0.34), times(k, 0.8)); }
     m.quad(q(0.3, -0.26, -0.34), q(-0.3, -0.26, -0.34), q(-0.3, 0.18, -0.34), q(0.3, 0.18, -0.34), BLACK); for (let i = 0; i < 3; i++) lathe(m, b.clone().multiply(at(0.3 + i * 0.09, -h - 0.042, 0.033, 0, HALF)), [[0.018, 0], [0.016, 0.02], [0, 0.021]], 8, BLACK);
   }
+  const tel = P.one('phone'); if (tel) { // Bakelite, older than the desk. Its handset lies in Props.ts, for it does not always lie still.
+    const b = at(tel.p[0], tel.p[1], tel.p[2], tel.yaw), bak = L('concrete', 0.035, 0.035, 0.038, 0.85), P0 = [0.095, 0.085, 0.045], q = (e: number, h: number, d: number) => V(e, h, d).applyMatrix4(b); const line = [[P0[1], 0], [P0[1], 0.022], [0.012, 0.095], [-0.05, 0.095], [-P0[1], 0.02], [-P0[1], 0]] as const, wide = [0.095, 0.095, 0.06, 0.06, 0.095, 0.095];
+    for (let i = 1; i < line.length; i++) m.quad(q(-wide[i - 1], line[i - 1][1], line[i - 1][0]), q(wide[i - 1], line[i - 1][1], line[i - 1][0]), q(wide[i], line[i][1], line[i][0]), q(-wide[i], line[i][1], line[i][0]), bak); for (const e of [-1, 1]) { for (let i = 2; i < line.length; i++) { const A = q(e * wide[0], 0, 0), B = q(e * wide[i - 1], line[i - 1][1], line[i - 1][0]), C = q(e * wide[i], line[i][1], line[i][0]); if (e > 0) m.tri(A, B, C, bak); else m.tri(A, C, B, bak); } for (const d of [-0.045, 0.008]) m.box(mul(b, e * 0.05, 0.11, d), 0.010, 0.018, 0.007, bak); }
+    const dial = mul(b, 0, 0.0615, 0.0515, 0, 0.785); lathe(m, dial, [[0.05, 0], [0.05, 0.006], [0.016, 0.009], [0, 0.009]], 18, v => v > 0.7 ? WHITE : CHROME, { smooth: false }); for (let i = 0; i < 10; i++) { const a = -0.6 + i * 0.5; blot(m, dial.clone().multiply(at(Math.cos(a) * 0.036, 0.0088, Math.sin(a) * 0.036)), 0.0072, 0.0072, BLACK, 1, 0); }
+    pipe(m, [q(0.09, 0.012, -0.05), q(0.16, 0.008, -0.12), q(0.13, 0.008, -0.3)], 0.004, BLACK, { sides: 5, collar: false }); }
   // Cables from the sets and conduits up to the roof, a rack of dead relays on the back wall's parapet.
   for (const e of [-1, 1]) pipe(m, [V(e * 2.4, CORE + 0.93, 6.82), V(e * 2.4, CORE + 3.68, 6.82), V(e * 2.4, CORE + 3.68, 1)], 0.025, IRON, { sides: 6 }); pipe(m, [V(-4.6, 6.12, 0.98), V(-4.6, 6.12, 4.2), V(-4.1, 6.12, 4.1)], 0.14, times(STEEL, 0.6), { sides: 8 });
   const d = P.one('dumbwaiter'); if (d) { const b = at(d.p[0], d.p[1] + 0.47, d.p[2], d.yaw), back = site.wallBehind([d.p[0], d.p[1] + 0.47, d.p[2]], d.yaw); for (const x of [-0.42, 0.42]) m.box(mul(b, x, 0, 0.03 - back), 0.045, 0.45, 0.035, RUST); for (const y of [-0.41, 0.41]) m.box(mul(b, 0, y, 0.03 - back), 0.42, 0.04, 0.035, RUST); m.box(mul(b, 0, 0, 0.006 - back), 0.4, 0.4, 0.004, BLACK); runs(m, mul(b, 0, -0.33, 0.052 - back, 0, HALF), 0.5, 0.16, 7, OLD, rng(3)); }
@@ -73,7 +78,11 @@ const face = (b: THREE.Matrix4, hx: number, hy: number) => [V(-hx, -hy, 0), V(hx
 
 // ---------- wing A ----------
 function morgue(site: Site, r: () => number) {
-  const m = site.mold('a'), y = FLOOR, bank = site.plan.one('drawers');
+  const m = site.mold('a'), y = FLOOR, tags = site.w.interacts.find(t => t.kind === 'note' && t.key === 'jude_tags'); if (tags) { // The register: a board on a nail, more sheets than it was made for, a pencil on a string. The top sheet is Landmarks.ts'.
+    const b = at(tags.p[0], tags.p[1], tags.p[2], tags.yaw).multiply(at(0, 0, -site.wallBehind(tags.p, tags.yaw))), wood = L('timber', 0.44, 0.30, 0.19, 0.25), brass = L('metal', 0.60, 0.50, 0.28, 0.5); m.box(mul(b, 0, 0, 0.0015), 0.155, 0.215, 0.0015, wood); for (const e of [-1, 1]) { m.box(mul(b, e * 0.158, 0, 0.007), 0.006, 0.221, 0.007, wood); m.box(mul(b, 0, e * 0.218, 0.007), 0.164, 0.006, 0.007, wood); }
+    m.box(mul(b, 0, 0.196, 0.016), 0.062, 0.016, 0.009, brass); m.box(mul(b, 0, 0.176, 0.021, 0, 0.35), 0.056, 0.012, 0.0025, brass); m.beam(V(-0.08, 0.22, 0.008).applyMatrix4(b), V(0, 0.30, 0.008).applyMatrix4(b), 0.004, 0.004, UP, BLACK); m.beam(V(0.08, 0.22, 0.008).applyMatrix4(b), V(0, 0.30, 0.008).applyMatrix4(b), 0.004, 0.004, UP, BLACK); lathe(m, mul(b, 0, 0.30, 0, 0, HALF), [[0.007, 0], [0.007, 0.02], [0.011, 0.02], [0, 0.024]], 6, IRON);
+    m.beam(V(0.15, -0.2, 0.012).applyMatrix4(b), V(0.17, -0.40, 0.012).applyMatrix4(b), 0.003, 0.003, UP, BLACK); m.beam(V(0.17, -0.40, 0.012).applyMatrix4(b), V(0.176, -0.52, 0.012).applyMatrix4(b), 0.008, 0.008, UP, L('timber', 0.75, 0.52, 0.12)); hand(m, mul(b, -0.26, -0.16, 0.002, 0, HALF), OLD, 0.22, 11); }
+  const bank = site.plan.one('drawers');
   if (bank) { // Four rows of sixteen. Two did not shut, and what keeps one of them open has nails.
     const b = at(bank.p[0], 0, 58, Math.PI), door = L('metal', 0.60, 0.63, 0.62, 0.45); m.box(mul(b, 0, 1.62, 0.012), 7.1, 1.55, 0.012, times(DARK, 0.8), { skip: 'z', cut: 1.2 });
     for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) {
@@ -85,7 +94,7 @@ function morgue(site: Site, r: () => number) {
     blot(m, at(1.9, y, 57.2), 0.5, 0.42, BLOOD, 12); blot(m, at(-2.9, y, 57.4), 0.35, 0.22, OLD, 5);
   }
   for (const s of site.of('cabinet')) { // Open at the front behind the glass: shelves the jars stand on.
-    const [x, , z] = s.s.p, b = at(x, 0, z, x < 0 ? HALF : -HALF), k = L('metal', 0.62, 0.68, 0.62, 0.2); m.box(mul(b, 0, 1, -0.285), 1.1, 1, 0.015, k, { cut: 0.8 }); for (const e of [-1, 1]) m.box(mul(b, e * 1.085, 1, 0), 0.015, 1, 0.3, k, { cut: 0.8 }); for (const h of [0.05, 0.58, 1.06, 1.54, 1.98]) m.box(mul(b, 0, h, -0.005), 1.07, h < 0.1 ? 0.05 : 0.012, 0.285, k, { cut: 0.8 }); for (const e of [-1.05, 0, 1.05]) m.box(mul(b, e, 1.02, 0.288), 0.028, 0.95, 0.012, k); m.box(mul(b, 0.07, 1.0, 0.31), 0.01, 0.09, 0.01, CHROME);
+    const [x, , z] = s.s.p, b = at(x, 0, z, x < 0 ? HALF : -HALF), k = L('concrete', 0.62, 0.72, 0.62, 0.3); m.box(mul(b, 0, 1, -0.285), 1.1, 1, 0.015, k, { cut: 0.8 }); for (const e of [-1, 1]) m.box(mul(b, e * 1.085, 1, 0), 0.015, 1, 0.3, k, { cut: 0.8 }); for (const h of [0.05, 0.58, 1.06, 1.54, 1.98]) m.box(mul(b, 0, h, -0.005), 1.07, h < 0.1 ? 0.05 : 0.012, 0.285, k, { cut: 0.8 }); for (const e of [-1.05, 0, 1.05]) m.box(mul(b, e, 1.02, 0.288), 0.028, 0.95, 0.012, k); m.box(mul(b, 0.07, 1.0, 0.31), 0.01, 0.09, 0.01, CHROME);
   }
   // Drains with what did not go down them.
   for (const [x, z] of [[0, 24], [0, 29.5], [0, 34.8], [-2, 52.5], [4, 52]] as const) { m.quad(...flat(at(x, y - 0.002, z), 0.24, 0.24), BLACK); for (let i = -3; i <= 3; i++) m.box(at(x + i * 0.065, y + 0.002, z), 0.012, 0.005, 0.24, STEEL); m.box(at(x, y + 0.001, z + 0.25), 0.27, 0.006, 0.018, STEEL); m.box(at(x, y + 0.001, z - 0.25), 0.27, 0.006, 0.018, STEEL); blot(m, at(x + 0.34, y - 0.0035, z - 0.1), 0.5, 0.3, r() < 0.6 ? OLD : BLOOD, x + z, 0.6); }
@@ -157,7 +166,7 @@ function baths(site: Site, r: () => number) {
 
 // ---------- wing D ----------
 function boilers(site: Site) {
-  const m = site.mold('d'), iron = L('metal', 0.30, 0.31, 0.30), rust = L('metal', 0.40, 0.25, 0.17), y = FLOOR; let n = 0;
+  const m = site.mold('d'), iron = L('concrete', 0.24, 0.25, 0.24, 0.35), rust = L('concrete', 0.36, 0.20, 0.12, 0.15), y = FLOOR; let n = 0;
   for (const s of site.of('boiler')) {
     const [x, , z] = s.s.p, [hx, , hz] = s.s.half, line: [number, number][] = [[hz, 0], [hz, 0.35], [hz, 1.2], [hz, 2.25], [hz * 0.86, 2.66], [hz * 0.5, 2.94], [0, 3], [-hz * 0.5, 2.94], [-hz * 0.86, 2.66], [-hz, 2.25], [-hz, 1.2], [-hz, 0]];
     m.sheet(5, line.length - 1, (u, v, p) => { const [d, h] = line[Math.round(v * (line.length - 1))]; p.set(x - hx + u * hx * 2, h, z + d); }, (_u, v) => v < 0.1 ? L('brick', 0.42, 0.33, 0.29) : (n + Math.floor(v * 11)) % 4 ? iron : rust, undefined, false);
@@ -197,7 +206,7 @@ function basement(site: Site, r: () => number) {
   for (const s of site.of('generator')) { const [x, h, z] = s.s.p, [hx, hy, hz] = s.s.half, b = at(x, h - hy, z, Math.PI); m.box(mul(b, 0, 0.08, 0), hx, 0.08, hz, IRON); m.box(mul(b, 0.42, 0.72, 0), 0.72, 0.56, hz - 0.04, green, { cut: 0.6 }); for (let i = 0; i < 10; i++) m.box(mul(b, -0.12 + i * 0.12, 0.78, hz - 0.03), 0.018, 0.4, 0.028, times(green, 0.6)); m.box(mul(b, 0.42, 1.32, 0), 0.6, 0.075, 0.22, times(green, 0.7)); m.box(mul(b, -0.75, 0.7, 0), 0.5, 0.54, hz - 0.1, times(IRON, 1.3)); lathe(m, mul(b, -0.72, 0.68, hz - 0.12, 0, HALF), [[0.38, 0], [0.42, 0.02], [0.42, 0.08], [0.34, 0.09], [0.30, 0.04], [0, 0.04]], 20, RUST, { smooth: false }); glow.box(mul(b, 0.95, 1.12, hz - 0.035), 0.018, 0.018, 0.01, lit(0, 1.6, 1, 0.1, 0.04)); m.box(mul(b, 0.8, 1.05, hz - 0.036), 0.24, 0.14, 0.006, BLACK); pipe(m, [V(x - 0.9, h + hy, z), V(x - 0.9, DEEP + 2.6, z), V(x - 0.9, DEEP + 2.6, 55.98)], 0.07, RUST); blot(m, at(x, y, z - 0.9), 0.8, 0.4, { ...BLACK, gloss: 1 }, 5, 0.5); }
   for (const s of site.of('altar')) { // One stone on two, a cloth that was white, and candles somebody still lights.
     const [x, h, z] = s.s.p, [hx, hy, hz] = s.s.half, stone = L('masonry', 0.62, 0.58, 0.50, 0.2), top = h + hy; m.box(at(x, top - 0.09, z), hx, 0.09, hz, stone, { cut: 0.4 }); m.box(at(x, h - 0.09, z), hx - 0.14, hy - 0.09, hz - 0.08, times(stone, 0.75), { cut: 0.4 }); m.sheet(10, 10, (u, v, p) => { const d = (v - 0.5) * 1.6, o = Math.abs(d) > hz + 0.012; p.set(x - 0.42 + u * 0.84 + (o ? Math.sin(d * 8) * 0.02 : 0), o ? top - (Math.abs(d) - hz) * (0.8 + 0.4 * Math.sin(u * 9)) : top + 0.012, z - Math.sign(d) * Math.min(Math.abs(d), hz + 0.015)); }, (u, v) => Math.hypot(u - 0.45, v - 0.42) < 0.27 + 0.1 * Math.sin(u * 17 + v * 11) ? BLOOD : L('canvas', 0.66, 0.60, 0.46)); runs(m, mul(at(x - 0.1, top - 0.02, z + hz + 0.022), 0, 0, 0, 0, HALF), 0.7, 0.8, 10, BLOOD, r); blot(m, at(x, y, z + 1.1), 0.9, 0.5, BLOOD, 7, 0.5);
-    for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, on = i < 10, px = on ? x + (i % 2 ? 1 : -1) * (0.55 + r() * 0.45) : x + Math.cos(a) * (1.7 + r() * 0.5), pz = on ? z + (r() - 0.5) * 0.7 : z + 0.2 + Math.abs(Math.sin(a)) * (0.7 + r() * 0.9), py = on ? top : y - 0.01, l = 0.05 + r() * 0.16, c = 0.022 + r() * 0.014; lathe(m, at(px, py, pz), [[c * 1.7, 0], [c * 1.1, 0.012], [c, l], [c * 0.5, l - 0.004], [0, l - 0.004]], 7, L('plaster', 0.86, 0.76, 0.56, 0.4)); lathe(m, at(px, py + l, pz), [[0, 0], [0.008, 0.012], [0.005, 0.03], [0, 0.05]], 5, lit(2, 1.9, 1, 0.62, 0.22)); }
+    for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, on = i < 10, px = on ? x + (i % 2 ? 1 : -1) * (0.55 + r() * 0.45) : x + Math.cos(a) * (1.7 + r() * 0.5), pz = on ? z + (r() - 0.5) * 0.7 : z + 0.2 + Math.abs(Math.sin(a)) * (0.7 + r() * 0.9), py = on ? top : site.plan.ground(px, pz) + 0.02, l = 0.05 + r() * 0.16, c = 0.022 + r() * 0.014; lathe(m, at(px, py, pz), [[c * 1.7, 0], [c * 1.1, 0.012], [c, l], [c * 0.5, l - 0.004], [0, l - 0.004]], 7, L('plaster', 0.86, 0.76, 0.56, 0.4)); lathe(m, at(px, py + l, pz), [[0, 0], [0.008, 0.012], [0.005, 0.03], [0, 0.05]], 5, lit(2, 1.9, 1, 0.62, 0.22)); }
     for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; m.beam(V(x + Math.cos(a) * 0.42, DEEP + 2.0 + Math.sin(a) * 0.42, 19.425), V(x + Math.cos(a + 2.7) * 0.42, DEEP + 2.0 + Math.sin(a + 2.7) * 0.42, 19.425), 0.035, 0.006, V(0, 0, 1), OLD); } }
   for (const l of site.plan.all('strips')) { const wide = l.p[0] < -33 && l.p[0] > -35 ? 2.6 : 1.6; m.box(at(l.p[0], DEEP + 2.93, l.p[2], l.yaw), wide, 0.05, 0.05, RUST, { cut: 1 }); }
   pipe(m, [V(-31.2, DEEP + 2.75, 55.8), V(-31.2, DEEP + 2.75, 40.2)], 0.12, times(RUST, 0.8), { sides: 8 }); pipe(m, [V(-37.6, DEEP + 2.8, 55.8), V(-37.6, DEEP + 2.8, 40)], 0.06, COPPER); pipe(m, [V(-49.1, DEEP + 2.75, 18), V(-49.1, DEEP + 2.75, 36)], 0.1, times(RUST, 0.8)); pipe(m, [V(-31.7, DEEP + 2.75, 34), V(-31.7, DEEP + 2.75, 20)], 0.09, times(RUST, 0.8));

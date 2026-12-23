@@ -77,7 +77,7 @@ export class Plan {
       const r = o.r, long = r.half[0] > r.half[2] ? 0 : 2, L = r.half[long], W = r.half[2 - long], s = Math.sin(r.yaw), c = Math.cos(r.yaw);
       const at = (a: number, b: number, y: number) => { const x = long === 0 ? a : b, z = long === 0 ? b : a; return new THREE.Vector3(r.p[0] + x * c + z * s, y, r.p[2] - x * s + z * c); };
       const hang = Math.min(o.top - 0.12, o.floor + 4.2);
-      if (o.style === 'hub') { for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; tube(new THREE.Vector3(Math.sin(a) * 12.5, 4.6, Math.cos(a) * 12.5), -1, 'tube', 1.3); } continue; }
+      if (o.style === 'hub') { for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; tube(new THREE.Vector3(Math.sin(a) * 12.5, 4.6, Math.cos(a) * 12.5), -1, 'tube', 2.6); } continue; }
       if (o.style === 'deep' || o.style === 'bones') continue;
       if (o.style === 'padded' || o.style === 'linen' || o.style === 'fire' || o.style === 'vault' && W < 2) { tube(at(0, 0, o.top - 0.15), o.wing, 'bulb', o.style === 'fire' ? 0.5 : 0.7); continue; }
       const n = Math.max(1, Math.round(L * 2 / (W > 5 ? 8.2 : 4.8))), rows = W > 5 ? [-W * 0.45, W * 0.45] : [0];
