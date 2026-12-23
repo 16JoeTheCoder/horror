@@ -12,6 +12,7 @@ import { DARK, STEEL, type Plan } from './plan';
 import { at, CHROME, IRON, L, lathe, times, V } from './make';
 import { fixtures, screenPose } from './fixtures';
 import { floors, walls } from './rooms';
+import { below } from './Sight';
 import { shine, Site } from './Site';
 
 const BREACH_SEC = 3.5, _m = new THREE.Matrix4(), _r = new THREE.Matrix4();
@@ -28,9 +29,12 @@ export class Shell {
   private holes: { mesh: THREE.Mesh; home: THREE.Matrix4; t: number; on: boolean }[] = []; private t = 0;
 
   constructor(readonly plan: Plan) {
-    const site = new Site(plan); walls(site); floors(site); fixtures(site); this.root.name = 'jude_shell'; this.root.matrixAutoUpdate = false;
+    const site = new Site(plan); walls(site); floors(site); fixtures(site); this.root.name = 'jude_shell'; this.root.matrixAutoUpdate = false; this.cranks(site); // their plates belong to the walls, so before those are finished
     for (const [wing, parts] of site.finish()) { const g = mergeGeometries(parts)!; for (const p of parts) p.dispose(); this.add(g, `jude_${wing}`); }
-    this.panes(); this.cranks(site); this.hatches(site);
+    // The basement shows from the head of its stairs, the outside of the house on no screen.
+    const only = (name: string, f: (eye: THREE.PerspectiveCamera) => boolean) => { const o = this.root.getObjectByName(name) as THREE.Mesh | undefined; if (o) o.onBeforeRender = (_r, _s, eye) => o.geometry.setDrawRange(0, f(eye as THREE.PerspectiveCamera) ? Infinity : 0); };
+    only('jude_deep', e => below(e.position)); only('jude_yard', e => e.far > 60);
+    this.panes(); this.hatches(site);
     const dark = new THREE.MeshBasicMaterial({ name: 'screen_off', color: 0x050807 }), flat = new THREE.PlaneGeometry(1.12, 0.63); this.own.push(dark, flat);
     for (const e of [0, 1] as const) { const s = new THREE.Mesh(flat, dark); s.name = `screen_${'ab'[e]}`; s.applyMatrix4(screenPose(plan, e).multiply(at(0, 0, 0.004))); this.root.add(s); this.screens.push(s); }
   }

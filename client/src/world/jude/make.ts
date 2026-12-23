@@ -27,8 +27,8 @@ export function pipe(m: Mold, pts: readonly THREE.Vector3[], r: number, k: Look,
   }
 }
 /** A ragged pool or stain lying on the plane of `at` (its y points away from it). */
-export function blot(m: Mold, at: THREE.Matrix4, rx: number, rz: number, k: Look, seed: number, ragged = 0.35) {
-  const n = 18, c = V().applyMatrix4(at), ring = Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2, r = 1 + ragged * bumps(Math.cos(a) * 1.7 + seed, seed * 3.1, Math.sin(a) * 1.7); return V(Math.cos(a) * rx * r, 0, -Math.sin(a) * rz * r).applyMatrix4(at); });
+export function blot(m: Mold, at: THREE.Matrix4, rx: number, rz: number, k: Look, seed: number, ragged = 0.35, n = 18) {
+  const c = V().applyMatrix4(at), ring = Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2, r = 1 + ragged * bumps(Math.cos(a) * 1.7 + seed, seed * 3.1, Math.sin(a) * 1.7); return V(Math.cos(a) * rx * r, 0, -Math.sin(a) * rz * r).applyMatrix4(at); });
   for (let i = 0; i < n; i++) m.tri(c, ring[i], ring[(i + 1) % n], k);
 }
 /** Something ran down from here: thin tongues along -z of `at`. */
