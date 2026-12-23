@@ -12,7 +12,7 @@ const NEAR = 0.06, FAR = 220;
 export interface BodycamState {
   /** 0..1 */ fear: number; /** 0..1 */ lens: number; /** Muzzle flash or lightning, 0..1. */ flash: number;
   /** Clock on the overlay. */ seconds: number; /** Camera number on the overlay, 0 hides it. */ cam: number; /** Blood on the glass, 0..1. */ hurt: number;
-  /** Signal loss, 0..1 (FeedCut.amount). */ cut?: number;
+  /** Signal loss, 0..1 (FeedCut.amount). */ cut?: number; /** Drops and breath on the glass, 0..1 (LensWeather). */ rain?: number; fog?: number;
 }
 
 const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -58,7 +58,7 @@ void main() {
 const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
 uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
-uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm;
+uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog;
 varying vec2 vUv; varying float vDark;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
@@ -77,6 +77,14 @@ vec3 drops(vec2 p, float n, float edge, float seed) {
   float R = 0.07 + 0.15 * a * a; vec2 d = f - (vec2(a, b) - 0.5) * 0.45;
   if (d.y > 0.0) d.y *= mix(0.9, 0.42, b); d.x += sin(d.y * 14.0 + a * 6.0) * 0.012;
   return vec3(d / R, 1.0) * smoothstep(R, R * 0.82, length(d));
+}
+/** Rain on the glass: beads that grow and dry in their own time, and below them one in three that lets go and runs. xy = refraction, z = coverage. */
+vec3 wet(vec2 p, float n, float seed) {
+  vec2 c = floor(p * n), f = fract(p * n) - 0.5; float a = hash(c + seed), b = hash(c + seed + 23.0), life = time * (1.0 - calm) * (0.05 + 0.06 * a) + b * 7.0, k = fract(life), e = hash(c + seed + floor(life) * 1.7);
+  if (e > rain * 0.55) return vec3(0.0);
+  float R = (0.09 + 0.17 * b * b) * smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.75, 1.0, k)), run = step(0.66, hash(c + seed + 5.0)) * smoothstep(0.45, 1.0, k) * 0.55; if (R < 0.012) return vec3(0.0);
+  vec2 d = f - (vec2(hash(c + e * 91.0), b) - 0.5) * vec2(0.5, 0.3); d.y += run; if (d.y > 0.0) d.y *= mix(0.82, 0.30, run * 1.8);
+  return vec3(d / R, 1.0) * (1.0 - smoothstep(R * 0.80, R, length(d)));
 }
 void main() {
   vec2 c = vUv * 2.0 - 1.0; float r2 = dot(c * vec2(aspect, 1.0), c * vec2(aspect, 1.0)) / (aspect * aspect + 1.0);
@@ -99,6 +107,8 @@ void main() {
     vec2 p = c * vec2(aspect, 1.0) * 0.5; float edge = smoothstep(0.06, 0.85, r2);
     blood = drops(p + vec2(0.0, time * 0.006), 7.0, edge, 3.0); vec3 fine = drops(p, 19.0, edge * 0.9, 8.0); if (fine.z > blood.z) blood = fine; q -= blood.xy * 0.05;
   }
+  float bead = 0.0;
+  if (rain > 0.003) { vec2 p = c * vec2(aspect, 1.0) * 0.5; vec3 w = wet(p, 6.0, 1.0), s = wet(p + 0.37, 13.0, 61.0); if (s.z > w.z) w = s; q -= w.xy * w.z * 0.055; bead = w.z * (0.35 + 0.65 * smoothstep(0.1, 1.0, length(w.xy))) * (0.5 - 0.5 * w.y); }
   float rim = smoothstep(0.34, 1.0, r2); vec2 uv = 0.5 + 0.5 * q, ca = c * rim * (0.0016 + 0.0024 * fear); // colours part at the edge of the glass, never where you aim
   vec3 col = safe(vec3(texture2D(tScene, uv + ca).r, texture2D(tScene, uv).g, texture2D(tScene, uv - ca).b));
   vec3 near = soft(uv, 2.0), glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22;
@@ -107,6 +117,10 @@ void main() {
   col += max(vec3(0.0), glow - 0.12) * 0.10 + hot / (1.0 + 0.45 * most);
   float around = dot(glow, vec3(0.3, 0.6, 0.1));
   col = mix(col, vec3(0.20, 0.006, 0.010) * (around * 1.6 + 0.05) + col * vec3(0.30, 0.02, 0.02), blood.z * 0.90);
+  col = col * (1.0 - 0.10 * bead) + glow * bead * 0.55;
+  if (fog > 0.003) { // breath comes from below and clears from the middle outwards
+    float m = fog * smoothstep(1.15, 0.10, length(vec2(c.x * 0.75, c.y + 0.95))) * (0.72 + 0.28 * hash(floor(gl_FragCoord.xy / 3.0))); col = mix(col, glow * 0.85 + around * 0.18 + vec3(0.040, 0.046, 0.054), clamp(m * 0.85, 0.0, 0.85));
+  }
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
   float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
   col = ACESFilmicToneMapping(col);
@@ -161,7 +175,7 @@ export class BodycamPass {
     this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
     this.mat = new THREE.ShaderMaterial({ ...flat, vertexShader: METER, fragmentShader: FRAG, uniforms: {
       tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -209,7 +223,7 @@ export class BodycamPass {
     const flash = THREE.MathUtils.clamp(s.flash || 0, 0, 1); this.time = (this.time + dt) % 3600;
     this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
     const u = this.mat.uniforms, c01 = (v: number) => THREE.MathUtils.clamp(v || 0, 0, 1);
-    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.back.value = back; u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
+    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.back.value = back; u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
     u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
     this.stamp(s.seconds, s.cam);
     const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);

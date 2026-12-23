@@ -1,4 +1,4 @@
-import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, RockInit, SolidInit, TreeInit, Vec3 } from '../../../shared/protocol';
+import type { BreakableInit, IndoorInit, InteractInit, LandmarkInit, MapId, RockInit, SolidInit, TreeInit, Vec3, ZoneInit } from '../../../shared/protocol';
 import { CAMP_RADIUS, CLIFF_RADIUS, GRID_RES, MAP_SIZE } from '../../../shared/protocol';
 
 /** The part of WorldInit that both meshes and colliders are built from. */
@@ -8,7 +8,28 @@ export interface WorldShape {
   /** Branches a monster can wait on (Perches.ts). */
   perches: Vec3[];
   /** Seed of the map: Variation.ts grows the same woods for everybody from it. The title screen has none. */
-  seed?: number;
+  seed?: number; map_id?: MapId; zones?: ZoneInit[]; /** x, z, radius. */ pools?: Vec3[];
+}
+
+/** Roads of mud, the same as in server/src/maps/pinefall.rs: x, z of both ends. */
+const ROADS: Partial<Record<MapId, readonly (readonly [number, number, number, number])[]>> = {
+  pinefall: [[-80, 80, -60, 68], [-60, 68, -18, 66], [-44, 44, -58, 16], [-24, 44, -32, 48], [-64, -12, -58, -50], [-24, -14, -52, -4], [56, 24, 48, 0], [8, 40, 48, 36], [-68, -68, -90, -90]],
+};
+/** Height at which the water of a map has always stood (WATER_HIGH). */
+export const FLOOD = -0.55;
+/** Metres from the middle of the nearest road. */
+export function roadDist(w: WorldShape, x: number, z: number): number {
+  let d = Infinity; for (const [ax, az, bx, bz] of (w.map_id && ROADS[w.map_id]) || []) { const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d;
+}
+/** 0..1: how much of this ground somebody dug out. `y` is its height. */
+export function dug(w: WorldShape, x: number, z: number, y: number): number {
+  if (y > -0.05 || !w.zones) return 0; for (const o of w.zones) if (o.p[1] < 0 && Math.abs(x - o.p[0]) < o.half[0] + 2.2 && Math.abs(z - o.p[2]) < o.half[2] + 2.2) return Math.min(1, (-0.05 - y) / 0.5); return 0;
+}
+/** Bed of a pool, up to a hand above the line where the water stood. */
+export const drowned = (w: WorldShape, x: number, z: number, y: number) => y < FLOOD + 0.22 && !!w.pools?.some(p => Math.hypot(x - p[0], z - p[1]) < p[2]);
+/** Nothing grows here: road, water or a passage. */
+export function barren(w: WorldShape, x: number, z: number, room = 0): boolean {
+  if (!w.zones?.length && !w.pools?.length) return false; const y = heightAt(w, x, z); return drowned(w, x, z, y) || dug(w, x, z, y) > 0 || roadDist(w, x, z) < 1.9 + room;
 }
 
 /** The trees that stand now. Forest.build fills it; monsters look up the trunk they hide behind. */

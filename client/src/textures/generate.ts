@@ -2,7 +2,7 @@
 // Everything is built from periodic noise, so opposite edges always match. u runs right, v runs up.
 import * as THREE from 'three';
 
-export type PbrKind = 'timber' | 'corrugate' | 'rock' | 'concrete' | 'caution' | 'blood' | 'metal' | 'bark' | 'ground' | 'canvas';
+export type PbrKind = 'timber' | 'corrugate' | 'rock' | 'concrete' | 'caution' | 'blood' | 'metal' | 'bark' | 'ground' | 'canvas' | 'masonry' | 'brick' | 'slate' | 'ossuary';
 export interface TextureSet { albedo: THREE.Texture; normal: THREE.Texture; rough: THREE.Texture }
 
 const S = 256, N = S * S, MASK = S - 1;
@@ -65,6 +65,21 @@ const gain = (c: Float32Array, m: number) => { c[0] *= m; c[1] *= m; c[2] *= m; 
 
 const RUST = 0x8a4a2a, RUST_DARK = 0x542a1a, MOSS = 0x54683a;
 const field = () => new Float32Array(N);
+
+/** Rows of blocks with joints between them: distance to the nearest joint in pixels, an id per block, and where in it we are (-1..1). Rows and widths differ but tile. */
+function courses(seed: number, rows: readonly number[], cols: readonly number[], jitter: number) {
+  const r = rand(seed), edge = field(), id = new Uint16Array(N), u = field(), v = field(); let y0 = 0, k = 0;
+  rows.forEach((h, j) => {
+    const n = cols[j % cols.length], off = r() * S / n, cut = Array.from({ length: n }, (_, i) => (i + (r() - 0.5) * jitter) * S / n + off);
+    for (let y = y0; y < y0 + h; y++) for (let x = 0; x < S; x++) {
+      let i = n - 1; while (i >= 0 && x < cut[i]) i--; const a = i < 0 ? cut[n - 1] - S : cut[i], b = i < 0 ? cut[0] : i === n - 1 ? cut[0] + S : cut[i + 1], o = y * S + x;
+      edge[o] = Math.min(x - a, b - x, y - y0, y0 + h - y); id[o] = k + (i < 0 ? n - 1 : i); u[o] = (x - a) / (b - a) * 2 - 1; v[o] = (y - y0) / h * 2 - 1;
+    }
+    y0 += h; k += n;
+  });
+  return { edge, id, u, v };
+}
+const hash = (n: number) => { const t = Math.sin(n * 127.1 + 11.7) * 43758.5453; return t - Math.floor(t); };
 
 const SURFACES: Record<PbrKind, () => Work> = {
   /** Deep vertical plates split by crooked fissures. */
@@ -156,6 +171,52 @@ const SURFACES: Record<PbrKind, () => Work> = {
       mix(c, 0x3e2e22, 0x8e6e50, clamp((clod[i] - 0.28) * 1.9)); gain(c, 0.82 + tone[i] * 0.36); over(c, id % 2 ? 0x847a6e : 0x645a52, stone * 0.8); over(c, 0xa87846, n * 0.75);
     } };
   },
+  /** Church wall: rough-dressed blocks in uneven courses, lime mortar, soot and damp. */
+  masonry() {
+    const h = field(), rough = field(), c = courses(111, [54, 38, 46, 34, 48, 36], [3, 4, 3, 5, 4, 3], 0.5), big = fbm(112, 4, 4, 5, 0.6), fine = fbm(113, 40, 40, 2), warp = fbm(114, 10, 10, 3), damp = fbm(115, 3, 3, 4);
+    return { h, rough, relief: 7, paint(i, _x, _y, l) {
+      const k = hash(c.id[i]), stone = step(1.5, 7.5, c.edge[i] + (warp[i] - 0.5) * 9), dome = 1 - 0.35 * Math.max(c.u[i] ** 4, c.v[i] ** 4);
+      h[i] = stone * (0.45 + 0.2 * k) * dome + big[i] * 0.3 * stone + fine[i] * 0.12; rough[i] = 0.93 - 0.1 * stone;
+      mix(l, 0x4c4a46, 0x8f8b82, clamp((big[i] - 0.25) * 1.5 + (k - 0.5) * 0.5)); over(l, 0x8a7a5c, k > 0.75 ? 0.35 : 0); over(l, 0x45423a, 1 - stone); gain(l, 0.82 + fine[i] * 0.36); over(l, 0x50543c, step(0.58, 0.76, damp[i]) * 0.45); over(l, 0x1d1c1b, step(0.55, 0.8, damp[(i + 30000) % N]) * 0.5);
+    } };
+  },
+  /** Works brick, sixty years wet. */
+  brick() {
+    const h = field(), rough = field(), c = courses(121, [32, 32, 32, 32, 32, 32, 32, 32], [4, 4], 0.02), big = fbm(122, 4, 4, 5, 0.6), fine = fbm(123, 48, 48, 2), salt = fbm(124, 3, 5, 4);
+    return { h, rough, relief: 6, paint(i, _x, _y, l) {
+      const k = hash(c.id[i]), b = step(1, 3.4, c.edge[i] + (fine[i] - 0.5) * 2.4), gone = k > 0.93 ? 0.5 : 1;
+      h[i] = b * 0.55 * gone + big[i] * 0.2 + fine[i] * 0.12; rough[i] = 0.92;
+      mix(l, 0x4e2c22, 0x8d5440, clamp(k * 0.7 + (big[i] - 0.3) * 0.8)); over(l, 0x55504a, 1 - b); gain(l, (0.8 + fine[i] * 0.4) * (0.6 + 0.4 * gone)); over(l, 0xa09a90, step(0.6, 0.8, salt[i]) * 0.4); over(l, 0x1e1a18, step(0.55, 0.8, salt[(i + 26000) % N]) * 0.55);
+    } };
+  },
+  /** Roof slates: each hangs over the one below it, some have slipped. v runs up the roof. */
+  slate() {
+    const h = field(), rough = field(), c = courses(131, [32, 32, 32, 32, 32, 32, 32, 32], [6, 6], 0.12), big = fbm(132, 4, 4, 4), fine = fbm(133, 12, 40, 3), moss = fbm(134, 4, 4, 5, 0.6);
+    return { h, rough, relief: 7, paint(i, _x, _y, l) {
+      const k = hash(c.id[i]), side = step(0.4, 2.2, c.edge[i]), lap = (1 - c.v[i]) * 0.5; // thick at its lower edge
+      h[i] = (0.25 + 0.55 * lap) * side * (0.85 + 0.3 * k) + fine[i] * 0.08; rough[i] = 0.72 + 0.2 * fine[i];
+      mix(l, 0x33363c, 0x676a70, clamp(k * 0.8 + (big[i] - 0.4) * 0.8)); gain(l, (0.45 + 0.55 * side) * (0.55 + 0.45 * step(-1, -0.55, c.v[i])) * (0.85 + 0.3 * fine[i])); const m = step(0.52, 0.66, moss[i] + (lap - 0.5) * 0.2); over(l, MOSS, m * 0.8); rough[i] += m * 0.1;
+    } };
+  },
+  /** The dead of the parish, stacked: a row of skulls between rows of thigh bones seen end on. */
+  ossuary() {
+    const h = field(), rough = field(), fine = fbm(142, 24, 24, 3), dirt = fbm(143, 4, 4, 5, 0.6), r = rand(141), tone = field(), ink = field();
+    // Highest wins, so whatever lies in front covers what is behind it.
+    const blob = (cx: number, cy: number, rx: number, ry: number, top: number, t: number, cut?: (u: number, v: number) => number) => {
+      for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
+        const u = (x - cx) / rx, v = (y - cy) / ry, d = u * u + v * v; if (d > 1) continue; const o = (y & MASK) * S + (x & MASK), hole = cut ? cut(u, v) : 0, z = top * Math.sqrt(1 - d * 0.96); if (z > h[o]) { h[o] = z * (1 - 0.75 * hole); tone[o] = t; ink[o] = hole; }
+      }
+    };
+    for (let row = 0; row < 4; row++) {
+      const y = row * 64; for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) { const x = (i + 0.5 * (j % 2) + (r() - 0.5) * 0.4) * S / 12, yy = y + 7 + j * 14 + (r() - 0.5) * 4, t = r(), s = 9 + r() * 2.5; blob(x - s * 0.36, yy, s * 0.72, s * 0.8, 0.42 + 0.1 * r(), t); blob(x + s * 0.4, yy + 1, s * 0.68, s * 0.74, 0.42 + 0.1 * r(), t); }
+      for (let i = 0; i < 7; i++) { const x = (i + 0.5 + (r() - 0.5) * 0.22 + row * 0.5) * S / 7, tilt = (r() - 0.5) * 0.5, t = r(), s = 16.5 + r() * 2;
+        blob(x, y + 46, s, s * 1.12, 0.95, t, (u, v) => { const a = u + v * tilt, eye = Math.max(1 - Math.hypot((a - 0.36) / 0.25, (v + 0.10) / 0.23), 1 - Math.hypot((a + 0.36) / 0.25, (v + 0.10) / 0.23)), nose = 1 - Math.hypot(a / 0.12, (v + 0.48) / 0.17), teeth = v < -0.70 && Math.abs(a) < 0.4 ? 0.35 + 0.4 * Math.abs(Math.sin(a * 22)) : 0; return clamp(Math.max(eye * 3, nose * 3, teeth)); }); }
+    }
+    return { h, rough, relief: 9, paint(i, _x, _y, l) {
+      const b = step(0.03, 0.12, h[i]); mix(l, 0x6a5638, 0xa8977a, clamp(tone[i] * 0.7 + (fine[i] - 0.3) * 0.8)); gain(l, 0.35 + 0.65 * step(0.1, 0.75, h[i])); over(l, 0x0c0906, ink[i] * 0.94); over(l, 0x15100b, 1 - b); over(l, 0x2c2418, step(0.5, 0.75, dirt[i]) * 0.6); over(l, MOSS, step(0.66, 0.8, dirt[(i + 21000) % N]) * 0.3);
+      h[i] = h[i] * 0.85 + fine[i] * 0.05; rough[i] = 0.85;
+    } };
+  },
   /** Light woven cloth with damp stains and soft folds; tint it to any fabric. */
   canvas() {
     const h = field(), rough = field(), fold = fbm(101, 3, 2, 3), stain = fbm(102, 4, 4, 5, 0.6);
@@ -175,7 +236,8 @@ function toTexture(data: Uint8ClampedArray<ArrayBuffer>, srgb: boolean): THREE.T
   return t;
 }
 
-export function generate(kind: PbrKind): TextureSet {
+/** One surface as raw bytes: colour (sRGB), tangent normal, and height (R) + roughness (G). */
+function pixels(kind: PbrKind) {
   const w = SURFACES[kind](), alb = new Uint8ClampedArray(N * 4), nrm = new Uint8ClampedArray(N * 4), rgh = new Uint8ClampedArray(N * 4), c = new Float32Array(3), { h, rough, relief, paint } = w;
   for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) { paint(i, x, y, c); const o = i * 4; alb[o] = c[0]; alb[o + 1] = c[1]; alb[o + 2] = c[2]; alb[o + 3] = 255; }
   for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) {
@@ -183,5 +245,21 @@ export function generate(kind: PbrKind): TextureSet {
     nrm[o] = nx * k + 127.5; nrm[o + 1] = ny * k + 127.5; nrm[o + 2] = k + 127.5; nrm[o + 3] = 255;
     rgh[o] = h[i] * 255; rgh[o + 1] = rough[i] * 255; rgh[o + 2] = 0; rgh[o + 3] = 255;
   }
-  return { albedo: toTexture(alb, true), normal: toTexture(nrm, false), rough: toTexture(rgh, false) };
+  return { alb, nrm, rgh };
+}
+export function generate(kind: PbrKind): TextureSet {
+  const p = pixels(kind); return { albedo: toTexture(p.alb, true), normal: toTexture(p.nrm, false), rough: toTexture(p.rgh, false) };
+}
+/** Many surfaces in one set of array textures: a mesh of stone, timber and tin is then one draw call. The third map packs normal xy, height and roughness. */
+export function layers(kinds: readonly PbrKind[]): { albedo: THREE.DataArrayTexture; detail: THREE.DataArrayTexture } {
+  const n = kinds.length, a = new Uint8Array(N * 4 * n), d = new Uint8Array(N * 4 * n);
+  kinds.forEach((k, j) => { const p = pixels(k), o = j * N * 4; a.set(p.alb, o); for (let i = 0; i < N * 4; i += 4) { d[o + i] = p.nrm[i]; d[o + i + 1] = p.nrm[i + 1]; d[o + i + 2] = p.rgh[i]; d[o + i + 3] = p.rgh[i + 1]; } });
+  const make = (data: Uint8Array<ArrayBuffer>, srgb: boolean) => { const t = new THREE.DataArrayTexture(data, S, S, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+  return { albedo: make(a, true), detail: make(d, false) };
+}
+/** Short wind waves, seamless: tangent normal in xy, height in z. */
+export function waves(): THREE.Texture {
+  const h = fbm(201, 5, 7, 5, 0.52), fine = fbm(202, 17, 13, 3, 0.6), out = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) h[i] = h[i] + fine[i] * 0.35 + 0.25 * Math.abs(h[i] - 0.5);
+  for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) { const nx = (at(h, x - 1, y) - at(h, x + 1, y)) * 9, ny = (at(h, x, y - 1) - at(h, x, y + 1)) * 9, k = 127.5 / Math.sqrt(nx * nx + ny * ny + 1); out.set([nx * k + 127.5, ny * k + 127.5, h[i] * 180, 255], i * 4); }
+  return toTexture(out, false);
 }

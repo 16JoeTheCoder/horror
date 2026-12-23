@@ -81,6 +81,8 @@ export class VoiceChat {
     if ((this.haunts.get(id) ?? null) === at) return; if (at) this.haunts.set(id, at); else this.haunts.delete(id);
     const p = this.peers.get(id); if (p) this.possess(p, at);
   }
+  /** That teammate's live voice, before it is placed anywhere. Speakers.ts puts it through the PA. null = no connection. */
+  source(id: number): AudioNode | null { return this.peers.get(id)?.bus ?? null; }
   /** Player ids whose voice currently comes out of a monster. */
   get haunting() { return [...this.haunts.keys()]; }
   private possess(p: Peer, at: THREE.Object3D | null) {

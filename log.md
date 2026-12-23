@@ -20,3 +20,4 @@
 - 2026-12-22: CS01: frozen wire contracts with a source-level drift test, typed game_design.json, tick and memory metrics in /health, five-part gate, worker harness. Details in checkstones/.
 - 2026-12-22: plan updated with owner playtest feedback (hand placement, weapon detail/iron sights, louder gunshot, merged heartbeat-health vitals, no stamina bar, dread direction), the World Overhaul / amendment 2 in MASTER_PLAN 2c, and a continuous-loop backlog plus post-release CS15-CS20.
 - 2026-12-23: consolidated roadmap to CS01–CS13 (CS13 final); folded Horror Overhaul Amendment CS08–CS13 into MASTER_PLAN 2e + checkstones/HORROR_OVERHAUL_AMENDMENT_2026-12-23.md; added lightweight seeded tree/rock variation engine to CS07; post-CS13 ideas moved to backlog.
+- 2026-12-23: CS06 part 2: dread audio, rebuilt gunshots, heart and health in one readout, darkness, perches and stalkers, audio gate; playtest fixed torch glare and a swallowed reload.

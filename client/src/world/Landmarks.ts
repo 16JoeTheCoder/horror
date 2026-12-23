@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakableInit, IndoorInit, InteractInit, SolidInit } from '../../../shared/protocol';
 import { roofedLights, triMaterial } from '../textures/triplanar';
+import { dressed } from './Places';
 import { bigOf, heightAt, outside, rng, type WorldShape } from './terrain';
 
 const _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
@@ -35,7 +36,7 @@ export class Landmarks {
 
   build(w: WorldShape): void {
     const boards: THREE.BufferGeometry[] = [], kit = new Kit(), r = rng(w.solids.length * 97 + 5);
-    this.houses(w, boards, r); this.swaps = [];
+    if (!dressed(w)) this.houses(w, boards, r); this.swaps = [];
     for (const t of w.interacts) this.thing(w, t, boards, kit);
     set(this.timber, boards); set(this.things, kit.parts);
     const pos = this.things.geometry.attributes.position.array as Float32Array;
@@ -117,7 +118,7 @@ export class Landmarks {
   }
 
   private thing(w: WorldShape, t: InteractInit, boards: THREE.BufferGeometry[], kit: Kit) {
-    if (t.kind === 'campfire') return;
+    if (t.kind === 'campfire' || (dressed(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts
     const h = this.hold(w, t), up = t.p[1] - h.floor, open = w.indoors.some(r => inside(r, _p.fromArray(t.p), 0.05)) ? 0 : 1;
     const wood = (g: THREE.BufferGeometry, along = 0) => boards.push(paint(g, w, SHELF, SHELF, along)), side = (yaw: number) => Math.abs(Math.sin(yaw)) > 0.7 ? 2.3 : 1.3, at = (yaw: number) => _m.compose(_p.fromArray(t.p), _q.setFromAxisAngle(UP, yaw), _s.setScalar(1));
     kit.begin(t.id, open);

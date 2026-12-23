@@ -77,6 +77,9 @@ export class Input {
     this.onKey?.(c);
   }
 
+  /** Two keys as -1..1, right now, for what has to answer before the next tick. */
+  axis(p: string, n: string) { return (this.down.has(p) ? 1 : 0) - (this.down.has(n) ? 1 : 0); }
+
   /** One fixed-tick sample. Presses shorter than a tick still register once. */
   sample(): InputFrame {
     const k = (c: string) => this.down.has(c) || this.pulse.has(c), axis = (p: string, n: string) => (k(p) ? 1 : 0) - (k(n) ? 1 : 0);

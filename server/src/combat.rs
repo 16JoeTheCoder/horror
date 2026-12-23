@@ -38,6 +38,8 @@ pub const WEAPONS: [WeaponDef; 3] = [
     WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 60, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.0, noise: 8.0, knock: 0.6, pellets: 1 },
     WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0, pellets: 1 },
 ];
+/// How long a press of R that came too early for a reload still counts.
+const RELOAD_ASK: f32 = 0.3;
 /// The first three shots after a reload or a cleared jam never jam.
 pub const JAM_FREE_SHOTS: u32 = 3;
 /// ADS removes 70 % of the spread.
@@ -117,7 +119,12 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
 
+    p.reload_ask = (p.reload_ask - dt).max(0.0);
     if w == 0 && p.jammed {
+        // Pressed as the bolt comes free: that is the next reload, not part of this jam.
+        if input.reload && !prev.reload && p.clear_t > 0.0 {
+            p.reload_ask = RELOAD_ASK;
+        }
         p.clear_commit |= input.clear_jam;
         if (input.reload || p.clear_commit) && !busy {
             p.clear_t += dt * perks.jam_clear_speed;
@@ -146,7 +153,8 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         }
         return;
     }
-    let wants_reload = (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
+    let asked = std::mem::take(&mut p.reload_ask) > 0.0;
+    let wants_reload = asked || (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
     if def.mag > 0 && wants_reload && p.mag[w] < def.mag && p.reserve[w] > 0 && !busy {
         p.reload_t = RELOAD_SEC;
         // At a run nobody puts the old magazine away: what is left in it falls to the ground.
