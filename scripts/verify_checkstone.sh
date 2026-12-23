@@ -23,7 +23,7 @@ rust() (
   rm -f check.tmp
   # Separate target profiles, so these two do not wait for each other.
   cargo build --release >release.tmp 2>&1 & rel=$!
-  cargo test 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
+  cargo test --no-fail-fast 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
   wait $rel || { cat release.tmp; rm -f release.tmp; exit 1; }
   rm -f release.tmp
 )
