@@ -22,7 +22,7 @@ export class Stage {
     const box = (p: Vec3, half: Vec3, q: THREE.Quaternion) => { this.boxes.push({ x: p[0], y: p[1], z: p[2], q, back: q.clone().invert(), half, r: Math.hypot(...half) }); }, turn = (yaw: number) => new THREE.Quaternion().setFromAxisAngle(UP, yaw);
     for (const s of w.solids) if (s.shape === 'box' && near(s.p, Math.max(s.half[0], s.half[2]))) box(s.p, s.half, new THREE.Quaternion().fromArray(s.q));
     for (const r of w.rocks) if ((r.kind === 'box' || r.kind === 'log') && near(r.p)) box(r.p, r.half, turn(r.yaw));
-    for (const b of w.breakables) { const now = broken.find(k => k.id === b.id); if (/^(door|support|shutter|drum|fusebox)$/.test(b.kind) && near(b.p) && !(now && (now.hp <= 0 || b.kind === 'door' && now.on))) box([b.p[0], b.p[1] + b.half[1], b.p[2]], b.half, turn(b.yaw)); }
+    for (const b of w.breakables) { const now = broken.find(k => k.id === b.id); if (/^(door|support|shutter|drum|fusebox)$/.test(b.kind) && near(b.p) && !(now && (now.hp <= 0 || (b.kind === 'door' || b.kind === 'shutter') && now.on))) box([b.p[0], b.p[1] + b.half[1], b.p[2]], b.half, turn(b.yaw)); }
     for (const s of built) { const half = design.buildables[s.kind].half as Vec3; if (near(s.p)) box([s.p[0], s.p[1] + half[1], s.p[2]], half, turn(s.yaw)); }
     const wood = this.keep(new THREE.MeshLambertMaterial({ color: 0xffffff })), cube = this.keep(new THREE.BoxGeometry(2, 2, 2));
     this.many(cube, wood, this.boxes, (b, i) => { _p.set(b.x, b.y, b.z); _q.copy(b.q); _s.fromArray(b.half); const k = 0.10 + 0.05 * hash(i, 3); _c.setRGB(k, k * 0.86, k * 0.68); });

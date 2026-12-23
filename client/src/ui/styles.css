@@ -174,7 +174,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .settings input[type=checkbox] { appearance: none; width: 52px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 13px 50%, var(--dim) 9px, transparent 10px) rgb(4 7 22 / .6); cursor: pointer; }
 .settings input[type=checkbox]:checked { background: radial-gradient(circle at 37px 50%, #04210f 9px, transparent 10px) var(--go); border-color: var(--go); }
 .settings input[type=range] { width: 168px; accent-color: var(--ember); cursor: pointer; }
-.settings > button, .settings details > button { margin-top: 20px; width: 100%; } .settings .seg button { padding: 8px 12px; }
+.settings > button, .settings details > button { margin-top: 20px; width: 100%; } .settings > button { position: sticky; bottom: 0; box-shadow: 0 0 0 8px rgb(11 16 40), 0 -14px 18px 4px rgb(11 16 40 / .9); } .settings .seg button { padding: 8px 12px; }
 .settings summary { font-size: 21px; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; } .settings summary::before { content: ''; border: 6px solid transparent; border-left-color: var(--dim); margin-right: -4px; } .settings [open] summary::before { transform: rotate(90deg) translate(2px, 2px); } .settings summary:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .settings .caps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; } .settings .caps button { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; font-weight: 500; text-align: left; }
 .settings kbd { font: inherit; font-weight: 700; min-width: 30px; padding: 3px 8px; border-radius: 5px; text-align: center; background: rgb(190 205 255 / .16); white-space: nowrap; } .settings .on kbd { background: rgb(4 33 15 / .2); } .settings [role=status] { min-height: 1.3em; margin: 12px 0 0; color: var(--dim); }
@@ -223,7 +223,7 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 /* CS10 lobby: who has no microphone, what is missing to get ready, and the free corner */
 .gate { flex-basis: 100%; color: #ffc38f; font-weight: 700; } .gate.nope { animation: nope .28s; color: var(--bad); }
 .actions button.on { border-color: var(--go); } .pick button.silent span { color: #ffc38f; }
-.extra { position: absolute; right: clamp(16px, 2vw, 40px); top: 20px; width: min(330px, calc(100vw - 32px)); max-height: calc(100vh - 290px); overflow-y: auto; pointer-events: auto; scrollbar-color: var(--dim) transparent; display: grid; align-content: start; gap: 12px; } .extra:empty { display: none; }
+.extra { position: absolute; right: clamp(16px, 2vw, 40px); top: 20px; width: min(330px, calc(100vw - 32px)); max-height: calc(100vh - 290px); overflow-y: auto; pointer-events: auto; scrollbar-color: var(--dim) transparent; display: grid; align-content: start; gap: 12px; } .extra:empty { display: none; } .extra > .file { order: -1; }
 
 /* The opening film: only what is said in it. */
 #ui.film > :not(.said) { visibility: hidden; }

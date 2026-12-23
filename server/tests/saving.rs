@@ -151,10 +151,14 @@ fn every_modifier_does_what_it_says() {
 
 #[test]
 fn an_opening_holds_everybody_still_and_nothing_hunts_until_it_is_over() {
-    let (mut room, _rx) = squad(1);
+    let (mut room, mut rx) = squad(1);
     room.films = true;
     room.mode = Mode::Survival;
+    sent(&mut rx[0], "");
     room.handle(1, 1, ClientMsg::LobbyStartMatch);
+    // The client chooses film or no film by the first snapshot that says "playing".
+    let first = sent(&mut rx[0], "Snapshot").into_iter().find(|s| s["phase"] == "playing").expect("the match is announced at once");
+    assert!(first["match"]["opening"].as_f64().unwrap() > 40.0, "{}", first["match"]);
     let at = room.sim.players[0].m.pos;
     let day = room.snapshot(false).match_.timer;
     let run = |room: &mut Room, n: u32, from: u32| {

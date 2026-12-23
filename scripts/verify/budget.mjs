@@ -1,6 +1,6 @@
 // Gate 5. Five active players and 35 hunting monsters per room, two of the rooms full of structures, against the release binary, on two CPUs
 // like the VPS. Fails above 256 MB resident, an 8 ms p99 simulation tick or 300 KB/s per player. Usage: budget.mjs [tag] [rooms] [seconds]
-// The soak of CS12: `CPUS=0 P99=16 node scripts/verify/budget.mjs soak 10 3600`. Above two minutes, memory may grow by 10 MB after the first tenth.
+// Memory over many matches is the job of server/tests/soak.rs (seconds, exact). With real sockets and clocks: `CPUS=0 P99=16 ENDS=30 node scripts/verify/budget.mjs soak 10 300`.
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { root, sleep } from '../../client/qa/lib.mjs';

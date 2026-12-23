@@ -16,6 +16,7 @@ import type { MonsterPose } from '../net/MonsterPose';
 import { Viewmodel } from './Viewmodel';
 import { tap } from './Tap';
 import { SLAM_AFTER } from '../audio/StJude';
+import { atDesk, jude } from '../ui/Watch';
 
 const HIP_FOV = 75, ADS_FOV = 58, ROLL_DIP = 0.52, ROLL_BANK = 15 * Math.PI / 180;
 /** Free aim: the muzzle may lead the camera by this many radians from the hip. */
@@ -190,9 +191,16 @@ export class FpsController {
     this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
     const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
     const reloads = me.reload_t > 0 && this.alive; if (reloads && !this.reloads && me.weapon !== 4) this.hooks.sound?.('reload'); this.reloads = reloads;
-    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
+    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid || this.atRest(me, dt), fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
     this.vm.aim(this.camera, _d);
   }
+
+  /** Standing still at the desk of St. Jude the gun goes down, off the screens. Aim, fire, reload or a step, and it is up again. */
+  private atRest(me: PlayerSnap, dt: number): boolean {
+    const I = this.input, busy = I.ads || I.pulling || me.reload_t > 0 || me.jammed || me.mag_check || Math.hypot(me.v[0], me.v[2]) > 0.6;
+    this.rested = jude.here && atDesk(me) && !busy ? this.rested + dt : 0; return this.rested > 0.7;
+  }
+  private rested = 0;
 
   /** Counts the frames of a reload as combat.rs does, from the one that carried R, so the window on the bar is where the server has it. */
   private reloadFrame(f: InputFrame, weapons: WeaponInit[]) {

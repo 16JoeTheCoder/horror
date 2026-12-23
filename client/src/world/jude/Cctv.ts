@@ -48,9 +48,8 @@ void main() {
 
 interface Screen { cam: number; out: THREE.WebGLRenderTarget; mat: THREE.ShaderMaterial; text: THREE.CanvasTexture; ink: CanvasRenderingContext2D | null; said: string; clock: number; snow: number; live: number; fresh: boolean; mesh: THREE.Mesh | null; own: THREE.Material | THREE.Material[] | null }
 
-/** Two live pictures at 6 a second each, never two in one frame. Targets live as long as the app. */
-/** A body of the squad, standing with its arms down (the rig at rest), as one mesh. `ink` = flat black, else its own colours under the tubes of the booth, seen from behind. */
-function stand(root: THREE.Object3D, ink: boolean): THREE.BufferGeometry {
+/** A body of the squad, standing with its arms down (the rig at rest), as one mesh. `ink` = flat black, else its own colours, as bright as `lit` says for a normal: by itself the tubes of the booth, seen from behind. */
+export function stand(root: THREE.Object3D, ink: boolean, lit = (n: THREE.Vector3) => 0.16 + 0.75 * Math.max(0, n.y) + 0.35 * Math.max(0, n.z) + 0.22 * Math.abs(n.x)): THREE.BufferGeometry {
   const at: number[] = [], paint: number[] = [], v = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color(), q0 = new THREE.Quaternion();
   const walk = (o: THREE.Object3D, up: THREE.Matrix4) => {
     if (!o.visible && o !== root || /^(weaponMount|stump_|bleedEmitter)/.test(o.name)) return; const rest = o === root || /^(root|hips|spine_|neck$|head$|clavicle_|upperArm_|forearm_|hand_|thigh_|shin_|foot_)/.test(o.name) && !(o as THREE.Mesh).isMesh;
@@ -59,7 +58,7 @@ function stand(root: THREE.Object3D, ink: boolean): THREE.BufferGeometry {
       const g = mesh.geometry, p = g.attributes.position, nn = g.attributes.normal, turn = new THREE.Matrix3().getNormalMatrix(m); paintOf(mat, o.name, c); const count = g.index?.count ?? p.count;
       for (let i = 0; i < count; i++) {
         const k = g.index ? g.index.getX(i) : i; v.fromBufferAttribute(p, k).applyMatrix4(m); at.push(v.x, v.y, v.z); if (ink) { paint.push(0.0012, 0.0014, 0.0016); continue; }
-        n.set(0, 1, 0); if (nn) n.fromBufferAttribute(nn, k).applyMatrix3(turn).normalize(); const e = 0.16 + 0.75 * Math.max(0, n.y) + 0.35 * Math.max(0, n.z) + 0.22 * Math.abs(n.x); paint.push(c.r * e, c.g * e, c.b * e);
+        n.set(0, 1, 0); if (nn) n.fromBufferAttribute(nn, k).applyMatrix3(turn).normalize(); const e = lit(n); paint.push(c.r * e, c.g * e, c.b * e);
       }
     }
     for (const k of o.children) walk(k, m);
@@ -68,6 +67,7 @@ function stand(root: THREE.Object3D, ink: boolean): THREE.BufferGeometry {
 }
 const roll = (seed: number, n: number) => { const s = Math.sin(seed * 0.0137 + n * 78.233) * 43758.5453; return s - Math.floor(s); };
 
+/** Two live pictures at 6 a second each, never two in one frame. Targets live as long as the app. */
 export class Cctv {
   /** Reduced flashes: snow is a still grey that fades in, no tearing, no bursts. */
   gentle = false;

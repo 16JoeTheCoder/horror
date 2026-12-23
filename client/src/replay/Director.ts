@@ -13,24 +13,28 @@ import { Mules } from '../entities/Mule';
 import { PartBatch } from '../entities/PartBatch';
 import { Interp } from '../net/Interp';
 import type { MonsterPose } from '../net/MonsterPose';
+import { AFTER as STAYS, BEFORE, covering, LENS, type Fixed } from './OnScreen';
 import { Stage } from './Stage';
-import { nameOn, type Cut } from './Tape';
+import { MOMENT as AFTER, nameOn, type Cut } from './Tape';
 import { clockText, H, stampText, Vhs, W } from './Vhs';
 
 /** Ticks a verdict stands, ticks of snow between two tapes, and when the rubber comes down after the picture has stopped. */
 const HOLD = 4.4 * TICK_HZ, GAP = 0.8 * TICK_HZ, SEAL = 0.55 * TICK_HZ, FALL = 4;
-/** The moment itself, before the end of a tape (AFTER in highlights.rs). */
-const AFTER = 2.5 * TICK_HZ;
 /** What films, up to so many ticks before (or after) the moment. The next to last is its eyes, if anything had eyes on them. */
-const SHOTS: readonly (readonly [until: number, by: Eye])[] = [[-4.5, 'corner'], [-1.9, 'body'], [-0.7, 'its'], [0.7, 'body'], [99, 'corner']];
-type Eye = 'corner' | 'body' | 'its';
-const MODE = { body: 0, corner: 1, its: 2 } as const, GAIN = { body: 5.5, corner: 11, its: 13 } as const, FOV = { body: 88, corner: 58, its: 50 } as const;
+type Shot = readonly [until: number, by: Eye];
+const SHOTS: readonly Shot[] = [[-4.5, 'corner'], [-1.9, 'body'], [-0.7, 'its'], [0.7, 'body'], [99, 'corner']];
+/** The same in St. Jude, where the house has cameras of its own: one of them has the moment. */
+const HOUSE: readonly Shot[] = [[-BEFORE, 'body'], [STAYS, 'cctv'], [99, 'body']];
+/** Ticks between two pictures of such a camera. */
+const SLOW = TICK_HZ / 8;
+type Eye = 'corner' | 'body' | 'its' | 'cctv';
+const MODE = { body: 0, corner: 1, its: 2, cctv: 3 } as const, GAIN = { body: 5.5, corner: 11, its: 13, cctv: 15 } as const, FOV = { body: 88, corner: 58, its: 50, cctv: LENS } as const;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), UP = new THREE.Vector3(0, 1, 0);
 const hash = (n: number) => { const s = Math.sin(n * 91.17) * 43758.5453; return s - Math.floor(s); };
 
 interface Entry { cut: Cut; start: number; len: number }
 /** A tape that is threaded: its place, who had their eyes on the subject, and where the corner cameras hang. */
-interface Reel { cut: Cut; stage: Stage; hunter: number; friend: number; corners: (THREE.Vector3 | null)[] }
+interface Reel { cut: Cut; stage: Stage; hunter: number; friend: number; corners: (THREE.Vector3 | null)[]; fixed: Fixed | null; shots: readonly Shot[] }
 
 export class Director {
   /** Reduced flashes: no tearing, no shaking, the stamp is simply there. */
@@ -40,13 +44,13 @@ export class Director {
   /** After every new picture; Export.ts reads it back. */
   onPicture?: () => void;
   /** What is on: for tests and for the shelf. at = tick on the tape. */
-  readonly now = { slot: -1, at: 0, shot: 'corner' as Eye, still: false, seal: 0, pictures: 0, ms: 0 };
+  readonly now = { slot: -1, at: 0, shot: 'corner' as Eye, still: false, seal: 0, pictures: 0, ms: 0, line: '' };
   private vhs = new Vhs(); private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(60, W / H, 0.07, 90);
   private interp = new Interp(); private parts: PartBatch; private monsters: MonsterView; private disguise: Disguise; private grabs: Grabs; private mules: Mules; private avatars = new Map<number, Avatar>();
   private extras: { pose: MonsterPose; worn: PlayerSnap }[] = []; private falls: { o: THREE.Object3D; t: number; y: number }[] = [];
   private dome = new THREE.HemisphereLight(0x9fb4e0, 0x1a1712, 0.22); private moon = new THREE.DirectionalLight(0xa9bdf0, 0.30); private lamps = [0, 1].map(() => new THREE.SpotLight(0xffe9c8, 0, 34, 0.42, 0.55, 1.6)); private flash = new THREE.PointLight(0xffc98a, 0, 16, 1.6); private fire = new THREE.PointLight(0xff8a3c, 0, 18, 1.7); private red = new THREE.SpotLight(0xffffff, 0, 24, 0.9, 0.9, 1.2);
   private programme: Entry[] = []; private period = 0; private anchor = 0; private clock = NaN; private frames = 0; private acc = 0; private t = 0;
-  private reel: Reel | null = null; private reels = new Map<Cut, Reel>(); private next = 0; private said = 0; private at = NaN; private tear = 0; private look = new THREE.Vector3(); private shown = ''; private stamped: Cut | null = null; private frozen: Cut | null = null;
+  private reel: Reel | null = null; private reels = new Map<Cut, Reel>(); private next = 0; private said = 0; private at = NaN; private tear = 0; private look = new THREE.Vector3(); private shown = ''; private drawn = 0; private stamped: Cut | null = null; private frozen: Cut | null = null;
   private solo: { cut: Cut; at: number; done: (whole: boolean) => void } | null = null;
 
   constructor(private renderer: THREE.WebGLRenderer, private assets: CharacterAssets, hosts: MonsterAssets) {
@@ -89,7 +93,7 @@ export class Director {
   private picture(dt: number) {
     const u = this.vhs.mat.uniforms, solo = this.solo; let cut: Cut | null = null, at = 0;
     if (solo) { cut = solo.cut; at = solo.at; } else if (this.period) { const p = ((this.clock - this.anchor) % this.period + this.period) % this.period; for (const e of this.programme) if (p >= e.start) { cut = e.cut; at = p - e.start; } }
-    u.time.value = this.t; u.calm.value = this.gentle ? 1 : 0; const n = this.now; n.slot = cut?.slot ?? -1; n.at = 0; n.still = false; n.seal = 0;
+    u.time.value = this.t; u.calm.value = this.gentle ? 1 : 0; const n = this.now; n.slot = cut?.slot ?? -1; n.at = 0; n.still = false; n.seal = 0; n.line = '';
     const len = cut ? cut.to - cut.from : 0, blank = !cut || !cut.snaps.length;
     if (blank || at >= len + HOLD) { this.tear = 0; u.snow.value = 1; u.tear.value = u.still.value = u.seal.value = 0; this.vhs.write(cut ? `TAPE ${cut.slot + 1}` : 'NO TAPE', '', ''); return; }
     const still = at >= len, stop = Math.min(at, len); n.at = cut!.from + stop; n.still = still;
@@ -97,7 +101,8 @@ export class Director {
     this.tear = Math.max(0, this.tear - dt * 2.6); const intro = Math.max(0, 1 - at / 9), seal = still ? THREE.MathUtils.clamp((at - len - SEAL) / FALL, 0, 1) : 0; n.seal = seal;
     if (seal === 1 && this.stamped !== cut) { this.stamped = cut; this.onStamp?.(); if (!this.gentle) this.tear = 0.5; } else if (!still) this.stamped = null;
     u.snow.value = this.gentle ? 0 : intro; u.tear.value = still ? this.tear : Math.max(this.tear, intro * 0.7); u.still.value = +still; u.seal.value = this.gentle ? +(seal > 0) : seal; u.crook.value = (hash(cut!.from) > 0.5 ? 1 : -1) * (0.05 + 0.07 * hash(cut!.to)); u.mode.value = MODE[n.shot]; u.gain.value = GAIN[n.shot];
-    const last = this.snap(cut!, cut!.from + stop), who = nameOn(cut!, cut!.subject).toUpperCase(); this.vhs.write(n.shot === 'corner' ? `CAM ${2 + cut!.slot}` : n.shot === 'body' ? `BODYCAM ${who}` : '', still ? 'PAUSE' : this.t % 1.2 < 0.75 ? '\u25CF REC' : 'REC', clockText(last?.match.elapsed ?? 0));
+    const last = this.snap(cut!, cut!.from + stop), who = nameOn(cut!, cut!.subject).toUpperCase(); const own = n.shot === 'cctv' ? this.reel!.fixed : null; n.line = own?.line ?? '';
+    if (own) this.vhs.write(`CAM ${String(own.n).padStart(2, '0')}`, 'REC', own.line || clockText(last?.match.elapsed ?? 0), true); else this.vhs.write(n.shot === 'corner' ? `CAM ${2 + cut!.slot}` : n.shot === 'body' ? `BODYCAM ${who}` : '', still ? 'PAUSE' : this.t % 1.2 < 0.75 ? '\u25CF REC' : 'REC', clockText(last?.match.elapsed ?? 0));
   }
   private snap(c: Cut, tick: number): Snapshot | undefined { const s = c.snaps; let a = 0, b = s.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (s[m].tick <= tick) a = m; else b = m - 1; } return s[a]; }
 
@@ -108,25 +113,29 @@ export class Director {
     while (this.said < cut.events.length && cut.events[this.said].tick <= tick) this.event(cut.events[this.said++].e, cut);
     // Interp looks a tenth of a second back; a tape knows what comes next, so it asks that much later and is exact.
     const now = tick / TICK_HZ + 0.1, s = this.interp.latest; if (!s) return;
-    for (const l of this.lamps) l.intensity = 0; this.flash.intensity *= Math.exp(-22 * dt); this.dome.intensity += (0.22 - this.dome.intensity) * (1 - Math.exp(-7 * dt)); this.fire.intensity = reel.stage.fire && !s.env.blackout ? 26 + 7 * Math.sin(tick * 0.9) * Math.sin(tick * 0.37) : 0; if (reel.stage.fire) this.fire.position.copy(reel.stage.fire);
+    for (const l of this.lamps) l.intensity = 0; this.flash.intensity *= Math.exp(-22 * dt); this.dome.intensity += ((reel.fixed ? 0.6 : 0.22) - this.dome.intensity) * (1 - Math.exp(-7 * dt)); this.fire.intensity = reel.stage.fire && !s.env.blackout ? 26 + 7 * Math.sin(tick * 0.9) * Math.sin(tick * 0.37) : 0; if (reel.stage.fire) this.fire.position.copy(reel.stage.fire);
     this.mules.update(now, dt); this.grabs.update(dt); const poses = this.interp.monsters(now), extras = this.extras; extras.length = 0; for (const p of poses) if (p.kind === 'mimic' && (p.phase === 1 || p.phase === 6)) { const worn = s.players.find(q => q.id === p.target); if (worn) extras.push({ pose: p, worn }); }
     this.monsters.sync(poses, dt); this.disguise.sync(extras, dt, s.players); for (const f of this.falls) { f.t = Math.min(1, f.t + dt * 2.2); f.o.rotation.x = -f.t * f.t * 1.5; f.o.position.y = f.y - (f.y - 0.25) * f.t * f.t * 0.8; }
-    const shot = this.shot(cut, tick), key = `${cut.from}${SHOTS.indexOf(shot)}`, fresh = key !== this.shown; if (fresh) { this.shown = key; this.tear = Math.max(this.tear, 0.55); } this.now.shot = shot[1]; let lamp = 0;
+    const shot = this.shot(cut, tick), key = `${cut.from}${reel.shots.indexOf(shot)}`, fresh = key !== this.shown; if (fresh) { this.shown = key; this.tear = Math.max(this.tear, 0.55); } this.now.shot = shot[1]; let lamp = 0;
     for (const p of s.players) {
       let a = this.avatars.get(p.id); const q = this.interp.sample(p.id, now); if (!q || !p.connected) { if (a) a.holder.visible = false; continue; }
       if (!a) { a = new Avatar(this.assets, p.id, p.char_id); this.scene.add(a.holder); this.parts.adopt(a.holder); this.avatars.set(p.id, a); } a.holder.visible = true; const other = p.carrying || p.carried_by;
       a.mount(this.grabs.mount(q.s) ?? this.mules.mount(q.s)); a.snare(null); a.carry(p.carrying ? 'carrier' : other ? 'rider' : null, other ? this.avatars.get(other) : undefined); a.updatePlaying(dt, q.x, q.y, q.z, q.yaw, q.pitch, q.s); a.ring.visible = false; a.hidden = p.locker > 0; a.root.visible = !a.hidden;
       if (q.s.light && !q.s.dead && !q.s.downed && (p.id === cut.subject || lamp < 1)) { const l = this.lamps[p.id === cut.subject ? 1 : lamp++]; a.muzzle(l.position); _d.set(Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), Math.cos(q.yaw) * Math.cos(q.pitch)); l.target.position.copy(l.position).addScaledVector(_d, 5); l.target.updateMatrixWorld(); l.intensity = 70 * (q.s.beam || 0); }
     }
+    if (shot[1] === 'cctv' && !fresh && tick >= this.drawn && tick - this.drawn < SLOW) return; this.drawn = tick;
     this.film(cut, reel, shot, now, tick, fresh); this.parts.update();
     const R = this.renderer; R.setRenderTarget(this.vhs.raw); R.clear(); R.render(this.scene, this.cam);
   }
   /** Nobody had eyes on them: then the bodycam simply runs on. */
-  private shot(cut: Cut, tick: number) { const t = (tick - (cut.to - AFTER)) / TICK_HZ; let i = 0; while (t >= SHOTS[i][0]) i++; return SHOTS[i][1] === 'its' && !this.reel!.hunter && !this.reel!.friend ? SHOTS[i + 1] : SHOTS[i]; }
+  private shot(cut: Cut, tick: number) { const t = (tick - (cut.to - AFTER)) / TICK_HZ; const list = this.reel!.shots; let i = 0; while (t >= list[i][0]) i++; return list[i][1] === 'its' && !this.reel!.hunter && !this.reel!.friend ? list[i + 1] : list[i]; }
 
-  private film(cut: Cut, reel: Reel, shot: (typeof SHOTS)[number], now: number, tick: number, fresh: boolean) {
-    const c = this.cam, q = this.interp.sample(cut.subject, now); if (q) _a.set(q.x, q.y + (q.s.downed || q.s.dead ? 0.4 : 1.35), q.z); this.red.intensity = 0; let fov: number = FOV[shot[1]];
-    if (shot[1] === 'its' && reel.hunter) {
+  private film(cut: Cut, reel: Reel, shot: Shot, now: number, tick: number, fresh: boolean) {
+    const c = this.cam, q = this.interp.sample(cut.subject, now); if (q) _a.set(q.x, q.y + (q.s.downed || q.s.dead ? 0.4 : 1.35), q.z); this.red.intensity = 0; this.red.distance = 24; let fov: number = FOV[shot[1]];
+    if (shot[1] === 'cctv') {
+      const f = reel.fixed!; c.position.copy(f.at); c.lookAt(f.to); // bolted to the wall. A ring of lamps round the lens that only the lens can see
+      this.red.position.copy(f.at); this.red.target.position.copy(f.to); this.red.target.updateMatrixWorld(); this.red.distance = 60; this.red.intensity = 9 * Math.max(1, f.at.distanceTo(_a) / 6) ** 1.2;
+    } else if (shot[1] === 'its' && reel.hunter) {
       const m = this.interp.enemies.find(e => e.id === reel.hunter); if (m && this.monsters.eye(m.id, c.position, _d, _b.copy(_a).setY(_a.y - 1.1))) c.lookAt(_b.copy(c.position).add(_d)); else if (m) { c.position.set(m.p[0], m.p[1] + 1.6, m.p[2]); c.lookAt(_a); }
       // It needs no torch.
       this.red.position.copy(c.position); this.red.target.position.copy(_a); this.red.target.updateMatrixWorld(); this.red.intensity = 8;
@@ -173,7 +182,7 @@ export class Director {
     const s = this.snap(cut, moment - TICK_HZ), me = s?.players.find(p => p.id === cut.subject), there = s?.enemies ?? cut.snaps.find(k => k.tick > (s?.tick ?? 0) && k.enemies)?.enemies ?? [];
     if (!there.some(m => m.id === hunter)) hunter = 0; if (!hunter && me) { let d = 24; for (const m of there) { const k = Math.hypot(m.p[0] - me.p[0], m.p[2] - me.p[2]) * (m.target === cut.subject ? 0.5 : 1); if (k < d && m.state !== 'dead') { d = k; hunter = m.id; } } }
     if (cut.stamp === 'shot_friend' && cut.by && cut.by !== cut.subject) { friend = cut.by; hunter = 0; } if (!s?.players.some(p => p.id === friend && p.connected && !p.dead)) friend = 0; if (hunter) friend = 0;
-    return { cut, stage, hunter, friend, corners: [null, null] };
+    const fixed = covering(cut, stage, moment); return { cut, stage, hunter, friend, corners: [null, null], fixed, shots: fixed ? HOUSE : SHOTS };
   }
 
   private event(e: GameEvent, cut: Cut) {
