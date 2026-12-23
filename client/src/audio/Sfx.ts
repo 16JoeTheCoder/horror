@@ -5,12 +5,15 @@ import { BLEEDOUT_SEC, MAX_HP } from '../../../shared/protocol';
 import { Insects } from './Insects';
 import { type Bus, Dial, Spot, Synth, filter, master, noiseBuffer } from './Synth';
 
-export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power';
+export type SoundKind = 'rifle' | 'pistol' | 'swing' | 'clang' | 'hit' | 'flesh' | 'jam' | 'clear' | 'reload' | 'step' | 'roll' | 'chop' | 'down' | 'revive' | 'dirt' | 'glass' | 'signal' | 'ammo' | 'blackout' | 'power' | 'shotgun' | 'rifle_suppressed' | 'pump' | 'shell' | 'inhale' | 'exhale' | 'gasp' | 'strain';
 /** How loud the insects are on a dry, still night. */
 const NIGHT = 0.045;
 /** A calm heart, and how loud it gets at worst: felt more than heard, far below speech and gunfire. */
 const REST = 62, HEART = 0.2;
-export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal', 'ammo', 'blackout', 'power'];
+export const SOUNDS: readonly SoundKind[] = ['rifle', 'pistol', 'swing', 'clang', 'hit', 'flesh', 'jam', 'clear', 'reload', 'step', 'roll', 'chop', 'down', 'revive', 'dirt', 'glass', 'signal', 'ammo', 'blackout', 'power', 'shotgun', 'rifle_suppressed', 'pump', 'shell', 'inhale', 'exhale', 'gasp', 'strain'];
+const GUNS: ReadonlySet<SoundKind> = new Set<SoundKind>(['rifle', 'pistol', 'shotgun', 'rifle_suppressed']);
+/** What a trigger sounds like: weapon slot 1..4 and the bits of `PlayerSnap.atts`. */
+export const shotSound = (slot: number, atts: number): SoundKind => slot === 1 ? atts & 1 ? 'rifle_suppressed' : 'rifle' : slot === 2 ? 'pistol' : slot === 4 ? 'shotgun' : 'swing';
 
 /** One sound, built from layers. out(volume, reach) opens its place in the world. Gunfire only: room = fired between four walls, tail = how much of the answer reaches you. */
 export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: number) => AudioNode, room = false, tail = 1) {
@@ -29,6 +32,32 @@ export function recipe(s: Synth, kind: SoundKind, out: (vol: number, ref?: numbe
       s.burst(o, 'bandpass', 3500, 2600, 0.018, 0.55, 6, { delay: 0.040 }); s.burst(o, 'bandpass', 2300, 1700, 0.026, 0.5, 6, { delay: 0.077 }); s.tone(o, 'triangle', 1900 * f, 1860, 0.04, 0.08, { delay: 0.078 });
       const a = s.gain((room ? 0.10 : 0.035) * tail, room ? s.walls : s.valley); s.burst(a, 'lowpass', 1500 * f, 180, 0.1, 1); s.tone(a, 'sine', 140 * f, 50, 0.12, 0.8); break;
     }
+    case 'shotgun': { // no crack to speak of: a door slammed in your chest, a sheet of gas torn after it, and the place it was fired in
+      const o = out(1, 17), f = 0.95 + r() * 0.1;
+      s.burst(o, 'highpass', 3600 * f, 1700, 0.024, 1.1); s.burst(o, 'bandpass', 1450 * f, 420, 0.10, 1.7, 0.7, { hold: 0.008 }); s.burst(o, 'lowpass', 4600 * f, 110, 0.46, 2.0, 0.8, { hold: 0.024 });
+      s.tone(o, 'sine', 112 * f, 25, 0.66, 1.75, { hold: 0.05 }); s.tone(o, 'triangle', 58 * f, 24, 0.5, 0.85, { hold: 0.05 }); s.burst(o, 'bandpass', 620, 180, 0.5, 0.5, 0.8, { delay: 0.05, attack: 0.03 });
+      const a = s.gain((room ? 0.46 : 0.20) * tail, room ? s.walls : s.valley); s.burst(a, 'lowpass', (room ? 2600 : 1700) * f, 130, 0.24, 1.2, 0.8, { hold: 0.02 }); s.tone(a, 'sine', (room ? 128 : 92) * f, 32, 0.32, 1.35, { hold: 0.03 }); break;
+    }
+    case 'rifle_suppressed': { // the gas is caught, the bullet is not: a dry slap, a snap that hangs over it, and the bolt as loud as both
+      const o = out(0.55, 6), f = 0.95 + r() * 0.1;
+      s.burst(o, 'bandpass', 2100 * f, 520, 0.075, 1.3, 1); s.burst(o, 'highpass', 6200, 4200, 0.028, 0.42, 0.7, { delay: 0.004 }); s.burst(o, 'lowpass', 1300 * f, 130, 0.16, 1.15, 0.8, { hold: 0.010 }); s.tone(o, 'sine', 165 * f, 42, 0.19, 1.15, { hold: 0.016 });
+      s.burst(o, 'bandpass', 3700, 2600, 0.022, 0.6, 5, { delay: 0.056 }); s.burst(o, 'bandpass', 2300, 1700, 0.03, 0.55, 5, { delay: 0.088 }); s.tone(o, 'triangle', 1430 * f, 1390, 0.05, 0.10, { delay: 0.09 });
+      const a = s.gain((room ? 0.13 : 0.05) * tail, room ? s.walls : s.valley); s.burst(a, 'lowpass', 1700 * f, 170, 0.12, 1); s.tone(a, 'sine', 130 * f, 46, 0.14, 0.9); break;
+    }
+    case 'pump': { // counted from the shot, on the beats of PUMP in entities/Weapons.ts: back, the hull on the floor, forward
+      const o = out(0.62, 5), f = 0.96 + r() * 0.08; for (const [t, hz, v] of [[0.25, 1500, 0.8], [0.37, 1050, 1], [0.47, 1700, 0.7], [0.61, 1250, 1.1]]) { s.burst(o, 'bandpass', hz * f, hz * 0.7, 0.034, v, 2.6, { delay: t }); s.burst(o, 'lowpass', 620, 190, 0.05, v * 0.55, 0.8, { delay: t + 0.003 }); }
+      s.burst(o, 'bandpass', 1900, 1100, 0.11, 0.32, 1.6, { delay: 0.26, attack: 0.02 }); s.burst(o, 'bandpass', 1100, 2100, 0.13, 0.32, 1.6, { delay: 0.48, attack: 0.02 }); s.tone(o, 'triangle', 240 * f, 180, 0.07, 0.4, { delay: 0.61 });
+      for (const t of [0.72, 0.83, 0.90]) s.tone(o, 'sine', (1050 + r() * 260) * f, 980, 0.045, 0.13, { delay: t }); break;
+    }
+    case 'shell': { const o = out(0.5, 3), f = 0.93 + r() * 0.14; s.burst(o, 'bandpass', 1350 * f, 900, 0.03, 0.7, 2.2); s.burst(o, 'bandpass', 2400 * f, 1700, 0.10, 0.22, 3, { delay: 0.02, attack: 0.04 }); s.burst(o, 'bandpass', 1900 * f, 1300, 0.022, 1, 4, { delay: 0.125 }); s.tone(o, 'triangle', 300 * f, 210, 0.05, 0.45, { delay: 0.125 }); break; } // laid against the gate, pushed past the spring
+    case 'inhale': { const o = out(0.30, 2); s.burst(o, 'bandpass', 900, 2500, 0.34, 0.9, 1.3, { attack: 0.20 }); s.burst(o, 'bandpass', 420, 300, 0.03, 0.8, 4, { delay: 0.35 }); break; } // quick, through the mouth, and the throat shuts
+    case 'exhale': { const o = out(0.22, 2); s.burst(o, 'bandpass', 1250, 520, 0.95, 0.9, 1.1, { attack: 0.10, hold: 0.12 }); s.burst(o, 'bandpass', 620, 420, 0.6, 0.35, 4, { attack: 0.08 }); break; } // let out slowly, hoping
+    case 'gasp': { // there is no more air. It tears in with a voice in it, is let go of, and torn in again
+      const o = out(0.85, 5), v = r() * 30; for (const [t, k] of [[0, 1], [0.86, 0.66], [1.50, 0.42]]) {
+        s.burst(o, 'bandpass', 700, 2700, 0.44, 1.2 * k, 1.1, { delay: t, attack: 0.12, hold: 0.09 }); s.burst(o, 'bandpass', 1500, 2100, 0.36, 0.55 * k, 5, { delay: t + 0.02, attack: 0.14 }); s.tone(o, 'sawtooth', 205 + v, 330 + v, 0.30, 0.10 * k, { delay: t + 0.03, attack: 0.12 }); s.burst(o, 'bandpass', 950, 430, 0.36, 0.75 * k, 1.2, { delay: t + 0.47, attack: 0.05 }); }
+      break;
+    }
+    case 'strain': { const o = out(0.20, 1.5); s.burst(o, 'bandpass', 430, 260, 0.04, 1, 5); s.tone(o, 'triangle', 124, 96, 0.09, 0.5, { delay: 0.01 }); s.burst(o, 'bandpass', 1900, 1500, 0.05, 0.25, 4, { delay: 0.05 }); break; } // a swallow, with nothing to swallow
     case 'swing': { const o = out(0.35); s.burst(o, 'bandpass', 380, 1500, 0.2, 0.8, 1.8, { attack: 0.06 }); s.burst(o, 'lowpass', 260, 500, 0.16, 0.3, 0.8, { attack: 0.05 }); break; }
     case 'clang': { const o = out(0.35, 8), f = 0.95 + r() * 0.1; for (const [h, v] of [[523, 0.45], [1187, 0.32], [2093, 0.18], [3271, 0.08]]) s.tone(o, 'sine', h * f, h * f * 0.97, 0.5 - h / 9000, v); s.burst(o, 'highpass', 3000, 2000, 0.05, 0.5); break; }
     case 'hit': { const o = out(0.4); s.tone(o, 'sine', 150, 55, 0.13, 1); s.burst(o, 'lowpass', 1200, 200, 0.08, 0.6); break; }
@@ -110,9 +139,12 @@ export class Sfx {
   readonly hearth = new THREE.Vector3(0, 0.4, 0);
   /** The crickets, one patch in each direction. They fall silent where something waits. */
   readonly night: Insects; private noise: AudioBuffer;
+  private readonly top: GainNode;
+  /** 0..1, everything there is to hear. Behind the limiter, so nothing changes but how loud it is. */
+  set volume(v: number) { this.top.gain.setTargetAtTime(Math.min(1, Math.max(0, v)), this.ctx.currentTime, 0.02); }
   private started = false; private ledTill = 0;
   constructor() {
-    const bus = this.bus = master(this.ctx, this.ctx.destination); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
+    this.top = this.ctx.createGain(); this.top.connect(this.ctx.destination); const bus = this.bus = master(this.ctx, this.top); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
     this.listener.gain.disconnect(); this.listener.gain.connect(bus.mix);
     this.beds = this.ctx.createGain(); this.outside = this.ctx.createGain(); this.beds.connect(this.outside); this.outside.connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
     const chirp = this.ctx.createGain(); chirp.gain.value = 0; chirp.connect(this.beds); this.night = new Insects(this.ctx, chirp); this.insects = new Dial(this.ctx, chirp.gain, 1.5, 0.002); this.insects.to(NIGHT);
@@ -132,7 +164,7 @@ export class Sfx {
     return g;
   }
   play(kind: SoundKind, at: THREE.Vector3 | null = null) {
-    if (kind === 'step' && !at) this.steps++; if (!this.running || (kind === 'step' && this.drowned)) return; const gun = kind === 'rifle' || kind === 'pistol';
+    if (kind === 'step' && !at) this.steps++; if (!this.running || (kind === 'step' && this.drowned)) return; const gun = GUNS.has(kind); if (kind === 'shotgun') this.play('pump', at);
     if (!gun) { recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref)); return; }
     // The walls that answer are the shooter's. Further away the shot itself fades faster than what the valley makes of it.
     const e = this.listener.matrixWorld.elements, x = at?.x ?? e[12], y = at?.y ?? e[13], z = at?.z ?? e[14], d = Math.hypot(x - e[12], y - e[13], z - e[14]);
@@ -146,15 +178,20 @@ export class Sfx {
   bpm = REST; /** 0..1, jumps to 1 with every beat and fades. */ beat = 0;
   private body: { heart: GainNode; osc: OscillatorNode; breath: GainNode; band: BiquadFilterNode } | null = null;
   private beatT = 0; private breathT = 0; private inhale = false; private effort = 0; private shock = 0; private hp = MAX_HP;
+  private held = false; private swallow = 0;
   /** Heart and breath of `me`, moving at `speed` m/s: fear, running and wounds drive them. Every frame of a match. */
-  pulse(me: Pick<PlayerSnap, 'fear' | 'hp' | 'downed' | 'dead' | 'bleedout'>, speed: number, dt: number) {
+  pulse(me: Pick<PlayerSnap, 'fear' | 'hp' | 'downed' | 'dead' | 'bleedout'> & Partial<Pick<PlayerSnap, 'breath' | 'holding'>>, speed: number, dt: number) {
     const on = me.dead ? 0 : 1, run = me.downed ? 0 : speed > 5.5 ? 1 : speed > 3 ? 0.3 : 0, wound = Math.min(1, Math.max(0, 1 - me.hp / MAX_HP));
     this.effort += (run - this.effort) * (1 - Math.exp(-dt / (run > this.effort ? 4.5 : 9))); if (me.hp < this.hp - 0.5) this.shock = Math.min(1, this.shock + (this.hp - me.hp) / 35); this.hp = me.hp; this.shock *= Math.exp(-dt / 5);
+    // Held: not a breath any more, and the heart has the room to itself. spent = how much air is gone.
+    const held = !!me.holding && !me.dead, spent = me.dead ? 0 : me.breath ?? 0;
+    if (held !== this.held) { this.held = held; if (held) { this.play('inhale'); this.swallow = 2.6; this.body?.breath.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); } else if (!me.dead && spent > 0.12) this.play(spent > 0.95 ? 'gasp' : 'exhale'); this.breathT = held ? 0 : spent > 0.95 ? 1.9 : 0.9; this.inhale = false; }
+    if (held && spent > 0.45 && (this.swallow -= dt) <= 0) { this.swallow = 2.3 - 1.7 * spent + Math.random() * 0.4; this.play('strain'); }
     // Down: it races, and then it runs out with the blood.
-    const goal = me.downed ? 44 + 96 * Math.min(1, me.bleedout / BLEEDOUT_SEC) : Math.min(182, REST + 66 * me.fear + 46 * this.effort + 34 * this.shock + 26 * wound * wound);
-    const felt = Math.max(me.fear * 1.1 - 0.12, this.effort * 0.55 - 0.12, this.shock * 0.8, me.downed ? 0.8 : wound * 1.1 - 0.45);
+    const goal = me.downed ? 44 + 96 * Math.min(1, me.bleedout / BLEEDOUT_SEC) : Math.min(182, REST + 66 * me.fear + 46 * this.effort + 34 * this.shock + 26 * wound * wound + 34 * spent);
+    const felt = Math.max(me.fear * 1.1 - 0.12, this.effort * 0.55 - 0.12, this.shock * 0.8, held ? 0.45 + 0.55 * spent : spent * 0.7, me.downed ? 0.8 : wound * 1.1 - 0.45);
     if (!on) { this.bpm = this.effort = this.shock = 0; this.hp = MAX_HP; } else if (!this.bpm) this.bpm = REST; else this.bpm += (goal - this.bpm) * (1 - Math.exp(-dt / (goal > this.bpm ? 1.3 : 4)));
-    this.chest(on * felt, on * Math.max(me.fear, this.effort * 0.75), dt);
+    this.chest(on * felt, held ? 0 : on * Math.max(me.fear, this.effort * 0.75, spent * 1.1), dt);
   }
   /** Fear alone, for callers without a player. level 0..1; silent at 0. */
   fear(level: number, dt: number) { this.bpm = REST + 80 * level; this.chest(level * 1.1 - 0.05, level, dt); }

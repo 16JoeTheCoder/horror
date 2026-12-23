@@ -2,6 +2,7 @@
 import type { GameEvent, InteractInit, MatchSnap, PlayerSnap } from '../../../shared/protocol';
 import type { Reach } from '../fps/Reach';
 import { cls, h, show, text } from './dom';
+import { settings } from './Settings';
 
 const USE: Record<InteractInit['kind'], string> = {
   note: 'Read the note', fuse: 'Take the fuse', fuse_slot: 'Put the fuse in', switch: 'Flip the switch', gate: 'Open the gate', radio: 'Listen to the radio',
@@ -21,10 +22,10 @@ interface Line { el: HTMLElement; key: HTMLElement; say: HTMLElement }
 const line = (k: string): Line => { const key = h('kbd', {}, k), say = h('span'); return { el: h('div', { hidden: true }, key, say), key, say }; };
 
 export class Prompt {
-  private f = line('F'); private g = line('G');
-  readonly root = h('div', { class: 'reach', role: 'status' }, this.f.el, this.g.el);
+  private f = line('F'); private g = line('G'); private b = line('B');
+  readonly root = h('div', { class: 'reach', role: 'status' }, this.f.el, this.g.el, this.b.el);
 
-  private turns = -1; private turned = 0; private ring = 0;
+  private held = false; private turns = -1; private turned = 0; private ring = 0;
   /** `interact` at a gate: once a second while somebody heaves at it, whoever it is. */
   event(e: GameEvent): void {
     if (e.kind !== 'interact' || e.what !== 'gate') return; const now = performance.now() / 1000;
@@ -57,8 +58,10 @@ export class Prompt {
       else if (a.act === 'drop') { g = `Put ${name(a.id)} down`; stay = true; }
       else if (a.act === 'climb') { g = 'Climb down'; stay = true; }
     }
-    show(this.f.el, !!f); if (f) { text(this.f.say, f); show(this.f.key, !idle); cls(this.f.el, 'idle', idle); cls(this.f.el, 'stay', rest); }
+    // In a locker there is one thing left to do. It is said until you have done it.
+    const hid = !!me?.locker && !me.dead && !me.downed; if (hid && me.holding) this.held = true; const tell = hid && !this.held; show(this.b.el, tell); if (tell) { text(this.b.key, settings.keyName('KeyB')); text(this.b.say, 'Hold your breath'); }
+    show(this.f.el, !!f); if (f) { text(this.f.key, settings.keyName('KeyF')); text(this.f.say, f); show(this.f.key, !idle); cls(this.f.el, 'idle', idle); cls(this.f.el, 'stay', rest); }
     const p = pull ? Math.round(this.heaved * 100) : 0; if (p !== this.ring) { this.ring = p; this.f.key.style.setProperty('--p', `${p}%`); cls(this.f.key, 'pull', p > 0); }
-    show(this.g.el, !!g); if (g) { text(this.g.say, g); cls(this.g.el, 'stay', stay); }
+    show(this.g.el, !!g); if (g) { text(this.g.key, settings.keyName('KeyG')); text(this.g.say, g); cls(this.g.el, 'stay', stay); }
   }
 }

@@ -35,6 +35,8 @@ export interface NetHandlers {
   event(e: GameEvent): void;
   rtc(from: number, kind: string, payload: any): void;
   error(code: string, message: string): void;
+  end(m: Extract<ServerMsg, { type: 'MatchEnd' }>): void;
+  profile(p: Extract<ServerMsg, { type: 'Profile' }>): void;
   /** Socket lost while in a room; the client keeps retrying. */
   link(up: boolean): void;
 }
@@ -64,6 +66,8 @@ export class Net {
       case 'WorldInit': this.room = m.room_code; this.h.link(true); this.h.world(m); break;
       case 'Snapshot': m.players = m.players.map(whole); this.h.snapshot(m); break;
       case 'Events': for (const e of m.list) this.h.event(e); break;
+      case 'MatchEnd': this.h.end(m); break;
+      case 'Profile': this.h.profile(m); break;
       case 'RtcSignal': this.h.rtc(m.from_id, m.kind, m.payload); break;
       case 'Error':
         if (m.code === 'replaced' || (m.code === 'room_not_found' && this.room)) { this.stopped = true; this.room = null; }

@@ -1,0 +1,40 @@
+# Extended magazines. Origin at `magMount` of the gun. `rifle`: the ribbed one half as long again, lengthened with the body of a
+# second one and too much tape. `pistol`: a stick that sticks out. Only one of the two groups is shown on a gun.
+#= none
+smooth(38)
+pivot("center")
+def blk(m)=m | mat("gunmetal_black",(0.27,0.275,0.285),metallic=0.6,roughness=0.55) | group("body")
+def steel(m)=m | mat("gunmetal_steel",(0.60,0.605,0.61),metallic=0.6,roughness=0.32) | group("body")
+def tape(m)=m | mat("tape",(0.40,0.385,0.35),roughness=0.9) | group("body")
+def worn(m)=m | mat("gunmetal_worn",(0.56,0.55,0.53),metallic=0.6,roughness=0.35,faces="bevel")
+def B(w,h,l,x,u,f,rx=0)=box(w,l,h,rot=(rx,0,0),at=(x,-f,u))
+def C(r,l,u,f,n=14,x=0)=cyl(r,l,n,axis="y",at=(x,-(f+l/2),u))
+def K(r0,r1,l,u,f,n=14)=cone(r0,r1,l,n) | rot(90,0,0) | move(0,-(f+l/2),u)
+def P(r,l,x,u,f,n=10)=cyl(r,l,n,axis="x",at=(x,-f,u))
+def side(p,x0,x1)=extrude2d(p,x0,x1) | rot(90,0,-90)
+def R(m)=m | group("rifle")
+def T(m)=m | group("pistol")
+def tin(m)=m | mat("gunmetal_mag",(0.42,0.39,0.35),metallic=0.6,roughness=0.5)
+def bare(m)=m | mat("gunmetal_raw",(0.52,0.50,0.46),metallic=0.6,roughness=0.45)
+def pol(m)=m | mat("polymer",(0.25,0.24,0.23),roughness=0.7)
+def tp(m)=m | mat("tape",(0.40,0.385,0.35),roughness=0.9)
+def brass(m)=m | mat("gold_case",(0.78,0.60,0.30),metallic=0.6,roughness=0.3)
+def msec(w,l)=[(-l,-w),(l,-w),(l,w),(-l,w)]
+_sec = [(-0.0310,-0.0135),(-0.0290,-0.0145),(0.0290,-0.0145),(0.0310,-0.0135),(0.0310,0.0135),(0.0290,0.0145),(-0.0290,0.0145),(-0.0310,0.0135)]
+# The curve of the rifle's own magazine, carried on. World of the gun minus (0, 0.045 up, 0.085 forward).
+upper = R(tin(sweep(_sec,[(0,-0.0020,0.0050),(0,-0.0040,-0.0350),(0,-0.0100,-0.0750),(0,-0.0200,-0.1130),(0,-0.0270,-0.1330)])))
+lower = R(bare(sweep([(x*1.04,y*1.06) for (x,y) in _sec],[(0,-0.0255,-0.1290),(0,-0.0370,-0.1560),(0,-0.0560,-0.1910),(0,-0.0700,-0.2130)])))
+ribs = R(tin([sweep(msec(0.0010,0.0016),[(s*0.0148,y+o,z) for (y,z) in [(-0.0040,-0.0350),(-0.0100,-0.0750),(-0.0200,-0.1130)]]) for (s,o) in [(-1,-0.012),(-1,0.012),(1,-0.012),(1,0.012)]]))
+ribs2 = R(bare([sweep(msec(0.0010,0.0016),[(s*0.0157,y+o,z) for (y,z) in [(-0.0400,-0.1620),(-0.0550,-0.1900),(-0.0660,-0.2070)]]) for (s,o) in [(-1,-0.012),(-1,0.012),(1,-0.012),(1,0.012)]]))
+foot = R(worn(pol(box(0.0345,0.0700,0.0110,rot=(-32,0,0),at=(0,-0.0710,-0.2150)) | bevel(sharp,0.0025))))
+turns = R(tp([box(0.0335,0.0680,0.0170,rot=(-19,0,0),at=(0,-0.0225,-0.1200)) | bevel(vertical,0.002),box(0.0345,0.0690,0.0160,rot=(-22,0,0),at=(0,-0.0275,-0.1330)) | bevel(vertical,0.002),box(0.0338,0.0684,0.0150,rot=(-25,0,0),at=(0,-0.0330,-0.1450)) | bevel(vertical,0.002),box(0.0016,0.0240,0.0130,rot=(-50,0,0),at=(0.0172,-0.0220,-0.1540))]))
+lips = R(tin([box(0.0040,0.0520,0.0060,at=(s*0.0115,-0.0030,0.0070)) for s in [-1,1]]))
+round_ = R(brass([cyl(0.0048,0.0350,10,axis="y",at=(0,0.0050,0.0085)),cone(0.0044,0.0008,0.0170,10) | rot(90,0,0) | move(0,-0.0205,0.0085)]))
+witness = R(brass([cyl(0.0022,0.0318,6,axis="x",at=(0,-0.0370-0.0090*i,-0.1560-0.0160*i)) for i in range(3)]))
+# In the grip it stands as the pistol's own does; what shows is the part below. World of the pistol minus (0, -0.058 up, -0.004 forward).
+stick = T(bare(side([(0.0180,0.0850),(0.0100,0.0520),(-0.0010,0.0020),(-0.0155,-0.0640),(-0.0415,-0.0580),(-0.0270,0.0080),(-0.0190,0.0580),(-0.0090,0.0850)],-0.0098,0.0098) | bevel(sharp,0.0012)))
+collar = T(worn(pol(box(0.0290,0.0420,0.0100,rot=(10,0,0),at=(0,0.0130,0.0005)) | bevel(sharp,0.0020))))
+sholes = T(brass([cyl(0.0016,0.0202,6,axis="x",at=(0,0.0170+0.0026*i,-0.0120-0.0110*i)) for i in range(4)]))
+swrap = T(tp([box(0.0226,0.0300,0.0120,rot=(12.5,0,0),at=(0,0.0205,-0.0300)) | bevel(vertical,0.002),box(0.0232,0.0306,0.0110,rot=(12.5,0,0),at=(0,0.0226,-0.0390)) | bevel(vertical,0.002)]))
+sfoot = T(worn(pol(box(0.0270,0.0370,0.0080,rot=(12.5,0,0),at=(0,0.0290,-0.0635)) | bevel(sharp,0.0020))))
+sround = T(brass(cyl(0.0045,0.0170,10,axis="y",at=(0,0.0000,0.0865))))
