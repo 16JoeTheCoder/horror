@@ -1,0 +1,16 @@
+{
+  "tag": "cs14",
+  "rooms": 4,
+  "players": 20,
+  "monsters_per_room": 34,
+  "seconds": 20,
+  "rss_mb": 38.9,
+  "tick_p50_ms": 0.75,
+  "tick_p99_ms": 3.375,
+  "tick_max_ms": 5.897,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 168,
+  "structures_per_fort": 80,
+  "max_snapshot_kb": 17.5,
+  "bad_frames": 0
+}
