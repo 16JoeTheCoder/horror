@@ -165,8 +165,10 @@ fn hub(w: &mut WorldData) {
     let [x, y, z] = DESK;
     w.solid_box([x, y + 0.45, z + 1.0], [1.9, 0.45, 0.4], 0.0);
     mark(w, "desk", [x, y, z], 0.0);
-    mark(w, "screen_a", [x - 0.95, y + 1.3, z + 1.15], PI);
-    mark(w, "screen_b", [x + 0.95, y + 1.3, z + 1.15], PI);
+    mark(w, "screen_a", [x + 0.95, y + 1.3, z + 1.15], PI);
+    mark(w, "screen_b", [x - 0.95, y + 1.3, z + 1.15], PI);
+    mark(w, "phone", [x - 1.55, y + 0.9, z + 0.85], PI);
+    w.interact(I::Switch, "phone", [x - 1.55, y + 1.0, z + 0.8], PI);
     w.interact(I::Pa, "panopticon", [x, y + 1.0, z + 0.85], PI);
     mark(w, "dumbwaiter", [-k(4.75), CORE, k(4.75)], -FRAC_PI_4 + PI);
     mark(w, "vent", [-4.6, CORE + 3.7, 0.5], 0.0);

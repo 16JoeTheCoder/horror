@@ -220,19 +220,19 @@ export class ColdOpen {
   private tags(_w: WorldInit): Script {
     const it = this.host('shrieker', 1.9, 56.7, 0);
     return { takes: [
-      { sec: 17, fov: 56, torch: 26, eye: [[0.4, 1.9, 12.5], [0.2, 1.75, 17.6], [0.5, 1.45, 23], [-0.5, 1.25, 28.5], [0.5, 1.25, 34], [0.1, 1.45, 40], [0, 1.6, 45.5], [0.7, 1.6, 48.2], [1.6, 1.55, 51.6]], look: [[0, 1.6, 24], [-2.6, 0.9, 27], [-3, 0.85, 32], [3, 0.85, 36], [1.6, 1.0, 46], [1.2, 1.4, 56], [1.9, 1.5, 56.7], [1.9, 1.65, 56.7]] },
-      { sec: 13, fov: 58, eye: [[14.2, 1.5, 3.5], [13.4, 1.7, 9.0], [10.6, 2.3, 10.6], [7.6, 3.6, 7.6], [5.0, 4.2, 5.0], [3.6, 4.2, 1.2]], look: [[5, 3.8, 3], [3, 4.1, 1], [0, 4.0, -1], [0, 3.8, -2.4], [0, 3.7, -3], [0, 3.7, -2]] },
-    ], lines: [[1.8, 'tags_1'], [6.6, 'tags_2'], [12.2, 'tags_3'], [19.4, 'tags_4']], act: (t, dt) => {
+      { sec: 17, fov: 56, torch: 26, eye: [[0.4, 1.9, 12.5], [0.2, 1.75, 17.6], [0.5, 1.45, 23], [-0.5, 1.25, 28.5], [0.5, 1.25, 34], [0.1, 1.45, 40], [0, 1.6, 45.5], [0.7, 1.6, 49], [1.3, 1.55, 52], [1.7, 1.55, 53.6]], look: [[0, 1.6, 24], [-2.6, 0.9, 27], [-3, 0.85, 32], [3, 0.85, 36], [1.6, 1.0, 46], [1.2, 1.4, 56], [1.9, 1.5, 56.7], [1.9, 1.65, 56.7]] },
+      { sec: 13, fov: 58, torch: 34, eye: [[14.2, 1.5, 3.5], [13.4, 1.7, 9.0], [10.6, 2.3, 10.6], [7.6, 3.6, 7.6], [5.0, 4.2, 5.0], [3.6, 4.2, 1.2]], look: [[5, 3.8, 3], [3, 4.1, 1], [0, 4.0, -1], [0, 3.8, -2.4], [0, 3.7, -3], [0, 3.7, -2]] },
+    ], lines: [[1.8, 'tags_1'], [6.6, 'tags_2'], [13.4, 'tags_3'], [19.4, 'tags_4']], act: (t, dt) => {
       // The power goes, and it has heard that somebody is there. The red lamps show it once per turn, a little further round each time.
-      this.dark = t > 13.9 && t < 17; if (t > 14.5) { it.state = 'stalk'; it.yaw += wrap(face(it.at, this.pos.x, this.pos.z) - it.yaw) * (1 - Math.exp(-1.7 * dt)); } it.on = t < 17;
+      this.dark = t > 14.8 && t < 17; if (t > 15.2) { it.state = 'stalk'; it.yaw += wrap(face(it.at, this.pos.x, this.pos.z) - it.yaw) * (1 - Math.exp(-2.6 * dt)); } it.on = t < 17;
     } };
   }
   /** Behind it down the long corridor while it does its round. Then the glass room from below, and the man at the desk. */
   private watch(_w: WorldInit): Script {
-    const it = this.host('mimic', 50.4, 0.4, -Math.PI / 2, { speed: 0 }), man = this.body(0.2, 2.9, 0, 'odd', 2), doors = [42.5, 33.5]; let next = 0, held = 0;
+    const it = this.host('mimic', 50.4, 0.4, -Math.PI / 2, { speed: 0 }), man = this.body(0.2, 2.9, 0, 'odd', 2), lamp: Lamp = { at: V(-2.6, 5.5, 1.6), to: V(0.2, 3.5, 2.9), power: 0, cold: true }, doors = [42.5, 33.5]; let next = 0, held = 0; this.lamps.push(lamp);
     return { takes: [
       { sec: 18, fov: 54, torch: 22, eye: [[64.6, 1.6, 4.6], [63.6, 1.6, 1.4], [59.5, 1.5, -0.5], [54.5, 1.45, -0.7], [50, 1.45, -0.8], [46.8, 1.5, -0.8], [44.4, 1.5, -0.9]], look: [[60, 1.4, 0], [52, 1.4, 0.2], [46, 1.4, 0.3], [42.5, 1.4, 1.0], [40.5, 1.4, 0.9], [36, 1.4, 0.8], [33.5, 1.45, 1.0]] },
-      { sec: 14, fov: 56, eye: [[-13.8, 1.5, 8.6], [-14.2, 1.55, 1], [-13.4, 1.7, -7.6], [-10.6, 2.3, -10.6], [-7.6, 3.6, -7.6], [-4.8, 4.2, -5.2]], look: [[0, 3.9, 3], [0, 3.9, 3], [0, 3.9, 2.6], [0, 3.8, 1], [0, 3.8, 1], [0, 3.8, 0]] },
+      { sec: 14, fov: 50, eye: [[-10.8, 2.5, 7.6], [-10.4, 3.3, 3.4], [-10.8, 3.3, -1.6], [-11.6, 2.6, -8], [-10.4, 2.5, -10.4], [-7.6, 3.6, -7.6], [-4.8, 4.2, -5.2]], look: [[0, 3.9, 3], [0.2, 3.9, 2.9], [0.2, 3.9, 2.9], [0, 3.8, 1], [0, 3.8, 1], [0, 3.8, 0]] },
     ], lines: [[1.8, 'watch_1'], [8.2, 'watch_2'], [19.4, 'watch_3'], [25.2, 'watch_4']], act: (t, dt) => {
       // From door to door on the north side: stop, turn, a hand on the handle, on. At the last one it stops because of the lens.
       it.on = t < 18; if (t < 18) {
@@ -241,7 +241,7 @@ export class ColdOpen {
         else if (t > 1.2) { it.state = 'stalk'; it.speed = 1.55; it.yaw = -Math.PI / 2; this.walk(it, dt); it.at.z = Math.min(1.1, it.at.z + dt * 0.12); }
       }
       // One failure of the power. When the light is back nobody stands there.
-      this.dark = t > 24.4 && t < 26; if (t > 25 && man.p[1] > -40) man.p[1] = -60;
+      this.dark = t > 24.4 && t < 26; lamp.power = t < 18 || this.dark ? 0 : 260; if (t > 25 && man.p[1] > -40) man.p[1] = -60;
     } };
   }
 }

@@ -44,7 +44,7 @@ try {
     await game(p => { const g = window.__game, c = g.camera.position; g.input.yaw = Math.atan2(p[0] - c.x, p[2] - c.z); g.input.pitch = Math.atan2(p[1] - c.y, Math.hypot(p[0] - c.x, p[2] - c.z)); }, sits.p); await sleep(400); await a.screenshot({ path: shot('perch') });
     await k.down('KeyW'); const go = setInterval(() => { void game(p => { const g = window.__game, f = g.fps.feet; g.input.yaw = Math.atan2(p[0] - f.x, p[2] - f.z); }, sits.p).catch(() => {}); }, 60);
     const told = await until(() => heard('perch_drop')[0], 12000), t0 = performance.now(); await k.up('KeyW'); clearInterval(go); check('  bark falls first', !!told && b.snap.enemies.find(e => e.id === sits.id)?.phase === 4);
-    await a.screenshot({ path: shot('bark') }); const fell = await until(() => b.snap.enemies.find(e => e.id === sits.id && e.phase === 5), 2500); check('  a second before it does', !!fell && performance.now() - t0 > 800, `${Math.round(performance.now() - t0)} ms`); await a.screenshot({ path: shot('fall') });
+    const drop = until(() => b.snap.enemies.find(e => e.id === sits.id && e.phase === 5) && performance.now() - t0, 3500); await a.screenshot({ path: shot('bark') }); const fell = await drop; check('  a second before it does', fell > 800, `${Math.round(fell)} ms`); await a.screenshot({ path: shot('fall') });
     check('  and it lands on its feet', await until(() => { const e = b.snap.enemies.find(e => e.id === sits.id); return e && e.phase !== 5 && e.p[1] < 1; }, 3000));
   }
   await dev('calm'); await dev('heal'); await dev('peek'); const leans = await until(() => b.snap.enemies.find(e => e.phase === 2 || e.phase === 3), 9000); check('a stalker leans out from behind a trunk', !!leans);

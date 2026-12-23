@@ -7,7 +7,7 @@ import { settings } from './Settings';
 
 /** What Hud, Prompt and StJudeSfx need to know of St. Jude without App passing it on. shut: blast doors by wing (bit 0 = A, 4 = vault, 5 = gate),
  *  filled in by StJudeSfx from the breakables; watch: the last WatchSnap. */
-export const jude = { here: false, shut: 0, watch: null as WatchSnap | null };
+export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0 };
 /** watch.rs: DESK, the 2.2 m in `drain`, the floor of the core; FUSE. */
 const DESK = [0, 3.2], AT_DESK = 2.2, CORE_Y = 2;
 export const FUSE = 91;
@@ -61,7 +61,7 @@ export class WatchHud {
     input.desk = c => this.key(c);
   }
   build(w: WorldInit): void {
-    jude.here = w.map_id === 'st_jude'; jude.shut = 0; jude.watch = null; this.held.clear(); this.clear();
+    jude.here = w.map_id === 'st_jude'; jude.seed = w.seed; jude.shut = 0; jude.watch = null; this.held.clear(); this.clear();
     for (const t of w.interacts) { const k = /^crank_(\d)$/.exec(t.key), say = k ? `Wing ${WINGS[+k[1]]} crank` : t.key === 'generator' ? 'Generator' : t.key === 'lever' ? 'Lever' : t.key === 'release' ? 'Vault handle' : /^key_/.test(t.key) ? 'Key' : ''; if (say) this.held.set(t.id, say); }
   }
   clear(): void { this.said = ''; this.news = 0; this.last = null; this.leave(); this.stampT = 0; show(this.stamp, false); show(this.root, false); }
@@ -94,7 +94,7 @@ export class WatchHud {
       this.needle.style.setProperty('--p', String(Math.min(1, s.power / 100))); text(this.pct, out ? 'NO POWER' : `${Math.ceil(s.power)}%`);
       text(this.drain, out ? '' : `-${d.toFixed(2)}/s, ${clock(s.power / d)} left`); cls(this.volt, 'low', out || s.power < 25);
       this.wings.forEach((e, k) => { const door = jude.shut >> k & 1, lamp = s.lights >> k & 1; text(e, `${WINGS[k]}${door ? ' shut' : ''}${lamp ? ' lit' : ''}`); cls(e, 'shut', (jude.shut >> k & 1) === 1); cls(e, 'lit', lamp === 1); });
-      const keys = [`${settings.keyName('KeyQ')} ${settings.keyName('KeyE')}`, `${settings.keyName('KeyZ')} ${settings.keyName('KeyC')}`];
+      const keys = [`${settings.keyName('KeyQ')} / ${settings.keyName('KeyE')}`, `${settings.keyName('KeyZ')} / ${settings.keyName('KeyC')}`];
       this.screens.forEach((e, i) => { const n = this.cams[i]; text(e, `${keys[i]}  ${String(n).padStart(2, '0')} ${CAMS[n]}${s.cams >> (n - 1) & 1 || n > 14 ? ' (static)' : ''}`); cls(e, 'ear', n === this.ear); });
       let dead = ''; for (let n = 1; n <= 14; n++) if (s.cams >> (n - 1) & 1) dead += ` ${n}`; text(this.dead, dead ? `No picture:${dead}` : '');
       text(this.climb, s.breach === 1 ? 'Something climbs the dumbwaiter' : s.breach === 2 ? 'Something is in the ceiling vent' : '');
@@ -103,7 +103,7 @@ export class WatchHud {
     const say = ['', '', '', ''];
     if (!alive) { /* the dead have a text of their own up there */ }
     else if (open) say[0] = `The gate is open. Run east through wing B to the yard. ${clock(m.timer)}`;
-    else if (t) { say[0] = job(t, me.core); say[1] = `${t.due > 0 ? `Costs power in ${clock(t.due)}` : ''}${alone && (t.kind === 'keys' || t.kind === 'fuse') ? `${t.due > 0 ? '. ' : ''}One of you can do it alone: hold it. It is loud` : ''}`; }
+    else if (t && !out) { say[0] = job(t, me.core); say[1] = `${t.due > 0 ? `Costs power in ${clock(t.due)}` : ''}${alone && (t.kind === 'keys' || t.kind === 'fuse') ? `${t.due > 0 ? '. ' : ''}One of you can do it alone: hold it. It is loud` : ''}`; }
     text(this.when, open ? '' : lock ? `${m.progress} of 3 jobs done, then the gate opens` : `Morning in ${clock(m.timer)}`); show(this.when, !open); cls(this.when, 'soon', !lock && m.timer < 30);
     const topic = open ? 'open' : t ? `${t.kind}${t.pair}` : ''; if (topic !== this.said) { this.said = topic; this.news = topic ? NEWS : 0; cls(this.field, 'news', !!topic); }
     if (!alive) { /* nor can they crank anything */ } else if (out) say[2] = s.cool > 0 ? `No power. The generator can be cranked in ${s.cool} s` : 'No power. Crank the generator in the basement, down the freezer stairs in wing A';

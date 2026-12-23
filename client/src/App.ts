@@ -397,7 +397,7 @@ async function boot() {
       { const c = camera.position, open = !sfx.indoors(c.x, c.y, c.z) && zoneSfx.here?.kind !== 'crypt' && zoneSfx.here?.kind !== 'cave' && zoneSfx.here?.kind !== 'waterfall', m = interp.monsters(now);
         dam.update(s, c, dt); gear.update(fps.me!, beamOf(fps.me!, now), flares.burning, found, c, dt); keypad.update(dt); bossSfx.update(s, m, c, dt); hillSfx.update(s, c, dt); survivors.update(npcs, dt); caption.update(dt); radio.follow(s.match.stage);
         zoneSfx.update(c.x, c.y, c.z); oak.update(s, found, m, c, dt); engine.update(s.vehicles, c.x, c.y, c.z, dt); speakers.update(s.players, c.x, c.y, c.z); goal.update(s.match, dt, fps.alive); radio.update(dt);
-        glass.update(dt, { rain: s.env.rain, open, spray: zoneSfx.here?.kind === 'waterfall' ? 1 : 0, pitch: camera.rotation.x, air: fps.me!.dead ? 0 : Math.max(fps.me!.fear, (sfx.bpm - 90) / 80, fps.me!.locker ? 0.5 : 0) }); cine.rain = glass.rain; cine.fog = glass.fog; }
+        glass.update(dt, { rain: s.env.rain, open, spray: zoneSfx.here?.kind === 'waterfall' && !jude.here ? 1 : 0, pitch: camera.rotation.x, air: fps.me!.dead ? 0 : Math.max(fps.me!.fear, (sfx.bpm - 90) / 80, fps.me!.locker ? 0.5 : 0) }); cine.rain = glass.rain; cine.fog = glass.fog; }
       if (watch) { shift.update(dt, s.match, watch, fps.me!); judeSfx.update(dt, { camera: camera.position, ear: shift.ear, monsters: interp.monsters(now), players: s.players, me: fps.me! }); }
       stormSfx.update(s.env, dt); score.update(s.env.tension, dt); bolt.update(dt);
       show(hud.resume, !input.locked);

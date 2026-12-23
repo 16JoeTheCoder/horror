@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { SolidInit, Vec3, WorldInit } from '../../../../shared/protocol';
 import { bumps, Mold } from '../Mold';
 import { heightAt, outside } from '../terrain';
-import type { Plan } from './plan';
+import type { Lamp, Plan } from './plan';
 import { V } from './make';
 
 export type Wing = 'hub' | 'a' | 'b' | 'c' | 'd' | 'deep' | 'yard';
@@ -49,14 +49,29 @@ export class Site {
           const r = P.rooms[i], edge = Math.min(1, Math.max(0, -outside(r.r, p.x, p.z) / 0.7)), down = Math.max(0, r.top - p.y), wall = Math.abs(n.y) < 0.5, damp = bumps(p.x * 0.45 + 3, p.y * 0.2, p.z * 0.45), streak = wall ? Math.max(0, bumps(p.x * 2.1, p.y * 0.12, p.z * 2.1)) * Math.max(0, 1 - down / 2.6) : 0;
           o.open = 0; o.k = (wall ? 0.62 + 0.38 * Math.min(1, down / 0.5 + 0.1) * Math.min(1, (p.y - r.floor) / 0.45 + 0.3) : 0.58 + 0.42 * edge) * (0.84 + 0.24 * damp) * (1 - 0.5 * streak);
         }
-        P.bake(b, n, i, o.lamp); if (circuit >= 0) o.lamp.y = circuit;
+        shine(P, b, n, i, o.lamp); if (circuit >= 0) o.lamp.y = circuit;
       });
       // One triangle hangs on one circuit: between two of them the number itself would be blended.
-      const a = g.attributes.aLamp.array as Float32Array; for (let i = 0; i < a.length; i += 9) { let e = 0; for (let k = 3; k < 9; k += 3) if (a[i + k] > a[i + e]) e = k; a[i + 1] = a[i + 4] = a[i + 7] = a[i + e + 1]; }
+      const a = g.attributes.aLamp.array as Float32Array, at = g.attributes.position.array, nr = g.attributes.normal.array;
+      if (circuit < 0) for (let i = 0; i < a.length; i += 9) { const x = (at[i] + at[i + 3] + at[i + 6]) / 3 + nr[i] * 0.12, y = (at[i + 1] + at[i + 4] + at[i + 7]) / 3 + nr[i + 1] * 0.12, z = (at[i + 2] + at[i + 5] + at[i + 8]) / 3 + nr[i + 2] * 0.12, l = nearest(P, x, y, z, this.room(x, y, z)); a[i + 1] = a[i + 4] = a[i + 7] = l ? l.circuit : 0; }
       const list = by.get(wing); if (list) list.push(g); else by.set(wing, [g]);
     }
     yield* by;
   }
+}
+const _d = new THREE.Vector3();
+/** The lamp a point belongs to: the nearest in plan of its room. Halls are cut along the lines between two, see `rows`. */
+function nearest(P: Plan, x: number, y: number, z: number, room: number): Lamp | null { let best: Lamp | null = null, d = 1e9; for (const l of P.lamps) { if (l.warm || l.dir || l.room !== room) continue; const e = Math.hypot(l.p.x - x, l.p.z - z); if (e < d) { d = e; best = l; } } if (best || room < 0) return best; for (const l of P.lamps) { if (l.warm || l.dir) continue; const e = Math.hypot(l.p.x - x, l.p.y - y, l.p.z - z); if (e < 6.3 && e < d) { d = e; best = l; } } return best; }
+/** Lines half way between the lamps of a room, on x and on z. */
+export function rows(P: Plan, room: number): [number[], number[]] { const mid = (f: (l: Lamp) => number) => { const a = [...new Set(P.lamps.filter(l => l.room === room && !l.warm && !l.dir).map(l => Math.round(f(l) * 100) / 100))].sort((x, y) => x - y); return a.slice(1).map((v, i) => (v + a[i]) / 2); }; return P.rooms[room]?.style === 'hub' ? [[0], [0]] : [mid(l => l.p.x), mid(l => l.p.z)]; }
+/** `Plan.bake` without the floods: a corner knows one circuit, and theirs is dark for most of the night. What a neighbour adds counts half, so that the edge of a dead lamp is soft. */
+export function shine(P: Plan, p: THREE.Vector3, n: THREE.Vector3 | null, room: number, out: THREE.Vector3): THREE.Vector3 {
+  const own = nearest(P, p.x, p.y, p.z, room); let sum = 0, warm = 0;
+  for (const l of P.lamps) {
+    if (l.dir) continue; const d2 = _d.subVectors(l.p, p).lengthSq(); if (d2 > l.far * l.far || (l.room !== room && (l.room < 0 || room < 0 || d2 > 40))) continue;
+    const d = Math.sqrt(d2) || 1e-3, face = n ? 0.2 + 0.8 * Math.max(0, n.dot(_d) / d) : 0.8, e = l.power * face / (0.5 + d2 * 0.45) * (1 - d / l.far) ** 2 * (l.room !== room ? 0.35 : 1); if (l.warm) warm += e; else sum += l === own ? e : e * 0.5;
+  }
+  return out.set(Math.min(sum, 3), own?.circuit ?? 0, Math.min(warm, 3));
 }
 const _l = new THREE.Vector3(), _i = new THREE.Matrix4();
 export function within(s: Slab, p: THREE.Vector3): boolean {

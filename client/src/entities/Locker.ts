@@ -2,11 +2,12 @@
 // is not drawn (App hides them), and the one you sit in yourself is not drawn either: there the slats are the picture
 // (fps). All of them are one draw call on the surfaces of the kit, so that they stand in the light of the lamps like the walls.
 import * as THREE from 'three';
-import type { GameEvent, InteractInit } from '../../../shared/protocol';
-import { kitMaterial } from '../textures/kit';
+import type { GameEvent, InteractInit, WorldInit } from '../../../shared/protocol';
+import { judeMaterial, kitMaterial } from '../textures/kit';
 import { Batch, type Piece } from '../world/Batch';
 import { loadKit, mote } from '../world/Mold';
 import { lampLight, placesOf } from '../world/Places';
+import { Plan } from '../world/jude/plan';
 import { outside, type WorldShape } from '../world/terrain';
 
 /** Hinge in locker.sculta, how far the door opens (radians), and seconds: open, stand, shut. */
@@ -19,13 +20,13 @@ export class Lockers {
   readonly ready: Promise<void>;
   private batch: Batch; private geo: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null; private w: WorldShape | null = null; private units: Unit[] = []; private mine = 0;
   constructor(private scene: THREE.Object3D) { this.batch = this.make([]); this.ready = loadKit('/assets/world/locker.glb').then(take => { this.geo = [take('body'), take('door')]; if (this.w) this.build(this.w); }); }
-  private make(pieces: Piece[]) { const b = new Batch(kitMaterial(), [], pieces.length ? pieces : [{ g: mote() }], { name: 'lockers', tint: true, cast: true, far: 45 }); b.mesh.visible = pieces.length > 0; this.scene.add(b.mesh); return b; }
+  private make(pieces: Piece[]) { const b = new Batch(this.w?.map_id === 'st_jude' ? judeMaterial() : kitMaterial(), [], pieces.length ? pieces : [{ g: mote() }], { name: 'lockers', tint: true, cast: true, far: 45 }); b.mesh.visible = pieces.length > 0; this.scene.add(b.mesh); return b; }
   /** On every world build. */
   build(w: WorldShape) {
-    this.w = w; this.units = []; this.mine = 0; const pieces: Piece[] = [], P = placesOf(w), sum = new THREE.Vector3(), nm = new THREE.Matrix3();
+    this.w = w; this.units = []; this.mine = 0; const pieces: Piece[] = [], P = placesOf(w), jude = w.map_id === 'st_jude' ? new Plan(w as WorldInit) : null, sum = new THREE.Vector3(), nm = new THREE.Matrix3();
     if (this.geo) for (const t of w.interacts as readonly InteractInit[]) {
-      if (t.kind !== 'locker') continue; const root = new THREE.Matrix4().makeRotationY(t.yaw).setPosition(t.p[0], t.p[1] - 1, t.p[2]), room = w.indoors.findIndex(i => outside(i, t.p[0], t.p[2]) < 0.1), k = 0.86 + 0.28 * ((t.id * 0.618) % 1);
-      const lit = (src: THREE.BufferGeometry, at: THREE.Matrix4) => { const g = src.clone(), a = g.attributes.position, n = g.attributes.normal, l = g.attributes.aLamp; nm.getNormalMatrix(at); for (let i = 0; i < a.count; i++) { lampLight(P.lamps, _p.fromBufferAttribute(a, i).applyMatrix4(at), _n.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(), room, sum); l.setXYZ(i, sum.x, sum.y, sum.z); } return g; };
+      if (t.kind !== 'locker') continue; const root = new THREE.Matrix4().makeRotationY(t.yaw).setPosition(t.p[0], t.p[1] - 1, t.p[2]), room = jude ? jude.roomAt(t.p[0], t.p[1], t.p[2], 0.1) : w.indoors.findIndex(i => outside(i, t.p[0], t.p[2]) < 0.1), k = 0.86 + 0.28 * ((t.id * 0.618) % 1);
+      const lit = (src: THREE.BufferGeometry, at: THREE.Matrix4) => { const g = src.clone(), a = g.attributes.position, n = g.attributes.normal, l = g.attributes.aLamp; nm.getNormalMatrix(at); for (let i = 0; i < a.count; i++) { _p.fromBufferAttribute(a, i).applyMatrix4(at); _n.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); if (jude) jude.bake(_p, _n, room, sum); else lampLight(P.lamps, _p, _n, room, sum); l.setXYZ(i, sum.x, sum.y, sum.z); } return g; };
       const u: Unit = { id: t.id, root, body: pieces.length, door: pieces.length + 1, angle: 0, t: -1, rest: (t.id * 7) % 4 === 0 ? 0.07 : 0 }, tint = new THREE.Color(k, k, k); this.units.push(u); // one in four never quite closed
       pieces.push({ g: lit(this.geo[0], root), at: root, tint, open: 0 }, { g: lit(this.geo[1], leaf(u, u.rest).clone()), at: _m.clone(), tint, open: 0 });
     }

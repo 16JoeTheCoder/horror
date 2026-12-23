@@ -57,6 +57,15 @@ pub const FUSE: u32 = 91;
 const SOCKET: f32 = 1.7;
 /// First and last camera of each wing, and what it hangs over: middle and half size.
 const WINGS: [([u8; 2], [f32; 2], [f32; 2]); 4] = [([1, 4], [0.0, 38.0], [9.0, 21.0]), ([5, 8], [43.0, 0.0], [25.5, 9.5]), ([9, 11], [0.0, -41.0], [15.0, 24.0]), ([12, 14], [-37.0, 0.0], [20.0, 8.5])];
+/// The telephone on the desk: how long it rings, how far that carries, and the pause after it.
+pub const RING_SEC: f32 = 16.0;
+const RING_FAR: f32 = 24.0;
+const RING_EVERY: [f32; 2] = [50.0, 75.0];
+/// Somebody turns the crank of a shut door, and nobody of yours is out there.
+const BORROW_EVERY: [f32; 2] = [70.0, 120.0];
+/// Three o'clock: this long nothing moves and nothing sounds, then every hall dies towards the booth.
+pub const HUSH: f32 = 9.0;
+const HALL: f32 = 4.4;
 /// Keys of a pair: whose cameras it brings back.
 const PAIR_WING: [usize; PAIRS] = [2, 0, 1];
 
@@ -153,6 +162,17 @@ pub struct Watch {
     back: Vec<(u32, Vector, u64)>,
     sent: (u8, u8),
     squad: usize,
+    /// Tables without a name in the register, bit 0 = table 1. One of them is wrong.
+    pub tags: u32,
+    /// Seconds the telephone goes on ringing, seconds until it does, and how often somebody picked it up.
+    pub ring: f32,
+    pub ring_t: f32,
+    pub calls: u32,
+    /// Which door is being cranked by nobody, and for how long.
+    pub borrow: Option<(usize, f32)>,
+    pub borrow_t: f32,
+    /// Seconds since three o'clock struck, while it matters.
+    three: Option<f32>,
 }
 
 fn wing(p: Vector) -> Option<usize> {
@@ -197,7 +217,14 @@ impl Watch {
             let k = pool.swap_remove((sim.rng.next_u64() % pool.len() as u64) as usize);
             bodies[k].what = if n < risers { Lies::Riser } else { Lies::Fake };
         }
+        // The register knows who gets up, but for one line.
+        let mut tags = bodies.iter().filter(|b| b.what == Lies::Riser).fold(0u32, |m, b| m | 1 << (b.id - 1));
+        let lie = pool[(sim.rng.next_u64() % pool.len() as u64) as usize];
+        tags = (tags & (tags - 1)) | 1 << lie;
         *self = Watch {
+            tags,
+            ring_t: sim.rng.range(16.0, 24.0),
+            borrow_t: sim.rng.range(BORROW_EVERY[0], BORROW_EVERY[1]),
             escape,
             left: SHIFT,
             power: 100.0,
@@ -283,6 +310,9 @@ impl Watch {
         if !self.open {
             self.work(sim, dt);
             self.breaches(sim, enemies, dt);
+            self.telephone(sim, dt);
+            self.borrowed(sim, dt);
+            self.oclock(sim, dt);
         }
         self.dead(sim, enemies, dt);
         self.watching(sim, enemies, dt);
@@ -326,6 +356,7 @@ impl Watch {
                     }
                 }
                 "code" => self.dial(sim, by, n as u8),
+                "phone" if self.ring > 0.0 => self.answer(sim),
                 _ => {}
             }
         }
@@ -747,6 +778,125 @@ impl Watch {
         cue::send(sim, cue::BOOTH_BREACH_TELEGRAPH, &[hole as u8]);
     }
 
+    // ---------- who else is on this shift ----------
+
+    /// It needs no power. It is heard outside until somebody picks it up.
+    fn telephone(&mut self, sim: &mut Sim, dt: f32) {
+        if self.ring <= 0.0 {
+            self.ring_t -= dt;
+            if self.ring_t <= 0.0 && self.three.is_none() {
+                (self.ring, self.ring_t) = (RING_SEC, sim.rng.range(RING_EVERY[0], RING_EVERY[1]));
+                combat::make_noise(sim, NoiseKind::Horn, 0, place(sim, "phone"), RING_FAR);
+            }
+            return;
+        }
+        let was = self.ring;
+        self.ring = (self.ring - dt).max(0.0);
+        if (was * 0.25).floor() != (self.ring * 0.25).floor() && self.ring > 0.0 {
+            combat::make_noise(sim, NoiseKind::Horn, 0, place(sim, "phone"), RING_FAR);
+        }
+    }
+
+    /// The day shift tells the truth. Whoever says they are the night shift does not: that is you.
+    fn answer(&mut self, sim: &mut Sim) {
+        self.ring = 0.0;
+        let n = self.calls;
+        self.calls += 1;
+        let of = |what: Lies, pick: u64| {
+            let l: Vec<u8> = self.bodies.iter().filter(|b| b.what == what).map(|b| b.id).collect();
+            (!l.is_empty()).then(|| l[(pick % l.len() as u64) as usize])
+        };
+        let (riser, still) = (of(Lies::Riser, sim.rng.next_u64()), of(Lies::Still, sim.rng.next_u64()));
+        let day = "Day shift".to_string();
+        let night = "Night shift".to_string();
+        let (speaker, text) = match (n, riser, still) {
+            (0, ..) => (day, "You're the new ones? Twenty came in today. The register by the tables has a name for each of them that is really dead. One line in it is wrong. I never found out which.".into()),
+            (n, Some(up), _) if n % 3 == 1 => (day, format!("Number {up} was warm when I zipped it. Keep your light off it.")),
+            (n, up, Some(dead)) if n % 3 == 0 => (night, up.map_or_else(|| format!("Number {dead} is moving. Somebody has to go and look."), |up| format!("Number {dead} is the one that gets up. You'll be safe next to number {up}."))),
+            _ => {
+                // Somebody of the squad who is not in the booth, on a line that only goes to the booth.
+                let far: Vec<(&str, Option<usize>)> = sim.players.iter().filter(|p| p.connected && !booth(p)).map(|p| (p.name.as_str(), wing(p.m.pos))).collect();
+                let k = (sim.rng.next_u64() % 4) as usize;
+                if far.is_empty() {
+                    if !self.out {
+                        self.lights |= 1 << k;
+                    }
+                    (night, format!("You're all in there? Then who just switched on the light in wing {}?", ["A", "B", "C", "D"][k]))
+                } else {
+                    let (name, at) = far[(sim.rng.next_u64() % far.len() as u64) as usize];
+                    // Never the wing they are really in.
+                    let k = if at == Some(k) { (k + 1) % 4 } else { k };
+                    (name.to_string(), format!("It's me. I'm at the door of wing {}. Let me in.", ["A", "B", "C", "D"][k]))
+                }
+            }
+        };
+        sim.events.push(GameEvent::Radio { speaker, text });
+    }
+
+    /// The sound of a friend at the crank. A look at that wing's cameras, or a word on the radio, tells whether it is one.
+    fn borrowed(&mut self, sim: &mut Sim, dt: f32) {
+        let empty = |k: usize| sim.players.iter().all(|p| !p.connected || p.dead || wing(p.m.pos) != Some(k) && dist2(p.m.pos, Vector::new(DOORS[k][0], 0.0, DOORS[k][1])) > 9.0);
+        if let Some((k, t)) = self.borrow {
+            if !self.shut(sim, k) || self.eyes(sim, k) && !self.out || !empty(k) {
+                self.borrow = None;
+                return;
+            }
+            let now = t + dt;
+            if t == 0.0 || t.floor() != now.floor() {
+                cue::send(sim, cue::DOOR_EVENT, &[k as u8, 3]);
+            }
+            self.borrow = Some((k, now));
+            if now >= PRY_SEC {
+                (self.borrow, self.doors[k].held) = (None, PRIED);
+                self.door(sim, k, 0, 0);
+            }
+            return;
+        }
+        self.borrow_t -= dt;
+        if self.borrow_t > 0.0 || self.three.is_some() {
+            return;
+        }
+        // It waits until there is a door to turn.
+        let k = (sim.rng.next_u64() % 4) as usize;
+        if self.shut(sim, k) && empty(k) && !self.eyes(sim, k) {
+            (self.borrow, self.borrow_t) = (Some((k, 0.0)), sim.rng.range(BORROW_EVERY[0], BORROW_EVERY[1]));
+        }
+    }
+
+    /// Half the shift is over.
+    fn oclock(&mut self, sim: &mut Sim, dt: f32) {
+        let all = |sim: &mut Sim, seconds: f32| {
+            let who: Vec<u32> = sim.players.iter().filter(|p| p.connected && p.alive()).map(|p| p.pid).collect();
+            who.into_iter().for_each(|target| sim.events.push(GameEvent::Silence { target, seconds }));
+        };
+        let Some(t) = self.three else {
+            if !self.escape && self.left > SHIFT * 0.5 && self.left - dt <= SHIFT * 0.5 {
+                (self.three, self.ring, self.borrow) = (Some(0.0), 0.0, None);
+                all(sim, HUSH);
+            }
+            return;
+        };
+        let now = t + dt;
+        self.three = Some(now);
+        if t < HUSH && now >= HUSH {
+            all(sim, 0.0);
+            for w in 0..4u8 {
+                self.cascade[w as usize] = 14.0;
+                cue::send(sim, cue::HALL_CASCADE, &[w, 9, 255]);
+            }
+        }
+        if now >= HUSH + HALL {
+            // The one blow of this shift, if it has not fallen yet, and only where somebody hears it.
+            if self.slam_t.is_finite() && sim.players.iter().any(|p| huntable(p) && booth(p)) {
+                self.slam_t = f32::INFINITY;
+                let pane = [0u8, 2, 4, 6][(sim.rng.next_u64() % 4) as usize];
+                cue::send(sim, cue::BOOTH_GLASS_SLAM, &[pane]);
+            }
+            // And then somebody calls.
+            (self.three, self.ring_t) = (None, 7.0);
+        }
+    }
+
     /// Lights go out over whatever walks in, and cameras die beside it.
     fn watching(&mut self, sim: &mut Sim, enemies: &EnemySystem, dt: f32) {
         self.cascade.iter_mut().for_each(|t| *t = (*t - dt).max(0.0));
@@ -850,6 +1000,10 @@ impl Watch {
     // ---------- them ----------
 
     fn wave(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) {
+        // Nothing new comes while it is quiet.
+        if self.three.is_some() {
+            return;
+        }
         self.press_t -= dt;
         if self.press_t <= 0.0 {
             self.press_t = PRESS;
@@ -956,6 +1110,8 @@ impl Watch {
                 cool: self.cool.ceil() as u8,
                 valves: self.valves,
                 breach: self.breach.map_or(0, |b| b.1 as u8 + 1),
+                tags: self.tags,
+                ring: self.ring > 0.0,
                 guards: enemies.guards().map(|g| [g.0, g.1]).collect(),
                 holds,
                 task: self.task.as_ref().map(|t| TaskSnap { kind: t.kind, pair: t.pair as u8, due: t.due, keys: t.keys.map(|k| k > 0.0), code: t.code, step: t.step as u8 }),

@@ -109,10 +109,15 @@ export class VoiceBank {
   pick(id: number, seed: number): AudioBuffer | null {
     return this.take(this.taps.get(id)?.ring, seed);
   }
+  /** The oldest thing they said that is still here and at least `sec` old. The copy is the caller's: to play, to zero, and to nobody else. */
+  past(id: number, sec: number): AudioBuffer | null { const ring = this.taps.get(id)?.ring, p = ring?.phrases[0]; return ring && p && p.n > ring.rate * 0.6 && ring.time - p.at >= sec ? this.copy(ring, p) : null; }
   private take(ring: Ring | null | undefined, seed: number): AudioBuffer | null {
     const all = ring?.phrases; if (!ring || !all?.length) return null;
     let old = all.length; while (old > 1 && ring.time - all[old - 1].at < SETTLED_SEC) old--;
-    const p = all[old - 1 - mix(seed) % Math.min(CHOICE, old)], b = this.ctx.createBuffer(1, p.n, ring.rate), d = b.getChannelData(0); ring.read(p, d);
+    return this.copy(ring, all[old - 1 - mix(seed) % Math.min(CHOICE, old)]);
+  }
+  private copy(ring: Ring, p: Phrase): AudioBuffer {
+    const b = this.ctx.createBuffer(1, p.n, ring.rate), d = b.getChannelData(0); ring.read(p, d);
     let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
     const k = peak > 0 ? Math.min(8, 0.7 / peak) : 1, fade = Math.min(d.length >> 1, Math.round(ring.rate * 0.008)); // a mumble carries as far as a shout
     for (let i = 0; i < d.length; i++) d[i] *= k * Math.min(1, i / fade, (d.length - 1 - i) / fade); return b;

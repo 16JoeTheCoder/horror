@@ -2,6 +2,7 @@
 import design from '../../../shared/game_design.json';
 import { h, show, text } from './dom';
 import { settings } from './Settings';
+import { jude } from './Watch';
 
 const NOTES = design.notes as Record<string, { title: string; text: string }>;
 /** Written by hand; everything else came out of a printer and a laminator. */
@@ -17,6 +18,14 @@ function ink(): SVGSVGElement {
 /** Every word sits a little differently on its line, and always the same way. */
 function scrawl(p: HTMLElement, msg: string) {
   p.replaceChildren(...msg.split(/(\s+)/).map((w, i) => { if (!w.trim()) return w; const e = h('span', {}, w), k = Math.sin(i * 12.9 + w.length * 4.1); e.style.transform = `translateY(${(k * 1.6).toFixed(1)}px) rotate(${(Math.cos(i * 7.3) * 1.3).toFixed(1)}deg) skewX(-7deg)`; return e; }));
+}
+
+/** The register of St. Jude (`jude_tags`): twenty tables, a name for each, and none where nobody is sure. Seeded by the world, so all of you read the same. */
+const REGISTER = 'jude_tags', TABLES = 20, NAMES = ['Abling', 'Bexter', 'Corrow', 'Dunmire', 'Elsworth', 'Farrick', 'Gantley', 'Hobbard', 'Inskip', 'Jarrold', 'Kettman', 'Lorrimer', 'Maddock', 'Nesbeth', 'Orlow', 'Pellham', 'Quennel', 'Rusk', 'Stannard', 'Tolliver', 'Umber', 'Vance', 'Wickett', 'Yarrow', 'Zeller', 'Ashdown', 'Brandle', 'Crewe', 'Dorsett', 'Eddowes', 'Fenn', 'Grice', 'Halloway', 'Loomis', 'Marchbank', 'Pruett'];
+function register(seed: number, tags: number): string[] {
+  const all = NAMES.slice(); let t = (seed ^ 0x51ed270b) >>> 0; const next = () => { t = (t + 0x6d2b79f5) >>> 0; let x = Math.imul(t ^ (t >>> 15), t | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  for (let i = 0; i < TABLES; i++) { const k = i + Math.floor(next() * (all.length - i)), a = all[i]; all[i] = all[k]; all[k] = a; } // a name goes missing, and the others keep theirs
+  return all.slice(0, TABLES).map((n, i) => tags >>> i & 1 ? '' : `${n}, ${'ABCDEFGHJKLMRSTW'[Math.floor(next() * 16)]}.`);
 }
 
 export class Note {
@@ -40,9 +49,9 @@ export class Note {
   /** On the player's own `interact` event for a note. An unknown key opens nothing. */
   open(key: string): void {
     if (key === this.echo && performance.now() < this.echoTill) { this.echo = ''; return; }
-    const n = Object.hasOwn(NOTES, key) ? NOTES[key] : null; if (!n) return;
+    const list = key === REGISTER && jude.watch, n = Object.hasOwn(NOTES, key) ? NOTES[key] : list ? { title: 'Cold storage, register', text: 'One line for each table. Whoever is sure signs the name.' } : null; if (!n) return;
     text(this.key1, settings.keyName('KeyF')); this.key = key; this.from = null; this.echo = ''; const hand = HAND.test(key); text(this.title, n.title);
-    this.sheet.className = `sheet ${hand ? 'hand' : 'plastic'}`; if (hand) scrawl(this.body, n.text); else this.body.textContent = n.text; show(this.root, true);
+    this.sheet.className = `sheet ${hand ? 'hand' : 'plastic'}`; if (hand) scrawl(this.body, n.text); else this.body.textContent = n.text; this.sheet.querySelector('ol')?.remove(); if (list) this.sheet.append(h('ol', { class: 'register' }, ...register(jude.seed, jude.watch!.tags).map(t => h('li', {}, h('span', {}, t))))); show(this.root, true);
   }
   /** Every frame while playing. Walking away puts the note back. */
   near(feet: { x: number; z: number }): void {
