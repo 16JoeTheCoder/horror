@@ -107,7 +107,7 @@ async function boot() {
   /** Corpses and limbs that MonsterView draws; everything else a ragdoll system shows belongs to `parts`. */
   const husks = new Set<THREE.Object3D>(), extras: { pose: MonsterPose; worn: PlayerSnap }[] = [], eye = { pos: new THREE.Vector3(), dir: new THREE.Vector3() }, own = new THREE.Vector3();
   // Camera faults are bursts of static, so reduced flashes rule them out as well.
-  const comfort = (v: typeof settings) => { cut.enabled = v.feedCut && !v.softFlash; storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = v.softFlash; };
+  const comfort = (v: typeof settings) => { cut.enabled = v.feedCut && !v.softFlash; storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = monsters.face.gentle = v.softFlash; };
   let hud = new Hud(false), nextHost = 0;
 
   const zoneSfx = new ZoneSfx(sfx), oak = new OakhavenSfx(sfx), engine = new EngineSfx(sfx), goal = new Objective(), radio = new Radio(), glass = new LensWeather();
@@ -148,7 +148,7 @@ async function boot() {
   function bindHud(n: Hud) { hud.root.remove(); hud = n; ui.append(n.root); n.resume.onclick = () => { sfx.unlock(); input.lock(); }; }
   function addAvatar(id: number, char: number) { const a = new Avatar(assets, id, char); scene.add(a.holder); parts.adopt(a.holder); avatars.set(id, a); return a; }
   function dropAvatar(id: number) { endDoll(id); const a = avatars.get(id); if (a) { parts.release(a.holder); a.dispose(); avatars.delete(id); } }
-  function clearMonsters() { bodies.length = 0; grabs.clear(); oak.clear(); engine.clear(); speakers.clear(); zoneSfx.clear(); goal.clear(); radio.clear(); glass.clear(); cut.stop(); bolt.clear(); stormSfx.clear(); score.clear(); dread.clear(); arcs.clear(); forest.torchStrobe(0); monsters.clear(); disguise.clear(); growl.clear(); mimic.clear(); for (const id of voice.haunting) voice.haunt(id, null); }
+  function clearMonsters() { bodies.length = 0; grabs.clear(); monsters.face.clear(); oak.clear(); engine.clear(); speakers.clear(); zoneSfx.clear(); goal.clear(); radio.clear(); glass.clear(); cut.stop(); bolt.clear(); stormSfx.clear(); score.clear(); dread.clear(); arcs.clear(); forest.torchStrobe(0); monsters.clear(); disguise.clear(); growl.clear(); mimic.clear(); for (const id of voice.haunting) voice.haunt(id, null); }
   /** Where a monster's voice comes from, whoever it looks like. */
   const mouth = (id: number) => monsters.anchor(id) ?? disguise.anchor(id);
   function endDoll(id: number) { const r = active.get(id); if (r) { dolls?.remove(r.d); active.delete(id); } const a = avatars.get(id); if (a) a.hidden = false; }
@@ -204,7 +204,7 @@ async function boot() {
   function poseSelf(a: Avatar, s: PlayerSnap, dt: number) { a.updatePlaying(dt, fps.feet.x, fps.feet.y + 0.02, fps.feet.z, input.yaw, input.pitch, s); }
 
   function onEvent(e: GameEvent) {
-    if (mode !== 'playing' || !world || !phys || !dolls) return; grabs.event(e); snares.event(e);
+    if (mode !== 'playing' || !world || !phys || !dolls) return; grabs.event(e); snares.event(e); if (e.kind === 'decoy') monsters.event(e, _a.fromArray(e.p)); else if (e.kind === 'rattle') { const d = world.breakables.find(b => b.id === e.door); monsters.event(e, d ? _a.set(d.p[0], d.p[1] + 1, d.p[2]) : null); }
     switch (e.kind) {
       case 'shot_fx': {
         const own = e.by === me, a = avatars.get(e.by), eye = _a.fromArray(e.p), dir = _b.fromArray(e.dir), at = eye.clone();
@@ -283,7 +283,7 @@ async function boot() {
     }
   }
 
-  const strides = new Map<number, number>();
+  const strides = new Map<number, number>(), GRAB_SEC = 0.9; let grip = 0;
   function frame(dt: number) {
     renderer.info.reset();
     const w = innerWidth, hh = innerHeight, now = clock();
@@ -336,6 +336,10 @@ async function boot() {
         seen.add(p.id); const r = active.get(p.id); if (r) r.d.hips(_a).setY(_a.y + 0.6); else _a.set(q.x, q.y + (p.downed ? 0.95 : p.crouch ? 1.55 : 2.08), q.z);
         labels.set(p.id, _a, camera, { name: p.name, tag: p.downed ? `${Math.ceil(p.bleedout)} s` : '', tone: p.downed || p.dead ? 'down' : '', talking: p.voice > 12, revive: p.downed ? p.revive : 0, fade: p.downed ? 1 : THREE.MathUtils.clamp((30 - d) / 14, 0, 1) });
       }
+      // The Extra walks with a light in its hand, like one of you.
+      for (const e of extras) if (lightSlot < forest.flashlights.length && disguise.beam(e.pose.id, _c, _b)) torch(forest.flashlights[lightSlot++], _c, _b, e.worn);
+      const held = fps.captor && !fps.grab.drag && fps.alive ? fps.captor : null; grip = held ? Math.min(1, grip + dt / GRAB_SEC) : 0;
+      if (held) { monsters.face.show(held.kind, grip, camera); monsters.face.aim(forest.flashlights[0], camera); } else monsters.face.clear();
       sfx.pulse(fps.me!, Math.hypot(fps.me!.v[0], fps.me!.v[2]), dt);
       const weapon = world.weapons[fps.me!.weapon - 1];
       hud.update(dt, fps.me!, s.players.filter(p => p.id !== me), { ads: fps.ads, spread: weapon.spread * (1 - fps.ads * 0.7), mic: voice.mic, level: voice.level, canRevive: fps.alive ? revive : null, mag: fps.me!.ammo[0], rollCd: fps.rollCd, rollMult: world.characters[fps.me!.char_id].roll_cooldown, aim: pass.warp(aimAt.copy(fps.aim)), cams: mates.length, watching: fps.me!.dead && spectate.watching ? nameOf(spectate.watching) : '', survival: s.mode === 'survival', bpm: sfx.bpm, beat: sfx.beat });
@@ -360,7 +364,7 @@ async function boot() {
   /** Monsters, The Extra and the voices that come out of them. After the ragdolls, before the camera is final. */
   function hosted(s: Snapshot, now: number, dt: number) {
     const poses = interp.monsters(now); extras.length = 0;
-    for (const p of poses) if (p.phase === 1 && p.kind === 'mimic') { const worn = s.players.find(q => q.id === p.target); if (worn) { extras.push({ pose: p, worn }); stride(-p.id, p.x, p.y, p.z, p.speed * dt); } }
+    for (const p of poses) if ((p.phase === 1 || p.phase === 6) && p.kind === 'mimic') { const worn = s.players.find(q => q.id === p.target); if (worn) { extras.push({ pose: p, worn }); stride(-p.id, p.x, p.y, p.z, p.speed * dt); } }
     for (const p of s.players) if (p.haunts) { const m = poses.find(m => m.id === p.haunts); if (m) m.voice = Math.max(m.voice, p.voice / 255); }
     bodies.length = 0; for (const m of poses) bodies.push(m);
     for (const p of s.players) if (p.connected && !p.dead) { const b = walkers[p.slot] ??= { x: 0, y: 0, z: 0, speed: 0 }; [b.x, b.y, b.z] = p.p; b.speed = Math.hypot(p.v[0], p.v[2]); bodies.push(b); }
