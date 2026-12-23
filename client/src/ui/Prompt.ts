@@ -1,5 +1,5 @@
 // What F and G would do right now, one line per key. Reviving stays where it always was, in Hud.
-import type { InteractInit, MatchSnap, PlayerSnap } from '../../../shared/protocol';
+import type { GameEvent, InteractInit, MatchSnap, PlayerSnap } from '../../../shared/protocol';
 import type { Reach } from '../fps/Reach';
 import { cls, h, show, text } from './dom';
 
@@ -13,6 +13,8 @@ const NAMED: Record<string, string> = { floodlights: 'Switch the floodlights', b
 /** A note about the bell is still a note, and the PA desk shares its key with the parish radio. */
 const what = (t: InteractInit) => (t.kind !== 'note' && t.kind !== 'pa' && t.kind !== 'keycard' && NAMED[t.key]) || USE[t.kind];
 
+/** Seconds of holding that open a crypt, and how long after its last groan the gate has slid back (survival.rs). */
+const HEAVE = 6, SLIPS = 1.35;
 /** Seconds the cage takes, and what its clock says while it stands. */
 const CAGE = 35;
 interface Line { el: HTMLElement; key: HTMLElement; say: HTMLElement }
@@ -22,9 +24,18 @@ export class Prompt {
   private f = line('F'); private g = line('G');
   readonly root = h('div', { class: 'reach', role: 'status' }, this.f.el, this.g.el);
 
+  private turns = -1; private turned = 0; private ring = 0;
+  /** `interact` at a gate: once a second while somebody heaves at it, whoever it is. */
+  event(e: GameEvent): void {
+    if (e.kind !== 'interact' || e.what !== 'gate') return; const now = performance.now() / 1000;
+    if (e.key === 'heave') { this.turns = now - this.turned < SLIPS ? this.turns + 1 : 0; this.turned = now; } else if (e.key === 'open' || e.key === 'shut') this.turns = -1;
+  }
+  /** How far it is, 0..1: it runs on between two groans and is back at nothing when they stop. */
+  private get heaved() { if (this.turns < 0) return 0; const d = performance.now() / 1000 - this.turned; if (d > SLIPS) { this.turns = -1; return 0; } return Math.min(1, (this.turns + Math.min(1, d)) / HEAVE); }
+
   /** Every frame, with the answer of `reach`. An empty list hides it. match and me: what F would give to the campfire. */
   set(r: readonly Reach[], name: (id: number) => string, match?: MatchSnap, me?: PlayerSnap | null): void {
-    let f = '', g = '', idle = false, stay = false, rest = false;
+    let f = '', g = '', idle = false, stay = false, rest = false, pull = false;
     for (let i = 0; i < r.length; i++) {
       const a = r[i];
       if (a.act === 'use' && a.at.kind === 'campfire' && match && me) {
@@ -41,11 +52,13 @@ export class Prompt {
       else if (a.act === 'wheel') { g = 'Take the wheel'; stay = true; }
       else if (a.act === 'lay') { g = a.left > 1 ? `Lay a bear trap (${a.left})` : 'Lay a bear trap'; stay = true; }
       else if (a.act === 'door') f = a.open ? 'Shut the door' : 'Open the door';
+      else if (a.act === 'heave') { pull = true; f = this.turns >= 0 ? 'Keep pulling' : a.alone ? 'Nobody else is left. Hold to force the gate' : 'Hold to force the gate'; }
       else if (a.act === 'carry') g = `Carry ${name(a.id)}`;
       else if (a.act === 'drop') { g = `Put ${name(a.id)} down`; stay = true; }
       else if (a.act === 'climb') { g = 'Climb down'; stay = true; }
     }
     show(this.f.el, !!f); if (f) { text(this.f.say, f); show(this.f.key, !idle); cls(this.f.el, 'idle', idle); cls(this.f.el, 'stay', rest); }
+    const p = pull ? Math.round(this.heaved * 100) : 0; if (p !== this.ring) { this.ring = p; this.f.key.style.setProperty('--p', `${p}%`); cls(this.f.key, 'pull', p > 0); }
     show(this.g.el, !!g); if (g) { text(this.g.say, g); cls(this.g.el, 'stay', stay); }
   }
 }

@@ -21,7 +21,7 @@ export function speak(s: Synth, dst: AudioNode, text: string, v: Speaker, late =
   const c = s.ctx, t0 = c.currentTime + late + 0.02, cords = c.createOscillator(), flutter = c.createOscillator(), depth = c.createGain(), air = c.createBufferSource(), voiced = c.createGain(), husk = c.createGain(), hiss = c.createGain(), band = filter(c, 'bandpass', 5000, 1.1), chest = c.createGain(), form = [0, 1, 2].map(i => filter(c, 'bandpass', VOWELS.x[i] * v.size, [5, 8, 9][i]));
   cords.type = 'sawtooth'; cords.frequency.value = v.hz; flutter.frequency.value = 27; depth.gain.value = v.hz * 0.035 * v.rough; flutter.connect(depth).connect(cords.frequency); air.buffer = noiseBuffer(c); air.loop = true; voiced.gain.value = hiss.gain.value = husk.gain.value = 0;
   const throat = c.createGain(); throat.gain.value = 1; cords.connect(filter(c, 'lowpass', 1500, 0.3)).connect(voiced).connect(throat); air.connect(filter(c, 'lowpass', 3800, 0.4)).connect(husk).connect(throat); throat.connect(filter(c, 'lowpass', 260 * v.size, 0.5)).connect(chest).connect(dst); chest.gain.value = 0.22;
-  const out = v.rough > 0.5 ? shaper(c, 0.2) : c.createGain(); if (out !== dst) out.connect(dst); form.forEach((f, i) => { const g = c.createGain(); g.gain.value = [1.5, 1.15, 0.6][i]; throat.connect(f).connect(g).connect(out); }); air.connect(band).connect(hiss).connect(dst);
+  const out = c.createGain(), torn = v.rough > 0.5 ? shaper(c, 0.2) : c.createGain(); out.connect(torn).connect(filter(c, 'highpass', 45, 0.5)).connect(dst); form.forEach((f, i) => { const g = c.createGain(); g.gain.value = [1.5, 1.15, 0.6][i]; throat.connect(f).connect(g).connect(out); }); air.connect(band).connect(hiss).connect(dst);
   const list = text.toLowerCase().replace(/['’]/g, '').replace(/([^aeiou\s]{1,2}[aeiou]+[^aeiou\s,.?!]+)e\b/g, '$1').match(SOUNDS) ?? [], len = list.length; let t = t0, from = 0;
   const shape = (k: Vowel, at: number, tau: number) => { for (let i = 0; i < 3; i++) form[i].frequency.setTargetAtTime(VOWELS[k][i] * v.size * (0.97 + r() * 0.06), at, tau); }, sound = (on: number, at: number, tau = 0.014) => { voiced.gain.setTargetAtTime(on * (1 - 0.5 * v.breath), at, tau); husk.gain.setTargetAtTime(on * v.breath * 0.55, at, tau); };
   for (let i = 0; i < len; i++) {
@@ -43,6 +43,6 @@ export function speak(s: Synth, dst: AudioNode, text: string, v: Speaker, late =
 
 /** A mouth that moves from one vowel to another while whatever is played into it sounds. For throats that say nothing. */
 export function mouth(s: Synth, dst: AudioNode, from: Vowel, to: Vowel, late: number, sec: number, size = 1, rough = 0): AudioNode {
-  const c = s.ctx, t = c.currentTime + late, into = c.createGain(), out = rough ? shaper(c, rough) : c.createGain(); out.connect(dst);
+  const c = s.ctx, t = c.currentTime + late, into = c.createGain(), out = rough ? shaper(c, rough) : c.createGain(); out.connect(filter(c, 'highpass', 45, 0.5)).connect(dst); // a torn throat rests a little off zero
   VOWELS[from].forEach((hz, i) => { const f = filter(c, 'bandpass', hz * size, [3.5, 5, 6][i]), g = c.createGain(); g.gain.value = [1.4, 1.1, 0.7][i]; f.frequency.setValueAtTime(hz * size, t); f.frequency.linearRampToValueAtTime(VOWELS[to][i] * size, t + sec); into.connect(f).connect(g).connect(out); }); return into;
 }

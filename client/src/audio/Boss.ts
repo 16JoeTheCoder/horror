@@ -46,7 +46,7 @@ export function bossRecipe(s: Synth, who: BossKind, kind: BossSound, out: (vol: 
     }
     case 'slam': { // up, up, and then nobody breathes
       const o = out(0.85, 11), up = Math.max(0.2, t - 0.10); if (her) { choir(s, o, 'u', 'a', 0.62, 1.55, 0, up, 1, true); s.tone(o, 'sawtooth', 92 * f, 188 * f, up, 0.10, { attack: up * 0.8 }); s.ticks(o, 6, up, 400, 1700, 0.4, 7); }
-      else { s.burst(o, 'bandpass', 240, 1900, up, 0.8, 2.2, { attack: up * 0.9 }); s.tone(o, 'sawtooth', 58, 176, up, 0.26, { attack: up * 0.85 }); s.ticks(o, 9, up, 1800, 4200, 0.4, 8); } break;
+      else { s.burst(o, 'bandpass', 240, 1900, up, 2.2, 1.8, { attack: up * 0.8, hold: up * 0.15 }); s.tone(o, 'sawtooth', 58, 176, up, 0.42, { attack: up * 0.7, hold: up * 0.25 }); s.tone(o, 'triangle', 117, 353, up, 0.55, { attack: up * 0.7, hold: up * 0.25 }); s.ticks(o, 9, up, 1800, 4200, 0.6, 8); } break;
     }
     case 'throw': { // it takes hold; it comes loose; it lets go
       const o = out(0.85, 11); if (her) { s.tone(o, 'sawtooth', 128 * f, 262 * f, 0.36, 0.20, { attack: 0.28 }); s.burst(o, 'bandpass', 700, 1500, 0.36, 0.40, 6, { attack: 0.3 }); }
@@ -55,7 +55,7 @@ export function bossRecipe(s: Synth, who: BossKind, kind: BossSound, out: (vol: 
       s.burst(o, 'bandpass', 260, 900, 0.24, 0.8, 1.1, { delay: 0.54, attack: 0.12 }); break;
     }
     case 'fall': { // where it comes down: from high to low, and louder until it is there
-      const o = out(0.62, 8), at = 0.62, d = Math.max(0.2, t - at); if (her) { for (let i = 0; i < 6; i++) { const u = at + d * i / 6, hz = 1180 * (1 - i * 0.105); s.tone(o, 'triangle', hz, hz * 0.88, d / 5, 0.05 + 0.055 * i, { delay: u, attack: d / 12 }); } s.burst(o, 'bandpass', 1500, 480, d, 0.9, 2.4, { delay: at, attack: d * 0.9 }); }
+      const o = out(1.7, 8), at = 0.62, d = Math.max(0.2, t - at); if (her) { for (let i = 0; i < 6; i++) { const u = at + d * i / 6, hz = 1180 * (1 - i * 0.105); s.tone(o, 'triangle', hz, hz * 0.88, d / 5, 0.05 + 0.055 * i, { delay: u, attack: d / 12 }); } s.burst(o, 'bandpass', 1500, 480, d, 0.9, 2.4, { delay: at, attack: d * 0.9 }); }
       else { for (const hz of [310, 316, 468]) s.tone(o, 'sawtooth', hz, hz * 0.34, d, 0.12, { delay: at, attack: d * 0.92 }); s.burst(o, 'bandpass', 900, 260, d, 0.9, 1.6, { delay: at, attack: d * 0.9 }); s.ticks(o, 8, d, 2200, 5200, 0.25, 8, at); }
       break;
     }
@@ -97,7 +97,7 @@ export function bossRecipe(s: Synth, who: BossKind, kind: BossSound, out: (vol: 
       const o = out(1, 17); s.burst(o, 'lowpass', 1500, 100, 0.3, 1.2); s.ticks(o, 20, 0.6, 500, 2600, 0.9, 6); if (her) { choir(s, o, 'a', 'e', 1.5, 2.3, 0.04, 0.8, 1); choir(s, o, 'i', 'a', 2.2, 1.0, 0.7, 1.1, 0.95); }
       else { for (let i = 0; i < 5; i++) s.tone(o, 'sawtooth', 130 + r() * 700, 90 + r() * 900, 0.13, 0.22, { delay: i * 0.12, hold: 0.09 }); s.tone(o, 'sawtooth', 194, 390, 1.1, 0.28, { delay: 0.6, attack: 0.3, hold: 0.4 }); s.tone(o, 'sawtooth', 197, 401, 1.1, 0.28, { delay: 0.6, attack: 0.3, hold: 0.4 }); s.burst(o, 'highpass', 2200, 1400, 1.0, 0.5, 0.7, { delay: 0.5, attack: 0.05 }); } break;
     }
-    case 'maim': { const o = out(0.95, 14); s.burst(o, 'bandpass', 420, 1900, 0.2, 0.9, 4, { attack: 0.05 }); s.burst(o, 'lowpass', 1300, 120, 0.22, 1.1); s.ticks(o, 14, 0.3, 500, 2400, 0.9, 6); if (her) choir(s, o, 'a', 'i', 1.6, 2.5, 0.05, 0.62, 1.1); else { s.tone(o, 'sawtooth', 510, 1450, 0.5, 0.24, { attack: 0.03, hold: 0.2 }); s.tone(o, 'sawtooth', 523, 1390, 0.5, 0.24, { attack: 0.03, hold: 0.2 }); s.ticks(o, 14, 0.7, 2600, 7200, 0.8, 7, 0.1); } break; }
+    case 'maim': { const o = out(0.95, 14); s.burst(o, 'bandpass', 420, 1900, 0.2, 0.9, 4, { attack: 0.05 }); s.burst(o, 'lowpass', 1300, 120, 0.22, 1.1); s.ticks(o, 14, 0.3, 500, 2400, 0.9, 6); if (her) choir(s, o, 'a', 'i', 1.6, 2.5, 0.05, 0.62, 1.1); else { s.tone(o, 'sawtooth', 510, 1450, 0.5, 0.4, { attack: 0.03, hold: 0.2 }); s.tone(o, 'sawtooth', 523, 1390, 0.5, 0.4, { attack: 0.03, hold: 0.2 }); s.ticks(o, 14, 0.7, 2600, 7200, 0.8, 7, 0.1); } break; }
     case 'die': { // four seconds, in step with the body: reel, knees, face down
       const o = out(0.95, 18); if (her) { choir(s, o, 'a', 'a', 1.7, 1.9, 0, 0.95, 1.05); choir(s, o, 'a', 'u', 1.4, 0.42, 0.85, 1.3, 0.8); }
       else { for (let i = 0; i < 9; i++) speak(s, s.gain(0.42, o), WORDS[i], NINE[i], 0.02 + i * 0.045); s.tone(o, 'sawtooth', 101, 24, 2.3, 0.30, { hold: 0.5 }); s.tone(o, 'triangle', 203, 41, 2.3, 0.30, { hold: 0.5 }); s.burst(o, 'highpass', 2500, 700, 2.2, 0.45, 0.7, { hold: 0.4 }); }
@@ -109,7 +109,7 @@ export function bossRecipe(s: Synth, who: BossKind, kind: BossSound, out: (vol: 
       const g = out(0.85, 20), o = s.gain(0.55, g); s.tone(g, 'sine', 49 * f, 22, 0.55, 1.1, { hold: 0.02 }); s.burst(g, 'lowpass', 210, 50, 0.32, 0.9); s.ticks(o, 3, 0.2, 260, 900, 0.4, 2, 0.04);
       if (her) { s.burst(o, 'bandpass', 640, 300, 0.09, 0.6, 1.6, { delay: 0.01 }); s.tone(o, 'sawtooth', (76 + r() * 30) * f, 118, 0.4, 0.05 + 0.05 * k, { delay: 0.16, attack: 0.15 }); s.burst(o, 'bandpass', 500, 1300, 0.08, 0.3, 6, { delay: 0.2, attack: 0.03 }); } else { s.tone(o, 'triangle', 214 * f, 203, 0.35, 0.4); s.burst(o, 'bandpass', 1500, 800, 0.05, 0.6, 2.4); s.burst(o, 'highpass', 2800, 1900, 0.28, 0.20 + 0.25 * k, 0.8, { delay: 0.16, attack: 0.05 }); if (r() < k) s.ticks(o, 5, 0.15, 2800, 6400, 0.7, 8, 0.2); } break;
     }
-    case 'count': { const n = Math.min(8, Math.floor(k * 9)), o = tannoy(s.ctx, out(0.55, 8)); for (let i = 0; i < 3; i++) speak(s, s.gain(0.8, o), WORDS[n], NINE[(n * 4 + i * 5) % 9], i * (0.09 + r() * 0.14)); break; } // nine voices, never all at once, never quite together
+    case 'count': { const n = Math.min(8, Math.floor(k * 9)), o = tannoy(s.ctx, out(0.32, 8)); for (let i = 0; i < 3; i++) speak(s, s.gain(0.8, o), WORDS[n], NINE[(n * 4 + i * 5) % 9], i * (0.09 + r() * 0.14)); break; } // nine voices, never all at once, never quite together
   }
 }
 
@@ -118,7 +118,7 @@ export class ThroatVoice {
   private cords: { o: OscillatorNode; hz: number }[] = []; private form: BiquadFilterNode[]; private g: Dial; private wet: Dial; private cut: Dial; private hum: OscillatorNode; private humG: GainNode; private src: (OscillatorNode | AudioBufferSourceNode)[] = []; private moveT = 0; private note = -1; private noteT = 0; private vowels = Object.keys(VOWELS) as Vowel[];
   constructor(private ctx: BaseAudioContext, out: AudioNode) {
     const gain = (to: AudioNode | AudioParam, v = 0) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to as AudioNode); return g; }, osc = (t: OscillatorType, hz: number, to: AudioNode | AudioParam) => { const o = ctx.createOscillator(); o.type = t; o.frequency.value = hz; o.connect(to as AudioNode); o.start(); this.src.push(o); return o; };
-    const skin = filter(ctx, 'lowpass', 500, 0.6), all = gain(skin), into = gain(all, 0.2), drive = shaper(ctx, 0.2), wet = gain(skin), flap = gain(wet, 0.5); skin.connect(out); drive.connect(all); into.disconnect();
+    const skin = filter(ctx, 'lowpass', 500, 0.6), all = gain(skin), into = gain(all, 0.2), drive = shaper(ctx, 0.2), wet = gain(skin), flap = gain(wet, 0.5); skin.connect(out); drive.connect(filter(ctx, 'highpass', 35, 0.6)).connect(all); into.disconnect();
     this.form = VOWELS.o.map((hz, i) => { const f = filter(ctx, 'bandpass', hz * 0.8, [3, 5, 6][i]); into.connect(f).connect(gain(drive, [1.4, 1, 0.5][i])); return f; }); for (const hz of HER) this.cords.push({ o: osc('sawtooth', hz * 0.6, into), hz: hz * 0.6 });
     const b = bed(ctx, 0.7); this.src.push(b); b.connect(filter(ctx, 'bandpass', 560, 3)).connect(flap); osc('sine', 5.3, gain(flap.gain, 0.35)); osc('sine', 1.7, gain(flap.gain, 0.3)); // it never quite dries
     this.humG = gain(out); const lips = filter(ctx, 'lowpass', 430, 1.2), nose = filter(ctx, 'peaking', 250, 2, 8); lips.connect(nose).connect(this.humG); this.hum = osc('triangle', 196, lips); osc('sine', 5.1, gain(this.hum.frequency, 2.2)); const second = osc('sawtooth', 98, gain(lips, 0.16)); this.cords.push({ o: second, hz: 98 });
@@ -126,11 +126,11 @@ export class ThroatVoice {
   }
   /** Every frame. loud 0..1, open 0..1 = how much of the throat lies bare, sing = nobody has hurt her for a while. */
   step(dt: number, loud: number, open: number, sing: boolean): void {
-    const t = this.ctx.currentTime; this.g.to(loud * (0.30 + 0.35 * open) * (sing ? 0.25 : 1)); this.wet.to(loud * (0.30 + 0.55 * open)); this.cut.to(460 + 3300 * open * open + 300 * open);
+    const t = this.ctx.currentTime; this.g.to(loud * (0.30 + 0.16 * open) * (sing ? 0.25 : 1)); this.wet.to(loud * (0.30 + 0.55 * open)); this.cut.to(460 + 3300 * open * open + 300 * open);
     if ((this.moveT -= dt) <= 0) { this.moveT = 0.18 + r() * 0.9; const v = VOWELS[this.vowels[Math.floor(r() * this.vowels.length)]]; for (let i = 0; i < 3; i++) this.form[i].frequency.setTargetAtTime(v[i] * 0.8, t, 0.09); const c = this.cords[Math.floor(r() * 5)]; c.o.frequency.setTargetAtTime(c.hz * (0.84 + r() * 0.4), t, 0.14); }
     if (!sing) { if (this.note >= 0) { this.note = -1; this.humG.gain.cancelScheduledValues(t); this.humG.gain.setTargetAtTime(0, t, 0.02); } return; } // in the middle of a note
     if (this.note < 0) { this.note = 0; this.noteT = 1.2; } if ((this.noteT -= dt) > 0) return; const [semi, len] = LULLABY[this.note++ % LULLABY.length], hz = 174.6 * 2 ** (semi / 12) * (0.988 + r() * 0.02), sec = len * BEAT; this.noteT = sec;
-    if (semi > -90) { this.hum.frequency.setTargetAtTime(hz, t, 0.05); this.cords[5].o.frequency.setTargetAtTime(hz / 2, t, 0.09); this.humG.gain.setTargetAtTime(0.34 * loud, t, 0.09); } this.humG.gain.setTargetAtTime(semi > -90 ? 0.12 * loud : 0, t + (semi > -90 ? sec * 0.72 : 0), 0.12);
+    if (semi > -90) { this.hum.frequency.setTargetAtTime(hz, t, 0.05); this.cords[5].o.frequency.setTargetAtTime(hz / 2, t, 0.09); this.humG.gain.setTargetAtTime(0.085 * loud, t, 0.09); } this.humG.gain.setTargetAtTime(semi > -90 ? 0.03 * loud : 0, t + (semi > -90 ? sec * 0.72 : 0), 0.12);
   }
   stop() { for (const s of this.src) { try { s.stop(); } catch { /* it already has */ } } }
 }
@@ -147,7 +147,7 @@ export class RigVoice {
     const D = (p: AudioParam, tau: number, step: number) => new Dial(ctx, p, tau, step); this.d = { motor: D(motor.gain, 0.4, 0.006), grind: D(grind.gain, 0.4, 0.004), steam: D(steam.gain, 0.3, 0.003), heart: D(heart.gain, 0.4, 0.006), pa: D(a.frequency, 0.3, 0.3), pb: D(b.frequency, 0.35, 0.3), turn: D(turn.frequency, 0.4, 0.1), cut: D(low.frequency, 0.4, 10) };
   }
   /** Every frame. loud 0..1, open 0..1 = how much of it is gone, work 0..1 = how fast it goes. */
-  step(loud: number, open: number, work: number): void { const d = this.d; d.motor.to(loud * (0.34 + 0.12 * work)); d.grind.to(loud * (0.06 + 0.16 * open)); d.steam.to(loud * (0.012 + 0.07 * open)); d.heart.to(loud * (0.12 + 0.55 * open)); d.pa.to(38 + 22 * work); d.pb.to((38 + 22 * work) * (1.016 + 0.05 * open)); d.turn.to(5.5 + 7 * work - 2 * open); d.cut.to(240 + 240 * work + 260 * open); }
+  step(loud: number, open: number, work: number): void { const d = this.d; d.motor.to(loud * (0.12 + 0.07 * work)); d.grind.to(loud * (0.05 + 0.13 * open)); d.steam.to(loud * (0.012 + 0.05 * open)); d.heart.to(loud * (0.05 + 0.26 * open)); d.pa.to(38 + 22 * work); d.pb.to((38 + 22 * work) * (1.016 + 0.05 * open)); d.turn.to(5.5 + 7 * work - 2 * open); d.cut.to(240 + 240 * work + 260 * open); }
   stop() { for (const s of this.src) { try { s.stop(); } catch { /* it already has */ } } }
 }
 
@@ -169,7 +169,7 @@ export class BossSfx {
   /** A foot came down. k 0..1: how much of it reaches you. For FpsController.jolt. */
   onFoot: ((k: number) => void) | null = null;
   private beasts: Beast[] = []; private frame = 0; private ear = { x: 0, y: 0, z: 0 }; private ends: { at: number; n: AudioNode[] }[] = [];
-  private omen = 0; private void = 0; private spent = false; private came = false; private stage = ''; private waters = 0; private hum: { g: Dial; src: OscillatorNode[] };
+  private omen = 0; private void = 0; private spent = false; private came = false; private stage = ''; private press = 0; private rising: { e: Extract<GameEvent, { kind: 'boss' }>; at: number }[] = []; private hum: { g: Dial; src: OscillatorNode[] };
   constructor(private sfx: Sfx, private zones: ZoneSfx, private dread: Dread) {
     // The pressure: too low to be a note. Not under the beds, or it would leave with them.
     const c = sfx.ctx, g = c.createGain(), low = filter(c, 'lowpass', 90, 0.7), src = [31, 32.3].map(hz => { const o = c.createOscillator(); o.frequency.value = hz; o.connect(low); o.start(); return o; }); g.gain.value = 0; low.connect(g).connect(sfx.listener.getInput()); this.hum = { g: new Dial(c, g.gain, 1.6, 0.004), src };
@@ -181,6 +181,7 @@ export class BossSfx {
   /** With every WorldInit. */
   build(_w: WorldInit): void { this.clear(); }
 
+  // The event is there a tenth of a second before the body: only the body says which of the two it is, so `rise` waits for it.
   /** `boss`, and what happens to one: `enemy_hit`, `enemy_sever`, `enemy_died`. Everything else is ignored. */
   event(e: GameEvent): void {
     if (e.kind === 'boss') this.told(e);
@@ -189,9 +190,9 @@ export class BossSfx {
     else if (e.kind === 'enemy_died' && isBoss(e.enemy)) { const b = this.of(e.id); if (!b || b.dead) return; this.hush(b, 0.02); b.dead = true; b.out.to(0, 0.05); this.sfx.lead(this.sfx.ctx.currentTime, 5); this.play(b, 'die', this.at(b), 7); }
   }
   private told(e: Extract<GameEvent, { kind: 'boss' }>) {
-    let b = this.of(e.id); if (!b) { if (e.what !== 'rise') return; b = this.wake(e.id, this.guess(), e.p); } if (b.dead) return; const now = this.sfx.ctx.currentTime, at: Vec3 = [e.p[0], e.p[1] + 0.5, e.p[2]]; b.told = 0;
+    const b = this.of(e.id), now = this.sfx.ctx.currentTime; if (!b) { if (e.what === 'rise') { this.rising.push({ e, at: now }); this.over(); } return; } if (b.dead) return; const at: Vec3 = [e.p[0], e.p[1] + 0.5, e.p[2]]; b.told = 0;
     switch (e.what) {
-      case 'rise': this.over(); this.dread.silence(0); this.sfx.lead(now, e.t + 1.5); b.mv = 'rise'; this.tell(b, 'rise', e.t, e.t + 1.8); break;
+      case 'rise': this.over(); this.sfx.lead(now, e.t + 1.5); b.mv = 'rise'; this.tell(b, 'rise', e.t, e.t + 1.8); break;
       case 'slam': case 'call': case 'charge': case 'vent': b.mv = e.what; this.tell(b, e.what, e.t, e.t + (e.what === 'slam' ? 0.1 : e.what === 'vent' ? 0.4 : 1.9)); break;
       // One throw at several people is one sound at the hand, and one for each of them where it comes down.
       case 'throw': if (b.mv !== 'throw' || !b.tell || b.tell.due < now + e.t - 0.2) { b.mv = 'throw'; this.tell(b, 'throw', e.t, 1.2); } this.also(b, 'fall', at, e.t); break;
@@ -206,7 +207,7 @@ export class BossSfx {
   update(s: Snapshot, poses: readonly MonsterPose[], ear: { x: number; y: number; z: number }, dt: number): void {
     this.ear.x = ear.x; this.ear.y = ear.y; this.ear.z = ear.z; this.frame++; const on = this.sfx.running, now = this.sfx.ctx.currentTime;
     for (let i = this.ends.length - 1; i >= 0; i--) if (this.ends[i].at <= now) { for (const n of this.ends[i].n) n.disconnect(); this.ends.splice(i, 1); }
-    for (let i = 0; i < poses.length; i++) { const p = poses[i]; if (!isBoss(p.kind)) { if (p.kind === 'brute' && this.omen > 0 && s.mode === 'survival') this.over(); continue; } let b = this.of(p.id); if (!b) { if (p.state === 'dead') continue; b = this.wake(p.id, p.kind, [p.x, p.y, p.z]); this.over(); } if (b.kind !== p.kind) { this.mute(b); this.voice(b, p.kind); } this.live(b, p, dt, on, now); }
+    for (let i = 0; i < poses.length; i++) { const p = poses[i]; if (!isBoss(p.kind)) { if (p.kind === 'brute' && this.omen > 0 && s.mode === 'survival') this.over(); continue; } let b = this.of(p.id); if (!b) { if (p.state === 'dead') continue; b = this.wake(p.id, p.kind, [p.x, p.y, p.z]); this.over(); for (let k = this.rising.length - 1; k >= 0; k--) { const h = this.rising[k]; if (h.e.id === p.id) { this.rising.splice(k, 1); if (now - h.at < 1) this.told(h.e); } } } if (b.kind !== p.kind) { this.mute(b); this.voice(b, p.kind); } this.live(b, p, dt, on, now); }
     for (let i = this.beasts.length - 1; i >= 0; i--) { const b = this.beasts[i]; if (b.seen < this.frame - 60) { this.mute(b); this.beasts.splice(i, 1); } }
     this.wait(s, dt, on);
   }
@@ -235,12 +236,11 @@ export class BossSfx {
     if (eta < NOTHING && !this.spent) { if (!this.void) { this.void = LONGEST; if (this.dread.hush < 0.5) this.dread.silence(LONGEST); } }
     if (this.void > 0 && (this.void -= dt) <= 0) { this.void = 0; this.spent = true; }
     // The pressure builds, and in the last seconds even that is gone.
-    this.hum.g.to(on && press && !this.void ? 0.20 : 0, this.void ? 0.35 : 1.6); this.zones.press = press ? this.void ? 0.16 : 0.30 : 0;
+    this.hum.g.to(on && press && !this.void ? 0.20 : 0, this.void ? 0.35 : 1.6); const p = press ? this.void ? 0.16 : 0.30 : 0; this.press += (p - this.press) * (1 - Math.exp(-dt / 1.3)); this.zones.press = this.press < 0.01 ? 0 : this.press;
   }
   /** It is here. Whatever comes back now comes back round it. */
-  private over() { this.came = true; this.void = 0; this.omen = 0; this.sfx.omen = 0; this.zones.press = 0; this.hum.g.to(0, 0.05); }
+  private over() { this.came = true; if (this.void > 0) this.dread.silence(0); this.void = 0; this.omen = this.press = 0; this.sfx.omen = 0; this.zones.press = 0; this.hum.g.to(0, 0.05); }
 
-  private guess(): BossKind { return this.stage === 'array' ? 'abomination' : 'matriarch'; }
   private of(id: number): Beast | undefined { for (let i = 0; i < this.beasts.length; i++) if (this.beasts[i].id === id) return this.beasts[i]; return undefined; }
   private at(b: Beast): Vec3 { return [b.x, b.y + 2.4, b.z]; }
   private wake(id: number, kind: BossKind, p: Vec3): Beast {
@@ -261,5 +261,5 @@ export class BossSfx {
     if (late > 0.05) { const was = b.tell; setTimeout(() => { if (this.of(b.id) === b && !b.dead && b.tell === was && this.sfx.running) go(); }, late * 1000); } else go(); this.ends.push({ at: c.currentTime + sec + 1.5, n: used });
   }
   /** Leaving the match, or a new one. */
-  clear(): void { for (const b of this.beasts) this.mute(b); this.beasts.length = 0; this.over(); this.came = this.spent = false; this.stage = ''; }
+  clear(): void { for (const b of this.beasts) this.mute(b); this.beasts.length = this.rising.length = 0; this.over(); this.came = this.spent = false; this.stage = ''; }
 }

@@ -102,6 +102,8 @@ export class Sfx {
   steps = 0; private insects: Dial;
   /** The turbines run and you stand beside them: nobody's steps are heard. Dam.ts sets it. */
   drowned = false;
+  /** 0..1: something is coming and the insects know it. Boss.ts sets it. */
+  omen = 0;
   /** The campfire crackles. Off while a blackout has put it out. */
   fire = true;
   /** Where it burns. Oakhaven.ts moves it to the fire of the map. */
@@ -137,7 +139,7 @@ export class Sfx {
     recipe(this.synth, kind, (vol, ref) => this.out(at, vol, ref, this.synth.loud), this.indoors(x, y, z), 24 / (24 + d));
   }
   /** Rain and daylight send the insects home. StormSfx passes the weather on every frame. */
-  weather(rain: number, day: number) { this.insects.to(NIGHT * Math.max(0, 1 - 2.2 * rain) * Math.max(0, 1 - 2 * day)); }
+  weather(rain: number, day: number) { this.insects.to(NIGHT * Math.max(0, 1 - 2.2 * rain) * Math.max(0, 1 - 2 * day) * (1 - this.omen)); }
 
   // The player's own chest: two looping voices built once. A beat or a breath only schedules ramps on them.
   /** Beats per minute, 0 = dead. Counts on without sound, for the monitor. */

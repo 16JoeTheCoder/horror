@@ -23,6 +23,8 @@ const _d = new THREE.Vector3(), _was = new THREE.Vector3(), _iq = new THREE.Quat
 const FLOOR_EYE = 0.34, SKY = 0.95, DOWN = 15, UP = 5.5, GET_UP = 0.30;
 /** A blast: how far it is felt, in its own radii, and how hard and how long the camera takes it. */
 const FELT = 4.5, KICK = 0.085, SETTLE = 4.2;
+/** The two big ones: how hard a blow, their own feet and a wall they run into shake the ground, from how many metres away, and how the ring travels (boss.rs). */
+const BLOW = [0.75, 24], STAMP = [0.85, 30], WALL = [0.7, 30], FOOT = 0.17, WAVE = 10, WAVE_R = 17;
 /** Seconds between two throws, as throw.rs has it. */
 const AGAIN = 0.7;
 export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void }
@@ -51,16 +53,26 @@ export class FpsController {
   /** Reduced flashes or motion: no head wrenched round, no lean on the Mule, no fall that spins. */
   set gentle(on: boolean) { this.calm = this.grab.gentle = this.seat.gentle = this.locker.gentle = on; } private calm = false;
   /** With every WorldInit. */
-  build(w: { interacts: readonly InteractInit[] }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = 0; }
-  /** `torch`, `explosion`, and the blow that opens a locker; everything else is ignored. */
+  build(w: { interacts: readonly InteractInit[] }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = this.stamps.length = 0; }
+  /** `torch`, `explosion`, what a boss does to the ground, and the blow that opens a locker; everything else is ignored. */
   event(e: GameEvent): void {
     const m = this.me; if (!m) return;
     if (e.kind === 'torch') { if (e.target === m.id && e.what === 'smack') this.hands.smack(); }
     else if (e.kind === 'explosion') { const d = Math.hypot(e.p[0] - this.camera.position.x, e.p[1] - this.camera.position.y, e.p[2] - this.camera.position.z), k = Math.max(0, 1 - d / (e.radius * FELT)); this.shock = Math.min(1, Math.max(this.shock, k * k * 1.15)); }
+    else if (e.kind === 'boss') {
+      if (e.what === 'land') this.quake(e.p, BLOW); else if (e.what === 'crash') this.quake(e.p, WALL);
+      // The stamp has no event of its own: it comes when the ring says so, and then the ground under you, when the ring gets there.
+      else if (e.what === 'ring') { this.stamps.push({ id: e.id, p: e.p, at: this.t + e.t, wave: false }, { id: e.id, p: e.p, at: this.t + e.t + this.off(e.p) / WAVE, wave: true }); }
+    } else if ((e.kind === 'enemy_sever' || e.kind === 'enemy_died') && this.stamps.length) this.stamps = this.stamps.filter(s => s.id !== e.id); // broken off
     else if (e.kind === 'collapse') { const c = this.camera.position, k = Math.max(0, 1 - Math.hypot(e.p[0] - c.x, e.p[1] - c.y, e.p[2] - c.z) / 30); this.shock = Math.max(this.shock, k * (e.done ? 0.8 : 0.3)); }
     else if (e.kind === 'hit_impulse' && e.target === m.id && e.by === 0 && (this.locker.active || this.t - this.stepped < 0.25)) this.locker.rip();
     else if (e.kind === 'interact' && e.what === 'locker' && e.by === m.id) this.stepped = e.key === 'out' ? this.t : -9;
   }
+  private stamps: { id: number; p: Vec3; at: number; wave: boolean }[] = [];
+  private off(p: Vec3) { const c = this.camera.position; return Math.hypot(p[0] - c.x, p[1] - c.y, p[2] - c.z); }
+  private quake(p: Vec3, [hard, far]: readonly number[]) { const k = Math.max(0, 1 - this.off(p) / far); this.shock = Math.max(this.shock, k * k * hard); }
+  /** Something heavy put a foot down. k 0..1 = how near. */
+  jolt(k: number): void { this.shock = Math.max(this.shock, k * FOOT); }
   private stepped = -9;
   /** Something else decides where this body is. */
   private get held() { const m = this.me!; return m.carried_by !== 0 || m.vehicle !== 0 || m.grabbed_by !== 0 || m.locker !== 0; }
@@ -142,6 +154,7 @@ export class FpsController {
     const camYaw = aimYaw - this.leadYaw - I.punchY * 0.35 * (1 - this.ads) + sx, camPitch = THREE.MathUtils.clamp(aimPitch - this.leadPitch - I.punchX * 0.35 * (1 - this.ads) + sy + this.seat.pitch + this.fall * (SKY - Math.max(0, aimPitch) * 0.6), -1.55, 1.55);
     this.lag.yaw = aimYaw - camYaw; this.lag.pitch = aimPitch - camPitch;
     // A blast: up, then a shudder that dies away. It moves the picture, never the muzzle.
+    for (let i = this.stamps.length - 1; i >= 0; i--) { const s = this.stamps[i]; if (t < s.at) continue; this.stamps.splice(i, 1); if (!s.wave) this.quake(s.p, STAMP); else if (this.off(s.p) < WAVE_R + 1) this.shock = Math.max(this.shock, 0.42); }
     this.shock *= Math.exp(-SETTLE * dt); if (this.shock < 0.004) this.shock = 0; const hit = this.shock * (this.calm ? 0.2 : 1) * KICK, jx = hit * (Math.sin(t * 57) + 0.6 * Math.sin(t * 91 + 1)), jy = hit * (0.7 * this.shock + Math.sin(t * 63 + 2) + 0.5 * Math.sin(t * 103)), jz = hit * 0.8 * Math.sin(t * 49 + 3);
     this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
     const fov = HIP_FOV + (ADS_FOV - HIP_FOV) * this.ads + this.grab.wide; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }

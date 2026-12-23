@@ -113,6 +113,8 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .reach { position: absolute; left: 50%; top: calc(62% + 56px); transform: translateX(-50%); display: grid; justify-items: start; gap: 8px; font-weight: 700; font-size: 22px; line-height: 1; white-space: nowrap; text-shadow: 0 1px 4px rgb(0 0 0 / .9), 0 0 12px rgb(6 9 26 / .7); }
 .reach > div { display: flex; align-items: center; gap: 10px; }
 .reach kbd, .note kbd { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; background: var(--ember); color: var(--ember-ink); font: inherit; font-weight: 700; font-size: 18px; text-shadow: none; }
+/* holding on to a gate: the ring round the key fills */
+.reach kbd.pull { box-shadow: 0 0 0 3px rgb(6 9 26 / .8); position: relative; margin-right: 8px; } .reach kbd.pull::after { content: ''; position: absolute; inset: -11px; border-radius: 50%; background: conic-gradient(var(--ember) var(--p, 0%), rgb(190 205 255 / .2) 0); mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
 .reach .idle { color: var(--dim); }
 .reach .stay { animation: settle .8s 4s forwards; } @keyframes settle { to { opacity: .5; } }
 
@@ -184,6 +186,9 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 /* the man on the radio */
 .radio { position: absolute; left: 50%; bottom: 15.5vh; transform: translateX(-50%); max-width: min(60vw, 820px); padding: 6px 14px 8px; border-radius: 4px; text-align: center; text-wrap: balance; line-height: 1.25; font-size: clamp(17px, 2.5vh, 28px); background: rgb(4 6 14 / .62); text-shadow: 0 1px 3px #000; }
 .radio b { color: #cfe3a6; margin-right: .5em; } .radio b::after { content: ':'; }
+/* somebody who stands next to you, or did */
+.said { position: absolute; left: 50%; bottom: 24vh; transform: translateX(-50%); max-width: min(54vw, 760px); text-align: center; text-wrap: balance; line-height: 1.25; font-size: clamp(17px, 2.4vh, 27px); text-shadow: 0 0 3px #000, 0 1px 6px rgb(0 0 0 / .95), 0 0 14px rgb(0 0 0 / .7); }
+.said b { color: #e8cfa6; margin-right: .5em; } .said b::after { content: ':'; } .said.after { color: var(--dim); } .said.after b, .said.wrong b { display: none; } .said.wrong { color: #ffb4ab; }
 @media (prefers-reduced-motion: reduce) { .goal { transition: none; } }
 
 /* the crest terminal: what your fingers just typed, where the prompt was */

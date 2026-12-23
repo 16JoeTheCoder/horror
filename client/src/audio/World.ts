@@ -6,9 +6,9 @@ import type { BreakableInit, BuildKind, GameEvent, IndoorInit, InteractInit, Int
 import type { Sfx } from './Sfx';
 import { Spot, type Synth } from './Synth';
 
-export type WorldSound = 'wood_hit' | 'pound' | 'wood_break' | 'glass_hit' | 'glass_break' | 'metal_hit' | 'metal_break' | 'hoist' | 'set_down' | 'switch' | 'fuse' | 'fuse_in' | 'paper' | 'radio' | 'creak' | 'shut'
+export type WorldSound = 'wood_hit' | 'pound' | 'wood_break' | 'glass_hit' | 'glass_break' | 'metal_hit' | 'metal_break' | 'hoist' | 'set_down' | 'switch' | 'fuse' | 'fuse_in' | 'paper' | 'radio' | 'creak' | 'shut' | 'locked'
   | 'hammer' | 'plank_hit' | 'sheet_hit' | 'bite' | 'takedown' | 'collapse_break' | 'tower_break' | 'howl' | 'birds';
-export const WORLD_SOUNDS: readonly WorldSound[] = ['wood_hit', 'pound', 'wood_break', 'glass_hit', 'glass_break', 'metal_hit', 'metal_break', 'hoist', 'set_down', 'switch', 'fuse', 'fuse_in', 'paper', 'radio', 'creak', 'shut', 'hammer', 'plank_hit', 'sheet_hit', 'bite', 'takedown', 'collapse_break', 'tower_break', 'howl', 'birds'];
+export const WORLD_SOUNDS: readonly WorldSound[] = ['wood_hit', 'pound', 'wood_break', 'glass_hit', 'glass_break', 'metal_hit', 'metal_break', 'hoist', 'set_down', 'switch', 'fuse', 'fuse_in', 'paper', 'radio', 'creak', 'shut', 'locked', 'hammer', 'plank_hit', 'sheet_hit', 'bite', 'takedown', 'collapse_break', 'tower_break', 'howl', 'birds'];
 
 /** One sound, built from layers. worn 0..1 = how much the thing has taken already; howl: 0 the call, 1 the answer; birds: which bird. room = you stand inside with it. */
 export function worldRecipe(s: Synth, kind: WorldSound, out: (vol: number, ref: number) => AudioNode, worn = 0, room = false) {
@@ -52,6 +52,9 @@ export function worldRecipe(s: Synth, kind: WorldSound, out: (vol: number, ref: 
     case 'set_down': { const o = out(0.5, 4); s.burst(o, 'bandpass', 1300, 520, 0.24, 0.4, 0.8, { attack: 0.06 }); s.tone(o, 'sine', 96, 46, 0.2, 1, { delay: 0.17 }); s.burst(o, 'lowpass', 460, 110, 0.18, 1, 0.8, { delay: 0.17 }); s.ticks(o, 4, 0.12, 700, 2400, 0.35, 3, 0.2); break; }
     case 'creak': { const o = out(0.5, 5); s.tone(o, 'triangle', 292 * f, 415 * f, 0.34, 0.16, { attack: 0.05 }); s.tone(o, 'triangle', 188 * f, 246 * f, 0.3, 0.14, { delay: 0.06, attack: 0.05 }); s.burst(o, 'bandpass', 1500 * f, 2300, 0.26, 0.2, 5, { attack: 0.08 }); s.burst(o, 'bandpass', 2100, 1500, 0.02, 0.7, 3); break; }
     case 'shut': { const o = out(0.7, 6); s.burst(o, 'lowpass', 620, 130, 0.12, 1); s.tone(o, 'sine', 118, 58, 0.14, 0.9); s.burst(o, 'bandpass', 2400 * f, 1700, 0.02, 0.8, 3, { delay: 0.05 }); break; }
+    case 'locked': { // the handle goes down twice. Somebody has turned the key, and nobody was there
+      const o = out(0.7, 5); for (const [at, v] of [[0, 1], [0.21, 0.8]]) { s.burst(o, 'bandpass', 1650 * f, 1250, 0.03, v, 3, { delay: at }); s.tone(o, 'sine', 148, 92, 0.06, 0.6 * v, { delay: at + 0.03 }); s.burst(o, 'bandpass', 2700 * f, 2100, 0.018, 0.7 * v, 6, { delay: at + 0.045 }); s.tone(o, 'triangle', 236 * f, 214, 0.07, 0.35 * v, { delay: at + 0.05 }); } break;
+    }
     case 'switch': { const o = out(0.5, 4); s.burst(o, 'bandpass', 1900 * f, 1300, 0.03, 1, 3); s.tone(o, 'sine', 176, 92, 0.07, 0.8, { delay: 0.012 }); s.burst(o, 'bandpass', 2800 * f, 2200, 0.02, 0.5, 5, { delay: 0.055 }); s.tone(o, 'triangle', 100, 100, 0.5, 0.12, { delay: 0.09, attack: 0.05, hold: 0.12 }); break; }
     case 'fuse': { const o = out(0.75, 3.5); s.burst(o, 'bandpass', 2300 * f, 1500, 0.04, 0.8, 3); s.tone(o, 'sine', 1870 * f, 1850 * f, 0.15, 0.34); s.tone(o, 'sine', 2940 * f, 2920 * f, 0.1, 0.2, { delay: 0.05 }); s.burst(o, 'bandpass', 900, 1700, 0.14, 0.28, 0.9, { delay: 0.08, attack: 0.05 }); break; }
     case 'fuse_in': { // it seats, and the box remembers what it is for
@@ -134,7 +137,8 @@ export class WorldSfx {
     else if (e.kind === 'wave') this.turn(e.day);
     else if (e.kind === 'carry') this.play(e.on ? 'hoist' : 'set_down', at.x, at.y + 0.6, at.z);
     else if (e.kind === 'interact') {
-      if (e.what === 'door') { const d = this.things.get(e.id); if (d) this.play(e.key === 'open' ? 'creak' : 'shut', d.p[0], d.p[1] + 1, d.p[2]); return; }
+      if (e.what === 'door') { const d = this.things.get(e.id); if (d) this.play(e.key === 'open' ? 'creak' : e.key === 'locked' ? 'locked' : 'shut', d.p[0], d.p[1] + 1, d.p[2]); return; }
+      if (e.what === 'gate' && (e.key === 'heave' || e.key === 'open' || e.key === 'shut')) return; // the crypts on the hill: Hill.ts
       const k = USE[e.what], t = this.uses.get(e.id), now = this.sfx.ctx.currentTime; if (!k || (k === 'radio' && now < this.radioTill)) return;
       if (k === 'radio') this.radioTill = now + RADIO; if (t) this.play(k, ...t.p); else this.play(k, at.x, at.y, at.z);
     } else if (e.kind === 'breakable_hit') {
