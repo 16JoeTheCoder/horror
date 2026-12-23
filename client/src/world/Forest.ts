@@ -255,6 +255,7 @@ export class Forest {
   }
   /** Dry earth floors, a finger above the ground they cover: no puddles and no moonlight under a roof. */
   private floors(w: WorldShape) {
+    if (w.map_id === 'st_jude') return []; // world/jude/Shell.ts lays its own, exact round the booth
     return w.indoors.filter(r => r.p[1] - r.half[1] > -1.5).map(r => { // the ground of a passage is its floor
       const [hx, , hz] = r.half, g = new THREE.PlaneGeometry(hx * 2 + 0.24, hz * 2 + 0.24, 6, 6).rotateX(-Math.PI / 2).rotateY(r.yaw).translate(r.p[0], 0, r.p[2]).toNonIndexed(), p = g.attributes.position, n = p.count, col = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) {

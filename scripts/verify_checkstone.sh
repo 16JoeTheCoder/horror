@@ -23,7 +23,7 @@ rust() (
   rm -f check.tmp
   # Separate target profiles, so these two do not wait for each other.
   cargo build --release >release.tmp 2>&1 & rel=$!
-  cargo test --no-fail-fast 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
+  ../scripts/verify/rust_tests.sh 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
   wait $rel || { cat release.tmp; rm -f release.tmp; exit 1; }
   rm -f release.tmp
 )
@@ -42,7 +42,7 @@ budget() ( node scripts/verify/budget.mjs "$tag" )
 # A part that passed with exactly these inputs is not run again. FORCE=1 runs everything.
 stamps=qa/logs/stamps; mkdir -p "$stamps"
 inputs() { case "$1" in
-  rust) echo server/src server/tests server/Cargo.toml shared;; assets) echo client/public scripts/verify/assets.mjs tools/sculta;;
+  rust) echo server/src server/tests server/Cargo.toml shared scripts/verify/rust_tests.sh;; assets) echo client/public scripts/verify/assets.mjs tools/sculta;;
   typescript) echo client/src client/index.html client/package.json shared;; budget) echo server/src shared scripts/verify/budget.mjs scripts/verify/bot.mjs;;
   *) echo server/src shared client/src client/public client/qa/lib.mjs scripts/verify/bot.mjs scripts/verify/light.mjs "scripts/verify/$1.mjs";; esac; }
 stamp() { echo "$1-$REQUIRE_GPU-$(find $(inputs "$1") -type f -print0 2>/dev/null | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-16)"; }

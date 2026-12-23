@@ -6,10 +6,10 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { root, sleep } from '../../client/qa/lib.mjs';
 import { Bot, chaos } from './bot.mjs';
 
-const tag = process.argv[2] ?? 'dev', ROOMS = +(process.argv[3] ?? 4), SECONDS = +(process.argv[4] ?? 20), port = 28571, bin = `${root}/server/target/release/horror-server`;
+const tag = process.argv[2] ?? 'dev', ROOMS = +(process.argv[3] ?? 4), SECONDS = +(process.argv[4] ?? 20), port = +(process.env.PORT ?? 28571), bin = process.env.BIN ?? `${root}/server/target/release/horror-server`;
 const pin = existsSync('/usr/bin/taskset') ? ['taskset', '-c', process.env.CPUS ?? '0,1'] : [];
 const [cmd, ...args] = [...pin, bin];
-const srv = spawn(cmd, args, { env: { ...process.env, PORT: port, RUST_LOG: 'error', STATIC_DIR: `${root}/client/dist`, DEV_ACTIONS: '1', MAX_ROOMS: `${ROOMS}`, DATA_DIR: `${root}/qa/logs/data` }, stdio: 'inherit' });
+const srv = spawn(cmd, args, { env: { ...process.env, PORT: port, RUST_LOG: 'error', STATIC_DIR: `${root}/client/dist`, DEV_ACTIONS: '1', MAX_ROOMS: `${ROOMS}`, DATA_DIR: process.env.DATA_DIR ?? `${root}/qa/logs/data` }, stdio: 'inherit' });
 process.once('exit', () => srv.kill());
 const health = () => fetch(`http://127.0.0.1:${port}/health`).then(r => r.json());
 for (let i = 0; ; i++) { try { await health(); break; } catch { if (i > 50) throw new Error('server did not start'); await sleep(100); } }
