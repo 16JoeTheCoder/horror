@@ -461,6 +461,10 @@ impl Room {
             "map_pinefall" => self.start_on(MapId::Pinefall),
             "map_site09" => self.start_on(MapId::Site09),
             "map_flat" => self.start_on(MapId::Flat),
+            "map_endless" => {
+                self.mode = Mode::Survival;
+                self.start_on(MapId::Endless);
+            }
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
             "unlock" => {
