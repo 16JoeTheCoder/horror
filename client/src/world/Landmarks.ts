@@ -118,7 +118,7 @@ export class Landmarks {
   }
 
   private thing(w: WorldShape, t: InteractInit, boards: THREE.BufferGeometry[], kit: Kit) {
-    if (t.kind === 'campfire' || t.kind === 'locker' || t.kind === 'crank' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
+    if (t.kind === 'campfire' || t.kind === 'locker' || t.kind === 'crank' || t.key === 'phone' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
     const h = this.hold(w, t), up = t.p[1] - h.floor, open = w.indoors.some(r => inside(r, _p.fromArray(t.p), 0.05)) ? 0 : 1;
     const wood = (g: THREE.BufferGeometry, along = 0) => boards.push(paint(g, w, SHELF, SHELF, along)), side = (yaw: number) => Math.abs(Math.sin(yaw)) > 0.7 ? 2.3 : 1.3, at = (yaw: number) => _m.compose(_p.fromArray(t.p), _q.setFromAxisAngle(UP, yaw), _s.setScalar(1));
     kit.begin(t.id, open);

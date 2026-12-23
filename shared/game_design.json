@@ -150,6 +150,9 @@
     "waiver9": { "title": "Clause 9, continued", "text": "The insurer is not liable for guests who leave by the staff exit." },
     "shift_a": { "title": "Shift log, Monday", "text": "Array plays birdsong for eight hours. Something in the woods now sings it back, one beat late." },
     "shift_b": { "title": "Shift log, Thursday", "text": "Switched the array to staff announcements. Request denied to switch it back. Request denied. Request denied." },
-    "shift_c": { "title": "Shift log, undated", "text": "Lab code is the number of people on night shift. It used to be nine." }
+    "shift_c": { "title": "Shift log, undated", "text": "Lab code is the number of people on night shift. It used to be nine." },
+    "jude_tags": { "title": "Cold storage, register", "text": "One line for each table. Whoever is sure signs the name. An empty line means nobody was sure. One line is wrong; it always is." },
+    "jude_ward": { "title": "Ward book, last entry", "text": "The day shift rings to ask how we are. That is kind of him.\nThe other one says he is the night shift. We are the night shift. I have asked everybody." },
+    "jude_boiler": { "title": "Taped to the pressure gauge", "text": "Shut both valves and the pit clears for a minute or two.\nWhoever cranks a door from outside: say your name on the radio while you do it. We opened for a crank once and there was nobody at it." }
   }
 }

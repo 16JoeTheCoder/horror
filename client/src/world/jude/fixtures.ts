@@ -37,7 +37,7 @@ function stencil(m: Mold, base: THREE.Matrix4, text: string, size: number, k: Lo
 
 // ---------- the booth ----------
 function booth(site: Site) {
-  const m = site.mold('hub'), glow = site.mold('hub', 0), P = site.plan, paint = L('concrete', 0.33, 0.41, 0.35, 0.3), half = 2.9;
+  const m = site.mold('hub'), glow = site.mold('hub', 0), P = site.plan, paint = L('metal', 0.27, 0.34, 0.29, 0.2), half = 2.9;
   for (let k = 0; k < 8; k++) { const l = P.one(`pane_${k}`); if (!l) continue; const b = at(l.p[0], l.p[1], l.p[2], l.yaw); for (const x of [-half, -half / 3, half / 3, half]) m.box(mul(b, x, 0, 0), 0.035, 1.15, 0.075, DARK, { skip: 'yY', cut: 0.8 }); for (const y of [-1.12, 1.12]) m.box(mul(b, 0, y, 0), half, 0.035, 0.075, DARK, { cut: 1 }); m.box(mul(b, 0, -1.17, -0.17), half, 0.02, 0.06, paint, { cut: 1 }); }
   // The desk: steel, scratched, with the two sets on it.
   for (const s of site.of('desk')) {
@@ -78,10 +78,11 @@ const face = (b: THREE.Matrix4, hx: number, hy: number) => [V(-hx, -hy, 0), V(hx
 
 // ---------- wing A ----------
 function morgue(site: Site, r: () => number) {
-  const m = site.mold('a'), y = FLOOR, tags = site.w.interacts.find(t => t.kind === 'note' && t.key === 'jude_tags'); if (tags) { // The register: a board on a nail, more sheets than it was made for, a pencil on a string. The top sheet is Landmarks.ts'.
-    const b = at(tags.p[0], tags.p[1], tags.p[2], tags.yaw).multiply(at(0, 0, -site.wallBehind(tags.p, tags.yaw))), wood = L('timber', 0.44, 0.30, 0.19, 0.25), brass = L('metal', 0.60, 0.50, 0.28, 0.5); m.box(mul(b, 0, 0, 0.0015), 0.155, 0.215, 0.0015, wood); for (const e of [-1, 1]) { m.box(mul(b, e * 0.158, 0, 0.007), 0.006, 0.221, 0.007, wood); m.box(mul(b, 0, e * 0.218, 0.007), 0.164, 0.006, 0.007, wood); }
+  const m = site.mold('a'), y = FLOOR, tags = site.w.interacts.find(t => t.kind === 'note' && t.key === 'jude_tags'); if (tags) { // The register: a board on a nail, more sheets than it was made for, a pencil on a string. The loose page on the shelf under it is Landmarks.ts'.
+    const b = at(tags.p[0], tags.p[1] + 0.36, tags.p[2], tags.yaw).multiply(at(0, 0, -site.wallBehind(tags.p, tags.yaw))), wood = L('timber', 0.44, 0.30, 0.19, 0.25), brass = L('metal', 0.60, 0.50, 0.28, 0.5); m.box(mul(b, 0, 0, 0.0015), 0.155, 0.215, 0.0015, wood); for (const e of [-1, 1]) { m.box(mul(b, e * 0.158, 0, 0.007), 0.006, 0.221, 0.007, wood); m.box(mul(b, 0, e * 0.218, 0.007), 0.164, 0.006, 0.007, wood); }
+    for (let i = 0; i < 4; i++) m.box(mul(b, 0.002 * i - 0.003, -0.018, 0.005 + i * 0.002, 0, 0, 0.012 * (i - 1.5)), 0.125, 0.178, 0.0008, times(WHITE, 0.8 + i * 0.06)); for (let i = 0; i < 20; i++) { const h = 0.145 - i * 0.0162, w = 0.05 + r() * 0.045, gone = i === 2 || i === 6 || i === 13; m.box(mul(b, -0.104, h, 0.0128), 0.008, 0.0042, 0.0003, BLACK); if (!gone) m.box(mul(b, -0.085 + w, h, 0.0128), w, 0.0026, 0.0003, times(BLACK, 3)); else m.box(mul(b, -0.01, h, 0.0132, 0, 0, 0.03), 0.09, 0.003, 0.0003, BLOOD); }
     m.box(mul(b, 0, 0.196, 0.016), 0.062, 0.016, 0.009, brass); m.box(mul(b, 0, 0.176, 0.021, 0, 0.35), 0.056, 0.012, 0.0025, brass); m.beam(V(-0.08, 0.22, 0.008).applyMatrix4(b), V(0, 0.30, 0.008).applyMatrix4(b), 0.004, 0.004, UP, BLACK); m.beam(V(0.08, 0.22, 0.008).applyMatrix4(b), V(0, 0.30, 0.008).applyMatrix4(b), 0.004, 0.004, UP, BLACK); lathe(m, mul(b, 0, 0.30, 0, 0, HALF), [[0.007, 0], [0.007, 0.02], [0.011, 0.02], [0, 0.024]], 6, IRON);
-    m.beam(V(0.15, -0.2, 0.012).applyMatrix4(b), V(0.17, -0.40, 0.012).applyMatrix4(b), 0.003, 0.003, UP, BLACK); m.beam(V(0.17, -0.40, 0.012).applyMatrix4(b), V(0.176, -0.52, 0.012).applyMatrix4(b), 0.008, 0.008, UP, L('timber', 0.75, 0.52, 0.12)); hand(m, mul(b, -0.26, -0.16, 0.002, 0, HALF), OLD, 0.22, 11); }
+    m.beam(V(0.15, -0.2, 0.012).applyMatrix4(b), V(0.17, -0.40, 0.012).applyMatrix4(b), 0.003, 0.003, UP, BLACK); m.beam(V(0.17, -0.40, 0.012).applyMatrix4(b), V(0.176, -0.52, 0.012).applyMatrix4(b), 0.008, 0.008, UP, L('timber', 0.75, 0.52, 0.12)); hand(m, mul(b, 0.31, -0.02, 0.002, 0, HALF), OLD, 0.3, 11); }
   const bank = site.plan.one('drawers');
   if (bank) { // Four rows of sixteen. Two did not shut, and what keeps one of them open has nails.
     const b = at(bank.p[0], 0, 58, Math.PI), door = L('metal', 0.60, 0.63, 0.62, 0.45); m.box(mul(b, 0, 1.62, 0.012), 7.1, 1.55, 0.012, times(DARK, 0.8), { skip: 'z', cut: 1.2 });
@@ -166,12 +167,14 @@ function baths(site: Site, r: () => number) {
 
 // ---------- wing D ----------
 function boilers(site: Site) {
-  const m = site.mold('d'), iron = L('concrete', 0.24, 0.25, 0.24, 0.35), rust = L('concrete', 0.36, 0.20, 0.12, 0.15), y = FLOOR; let n = 0;
+  const m = site.mold('d'), iron = L('metal', 0.15, 0.15, 0.145, 0.3), rust = L('metal', 0.24, 0.14, 0.09), y = FLOOR; let n = 0;
   for (const s of site.of('boiler')) {
     const [x, , z] = s.s.p, [hx, , hz] = s.s.half, line: [number, number][] = [[hz, 0], [hz, 0.35], [hz, 1.2], [hz, 2.25], [hz * 0.86, 2.66], [hz * 0.5, 2.94], [0, 3], [-hz * 0.5, 2.94], [-hz * 0.86, 2.66], [-hz, 2.25], [-hz, 1.2], [-hz, 0]];
     m.sheet(5, line.length - 1, (u, v, p) => { const [d, h] = line[Math.round(v * (line.length - 1))]; p.set(x - hx + u * hx * 2, h, z + d); }, (_u, v) => v < 0.1 ? L('brick', 0.42, 0.33, 0.29) : (n + Math.floor(v * 11)) % 4 ? iron : rust, undefined, false);
     for (const e of [-1, 1]) { const ring = line.map(([d, h]) => V(x + e * hx, h, z + d)), c = V(x + e * hx, 1.3, z); for (let i = 1; i < ring.length; i++) if (e > 0) m.tri(c, ring[i], ring[i - 1], times(iron, 0.8)); else m.tri(c, ring[i - 1], ring[i], times(iron, 0.8)); m.tri(c, e > 0 ? ring[0] : ring[ring.length - 1], e > 0 ? ring[ring.length - 1] : ring[0], times(iron, 0.8)); }
     for (const a of [-1.5, -0.75, 0, 0.75, 1.5]) for (let i = 2; i < line.length; i++) m.beam(V(x + a, line[i - 1][1], z + line[i - 1][0]), V(x + a, line[i][1], z + line[i][0]), 0.07, 0.03, V(0, line[i][1] > 2.3 ? 1 : 0, line[i][1] > 2.3 ? 0 : 1), times(iron, 0.6));
+    // The ends: a riveted ring, two straps, the lid of a manhole on its bolts.
+    for (const e of [-1, 1]) { const b = at(x + e * hx, 1.55, z, e * HALF), band = times(iron, 1.7); for (const h of [-1.2, 1.12]) m.box(mul(b, 0, h, 0.02), 1.22, 0.06, 0.02, band, { cut: 0.8 }); for (const d of [-1.18, 1.18]) m.box(mul(b, d, -0.04, 0.02), 0.06, 1.12, 0.02, band, { cut: 0.8 }); lathe(m, mul(b, 0, 0, 0, 0, HALF), [[0.62, 0], [0.62, 0.03], [0.5, 0.035], [0.46, 0.07], [0, 0.10]], 20, v => v < 0.4 ? band : rust); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; lathe(m, mul(b, Math.cos(a) * 0.56, Math.sin(a) * 0.56, 0.032, 0, HALF), [[0.026, 0], [0.026, 0.022], [0, 0.026]], 6, IRON, { smooth: false }); } for (let i = 0; i < 7; i++) for (const h of [-1.2, 1.12]) lathe(m, mul(b, -1.08 + i * 0.36, h, 0.038, 0, HALF), [[0.022, 0], [0, 0.016]], 5, IRON); runs(m, mul(b, 0.1, -0.6, 0.004, 0, HALF), 0.7, 0.8, 9, OLD, rng(n + 31)); }
     // Fire door, sight glass that still glows, gauge. The valve wheel in front of it belongs to Landmarks.ts.
     const f = z + hz; m.box(at(x - 0.95, 0.75, f + 0.03), 0.34, 0.3, 0.04, IRON); m.box(at(x - 0.95, 0.75, f + 0.07), 0.29, 0.25, 0.012, times(rust, 0.8)); m.box(at(x - 0.72, 0.75, f + 0.095), 0.014, 0.09, 0.016, CHROME); for (let i = 0; i < 4; i++) m.box(at(x - 1.12 + i * 0.1, 0.55, f + 0.085), 0.035, 0.012, 0.004, lit(2, n === 1 ? 0.2 : 1.2, 1, 0.32, 0.05));
     lathe(m, at(x + 0.95, 1.75, f, 0, HALF), [[0.15, 0], [0.15, 0.06], [0.125, 0.065], [0.12, 0.05], [0, 0.05]], 14, v => v > 0.7 ? WHITE : COPPER, { smooth: false }); m.beam(V(x + 0.95, 1.75, f + 0.056), V(x + 1.03, 1.84, f + 0.056), 0.01, 0.003, V(0, 0, 1), BLACK);

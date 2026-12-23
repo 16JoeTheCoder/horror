@@ -25,7 +25,7 @@ const REGISTER = 'jude_tags', TABLES = 20, NAMES = ['Abling', 'Bexter', 'Corrow'
 function register(seed: number, tags: number): string[] {
   const all = NAMES.slice(); let t = (seed ^ 0x51ed270b) >>> 0; const next = () => { t = (t + 0x6d2b79f5) >>> 0; let x = Math.imul(t ^ (t >>> 15), t | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
   for (let i = 0; i < TABLES; i++) { const k = i + Math.floor(next() * (all.length - i)), a = all[i]; all[i] = all[k]; all[k] = a; } // a name goes missing, and the others keep theirs
-  return all.slice(0, TABLES).map((n, i) => tags >>> i & 1 ? '' : `${n}, ${'ABCDEFGHJKLMRSTW'[Math.floor(next() * 16)]}.`);
+  return all.slice(0, TABLES).map(n => `${n}, ${'ABCDEFGHJKLMRSTW'[Math.floor(next() * 16)]}.`).map((n, i) => tags >>> i & 1 ? '' : n);
 }
 
 export class Note {

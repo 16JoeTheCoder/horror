@@ -43,7 +43,7 @@ const GAP = 0.45, BEAT = 0.9, PER_CHAR = 0.052, FIRST = 0.7;
 
 export class Radio {
   private who = h('b'); private line = h('span'); readonly root = h('div', { class: 'radio', role: 'log', 'aria-live': 'polite', hidden: true }, this.who, this.line);
-  private queue: string[] = []; private left = 0; private gap = 0; private calls = new Map<string, number>(); private speaker = WHO;
+  private queue: [who: string, msg: string][] = []; private left = 0; private gap = 0; private calls = new Map<string, number>();
   /** Called as each line begins: give it a burst of static. */
   onLine: (() => void) | null = null;
   get busy() { return this.queue.length > 0 || this.left > 0; }
@@ -61,14 +61,14 @@ export class Radio {
   }
   private stage = '';
   /** The server's own `radio` event. */
-  say(speaker: string, msg: string): void { if (this.busy) this.queue.push(msg); else this.start(speaker, [msg]); }
-  private start(who: string, lines: readonly string[]) { this.speaker = who; this.queue.push(...lines); this.left = 0; this.gap = FIRST; }
+  say(speaker: string, msg: string): void { if (this.busy) this.queue.push([speaker, msg]); else this.start(speaker, [msg]); }
+  private start(who: string, lines: readonly string[]) { this.queue.push(...lines.map((l): [string, string] => [who, l])); this.left = 0; this.gap = FIRST; }
 
   /** Every frame. */
   update(dt: number): void {
     if (this.left > 0) { this.left -= dt; if (this.left <= 0) { show(this.root, false); this.gap = GAP; } return; }
     if (!this.queue.length) return; if ((this.gap -= dt) > 0) return;
-    const msg = this.queue.shift()!; text(this.who, this.speaker); text(this.line, msg); show(this.root, true); this.left = BEAT + msg.length * PER_CHAR; this.onLine?.();
+    const [who, msg] = this.queue.shift()!; text(this.who, who); text(this.line, msg); show(this.root, true); this.left = BEAT + msg.length * PER_CHAR; this.onLine?.();
   }
   /** A new match: he has forgotten you. */
   clear() { this.queue.length = 0; this.left = 0; this.stage = ''; this.calls.clear(); show(this.root, false); }
