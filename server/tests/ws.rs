@@ -62,8 +62,13 @@ impl Client {
     }
 }
 
+/// Zeros stay off the wire; the ones looked at here are put back, as shared/whole.ts does for everybody else.
 fn me(s: &Value, id: u64) -> Value {
-    s["players"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone()
+    let mut p = s["players"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+    for (k, v) in [("char_id", json!(0)), ("roll_dir", json!(0)), ("connected", json!(false))] {
+        p.as_object_mut().unwrap().entry(k).or_insert(v);
+    }
+    p
 }
 
 async fn serve() -> (String, String) {
