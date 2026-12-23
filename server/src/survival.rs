@@ -1,10 +1,14 @@
-//! Camp Endless: short warm days to scavenge and build, long nights that buy monsters with a growing budget.
+//! Gallows Hill: short warm days to scavenge and build, long nights that buy monsters with a growing budget.
+use crate::breakables;
+use crate::combat;
 use crate::constants::*;
 use crate::design::{DESIGN, SurvivalDef};
 use crate::director::{Loot, ammo_share, leave};
 use crate::enemies::{EnemySystem, huntable};
-use crate::protocol::{EnemyKind, GameEvent, MatchSnap};
-use crate::sim::Sim;
+use crate::maps::endless::{CRYPTS, FLOOD, FOOT};
+use crate::noise::NoiseKind;
+use crate::protocol::{BreakableKind, EnemyKind, GameEvent, InteractKind, MapId, MatchSnap};
+use crate::sim::{PlayerState, Sim};
 use rapier3d::prelude::Vector;
 
 /// Share of the night in which the wave arrives. The rest is for finishing it.
@@ -35,9 +39,24 @@ pub struct Survival {
     credit: f32,
     rate: f32,
     next: Option<EnemyKind>,
-    bosses: u32,
+    bosses: Vec<EnemyKind>,
     press_t: f32,
+    /// The bell has rung tonight, and how far each crypt has been forced open, in seconds.
+    rung: bool,
+    heave: [f32; 2],
 }
+
+/// The bell rings this long before the crypts shut.
+const BELL: f32 = 10.0;
+/// Holding F at a shut gate, from outside; from inside only when nobody else is left to do it.
+const HEAVE: f32 = 6.0;
+const HEAVE_NOISE: f32 = 32.0;
+/// From these nights on: water in the trenches, crypts that no longer shut and what comes out of them.
+const FLOODED: u32 = 3;
+const UNSEALED: u32 = 5;
+const HAUL: [f32; 2] = [7.0, 12.0];
+/// Metres the water rises per second.
+const RISE: f32 = 0.05;
 
 fn span(range: [f32; 2], night: u32) -> f32 {
     let k = (night.saturating_sub(1)) as f32 / (DESIGN.survival.max_nights - 1) as f32;
@@ -54,6 +73,7 @@ impl Survival {
     /// First morning.
     pub fn start(&mut self, sim: &mut Sim) {
         *self = Survival { night: 1, left: span(DESIGN.survival.day_sec, 1), ..Default::default() };
+        (0..CRYPTS.len()).for_each(|k| Self::crypt(sim, k, true));
         for p in &mut sim.players {
             p.scrap = DESIGN.survival.start_scrap;
         }
@@ -64,8 +84,65 @@ impl Survival {
         sim.players.iter().filter(|p| p.connected).count().max(1)
     }
 
+    fn crypt(sim: &mut Sim, k: usize, open: bool) {
+        let [x, z] = CRYPTS[k].0;
+        if let Some(b) = sim.data.breakables.iter().position(|b| b.kind == BreakableKind::Shutter && (b.p[0] - x).hypot(b.p[2] - z) < 1.0)
+            && sim.breakables[b].on != open
+        {
+            breakables::set(sim, b, open);
+            let id = sim.breakables[b].id;
+            sim.events.push(GameEvent::Interact { id, by: 0, what: InteractKind::Gate, key: if open { "open" } else { "shut" }.into() });
+        }
+    }
+
+    /// Bell, gates, and whoever is on the wrong side of one.
+    fn crypts(&mut self, sim: &mut Sim, dt: f32) {
+        if sim.data.map != MapId::Endless {
+            return;
+        }
+        let to = if self.night >= FLOODED { FLOOD } else { sim.data.sea };
+        if sim.water < to {
+            sim.water = (sim.water.max(FLOOD - 1.0) + RISE * dt).min(to);
+        }
+        if !self.dark && self.left < BELL && !self.rung && self.night < UNSEALED {
+            self.rung = true;
+            let at = sim.data.landmarks.iter().find(|l| l.key == "belltower").map_or([0.0; 3], |l| l.p);
+            sim.events.push(GameEvent::Bell { by: 0, p: at });
+        }
+        for (k, (gate, end)) in CRYPTS.iter().enumerate() {
+            let b = sim.data.breakables.iter().position(|b| b.kind == BreakableKind::Shutter && (b.p[0] - gate[0]).hypot(b.p[2] - gate[1]) < 1.0);
+            if b.is_none_or(|b| sim.breakables[b].on) {
+                self.heave[k] = 0.0;
+                continue;
+            }
+            let into = (end[1] - gate[1]).signum();
+            let inside = |p: &PlayerState| (p.m.pos.z - gate[1]) * into > 0.0 && (p.m.pos.x - gate[0]).abs() < 2.2 && p.m.pos.y < FOOT - 1.5;
+            let at = |p: &PlayerState| (p.m.pos.x - gate[0]).hypot(p.m.pos.z - gate[1]) < 2.4 && p.m.pos.y < FOOT - 1.0;
+            let helper = sim.players.iter().any(|p| huntable(p) && !inside(p));
+            let by = sim.players.iter().find(|p| huntable(p) && p.input.revive && at(p) && (!inside(p) || !helper)).map(|p| p.pid);
+            let Some(by) = by else {
+                self.heave[k] = 0.0;
+                continue;
+            };
+            let before = self.heave[k];
+            self.heave[k] += dt;
+            if before.floor() != self.heave[k].floor() || before == 0.0 {
+                let id = sim.data.breakables[b.unwrap()].id;
+                combat::make_noise(sim, NoiseKind::Door, by, [gate[0], FOOT - 2.0, gate[1]].into(), HEAVE_NOISE);
+                sim.events.push(GameEvent::Interact { id, by, what: InteractKind::Gate, key: "heave".into() });
+            }
+            if self.heave[k] >= HEAVE {
+                Self::crypt(sim, k, true);
+            }
+        }
+    }
+
     fn scatter(&self, sim: &mut Sim) {
         sim.drops.retain(|d| !matches!(d.what, Loot::Scrap(_)));
+        for at in sim.data.treasure.clone() {
+            let n = sim.rng.range(HAUL[0], HAUL[1] + 1.0) as u16;
+            leave(sim, at.into(), Loot::Scrap(n));
+        }
         let mut spots = sim.data.spots.clone();
         for _ in 0..PILES * (Self::squad(sim) + 1) {
             if spots.is_empty() {
@@ -79,6 +156,7 @@ impl Survival {
 
     pub fn tick(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) -> Option<Turn> {
         self.left -= dt;
+        self.crypts(sim, dt);
         let heal = DESIGN.survival.campfire_heal[sim.fire_tier];
         for p in sim.players.iter_mut().filter(|p| huntable(p) && p.m.pos.x.hypot(p.m.pos.z) < WARMTH) {
             p.hp = (p.hp + heal * dt).min(MAX_HP);
@@ -100,7 +178,7 @@ impl Survival {
             self.press_t = PRESS_SEC;
             enemies.press(sim);
         }
-        if self.left <= 0.0 || (self.purse <= 0.0 && self.bosses == 0 && enemies.alive() == 0) {
+        if self.left <= 0.0 || (self.purse <= 0.0 && self.bosses.is_empty() && enemies.alive() == 0) {
             return Some(self.dawn(sim, enemies));
         }
         None
@@ -115,8 +193,12 @@ impl Survival {
         // The first of them is already on its way.
         self.credit = 3.0;
         self.next = None;
-        // Until the Matriarch and the Abomination exist (CS08, CS09), boss nights bring more Brutes.
-        self.bosses = if self.night.is_multiple_of(d.boss_every) { self.night / d.boss_every } else { 0 };
+        // Every third night one of them comes, each time a worse one, and at the very end all that are left.
+        let n = (self.night / d.boss_every) as usize;
+        self.bosses = if !self.night.is_multiple_of(d.boss_every) { vec![] } else if n > d.bosses.len() { d.bosses[1..].to_vec() } else { vec![d.bosses[n - 1]] };
+        if self.night < UNSEALED {
+            (0..CRYPTS.len()).for_each(|k| Self::crypt(sim, k, false));
+        }
         self.press_t = 0.0;
         sim.events.push(GameEvent::Wave { night: self.night, day: false });
         Turn::Dusk
@@ -124,7 +206,9 @@ impl Survival {
 
     fn dawn(&mut self, sim: &mut Sim, enemies: &mut EnemySystem) -> Turn {
         enemies.burn(sim);
-        (self.dark, self.purse, self.bosses) = (false, 0.0, 0);
+        (self.dark, self.purse, self.rung) = (false, 0.0, false);
+        self.bosses.clear();
+        (0..CRYPTS.len()).for_each(|k| Self::crypt(sim, k, true));
         if self.night >= DESIGN.survival.max_nights {
             return Turn::Won;
         }
@@ -140,11 +224,24 @@ impl Survival {
         let ease = if ammo_share(sim) < DESIGN.director.ammo_mercy { 0.5 } else { 1.0 };
         self.credit += self.rate * ease * dt;
         let half = span(DESIGN.survival.night_sec, self.night) * 0.5;
-        if self.bosses > 0 && self.left < half {
-            if self.send(sim, enemies, EnemyKind::Brute) {
-                self.bosses -= 1;
+        if let Some(&boss) = self.bosses.last()
+            && self.left < half
+        {
+            let came = match boss {
+                EnemyKind::Brute => self.send(sim, enemies, boss),
+                // One at a time, and never where somebody looks.
+                _ if enemies.boss_hp() >= 0.0 => false,
+                _ => {
+                    let at = sim.players.iter().find(|p| huntable(p)).map(|p| p.m.pos);
+                    at.and_then(|at| enemies.hidden_spot(sim, at)).is_some_and(|at| enemies.wake(sim, boss, at, [0.0; 3]).is_some())
+                }
+            };
+            if came {
+                self.bosses.pop();
             }
-            return;
+            if enemies.boss_hp() < 0.0 {
+                return;
+            }
         }
         if self.purse <= 0.0 {
             return;
@@ -171,7 +268,10 @@ impl Survival {
         if matches!(kind, EnemyKind::Crawler | EnemyKind::Lurker) && sim.rng.f() < 0.1 && enemies.perch(sim, kind, at).is_some() {
             return true;
         }
-        let Some(spot) = enemies.hidden_spot(sim, at) else { return false };
+        // The crypts no longer keep in what is in them.
+        let hole = (self.night >= UNSEALED && sim.data.map == MapId::Endless && sim.rng.f() < 0.35).then(|| CRYPTS[(sim.rng.next_u64() % 2) as usize].1).map(|[x, z]| Vector::new(x, FOOT - 3.0, z));
+        let hole = hole.filter(|h| sim.players.iter().all(|p| (p.m.pos - *h).length() > 14.0));
+        let Some(spot) = hole.or_else(|| enemies.hidden_spot(sim, at)) else { return false };
         let Some(id) = enemies.spawn(sim, kind, spot) else { return false };
         enemies.hunt(sim, id, pid, 20.0);
         true

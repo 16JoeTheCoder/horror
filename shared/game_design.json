@@ -106,8 +106,8 @@
       "zones": { "town": [-88, 84, 20], "morgue": [-40, 86, 11], "yard": [66, 62, 13], "hall": [92, 28, 18], "spill": [82, -110, 9], "exit": [122, 4, 8] }
     },
     "endless": {
-      "name": "Camp Endless", "size": 110, "grid": 71,
-      "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9] }
+      "name": "Gallows Hill", "size": 180, "grid": 136,
+      "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9], "graveyard": [-31, -22, 11], "farm_n": [2, 41, 7], "farm_e": [35, -24, 7] }
     },
     "flat": { "name": "Proving ground", "size": 280, "grid": 181, "zones": { "yard": [0, 0, 90] } }
   },

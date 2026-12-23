@@ -86,6 +86,8 @@ pub struct WorldData {
     pub tunnels: Vec<crate::collapse::Tunnel>,
     /// Whoever lands below this is dead.
     pub pit: f32,
+    /// Level of all water when a match begins.
+    pub sea: f32,
     /// Lines [x, z, x, z, radius] the forest keeps clear of. Server only.
     pub open: Vec<[f32; 5]>,
     /// Solids (by index) that monsters keep off although they hang over lower ground.
@@ -98,6 +100,8 @@ pub struct WorldData {
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
     pub spots: Vec<[f32; 3]>,
+    /// Where the best of it lies, behind a gate.
+    pub treasure: Vec<[f32; 3]>,
 }
 
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -141,12 +145,14 @@ impl WorldData {
             rails: vec![],
             tunnels: vec![],
             pit: f32::MIN,
+            sea: crate::constants::WATER_HIGH,
             open: vec![],
             avoid: vec![],
             shelves: vec![],
             dug: vec![],
             spawns: vec![],
             spots: vec![],
+            treasure: vec![],
         }
     }
 

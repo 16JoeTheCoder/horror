@@ -40,7 +40,7 @@ pub const TOUR: [[f32; 3]; 12] = [
 ];
 
 fn below() -> Vec<Passage> {
-    let way = |key, half, pts: &[[f32; 3]]| Passage { key, kind: ZoneKind::Mine, pts: pts.to_vec(), half, roof: Some(2.8), mask: 0.25 };
+    let way = |key, half, pts: &[[f32; 3]]| Passage { key, kind: ZoneKind::Mine, pts: pts.to_vec(), half, land: 0.0, roof: Some(2.8), mask: 0.25 };
     vec![
         way("mouth", 1.9, &[[92.0, 0.0, 5.0], [92.0, DEEP, -8.0], [92.0, DEEP, -30.0]]),
         way("west", 1.8, &[[92.0, DEEP, -30.0], [66.0, DEEP, -34.0], [66.0, DEEP, -70.0], [78.0, DEEP, -72.0]]),

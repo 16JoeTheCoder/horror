@@ -364,3 +364,67 @@ fn scrap_never_lies_out_of_reach() {
         }
     }
 }
+
+use horror_server::maps::endless::{CRYPTS, FLOOD, FOOT};
+
+/// Seconds pass; nobody is hurt.
+fn wait(g: &mut Game, sec: f32, f: impl Fn(usize) -> InputFrame) {
+    for _ in 0..(sec * TICK_HZ as f32) as u32 {
+        g.room.sim.players.iter_mut().for_each(|p| p.hp = MAX_HP);
+        g.tick(|_, i| f(i));
+    }
+}
+fn shut(g: &Game, k: usize) -> bool {
+    let [x, z] = CRYPTS[k].0;
+    g.room.sim.data.breakables.iter().zip(&g.room.sim.breakables).any(|(d, b)| d.kind == BreakableKind::Shutter && (d.p[0] - x).hypot(d.p[2] - z) < 1.0 && b.collider.is_some())
+}
+fn into(g: &mut Game, i: usize, k: usize, by: f32) {
+    let [x, z] = CRYPTS[k].0;
+    let z = z + by * CRYPTS[k].1[1].signum();
+    g.room.sim.teleport(i, ([x, FOOT - 2.97, z], 0.0));
+}
+
+#[test]
+fn nobody_is_locked_in_a_crypt_for_good() {
+    let mut g = Game::new(2, 7);
+    (g.room.storm.on, g.room.director.on) = (false, false);
+    assert!(!shut(&g, 0) && !shut(&g, 1), "open by day");
+    g.room.survival.left = 0.2;
+    into(&mut g, 0, 0, 5.0);
+    wait(&mut g, 1.0, |_| Default::default());
+    assert!(g.room.survival.dark && shut(&g, 0) && shut(&g, 1));
+    // Pushing from inside does nothing while a friend could do it from outside.
+    into(&mut g, 0, 0, 1.2);
+    wait(&mut g, 8.0, |i| InputFrame { revive: i == 0, ..Default::default() });
+    assert!(shut(&g, 0));
+    into(&mut g, 1, 0, -1.2);
+    wait(&mut g, 5.0, |i| InputFrame { revive: i == 1, ..Default::default() });
+    assert!(shut(&g, 0), "too soon");
+    wait(&mut g, 1.5, |i| InputFrame { revive: i == 1, ..Default::default() });
+    assert!(!shut(&g, 0), "six seconds of it open the gate");
+    // The other one, alone.
+    into(&mut g, 0, 1, 1.2);
+    g.room.sim.players[1].dead = true;
+    wait(&mut g, 6.5, |i| InputFrame { revive: i == 0, ..Default::default() });
+    assert!(!shut(&g, 1), "the last one alive gets out by themselves");
+}
+
+#[test]
+fn the_hill_decays_and_the_real_ones_come() {
+    let mut g = Game::new(2, 7);
+    (g.room.storm.on, g.room.director.on) = (false, false);
+    assert!(g.room.sim.water < FLOOD - 5.0);
+    g.room.survival.night = 6;
+    g.room.survival.left = 0.2;
+    let mut boss = None;
+    for _ in 0..200 {
+        wait(&mut g, 1.0, |_| Default::default());
+        boss = boss.or(g.room.enemies.list.iter().find(|e| e.is_boss()).map(|e| e.kind));
+    }
+    assert_eq!(boss, Some(EnemyKind::Matriarch));
+    assert!((g.room.sim.water - FLOOD).abs() < 0.01 && !shut(&g, 0), "water {}, night five opens the crypts", g.room.sim.water);
+    let w = &g.room.sim.data;
+    let r = 65.0f32;
+    let deep = FLOOD - w.height_at(r * 0.6, r * 0.8);
+    assert!(deep > 0.4 && deep < WADE_DEEP, "{deep} m of water in the trench");
+}

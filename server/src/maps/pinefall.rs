@@ -34,7 +34,7 @@ pub const TOUR: [[f32; 3]; 12] = [
 const QUAY_Y: f32 = -1.1;
 
 fn way(key: &'static str, kind: ZoneKind, half: f32, roof: Option<f32>, mask: f32, pts: &[[f32; 3]]) -> Passage {
-    Passage { key, kind, pts: pts.to_vec(), half, roof, mask }
+    Passage { key, kind, pts: pts.to_vec(), half, land: 0.0, roof, mask }
 }
 
 fn below() -> Vec<Passage> {

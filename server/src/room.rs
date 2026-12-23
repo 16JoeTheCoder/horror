@@ -382,6 +382,8 @@ impl Room {
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
             "skip" => self.survival.left = 0.0,
+            // The state of the hill on a late night, without playing the ones before it.
+            _ if kind.starts_with("night_") => self.survival.night = kind[6..].parse().unwrap_or(1),
             "fort" => self.fort(i),
             "strike" => self.storm.strike(&mut self.sim),
             "thunder" => self.sim.mask_t = THUNDER_MASK_SEC,
@@ -424,8 +426,13 @@ impl Room {
                 self.enemies.force_cut(&mut self.sim, i);
             }
             _ if kind.starts_with("tour_") => {
-                let stop = kind[5..].parse().ok().and_then(|n: usize| if self.sim.data.map == MapId::Site09 { maps::site09::TOUR.get(n) } else { maps::pinefall::TOUR.get(n) });
-                if let Some(&[x, z, yaw]) = stop.filter(|_| self.story.on) {
+                let stop = kind[5..].parse().ok().and_then(|n: usize| match self.sim.data.map {
+                    MapId::Site09 => maps::site09::TOUR.get(n),
+                    MapId::Pinefall => maps::pinefall::TOUR.get(n),
+                    MapId::Endless => maps::endless::TOUR.get(n),
+                    _ => None,
+                });
+                if let Some(&[x, z, yaw]) = stop {
                     let y = self.sim.data.height_at(x, z) + 0.03;
                     self.sim.teleport(i, ([x, y, z], yaw));
                 }
