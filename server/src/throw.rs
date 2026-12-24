@@ -141,7 +141,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
     }
     let d = &DESIGN.throwables["frag"];
     for (at, by) in bang {
-        explode(sim, at + Vector::Y * 0.1, d.radius, d.dmg, d.knock, by, d.noise);
+        explode(sim, at + Vector::Y * 0.1, crate::tune::get(crate::tune::T::FragRadius), crate::tune::get(crate::tune::T::FragDamage), d.knock, by, d.noise);
     }
 }
 

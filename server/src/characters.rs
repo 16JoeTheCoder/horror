@@ -31,12 +31,13 @@ const BASE: CharacterDef = CharacterDef {
     roll_cooldown: 1.0,
 };
 
-pub const CHARACTERS: [CharacterDef; 5] = [
+pub const CHARACTERS: [CharacterDef; 6] = [
     BASE,
     CharacterDef { char_id: 1, key: "nightshift", name: "Kyle", role: "Night-shift crew", jam_clear_speed: 1.35, ..BASE },
     CharacterDef { char_id: 2, key: "ranger", name: "Toby", role: "Park ranger", revive_speed: 1.25, ..BASE },
     CharacterDef { char_id: 3, key: "chef", name: "Marco", role: "Line chef", melee_speed: 1.3, melee_knockback: 1.3, bleedout_mult: 1.15, ..BASE },
     CharacterDef { char_id: 4, key: "exec", name: "Chad", role: "Executive", roll_distance: 1.2, roll_cooldown: 1.0 / 1.2, ..BASE },
+    CharacterDef { char_id: 5, key: "courier", name: "Dee", role: "Parcel courier", jam_clear_speed: 1.15, revive_speed: 1.1, ..BASE },
 ];
 
 pub fn def(char_id: u8) -> &'static CharacterDef {

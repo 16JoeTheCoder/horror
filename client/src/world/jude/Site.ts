@@ -11,7 +11,7 @@ export type Wing = 'hub' | 'a' | 'b' | 'c' | 'd' | 'deep' | 'yard';
 /** A box of the server. Those that stand straight are kept in world axes, `m` only moves them. */
 export interface Slab { i: number; s: SolidInit; m: THREE.Matrix4; h: Vec3; lo: THREE.Vector3; hi: THREE.Vector3; straight: boolean; role: Role }
 export type Role = 'wall' | 'booth' | 'glass' | 'prop' | 'shelf' | 'boiler' | 'furnace' | 'cabinet' | 'transformer' | 'generator' | 'altar' | 'desk' | 'catwalk' | 'rail' | 'step' | 'tub';
-const SIZE: readonly (readonly [Role, number, number, number])[] = [['prop', 0.36, 0.42, 0.95], ['prop', 1, 0.35, 0.5], ['prop', 0.5, 0.4, 1], ['prop', 0.38, 1, 0.34], ['tub', 0.5, 0.6, 1], ['boiler', 1.6, 1.5, 1.4], ['furnace', 0.9, 1.4, 2.2], ['cabinet', 0.3, 1, 1.1], ['transformer', 0.7, 1, 0.5], ['generator', 1.3, 0.7, 0.35], ['altar', 1.1, 0.5, 0.55], ['desk', 1.9, 0.45, 0.4], ['catwalk', 9.9, 0.08, 1.2], ['rail', 9.8, 0.05, 0.05]];
+const SIZE: readonly (readonly [Role, number, number, number])[] = [['prop', 0.36, 0.42, 0.95], ['prop', 1, 0.35, 0.5], ['prop', 0.5, 0.4, 1], ['prop', 0.38, 1, 0.34], ['prop', 0.34, 0.48, 0.36], ['tub', 0.5, 0.6, 1], ['boiler', 1.6, 1.5, 1.4], ['furnace', 0.9, 1.4, 2.2], ['cabinet', 0.3, 1, 1.1], ['transformer', 0.7, 1, 0.5], ['generator', 1.3, 0.7, 0.35], ['altar', 1.1, 0.5, 0.55], ['desk', 1.9, 0.45, 0.4], ['catwalk', 9.9, 0.08, 1.2], ['rail', 9.8, 0.05, 0.05]];
 const near = (a: number, b: number) => Math.abs(a - b) < 4e-3;
 function roleOf(s: SolidInit): Role {
   const [x, y, z] = s.half; for (const [r, a, b, c] of SIZE) if (near(x, a) && near(y, b) && near(z, c)) return r;

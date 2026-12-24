@@ -169,7 +169,7 @@ pub fn step(sim: &mut Sim) {
         let (id, what, key) = (t.id, t.kind, t.key.clone());
         match what {
             // Held, not pressed: `watch.rs`.
-            InteractKind::Crank => continue,
+            InteractKind::Crank | InteractKind::Console | InteractKind::Pole => continue,
             InteractKind::Fuse | InteractKind::Keycard => {
                 sim.bag.insert(key.clone());
             }

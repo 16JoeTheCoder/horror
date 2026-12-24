@@ -50,10 +50,10 @@ export class Shell {
     const o = new THREE.InstancedMesh(g, mat, n); o.name = 'jude_glass'; o.renderOrder = 2; o.matrixAutoUpdate = false; for (let i = 0; i < n; i++) { const p = list[i]; o.setMatrixAt(i, p ? _m.copy(p.m).scale(V(p.x, p.y, 1)) : _m.makeScale(0, 0, 0)); if (p) half.setXY(i, p.x, p.y); this.crack.setXYZW(i, 0, 0, 0, i * 0.37 % 1); }
     o.computeBoundingSphere(); this.root.add(o); this.own.push(g, mat, o);
   }
-  private turning(name: string, g: THREE.BufferGeometry, list: Turn[]) {
-    const lamp = new Float32Array(list.length * 3), p = V(), o = V(), m = new THREE.InstancedMesh(g, judeMaterial(), Math.max(1, list.length)); m.count = list.length; m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true;
-    list.forEach((t, i) => { p.setFromMatrixPosition(t.at); shine(this.plan, p, null, this.plan.roomAt(p.x, p.y, p.z, 0.3), o).toArray(lamp, i * 3); m.setMatrixAt(i, t.at); m.setColorAt(i, new THREE.Color(1, 1, 1)); });
-    g.setAttribute('aLampI', new THREE.InstancedBufferAttribute(lamp, 3)); m.computeBoundingSphere(); this.root.add(m); this.own.push(g, m); return m;
+  private turning(site: Site, name: string, g: THREE.BufferGeometry, list: Turn[]) {
+    const lamp = new Float32Array(list.length * 3), flood = new Uint8Array(list.length * 4), p = V(), o = V(), m = new THREE.InstancedMesh(g, judeMaterial(), Math.max(1, list.length)); m.count = list.length; m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true;
+    list.forEach((t, i) => { p.setFromMatrixPosition(t.at); shine(this.plan, p, null, this.plan.roomAt(p.x, p.y, p.z, 0.3), o).toArray(lamp, i * 3); site.sight.floods(p.addScaledVector(o.setFromMatrixColumn(t.at, 2), 0.12), null, flood, i * 4); m.setMatrixAt(i, t.at); m.setColorAt(i, new THREE.Color(1, 1, 1)); });
+    g.setAttribute('aLampI', new THREE.InstancedBufferAttribute(lamp, 3)); g.setAttribute('aFloodI', new THREE.InstancedBufferAttribute(flood, 4, true)); m.computeBoundingSphere(); this.root.add(m); this.own.push(g, m); return m;
   }
   /** The rim turns, the bracket behind it belongs to the wall. A lever swings down and springs back. */
   private cranks(site: Site) {
@@ -67,7 +67,7 @@ export class Shell {
       if (t.kind !== 'crank') continue; const swings = t.key === 'lever' || t.key === 'release', back = site.wallBehind(t.p, t.yaw), base = at(t.p[0], t.p[1], t.p[2], t.yaw).multiply(at(0, 0, -back)), u: Turn = { id: t.id, at: base, k: 0, to: 0 }; (swings ? this.levers : this.wheels).push(u);
       const m = site.mold(site.wingAt(t.p[0], t.p[1], t.p[2])), k = times(DARK, 1.4); if (swings) { for (const x of [-0.11, 0.11]) m.box(base.clone().multiply(at(x, 0.05, 0.04)), 0.025, 0.24, 0.04, k); m.box(base.clone().multiply(at(0, 0.05, 0.008)), 0.18, 0.34, 0.008, L('caution', 1, 0.9, 0.5)); } else { m.box(base.clone().multiply(at(0, 0, 0.02)), 0.13, 0.13, 0.02, k); m.box(base.clone().multiply(at(0, 0, 0.012)), 0.34, 0.34, 0.012, L('metal', 0.40, 0.40, 0.36)); }
     }
-    this.wheelMesh = this.turning('jude_wheels', done(wheel), this.wheels); this.leverMesh = this.turning('jude_levers', done(lever), this.levers);
+    this.wheelMesh = this.turning(site, 'jude_wheels', done(wheel), this.wheels); this.leverMesh = this.turning(site, 'jude_levers', done(lever), this.levers);
   }
   private hatches(site: Site) {
     const make = (key: string, home: THREE.Matrix4, f: (m: Mold) => void) => {

@@ -26,9 +26,11 @@ async fn main() {
     let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into()));
     let store = std::fs::create_dir_all(&data).map_err(|e| e.to_string()).and_then(|_| Store::open(&data.join("horror.db")).map_err(|e| e.to_string()));
     let store = store.inspect_err(|e| tracing::warn!(dir = %data.display(), "profiles are not saved: {e}")).ok();
+    horror_server::tune::open(data.join("tuning.json"));
     let app = App { rooms: RoomManager::new(dev, max_rooms, store), auth: Arc::new(DevAuth), strict: !dev };
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port is free");
     tracing::info!(port, dev, "horror-server listening");
+    tracing::info!("tuning page: http://localhost:{port}/admin");
     axum::serve(listener, router(app, dir).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown()).await.expect("server runs");
 }
 

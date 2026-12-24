@@ -292,7 +292,7 @@ fn work_for_two_and_for_the_last_one() {
     let key = format!("key_{pair}_0");
     g.hold(1, &key, BOTH * ALONE + 0.3);
     assert_eq!(g.room.watch.done, 1, "there are two of them");
-    g.put(0, 20.0, 0.0);
+    g.put(0, 0.0, 8.0);
     g.room.handle(g.c[0].0, 1, ClientMsg::DevAction { kind: "die".into() });
     g.quiet(0.2, none);
     g.hold(1, &key, BOTH * ALONE + 0.3);

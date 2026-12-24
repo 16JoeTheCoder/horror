@@ -27,6 +27,9 @@ const WALK_CLIP = 1.3, RUN_CLIP = 3.6, CROUCH_CLIP = 0.95;
 /** How somebody behaves who is not one of the players (Npcs.ts). */
 export type Act = 'huddle' | 'nervous' | 'odd' | 'lie';
 
+/** Ids below this are Npcs.ts. */
+const STRANGERS = -5000;
+
 export class Avatar {
   readonly holder = new THREE.Group();
   root!: THREE.Object3D;
@@ -89,7 +92,7 @@ export class Avatar {
   /** Campfire pose: unarmed idle plus a per-character personality layer (chef keeps his pipe). */
   updateLobby(dt: number, x: number, y: number, z: number, yaw: number) {
     if (!this.lobby) {
-      this.lobby = true; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = this.actK = 0; this.mounted = false; this.hold(false); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
+      this.lobby = true; this.root.userData.rim = 0; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = this.actK = 0; this.mounted = false; this.hold(false); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
       this.ctrl.setStance('none'); this.ctrl.resumeLoco = 'idle'; this.ctrl.setLocomotion('idle', true);
       if (this.charId === 3) this.ctrl.attachWeapon(this.weapons[2]);
     }
@@ -98,7 +101,8 @@ export class Avatar {
   }
 
   updatePlaying(dt: number, x: number, y: number, z: number, yaw: number, pitch: number, s: PlayerSnap) {
-    const c = this.ctrl;
+    // The thin line of light in a player's colour, which PartBatch reads off the root: 1 to 6, 0 = none. Never on the dead, nor on a stranger (Npcs.ts); the Extra wears the one of whom it wears.
+    this.root.userData.rim = this.id > STRANGERS && !s.dead ? s.slot + 1 : 0; const c = this.ctrl;
     if (this.lobby) { this.lobby = false; this.weaponSlot = 0; }
     this.carryK = THREE.MathUtils.clamp(this.carryK + (this.carried && !s.dead ? dt : -dt) / 0.28, 0, 1);
     const k = this.carryK * this.carryK * (3 - 2 * this.carryK), rider = this.part === 'rider' && k > 0, seat = rider && this.mate ? this.mate.holder.rotation.y : yaw;

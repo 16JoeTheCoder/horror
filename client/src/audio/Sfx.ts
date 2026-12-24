@@ -1,7 +1,8 @@
 // Synthesised sound effects: no audio files to load.
+import { tuned } from '../net/tuned';
 import * as THREE from 'three';
 import type { PlayerSnap } from '../../../shared/protocol';
-import { BLEEDOUT_SEC, MAX_HP } from '../../../shared/protocol';
+import { MAX_HP } from '../../../shared/protocol';
 import { Insects } from './Insects';
 import { type Bus, Dial, Spot, Synth, filter, master, noiseBuffer } from './Synth';
 
@@ -125,6 +126,8 @@ export class Sfx {
   readonly beds: GainNode;
   /** How much of the open air gets in where you stand, 1 = you are in it. Zones.ts turns it down under a roof. */
   readonly outside: GainNode;
+  /** Everything out of `beds`, 70 % softer than it was made: friends, steps and monsters come first. Room beds that do not go through `beds` take the same number. */
+  static readonly CALM = 0.3;
   /** The master bus. Zones.ts puts its rooms in front of it, and what drowns everything else goes straight in. */
   readonly bus: Bus;
   /** Whether a place lies between four walls. WorldSfx knows the buildings and fills it in. */
@@ -148,7 +151,7 @@ export class Sfx {
   constructor() {
     this.top = this.ctx.createGain(); this.top.connect(this.ctx.destination); const bus = this.bus = master(this.ctx, this.top); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
     this.listener.gain.disconnect(); this.listener.gain.connect(bus.mix);
-    this.beds = this.ctx.createGain(); this.outside = this.ctx.createGain(); this.beds.connect(this.outside); this.outside.connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
+    this.beds = this.ctx.createGain(); this.outside = this.ctx.createGain(); const calm = this.ctx.createGain(); calm.gain.value = Sfx.CALM; this.beds.connect(this.outside); this.outside.connect(calm).connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
     const chirp = this.ctx.createGain(); chirp.gain.value = 0; chirp.connect(this.beds); this.night = new Insects(this.ctx, chirp); this.insects = new Dial(this.ctx, chirp.gain, 1.5, 0.002); this.insects.to(NIGHT);
   }
   /** From `at` (context time) for `sec` seconds one sound carries the scene: thunder, a shriek, a Brute's blow. */
@@ -190,7 +193,7 @@ export class Sfx {
     if (held !== this.held) { this.held = held; if (held) { this.play('inhale'); this.swallow = 2.6; this.body?.breath.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); } else if (!me.dead && spent > 0.12) this.play(spent > 0.95 ? 'gasp' : 'exhale'); this.breathT = held ? 0 : spent > 0.95 ? 1.9 : 0.9; this.inhale = false; }
     if (held && spent > 0.45 && (this.swallow -= dt) <= 0) { this.swallow = 2.3 - 1.7 * spent + Math.random() * 0.4; this.play('strain'); }
     // Down: it races, and then it runs out with the blood.
-    const goal = me.downed ? 44 + 96 * Math.min(1, me.bleedout / BLEEDOUT_SEC) : Math.min(182, REST + 66 * me.fear + 46 * this.effort + 34 * this.shock + 26 * wound * wound + 34 * spent);
+    const goal = me.downed ? 44 + 96 * Math.min(1, me.bleedout / tuned.bleedout) : Math.min(182, REST + 66 * me.fear + 46 * this.effort + 34 * this.shock + 26 * wound * wound + 34 * spent);
     const felt = Math.max(me.fear * 1.1 - 0.12, this.effort * 0.55 - 0.12, this.shock * 0.8, held ? 0.45 + 0.55 * spent : spent * 0.7, me.downed ? 0.8 : wound * 1.1 - 0.45);
     if (!on) { this.bpm = this.effort = this.shock = 0; this.hp = MAX_HP; } else if (!this.bpm) this.bpm = REST; else this.bpm += (goal - this.bpm) * (1 - Math.exp(-dt / (goal > this.bpm ? 1.3 : 4)));
     this.chest(on * felt, held ? 0 : on * Math.max(me.fear, this.effort * 0.75, spent * 1.1), dt);

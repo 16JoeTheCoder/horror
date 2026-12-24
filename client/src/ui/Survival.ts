@@ -14,7 +14,7 @@ export function bestNight(): number {
 }
 function reached(night: number) { if (night <= bestNight()) return; best = night; try { localStorage.setItem(KEY, String(night)); } catch { /* storage blocked: it holds until the page closes */ } }
 /** What stands under the number of a night that brings one of them: the third, sixth, ninth and twelfth. */
-const THEM = ['They are coming. One of them is big enough to walk through walls', 'They are coming. One of them used to run this camp', 'They are coming. One of them is nine people. Eight, tonight', 'They are coming. Tonight the two big ones have found each other'];
+const THEM = ['IT WALKS THROUGH WALLS', 'DOT IS BACK', 'NINE PEOPLE, ONE BODY', 'BOTH OF THEM'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export class SurvivalHud {
@@ -30,24 +30,24 @@ export class SurvivalHud {
     const now = performance.now() / 1000, dark = m.stage === 'night', sec = Math.ceil(m.timer), a = (sec * 64 + m.enemies_left) * 64 + m.night * 2 + (dark ? 1 : 0);
     if (a !== this.a) {
       this.a = a; if (dark) reached(m.night); cls(this.when, 'soon', !dark && sec <= HURRY);
-      text(this.when, dark ? `Night ${m.night}. Dawn in ${clock(sec)}` : `Night ${m.night} in ${clock(sec)}`);
-      text(this.left, !dark ? '' : m.enemies_left === 0 ? 'None of them here right now' : m.enemies_left === 1 ? '1 of them left' : `${m.enemies_left} of them left`);
+      text(this.when, dark ? `NIGHT ${m.night}  DAWN ${clock(sec)}` : `NIGHT ${m.night} IN ${clock(sec)}`);
+      text(this.left, !dark ? '' : m.enemies_left === 0 ? 'none here' : `${m.enemies_left} left`);
     }
     if (me.scrap !== this.had) { if (this.had >= 0 && me.scrap > this.had) { this.gain = (now < this.gainTill ? this.gain : 0) + me.scrap - this.had; this.gainTill = now + FRESH; text(this.more, `+${this.gain}`); } this.had = me.scrap; }
     show(this.more, now < this.gainTill);
     const need = m.goal - m.progress, b = (me.scrap * 256 + need) * 8 + m.campfire;
-    if (b !== this.b) { this.b = b; text(this.scrap, `${me.scrap} scrap on you`); text(this.fire, m.goal <= 0 ? 'The fire is as big as it gets' : m.campfire ? `Fire ${m.campfire} of ${TIERS}, ${need} scrap to the next` : `The fire wants ${need} scrap`); }
-    if (this.shuts >= 0) { if (dark) this.shuts = -1; else if (sec !== this.shuts) { this.shuts = sec; text(this.body, `The crypts shut in ${sec}. Be on the side you want to be on`); } }
+    if (b !== this.b) { this.b = b; text(this.scrap, `${me.scrap} scrap`); text(this.fire, m.goal <= 0 ? 'fire full' : `fire ${m.campfire}/${TIERS}, needs ${need}`); }
+    if (this.shuts >= 0) { if (dark) this.shuts = -1; else if (sec !== this.shuts) { this.shuts = sec; text(this.body, `CRYPTS SHUT IN ${sec}`); } }
     if (this.callTill && now > this.callTill) { this.callTill = 0; show(this.call, false); }
   }
 
   /** The `wave` event. By day `night` is the one that is coming. */
   wave(night: number, day: boolean): void {
-    text(this.title, day ? 'Dawn' : `Night ${night} of ${NIGHTS}`);
-    text(this.body, day ? `Night ${night} is next. Fix what broke and look for scrap` : night % BOSS === 0 ? THEM[Math.min(THEM.length, night / BOSS) - 1] : 'They are coming. Stay near the fire');
+    text(this.title, day ? 'DAWN' : `NIGHT ${night} OF ${NIGHTS}`);
+    text(this.body, day ? 'REPAIR AND FIND SCRAP' : night % BOSS === 0 ? THEM[Math.min(THEM.length, night / BOSS) - 1] : 'HOLD UNTIL DAWN');
     this.shuts = -1; this.stand(STAND);
   }
   /** The `bell` event of Camp Endless: ten seconds, and it counts them. */
-  bell(): void { text(this.title, 'The bell'); text(this.body, 'The crypts are about to shut'); this.shuts = 0; this.stand(STAND); }
+  bell(): void { text(this.title, 'THE BELL'); text(this.body, 'CRYPTS SHUT SOON'); this.shuts = 0; this.stand(STAND); }
   private stand(sec: number) { show(this.call, false); void this.call.offsetWidth; show(this.call, true); this.callTill = performance.now() / 1000 + sec; }
 }

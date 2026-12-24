@@ -25,13 +25,15 @@ export function zoneOf(w: WorldShape, x: number, z: number, slack = 0.45): ZoneI
   let best: ZoneInit | null = null, size = Infinity; for (const o of w.zones ?? []) { if (o.p[1] > 0 || Math.abs(x - o.p[0]) > o.half[0] + slack || Math.abs(z - o.p[2]) > o.half[2] + slack) continue; const v = o.half[0] * o.half[2]; if (v < size) { size = v; best = o; } } return best;
 }
 
+const hasDesk = (w: WorldShape, r: IndoorInit) => w.interacts.some(t => t.kind === 'console' && outside(r, t.p[0], t.p[2]) < 0.1);
 let last: { w: WorldShape; p: Places } | null = null;
 export function placesOf(w: WorldShape): Places {
   if (last?.w === w) return last.p; const p: Places = { houses: [], ways: [], lamps: [] }; last = { w, p }; if (!dressed(w)) return p;
   w.indoors.forEach(room => {
     const floor = room.p[1] - room.half[1];
     if (floor < -1.5) { const z = zoneOf(w, room.p[0], room.p[2]); p.ways.push({ kind: z?.kind ?? 'cave', key: z?.key ?? '', room, floor, roof: room.p[1] + room.half[1] }); return; }
-    if (isHill(w)) { p.houses.push({ kind: room.half[2] > 4 ? 'farm' : room.half[0] > 3 ? 'shed' : 'cabin', room, ground: floor }); return; }
+    // On the hill: the one with the desk is the little wooden chapel, closets are of tin.
+    if (isHill(w)) { p.houses.push({ kind: hasDesk(w, room) ? 'barn' : room.half[2] > 4 ? 'farm' : room.half[0] > 3 || Math.min(room.half[0], room.half[2]) < 1.6 ? 'shed' : 'cabin', room, ground: floor }); return; }
     const t = w.interacts.find(t => OWNER[`${t.kind}:${t.key}`] && outside(room, t.p[0], t.p[2]) < 0.1); p.houses.push({ kind: t ? OWNER[`${t.kind}:${t.key}`] : !isDam(w) ? 'shed' : room.half[1] > 2 ? 'bunker' : 'company', room, ground: floor });
   });
   const lamp = (room: IndoorInit, x: number, y: number, z: number, line: 0 | 1 | 2, power: number, shape: LampAt['shape'], yaw = 0, far = 8) => { p.lamps.push({ p: inRoom(room, x, z, y), yaw: room.yaw + yaw, line, power, shape, room: w.indoors.indexOf(room), far }); };
@@ -39,6 +41,7 @@ export function placesOf(w: WorldShape): Places {
   if (isHill(w)) {
     // Each cabin has a line of its own, inside and over the door, so that one can go out before the other. Candles: the crypts, and one kitchen.
     p.houses.filter(h => h.kind === 'cabin').forEach((h, i) => { const line = Math.min(i, 1) as 0 | 1, q = inRoom(h.room, 1.42, h.room.half[2] + 0.24 + 0.2, h.ground + 2.42); lamp(h.room, 0.5, h.ground + h.room.half[1] * 2 - 0.12, 0, line, 0.6, 'lantern'); p.lamps.push({ p: q, yaw: h.room.yaw, line, power: 1.5, shape: 'lantern', room: -1, far: 8 }); });
+    for (const h of p.houses) if (h.kind === 'barn') lamp(h.room, h.room.half[0] - 0.16, h.ground + 1.32, h.room.half[2] * 0.4, 2, 0.5, 'candles', -Math.PI / 2);
     for (const h of p.houses) if (h.kind === 'farm' && h.room.p[2] > 0) lamp(h.room, 0.22, h.ground + 0.83, -1.16, 2, 0.6, 'candles'); for (const o of p.ways) lamp(o.room, o.room.half[0] - 0.09, o.floor + 0.365, o.room.half[2] * 0.35, 2, 0.34, 'candles', -Math.PI / 2); return p;
   }
   for (const h of p.houses) {

@@ -15,6 +15,8 @@ pub enum NoiseKind {
     Fall,
     /// Jaws closing.
     Trap,
+    /// A fist on a jammed slide.
+    Jam,
     /// Crank or fist on a torch.
     Torch,
 }

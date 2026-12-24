@@ -10,7 +10,7 @@ const SIZES = [1, 1.25, 1.5] as const;
 /** Every key the game speaks of, by the position it has when nobody has changed anything. */
 const KEYS: readonly (readonly [code: string, what: string])[] = [
   ['KeyW', 'Forward'], ['KeyS', 'Back'], ['KeyA', 'Left'], ['KeyD', 'Right'], ['ShiftLeft', 'Sprint'], ['Space', 'Jump'], ['KeyC', 'Crouch'], ['KeyQ', 'Roll left'], ['KeyE', 'Roll right'], ['KeyF', 'Use, revive'], ['KeyG', 'Carry, put down'], ['KeyR', 'Reload, clear a jam'], ['KeyV', 'Check the magazine'], ['KeyT', 'Torch, wind it'],
-  ['KeyB', 'Hold your breath, build'], ['KeyZ', 'Throw a flare'], ['KeyX', 'Throw a grenade'], ['Digit1', 'Rifle'], ['Digit2', 'Pistol'], ['Digit3', 'Pipe'], ['Digit4', 'Shotgun'], ['KeyM', 'Mute'], ['KeyN', 'Walkie on or off'], ['KeyH', 'Horn, key list'], ['KeyP', 'Bodycam picture'],
+  ['KeyB', 'Hold your breath, build'], ['KeyZ', 'Throw a flare'], ['KeyX', 'Throw a grenade'], ['Digit1', 'Rifle'], ['Digit2', 'Pistol'], ['Digit3', 'Pipe'], ['Digit4', 'Shotgun'], ['KeyM', 'Map'], ['Backslash', 'Mute'], ['KeyN', 'Walkie on or off'], ['KeyH', 'Horn, key list'], ['KeyP', 'Bodycam picture'],
 ];
 /** Ctrl, Alt and the system keys belong to the browser, Escape to the mouse. */
 const ALLOWED = /^(Key[A-Z]|Digit\d|Arrow(Up|Down|Left|Right)|Space|Shift(Left|Right)|Tab|CapsLock|Enter|Backspace|Backquote|Minus|Equal|Bracket(Left|Right)|Backslash|IntlBackslash|Semicolon|Quote|Comma|Period|Slash|Numpad\w+|Insert|Home|End|Page(Up|Down)|Delete)$/;

@@ -21,7 +21,7 @@
     },
     "crawler": {
       "name": "Swarm Crawler", "hp": 22, "speed": 6.0, "stalk_speed": 3.0, "accel": 34, "radius": 0.30, "height": 0.7, "mass": 14,
-      "dmg": 7, "reach": 1.2, "windup": 0.22, "cooldown": 0.7, "knock": 1.5, "lift": 0,
+      "dmg": 0, "reach": 1.2, "windup": 0.22, "cooldown": 0.7, "knock": 1.5, "lift": 0,
       "hearing": 1.0, "sight": 20, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.22,
       "limbs": ["head", "leg_l", "leg_r"], "limb_hp": [14, 10, 10], "head_mult": 2.0, "cost": 1
     },
@@ -42,10 +42,54 @@
       "dmg": 44, "reach": 4.0, "windup": 0.9, "cooldown": 1.8, "knock": 16, "lift": 6,
       "hearing": 1.0, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 18, "scare": 1.0,
       "limbs": ["head", "arm_l", "arm_r", "arm_b", "core"], "limb_hp": [9999, 1800, 1800, 1800, 4000], "head_mult": 1.5, "cost": 70
+    },
+    "confessor": {
+      "name": "The Confessor", "hp": 1000, "speed": 6.2, "stalk_speed": 2.6, "accel": 14, "radius": 0.4, "height": 2.4, "mass": 80,
+      "dmg": 30, "reach": 1.8, "windup": 0.5, "cooldown": 1.6, "knock": 4, "lift": 0,
+      "hearing": 1.8, "sight": 20, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.95,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+    },
+    "spindle": {
+      "name": "The Spindle", "hp": 1000, "speed": 6.6, "stalk_speed": 3.0, "accel": 34, "radius": 0.42, "height": 3.0, "mass": 60,
+      "dmg": 28, "reach": 2.1, "windup": 0.4, "cooldown": 1.5, "knock": 5, "lift": 1,
+      "hearing": 1.0, "sight": 26, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.95,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+    },
+    "seamstress": {
+      "name": "The Seamstress", "hp": 1000, "speed": 7.0, "stalk_speed": 2.4, "accel": 30, "radius": 0.38, "height": 1.9, "mass": 65,
+      "dmg": 34, "reach": 1.7, "windup": 0.32, "cooldown": 1.6, "knock": 5, "lift": 1,
+      "hearing": 2.2, "sight": 0, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.95,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+    },
+    "frame_skip": {
+      "name": "The Frame-Skip", "hp": 1000, "speed": 5.6, "stalk_speed": 3.2, "accel": 60, "radius": 0.36, "height": 2.1, "mass": 55,
+      "dmg": 30, "reach": 1.7, "windup": 0.5, "cooldown": 2.0, "knock": 3, "lift": 0,
+      "hearing": 0.8, "sight": 30, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 1.0,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+    },
+    "hollow": {
+      "name": "The Hollow", "hp": 1000, "speed": 7.2, "stalk_speed": 4.2, "accel": 26, "radius": 0.38, "height": 2.07, "mass": 75,
+      "dmg": 32, "reach": 1.8, "windup": 0.36, "cooldown": 1.6, "knock": 5, "lift": 1,
+      "hearing": 1.0, "sight": 26, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.9,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+    },
+    "warden": {
+      "name": "The Warden", "hp": 1000, "speed": 6.1, "stalk_speed": 3.2, "accel": 10, "radius": 0.62, "height": 2.6, "mass": 300,
+      "dmg": 46, "reach": 2.4, "windup": 0.8, "cooldown": 2.0, "knock": 12, "lift": 5,
+      "hearing": 0.9, "sight": 24, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 1.0,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
     }
   },
+  "archetypes": {
+    "confessor": { "height_m": 2.4, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [24, 26], "recoil_sec": 1.3, "cctv_only_past_m": null },
+    "spindle": { "height_m": 3.0, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null },
+    "seamstress": { "height_m": 1.9, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null },
+    "frame_skip": { "height_m": 2.1, "stagger_threshold": 2.0, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 20], "recoil_sec": 1.3, "cctv_only_past_m": 12 },
+    "hollow": { "height_m": 2.07, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null },
+    "warden": { "height_m": 2.6, "stagger_threshold": 3.5, "body_dmg_mult": 0.25, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 4.0, "cctv_only_past_m": null }
+  },
   "boss_phases": [0.66, 0.33],
-  "scaling": { "hp": [0.55, 0.8, 1.0, 1.15, 1.3], "count": [0.4, 0.65, 0.85, 1.0, 1.15], "dmg": [0.7, 0.85, 1.0, 1.0, 1.0] },
+  "scaling": { "hp": [0.55, 0.8, 1.0, 1.15, 1.3, 1.42], "count": [0.4, 0.65, 0.85, 1.0, 1.15, 1.25], "dmg": [0.7, 0.85, 1.0, 1.0, 1.0, 1.0] },
   "director": {
     "calm_sec": [35, 70], "build_sec": [30, 55], "peak_sec": [22, 40], "relax_sec": [25, 45],
     "isolation_dist": 22, "min_spawn_dist": 24, "max_spawn_dist": 46,
@@ -73,7 +117,7 @@
   "vehicle": {
     "half": [0.85, 0.35, 1.7], "mass": 620, "wheel_radius": 0.32, "wheel_base": 2.3, "track": 1.35, "suspension": 0.32,
     "engine": 2600, "brake": 4200, "steer_deg": 32, "hp": 700,
-    "seats": [[0.4, 0.45, 0.35], [-0.4, 0.45, 0.35], [0.55, 0.55, -0.75], [-0.55, 0.55, -0.75], [0, 0.55, -1.35]]
+    "seats": [[0.4, 0.45, 0.35], [-0.4, 0.45, 0.35], [0.55, 0.55, -0.75], [-0.55, 0.55, -0.75], [0.3, 0.55, -1.35], [-0.3, 0.55, -1.35]]
   },
   "attachments": {
     "suppressor": { "name": "Suppressor", "fits": ["ar_rust", "shotgun_pump"], "noise": 0.35, "dmg": 0.92, "spread": 1.0, "mag": 1.0, "ads_spread": 1.0, "light": 1.0 },
@@ -87,7 +131,7 @@
   },
   "modifiers": [
     { "bit": 1, "key": "all_mimics", "name": "All Mimics", "text": "Every monster has a voice. It is one of yours.", "unlock": "Be fooled by a mimic, or finish Chapter 1" },
-    { "bit": 2, "key": "butterfingers", "name": "Butterfingers", "text": "The rifle jams three times as often.", "unlock": "Jam 25 times" },
+    { "bit": 2, "key": "butterfingers", "name": "Butterfingers", "text": "The pistol jams three times as often.", "unlock": "Jam 25 times" },
     { "bit": 4, "key": "hyper_ragdoll", "name": "Hyper-Ragdoll 2.5x", "text": "Every knockback is 2.5 times as rude.", "unlock": "Die 10 times" },
     { "bit": 8, "key": "perma_storm", "name": "Perma-Storm", "text": "The storm never leaves.", "unlock": "Survive to night 3" }
   ],
@@ -114,24 +158,24 @@
   },
   "stages": {
     "story1": [
-      { "key": "arrive", "zone": "camp", "objective": "Find out where everybody went. Read the ranger's log in the cabin", "goal": 1, "timer": -1, "intensity": 0.15 },
+      { "key": "arrive", "zone": "camp", "objective": "Read the ranger's log in the cabin", "goal": 1, "timer": -1, "intensity": 0.15 },
       { "key": "radio", "zone": "village", "objective": "Find the parish radio in the PA shack", "goal": 1, "timer": -1, "intensity": 0.35 },
-      { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pump house. One lies under the chapel, one in the boathouse", "goal": 2, "timer": -1, "intensity": 0.6 },
-      { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house while the pumps warm up", "goal": 1, "timer": 90, "intensity": 0.9 },
+      { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pumps", "goal": 2, "timer": -1, "intensity": 0.6 },
+      { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house", "goal": 1, "timer": 90, "intensity": 0.9 },
       { "key": "sluice", "zone": "sluice", "objective": "Turn the sluice wheel", "goal": 1, "timer": -1, "intensity": 0.5 },
-      { "key": "matriarch", "zone": "landing", "objective": "She was the camp director. Take her arms, then the throat", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "matriarch", "zone": "landing", "objective": "Shoot her arms, then the throat", "goal": 1, "timer": -1, "intensity": 0.2 },
       { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 0.7 }
     ],
     "story2": [
       { "key": "town", "zone": "town", "objective": "Find the keycard in the foreman's house", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "code", "zone": "morgue", "objective": "Open the morgue and read the last shift log. It has the code for the dam", "goal": 1, "timer": -1, "intensity": 0.4 },
+      { "key": "code", "zone": "morgue", "objective": "Read the shift log in the morgue", "goal": 1, "timer": -1, "intensity": 0.4 },
       { "key": "crest", "zone": "yard", "objective": "Cross the dam", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall. Somebody should watch the screens", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "mine", "zone": "hall", "objective": "Bring the fuel core through the mine to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
-      { "key": "lift", "zone": "spill", "objective": "Everybody into the cage. Then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
-      { "key": "array", "zone": "spill", "objective": "Site-09 is awake. Take its arms, then the core while it vents", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "blast", "zone": "spill", "objective": "Open the blast door from the spillway shed", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "drive", "zone": "exit", "objective": "Drive. Everybody through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
+      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "mine", "zone": "hall", "objective": "Bring the fuel core to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
+      { "key": "lift", "zone": "spill", "objective": "All into the cage, then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
+      { "key": "array", "zone": "spill", "objective": "Shoot its arms, then the core", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "blast", "zone": "spill", "objective": "Open the blast door from the shed", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "drive", "zone": "exit", "objective": "Drive out through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
     ]
   },
   "notes": {

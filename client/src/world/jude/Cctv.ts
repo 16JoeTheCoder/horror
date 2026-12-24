@@ -7,7 +7,7 @@ import { paintOf } from '../../entities/partMaterial';
 import { Lights } from './Lights';
 import { CORE, DESK, type Plan } from './plan';
 
-const W = 256, H = 144, PERIOD = 1 / 6, NEAR = 14, FAR = 35;
+const W = 256, H = 144, PERIOD = 1 / 6, FULL = 1 / 8, FOV = 72, NEAR = 14, FAR = 35;
 /** FogExp2 that leaves 2% of what stands at FAR. */
 const FOG = 1.98 / FAR;
 /** The two in the basement never had a proper line (bits 14 and 15). */
@@ -21,7 +21,7 @@ const GHOST = { cam: 17, sec: 1.6, after: OPENING_SEC + 120, apart: 100, most: 2
 /** Somebody has moved a camera: when in the shift (the second time only in one shift out of two), and by how many degrees. */
 const MOVED = { first: [110, 190], second: [240, 330], turn: [12, 20] };
 /** Left out of the picture: weather, dust, and what only the player's eye needs. */
-const NEVER = /^(motes|dust|mist|tracers|thrown|rain|fog|screen|pipe arcs|casters|grass|debris|clouds|bark|embers|stars)/;
+const NEVER = /^(motes|dust|mist|tracers|thrown|rain|fog|screen|pipe arcs|casters|grass|debris|clouds|bark|embers|stars|beacons)/;
 /** All sixteen hang indoors: the woods, and what dresses other maps, are not worth a draw call. */
 const OUTSIDE = /^(crowns|trunks|pebbles|stones|parish|hill|chapel|swinging|hanging|kit|jude_hatch|jude_grate)$/;
 /** The walls each camera can see (names from Shell.ts): its own wing, and the hall or the morgue where it looks out of it. */
@@ -36,7 +36,7 @@ void main() {
   // It opens up by itself in the dark: the smallest mipmap is the average of the picture.
   vec3 raw = clamp( textureLod( tRaw, uv, 0.0 ).rgb, 0.0, 8.0 ), mean = clamp( textureLod( tRaw, vec2( 0.5 ), 8.0 ).rgb, 0.0, 8.0 ); const vec3 eye = vec3( 0.35, 0.5, 0.15 );
   float l = dot( raw, eye ), avg = dot( mean, eye ); if ( !( l >= 0.0 ) ) l = 0.0; if ( !( avg >= 0.0 ) ) avg = 0.1;
-  l = 1.0 - exp( - l * clamp( 0.42 / ( avg + 0.004 ), 0.8, 26.0 ) );
+  l = 1.0 - exp( - l * clamp( 0.62 / ( avg + 0.003 ), 0.9, 44.0 ) ); l = mix( l, smoothstep( 0.05, 0.92, l ), 0.6 );
   float grain = hash( px + time * 91.0 ); l = 0.02 + 0.86 * l + ( grain - 0.5 ) * 0.13 * ( 1.0 - 0.5 * calm );
   float white = mix( grain * ( 0.42 + 0.4 * hash( vec2( floor( px.y / 9.0 ), time ) ) ), 0.20 + 0.10 * grain, calm ); l = mix( l, white, snow );
   l *= ( 0.78 + 0.22 * step( 0.5, fract( px.y * 0.5 ) ) ) * ( 1.0 - 0.30 * r ) * ( 1.0 + 0.10 * smoothstep( 0.10, 0.0, abs( fract( vUv.y + time * 0.043 ) - 0.5 ) ) * ( 1.0 - calm ) );
@@ -67,13 +67,21 @@ export function stand(root: THREE.Object3D, ink: boolean, lit = (n: THREE.Vector
 }
 const roll = (seed: number, n: number) => { const s = Math.sin(seed * 0.0137 + n * 78.233) * 43758.5453; return s - Math.floor(s); };
 
-/** Two live pictures at 6 a second each, never two in one frame. Targets live as long as the app. */
+/** Two live pictures at 6 a second each, or one at 8 for the whole screen, never two in one frame. Targets live as long as the app. */
 export class Cctv {
   /** Reduced flashes: snow is a still grey that fades in, no tearing, no bursts. */
   gentle = false;
+  /** 1 to 16: this one is on the whole screen, and nothing else is drawn. 0 = the two on the desk. */
+  full = 0;
+  /** Called with true before and with false after each picture. */
+  lens: (feed: boolean) => void = () => {};
+  /** The picture for the whole screen, how much snow is on it, whether there is power, and whether nothing will come. */
+  readonly big = { picture: null as THREE.Texture | null, snow: 1, live: 1, dead: false };
+  /** The order of the three switches in wing B, from left to right as they hang; '' while nobody needs it. */
+  get order(): string { if (!this.code) return ''; const seq = [...this.code].map(Number); return [2, 1, 0].map(n => { const at = seq.indexOf(n); return at < seq[3] ? '-' : String(at + 1); }).join(' · '); }
   /** For tests: pictures drawn so far, draw calls and triangles of the last one, seconds of snow because the machine is slow. */
   readonly stats = { passes: 0, calls: 0, triangles: 0, shed: 0, near: false };
-  private two: Screen[]; private eye = new THREE.PerspectiveCamera(58, W / H, 0.12, FAR); private views: { p: THREE.Vector3; to: THREE.Vector3 }[] = [];
+  private two: Screen[]; private eye = new THREE.PerspectiveCamera(FOV, W / H, 0.12, FAR); private views: { p: THREE.Vector3; to: THREE.Vector3 }[] = [];
   private plan: Plan | null = null; private clutter: readonly THREE.Object3D[] = []; private leave: THREE.Object3D[] = []; private viewers: { at: THREE.Vector3; was: THREE.Vector3 }[] = []; private walls: THREE.Object3D[] = []; private hidden: THREE.Object3D[] = []; private sorted = 0;
   private ghost = 0; private seen = 0; private last = -Infinity; private moves: { at: number; cam: number; deg: number }[] = []; private exits: THREE.Vector3[] = []; private odd = new Set<number>(); private you: THREE.Mesh; private it: THREE.Mesh;
   private bits = 0; private out = false; private code = ''; private clear_ = new Float32Array(17); private burst = new Float32Array(17); private breach = 0; private t = 0; private mark = -1; private pace = 1 / 60; private streak = 0; private shed = 0; private spared = 0;
@@ -84,6 +92,7 @@ export class Cctv {
       const mat = new THREE.ShaderMaterial({ name: 'cctv', vertexShader: VERT, fragmentShader: FRAG, uniforms: { tRaw: { value: out.texture }, tText: { value: text }, time: { value: 0 }, calm: { value: 0 }, snow: { value: 1 }, live: { value: 1 } } });
       return { cam: i ? 9 : 1, out, mat, text, ink: c.getContext('2d'), said: '', clock: 0, snow: 1, live: 1, fresh: false, mesh: null, own: null };
     });
+    this.big.picture = this.two[0].out.texture;
     // Two bodies that stand in the world only while camera seventeen looks. Unlit, so their shader does not depend on the lamps.
     const flat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), none = new THREE.BufferGeometry(); none.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)); none.setAttribute('color', new THREE.Float32BufferAttribute([0, 0, 0], 3));
     [this.you, this.it] = ['you', 'it'].map(name => { const m = new THREE.Mesh(none, flat); m.name = `cam17_${name}`; m.matrixAutoUpdate = false; m.visible = false; scene.add(m); return m; });
@@ -135,21 +144,21 @@ export class Cctv {
 
   /** Before the main pass. `eye` = the player's camera, `cams` = 1..16 or 0. */
   render(dt: number, eye: THREE.Vector3, cams: readonly [number, number]): void {
-    if (!this.plan || !this.two[0].mesh) return; this.t += dt; const near = eye.distanceToSquared(DESK) < NEAR * NEAR, soft = this.gentle; this.strain(dt, near);
+    if (!this.plan || !this.two[0].mesh) return; this.t += dt; const near = eye.distanceToSquared(DESK) < NEAR * NEAR, soft = this.gentle; if (this.full) this.shed = this.streak = 0; else this.strain(dt, near);
     for (let n = 1; n <= 16; n++) { this.clear_[n] = Math.max(0, this.clear_[n] - dt); this.burst[n] = Math.max(0, this.burst[n] - dt); } this.breach = Math.max(0, this.breach - dt);
     if (near && (!this.stats.near || (this.sorted -= dt) <= 0)) this.sort(); this.move(cams); if (near && !this.stats.near) { this.two[0].clock = PERIOD; this.two[1].clock = PERIOD / 2; } this.stats.near = near; if (!near) return;
     let due: Screen | null = null; const time = Math.floor(this.t * (soft ? 2 : 15)) % 977;
     this.two.forEach((s, i) => {
-      if (!s.mesh) return; const want = cams[i]; if (want > 0 && want <= 16 && want !== s.cam) {
+      if (!s.mesh || (this.full && i)) return; const want = i ? cams[1] : this.full || cams[0]; if (want > 0 && want <= 16 && want !== s.cam) {
         const turned = s.cam; s.cam = want; s.fresh = false; s.clock = PERIOD; if (!soft) s.snow = 1; if (i === 1) this.ghost = 0;
         if (i === 1 && turned !== want && want < BLIND && !this.out && !this.shed && !(this.bits >> want - 1 & 1) && !this.code && this.seen < GHOST.most && this.t > GHOST.after && this.t - this.last > GHOST.apart && Math.random() < GHOST.chance && this.haunt(eye)) { this.ghost = GHOST.sec; this.seen++; this.last = this.t; }
       } else if (i === 1 && this.ghost > 0 && (this.ghost -= dt) <= 0) { this.ghost = 0; s.fresh = false; s.clock = PERIOD; if (!soft) s.snow = 1; }
-      const n = this.shown(s), blind = n >= BLIND && n < GHOST.cam && this.clear_[n] <= 0, dead = blind || (n < GHOST.cam && this.bits >> n - 1 & 1) === 1 && this.clear_[n] <= 0 || this.shed > 0, off = this.out;
-      s.clock = Math.min(s.clock + dt, PERIOD * 1.5); if (!dead && !off && s.clock >= PERIOD && (!due || s.clock > due.clock)) due = s;
+      const every = this.full ? FULL : PERIOD, n = this.shown(s), blind = n >= BLIND && n < GHOST.cam && this.clear_[n] <= 0, dead = blind || (n < GHOST.cam && this.bits >> n - 1 & 1) === 1 && this.clear_[n] <= 0 || this.shed > 0, off = this.out;
+      s.clock = Math.min(s.clock + dt, PERIOD * 1.5); if (!dead && !off && s.clock >= every && (!due || s.clock > due.clock)) due = s;
       // In the basement the last picture that came through stays behind the snow, only just.
       let snow = !s.fresh ? 1 : dead ? blind && !this.shed ? 0.93 : 1 : this.burst[n] > 0 ? 0.85 : 0; if (this.breach > 0) snow = Math.max(snow, soft ? 0.3 : Math.sin(this.breach * 31) * Math.sin(this.breach * 7.3) > 0.1 ? 0.8 : 0.15);
       s.snow += THREE.MathUtils.clamp(snow - s.snow, -dt * (soft ? 1.6 : 7), dt * (soft ? 1.6 : 14)); s.live += THREE.MathUtils.clamp((off ? 0 : 1) - s.live, -dt * (soft ? 0.8 : 9), dt * (soft ? 0.8 : 3));
-      const u = s.mat.uniforms; u.time.value = time + i * 41; u.calm.value = soft ? 1 : 0; u.snow.value = s.snow; u.live.value = s.live; this.write(s, i, dead, off);
+      const u = s.mat.uniforms; u.time.value = time + i * 41; u.calm.value = soft ? 1 : 0; u.snow.value = s.snow; u.live.value = s.live; if (!i) { this.big.snow = s.snow; this.big.live = s.live; this.big.dead = dead; } this.write(s, i, dead, off);
     });
     if (due) this.shoot(due);
   }
@@ -175,7 +184,7 @@ export class Cctv {
   private shoot(s: Screen) {
     const R = this.renderer, S = this.scene, info = R.info.render; if (info.frame === this.mark) return; // nothing was drawn since the last picture: this is still the same frame
     const n = this.shown(s), ghost = n === GHOST.cam, v = this.views[n - 1], fog = S.fog as THREE.FogExp2 | null, thick = fog?.density ?? 0, target = R.getRenderTarget(), shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate, auto = S.matrixWorldAutoUpdate, wipe = R.autoClear, calls = info.calls, tris = info.triangles;
-    s.clock = Math.min(s.clock - PERIOD, PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.fov = ghost ? 36 : 58; this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld(true); const lights = Lights.now;
+    s.clock = Math.min(s.clock - (this.full ? FULL : PERIOD), PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.fov = ghost ? 36 : FOV; this.lens(true); this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld(true); const lights = Lights.now;
     try {
       this.you.visible = this.it.visible = ghost; for (const o of this.leave) if (o.visible && !(ghost && o === this.two[0].mesh)) { o.visible = false; this.hidden.push(o); } for (const o of this.walls) if (o.visible && !SEES[n - 1].includes(o.name) && !(o.name === 'jude_hub' && this.odd.has(n))) { o.visible = false; this.hidden.push(o); } for (const o of this.viewers) o.was.copy(o.at);
       lights?.borrow(_p.copy(v.to).sub(v.p).multiplyScalar(0.45).add(v.p)); if (fog) fog.density = Math.max(thick, FOG);
@@ -183,7 +192,7 @@ export class Cctv {
     } finally {
       this.you.visible = this.it.visible = false;
       R.setRenderTarget(target); R.autoClear = wipe; R.shadowMap.autoUpdate = shadows; R.shadowMap.needsUpdate = due; S.matrixWorldAutoUpdate = auto; if (fog) fog.density = thick; lights?.giveBack();
-      for (const o of this.viewers) o.at.copy(o.was); for (const o of this.hidden) o.visible = true; this.hidden.length = 0;
+      for (const o of this.viewers) o.at.copy(o.was); for (const o of this.hidden) o.visible = true; this.hidden.length = 0; this.lens(false);
     }
     this.mark = info.frame; this.stats.passes++; this.stats.calls = info.calls - calls; this.stats.triangles = info.triangles - tris;
   }

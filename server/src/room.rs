@@ -1,6 +1,6 @@
 //! Rooms: membership, lobby, reconnection, signalling, and the 30 Hz task that drives `Sim`.
 use std::net::IpAddr;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,6 +9,10 @@ use axum::extract::ws::Utf8Bytes;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
+use crate::beacons;
+use crate::enemies::haunt::Haunts;
+use crate::perimeter::Perimeter;
+use crate::scare::Scares;
 use crate::voices;
 use crate::arms;
 use crate::blame;
@@ -31,7 +35,7 @@ use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::story::{self, Story};
-use crate::{collapse, locker, rails, toys, trip, vehicle};
+use crate::{collapse, locker, rails, toys, trip, tune, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -44,6 +48,7 @@ pub const DEFAULT_MAX_ROOMS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JoinError {
+    Blocked,
     NotFound,
     Full,
     ServerFull,
@@ -54,13 +59,15 @@ impl JoinError {
         match self {
             JoinError::NotFound => "room_not_found",
             JoinError::Full => "room_full",
+            JoinError::Blocked => "blocked",
             JoinError::ServerFull => "server_full",
         }
     }
     pub fn message(self) -> &'static str {
         match self {
             JoinError::NotFound => "No room with that code.",
-            JoinError::Full => "That room already has five players.",
+            JoinError::Blocked => "The host does not want you in that room.",
+            JoinError::Full => "That room already has six players.",
             JoinError::ServerFull => "The server is full. Try again in a minute.",
         }
     }
@@ -72,6 +79,8 @@ struct Conn {
 }
 
 pub struct Room {
+    /// The last change on `/admin` its players were told of.
+    tuned: u32,
     pub code: String,
     pub phase: Phase,
     pub sim: Sim,
@@ -98,6 +107,15 @@ pub struct Room {
     pub profiles: HashMap<u32, Profile>,
     /// Wall ticks, counted in the lobby too (`sim.tick` only runs while playing).
     pub clock: u64,
+    pub haunts: Haunts,
+    scares: Scares,
+    pub perimeter: Perimeter,
+    beacons: Vec<BeaconSnap>,
+    beacons_changed: bool,
+    hides: Vec<HideSnap>,
+    hides_changed: bool,
+    /// Login secrets the host has shut out, for as long as this room lives. Never sent, never written down.
+    blocked: HashSet<String>,
     conns: HashMap<u32, Conn>,
     next_pid: u32,
     empty_since: Option<u64>,
@@ -134,6 +152,15 @@ impl Room {
             store: None,
             profiles: HashMap::new(),
             clock: 0,
+            tuned: tune::turn(),
+            haunts: Haunts::default(),
+            scares: Scares::default(),
+            perimeter: Perimeter::default(),
+            beacons: vec![],
+            beacons_changed: false,
+            hides: vec![],
+            hides_changed: false,
+            blocked: HashSet::new(),
             conns: HashMap::new(),
             next_pid: 1,
             empty_since: Some(0),
@@ -150,6 +177,9 @@ impl Room {
 
     /// Joins, or silently rebinds a known `auth_id` to its retained PlayerState.
     pub fn join(&mut self, id: Identity, conn_id: u64, tx: Outbox) -> Result<u32, JoinError> {
+        if self.blocked.contains(&id.auth_id) {
+            return Err(JoinError::Blocked);
+        }
         let pid = if let Some(p) = self.sim.players.iter_mut().find(|p| p.auth_id == id.auth_id) {
             p.connected = true;
             p.name = id.name;
@@ -165,7 +195,7 @@ impl Room {
             let players = &self.sim.players;
             let char_id = (0..MAX_PLAYERS as u8).find(|c| !players.iter().any(|p| p.char_id == *c)).unwrap_or(0);
             // Centre of the campfire semicircle first, so small squads stay in frame.
-            let slot = [2, 1, 3, 0, 4].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
+            let slot = [2, 3, 1, 4, 0, 5].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
             let pid = self.next_pid;
             self.next_pid += 1;
             self.sim.add_player(pid, id.auth_id, id.name, char_id, slot, lobby_slot(slot));
@@ -212,6 +242,7 @@ impl Room {
             zones: &self.sim.data.zones,
             pools: &self.sim.data.pools,
             rails: &self.sim.data.rails,
+            cameras: &self.sim.data.cameras,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -220,6 +251,7 @@ impl Room {
         if self.conns.get(&pid).is_some_and(|c| c.tx.try_send(text.into()).is_err()) {
             self.drop_conn(pid);
         }
+        self.send_to(pid, &tune::told());
     }
 
     /// Ignores sockets that were already replaced by a newer connection.
@@ -347,6 +379,25 @@ impl Room {
             }
             ClientMsg::Radio { on } => self.sim.players[i].radio_off = !on,
             ClientMsg::Cctv { a, b } => self.sim.players[i].cctv = [a.min(16), b.min(16)],
+            ClientMsg::MapClosed => self.scares.map_closed(pid),
+            ClientMsg::LampPing { target } => {
+                if !lobby {
+                    voices::lamp_ping(&mut self.sim, i, target);
+                }
+            }
+            ClientMsg::Floodlight { cam } => {
+                // Only from the desk: whoever is there watches a pair of screens.
+                let p = &self.sim.players[i];
+                let desk = self.sim.data.interacts.iter().any(|t| t.kind == InteractKind::Console && (rapier3d::prelude::Vector::from(t.p) - p.eye()).length() < 3.5);
+                if !lobby && p.alive() && desk {
+                    self.perimeter.flood(&mut self.sim, cam);
+                }
+            }
+            ClientMsg::HostMod { id, block } => {
+                if pid == self.host && id != pid {
+                    self.show_out(id, block);
+                }
+            }
             ClientMsg::ClipCaptured { .. } => {
                 if !lobby {
                     self.tally.clip(pid);
@@ -390,6 +441,21 @@ impl Room {
                 }
             }
         }
+    }
+
+    /// The host has had enough of somebody. Blocked: until the room closes.
+    fn show_out(&mut self, pid: u32, block: bool) {
+        let Some(i) = self.sim.index(pid) else { return };
+        if block {
+            self.blocked.insert(self.sim.players[i].auth_id.clone());
+        }
+        self.settle(pid, None);
+        if let Some(c) = self.conns.remove(&pid) {
+            let (code, message) = if block { ("blocked", "The host has blocked you from this room.") } else { ("kicked", "The host has asked you to leave.") };
+            let _ = c.tx.try_send(ServerMsg::Error { code, message }.json().into());
+        }
+        self.profiles.remove(&pid);
+        self.sim.remove_player(pid);
     }
 
     /// Dev action: rings of everything there is to build, up to the limit. Called again, it fills the gaps.
@@ -453,6 +519,20 @@ impl Room {
             "dawn" => self.dawn(),
             "calm" => (self.director.on, self.storm.on) = (false, false),
             "clear_enemies" => self.enemies.clear(),
+            "jam" | "unjam" => {
+                let p = &mut self.sim.players[i];
+                (p.weapon, p.jammed, p.clear_t) = (1, kind == "jam", 0.0);
+            }
+            "console" | "locker" => {
+                let want = if kind == "locker" { InteractKind::Locker } else { InteractKind::Console };
+                let at = self.sim.players[i].m.pos;
+                let near = |t: &crate::protocol::InteractInit| (t.p[0] - at.x).hypot(t.p[2] - at.z);
+                let Some(t) = self.sim.data.interacts.iter().filter(|t| t.kind == want).min_by(|a, b| near(a).total_cmp(&near(b))) else { return };
+                let (x, z) = (t.p[0] + t.yaw.sin() * 0.9, t.p[2] + t.yaw.cos() * 0.9);
+                let pose = ([x, self.sim.data.height_at(x, z) + 0.03, z], t.yaw + std::f32::consts::PI);
+                self.sim.teleport(i, pose);
+            }
+            "smash_pole" => self.perimeter.smash(&mut self.sim, 0),
             "blackout" => self.director.blackout(&mut self.sim),
             "storm" => self.storm.peak(),
             "drop" => {
@@ -549,6 +629,11 @@ impl Room {
                 }
             }
             _ => {
+                // cue_<archetype>: the scare itself, right now.
+                if let Some(a) = kind.strip_prefix("cue_").and_then(|k| serde_json::from_value(k.into()).ok()) {
+                    crate::scare::send(&mut self.sim, pid, a, crate::protocol::ScareWindow::QuietDrift);
+                    return;
+                }
                 // spawn_<kind>: 12 m ahead of the caller.
                 let Some(kind) = kind.strip_prefix("spawn_").and_then(|k| serde_json::from_value(k.into()).ok()) else { return };
                 let at = self.sim.players[i].m.pos + combat::aim_dir(self.sim.players[i].m.yaw, 0.0) * 12.0;
@@ -632,6 +717,10 @@ impl Room {
         self.down_t = 0.0;
         self.sim.reset();
         self.sim.mods = self.modifiers;
+        self.haunts = Haunts::choose(&mut self.sim);
+        self.scares = Scares::default();
+        self.perimeter = Perimeter::start(&self.sim);
+        (self.beacons, self.hides) = (vec![], vec![]);
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
         }
@@ -692,6 +781,7 @@ impl Room {
         }
         self.fresh();
         self.story.restart(&mut self.sim);
+        self.haunts.again();
         self.sim.projectiles.clear();
         self.sim.targets.clear();
         self.raise("restart");
@@ -701,6 +791,10 @@ impl Room {
     pub fn tick(&mut self) -> bool {
         self.clock += 1;
         let now = self.clock;
+        if self.tuned != tune::turn() {
+            self.tuned = tune::turn();
+            self.broadcast(&tune::told());
+        }
         let expired: Vec<u32> =
             self.sim.players.iter().filter(|p| !p.connected && now - p.disconnected_tick > RETAIN_TICKS).map(|p| p.pid).collect();
         for pid in expired {
@@ -754,6 +848,13 @@ impl Room {
                     None => {}
                 }
             }
+            if self.director.on {
+                let dark = self.mode != Mode::Survival || self.survival.dark;
+                self.haunts.tick(&mut self.sim, &mut self.enemies, dark, DT);
+                self.scares.tick(&mut self.sim, &self.enemies, &self.haunts.pool, DT);
+            }
+            self.perimeter.tick(&mut self.sim, &self.enemies, DT);
+            self.point();
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
             trip::watch(&mut self.sim, |id| self.enemies.get(id).map(|e| e.pos), DT);
@@ -770,7 +871,28 @@ impl Room {
         self.sim.structures_changed = false;
         self.sim.used_changed = false;
         self.sim.traps_changed = false;
+        (self.beacons_changed, self.hides_changed) = (false, false);
         true
+    }
+
+    /// Where to go, and which lockers are not simply shut.
+    fn point(&mut self) {
+        if self.sim.tick.is_multiple_of(10) {
+            let goals = if self.mode == Mode::Survival {
+                let broken: Vec<usize> = self.perimeter.broken().collect();
+                beacons::hill(&self.sim, self.survival.dark, crate::design::DESIGN.survival.campfire_cost.get(self.sim.fire_tier).is_some() || self.survival.dark, &broken)
+            } else if self.night_shift() {
+                self.watch.goals(&self.sim)
+            } else {
+                beacons::story(&self.sim, &self.story.snap().stage)
+            };
+            let now = beacons::snaps(goals);
+            self.beacons_changed |= now != self.beacons;
+            self.beacons = now;
+        }
+        let hides = locker::snaps(&self.sim);
+        self.hides_changed |= hides != self.hides;
+        self.hides = hides;
     }
 
     fn match_snap(&self) -> MatchSnap {
@@ -778,7 +900,7 @@ impl Room {
             return MatchSnap::default();
         }
         let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies) } else { self.story.snap() };
-        MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, ..m }
+        MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || self.clock.is_multiple_of(TICK_HZ as u64)).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && self.clock.is_multiple_of(10)).then(|| self.perimeter.snap(&self.sim)), ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {
@@ -800,6 +922,8 @@ impl Room {
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
             used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
             traps: (all_props || self.sim.traps_changed).then(|| self.sim.traps.iter().map(|t| t.snap()).collect()),
+            hides: (all_props || self.hides_changed).then(|| self.hides.clone()),
+            bashed: (!self.sim.bashed.is_empty() && self.clock.is_multiple_of(3)).then(|| self.sim.breakables.iter().filter(|b| self.sim.bashed.contains_key(&b.id)).map(|b| DoorSnap { id: b.id, bash: 1.0 - b.snap().hp }).collect()),
             thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
             trolleys: rails::snaps(&self.sim),
             npcs: self.enemies.npcs.iter().filter(|n| n.t_shown()).map(|n| n.snap()).collect(),

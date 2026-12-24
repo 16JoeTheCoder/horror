@@ -11,13 +11,15 @@ import type { Viewmodel } from './Viewmodel';
 const SIDE = 50 * Math.PI / 180, UP = 0.42, AT = 0.36;
 /** The door from the eye, how wide it is, its slots: how many, from middle to middle, and how much of that is open. */
 const OFF = 0.205, WIDE = 0.66, SLOTS = 6, EVERY = 0.031, OPEN = 0.0165;
+/** Aim held: the door is pushed open this far (the server says 0.15 of the way), radians, and seconds it takes. */
+const CRACK = 15 * Math.PI / 180, PUSH = 0.35;
 const SHUT = 0.24, TORN = 0.42, _q = new THREE.Quaternion(), _y = new THREE.Vector3(0, 1, 0), _q2 = new THREE.Quaternion();
 
 export class LockerView {
   /** Reduced motion: the door does not fly off, it is just gone. */
   gentle = false;
   lockers: readonly InteractInit[] = [];
-  private door = new THREE.Group(); private leaf = new THREE.Group(); private id = 0; private facing = 0; private t = 0; private torn = -1; private turn = 0;
+  private door = new THREE.Group(); private leaf = new THREE.Group(); private id = 0; private facing = 0; private t = 0; private torn = -1; private turn = 0; private crack = 0;
 
   constructor(vm: Viewmodel) {
     const steel = new THREE.MeshStandardMaterial({ color: 0x7d8f89, roughness: 0.62, metalness: 0.3 }); steel.name = 'gunpaint_locker'; const edge = new THREE.MeshStandardMaterial({ color: 0xc3cfca, roughness: 0.45, metalness: 0.4 }); edge.name = 'gunmetal_edge';
@@ -39,6 +41,7 @@ export class LockerView {
       if (id) { this.facing = this.lockers.find(t => t.id === id)?.yaw ?? I.yaw; this.t = 0; this.turn = 0.4; this.torn = -1; this.door.visible = true; } else if (this.torn < 0) this.door.visible = false; this.id = id;
     }
     if (this.torn >= 0) { this.torn += dt; if (this.torn > TORN) { this.torn = -1; this.door.visible = this.id !== 0; } }
+    this.crack = THREE.MathUtils.clamp(this.crack + (id && I.ads && this.t > SHUT ? dt : -dt) / PUSH, 0, 1);
     if (!id) return false; this.t += dt; feet.x += Math.sin(this.facing) * AT; feet.z += Math.cos(this.facing) * AT;
     const off = Math.atan2(Math.sin(I.yaw - this.facing), Math.cos(I.yaw - this.facing)), k = 1 - Math.exp(-14 * dt);
     // You back in, so the first thing is to turn round; after that the neck does what it can.
@@ -49,7 +52,7 @@ export class LockerView {
     if (!this.door.visible) return; const d = this.door, l = this.leaf, r = this.torn < 0 ? 0 : this.torn / TORN;
     _q.copy(cam.quaternion).invert().multiply(_q2.setFromAxisAngle(_y, this.facing + Math.PI)); d.quaternion.copy(_q);
     d.position.set(0, 0, -OFF - r * 1.5).applyQuaternion(_q); d.position.y += r * 0.25;
-    const shut = THREE.MathUtils.smoothstep(this.t, 0.02, SHUT); l.rotation.set(-r * 1.1, this.torn < 0 ? 1.5 * (1 - shut) : r * 1.8, r * 0.9); l.position.y = 0;
+    const shut = THREE.MathUtils.smoothstep(this.t, 0.02, SHUT); l.rotation.set(-r * 1.1, this.torn < 0 ? Math.max(1.5 * (1 - shut), CRACK * THREE.MathUtils.smootherstep(this.crack, 0, 1)) : r * 1.8, r * 0.9); l.position.y = 0;
   }
   /** Where the eye stands in one, above the feet. */
   static readonly EYE = EYE_STAND - 0.04;

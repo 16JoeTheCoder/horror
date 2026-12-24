@@ -66,6 +66,17 @@ const ramp = (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, 
 /** Lower and upper end of the pipe in its own space, and its radius. */
 export const PIPE = [-0.16, 0.55, 0.018] as const;
 
+/** The pistol comes as one piece. Its slide is what lies above the seam and between hammer and suppressor, but not the barrel inside it. Metres in the gun's space, and how far it goes back for a shot and in a jam. */
+const SEAM = 0.0495, SLIDE = [-0.0385, 0.1575], BORE = [0.0092, 0.0540, 0.0785, 0.0300], TRAVEL = 0.034, HALF = 0.026, halves = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>();
+/** Splits it in two, once per model: what stays, and the slide. */
+function parted(g: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] {
+  const old = halves.get(g.uuid); if (old) return old; const p = g.attributes.position, idx = g.index, n = idx ? idx.count : p.count, stay: number[] = [], move: number[] = [];
+  for (let i = 0; i < n; i += 3) { const t = [0, 1, 2].map(k => idx ? idx.getX(i + k) : i + k), slides = t.every(v => p.getY(v) > SEAM && p.getZ(v) > SLIDE[0] && p.getZ(v) < SLIDE[1]), bore = t.every(v => Math.abs(p.getX(v)) < BORE[0] && p.getY(v) > BORE[1] && p.getY(v) < BORE[2] && p.getZ(v) > BORE[3]); (slides && !bore ? move : stay).push(...t); }
+  // Each half brings only the corners it uses: the batch copies all it is given.
+  const take = (list: number[]) => { const o = new THREE.BufferGeometry(), at = new Map<number, number>(), from: number[] = [], index = list.map(v => { let k = at.get(v); if (k === undefined) { at.set(v, k = from.length); from.push(v); } return k; }); for (const name of Object.keys(g.attributes)) { const a = g.attributes[name], f = new Float32Array(from.length * a.itemSize); from.forEach((v, i) => { for (let k = 0; k < a.itemSize; k++) f[i * a.itemSize + k] = a.getComponent(v, k); }); o.setAttribute(name, new THREE.BufferAttribute(f, a.itemSize)); } o.setIndex(index); return o; };
+  const both: [THREE.BufferGeometry, THREE.BufferGeometry] = [take(stay), take(move)]; halves.set(g.uuid, both); return both;
+}
+
 export class Viewmodel {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(HIP_FOV, 1, 0.01, 10);
@@ -95,6 +106,8 @@ export class Viewmodel {
   private reloading = false; private jammed = false; private t = 0; private readonly socket = new THREE.Vector3(); private readonly socketR = new THREE.Vector3(); private readonly clipR = ARM_R.map(() => new THREE.Quaternion()); private moved = false;
   /** Current on the pipe, 0..1, and the light it throws on the hand. fx/PipeArcs.ts sets it; the light is always there, mostly at 0. */
   charge = 0; private spark = new THREE.PointLight(0x7fa6ff, 0, 1.6, 1.4);
+  /** Slide of the pistol, the case that stands in its port, and seconds since the last blow on a jammed gun. */
+  private top: THREE.Object3D | null = null; private stove: THREE.Mesh; private hitT = 9;
   private batch = new PartBatch(this.scene);
   /** Shotgun: seconds since the shot, shells to go in this time and how many are in, and the one in the hand. */
   private pumped = 9; private feeding = 0; private fed = 0; private racked = false; private slide = 0; private round = new THREE.Group();
@@ -110,14 +123,15 @@ export class Viewmodel {
     const clear = (color: number, opacity: number, add: boolean) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     this.glass = new THREE.Mesh(new THREE.PlaneGeometry(0.0314, 0.0318), clear(0x3a6a72, 0.10, false)); this.dot = new THREE.Mesh(new THREE.CircleGeometry(1, 14), clear(0xff2a14, 1, false)); (this.dot.material as THREE.MeshBasicMaterial).color.setRGB(1.5, 0.02, 0.012); this.dot.renderOrder = 2; this.glass.renderOrder = 1; for (const o of [this.glass, this.dot]) { o.visible = false; o.frustumCulled = false; this.pivot.add(o); }
     const hull = new THREE.MeshStandardMaterial({ color: 0x7a1712, roughness: 0.6 }), brass = new THREE.MeshStandardMaterial({ color: 0xb08a3c, roughness: 0.35 }); hull.name = 'gunpaint_hull'; brass.name = 'gunmetal_brass';
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.0098, 0.0098, 0.050, 12).rotateX(Math.PI / 2), hull), base = new THREE.Mesh(new THREE.CylinderGeometry(0.0104, 0.0104, 0.016, 12).rotateX(Math.PI / 2), brass); base.position.z = -0.030; this.round.add(tube, base); this.round.visible = false; // in the scene from the start, so BodycamPass.warm compiles it and the first shot does not
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.0098, 0.0098, 0.050, 12).rotateX(Math.PI / 2), hull), base = new THREE.Mesh(new THREE.CylinderGeometry(0.0104, 0.0104, 0.016, 12).rotateX(Math.PI / 2), brass); base.position.z = -0.030; this.round.add(tube, base); this.round.visible = false;
+    this.stove = new THREE.Mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.021, 10, 1, true).translate(0, 0.0085, 0), brass); this.stove.name = 'stove'; this.stove.position.set(-0.0095, 0.0755, 0.046); this.stove.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-0.62, 0.74, -0.26).normalize()); this.stove.visible = false; // the hull is in the scene from the start, so BodycamPass.warm compiles it and the first shot does not
   }
 
   setCharacter(id: number) {
     if (id === this.charId) return; this.charId = id;
     if (this.root) { this.batch.release(this.root); this.root.removeFromParent(); }
     const c = this.assets.spawn(id); this.root = c.root; this.ctrl = c.ctrl;
-    this.weapons = [1, 2, 3, 4].map(s => this.gun(s)); this.rest = [];
+    this.weapons = [1, 2, 3, 4].map(s => this.gun(s)); this.rest = []; this.part(this.weapons[1]);
     // Measure where each hold pose puts the weapon, then cancel it: the camera decides placement,
     // the clips only contribute motion around it.
     for (let s = 1; s <= 4; s++) {
@@ -146,6 +160,10 @@ export class Viewmodel {
 
   /** A copy of the weapon in that slot. A model that is not there yet must not stop anybody: the rifle stands in for it. */
   private gun(s: number): THREE.Object3D { try { return this.assets.weapon(s); } catch { return this.assets.weapon(1); } }
+  private part(w: THREE.Object3D) {
+    this.top = null; const body = w.getObjectByName('pistol_silenced_body') as THREE.Mesh | undefined; w.add(this.stove); this.stove.visible = false; if (!body?.isMesh) return;
+    const [stay, move] = parted(body.geometry); if (!move.index!.count || !stay.index!.count) return; body.geometry = stay; const m = new THREE.Mesh(move, body.material); m.name = 'pistol_silenced_slide'; body.parent!.add(m); this.top = m;
+  }
   private wear(id: number): ReturnType<typeof dress> {
     const h = dress(this.ctrl.bones), old = this.dressed.get(id); if (!old) { this.dressed.set(id, h); this.shapes.set(id, ['upperArm_l', 'upperArm_r', 'forearm_l', 'forearm_r'].map(b => this.shell(b)?.geometry)); return h; }
     ['upperArm_l', 'upperArm_r', 'forearm_l', 'forearm_r'].forEach((b, i) => { const m = this.shell(b), g = this.shapes.get(id)![i]; if (m && g) { m.geometry.dispose(); m.geometry = g; } });
@@ -167,10 +185,12 @@ export class Viewmodel {
   fumble() { if (this.at >= 0) this.at = Math.max(OUT + 0.01, this.at - 0.9); }
   fire(slot: number) {
     if (slot === 3) { this.blow = 0; for (let i = 1; i < 7; i++) this.clubWas[i] = this.club[i]; return; }
-    this.ctrl.fire(); this.kick = slot === 4 ? 2.1 : 1; if (slot === 4) this.pumped = 0; const chain = this.clock - this.shot < 0.3; this.shot = this.clock;
+    this.ctrl.fire(); this.kick = slot === 4 ? 2.1 : slot === 1 ? 1.9 : 1; if (slot === 4) this.pumped = 0; const chain = this.clock - this.shot < 0.3; this.shot = this.clock;
     if (this.flashT <= 0 && !this.gate.pass(this.clock)) return; this.flashT = chain ? 0.13 : 0.045; // full auto is one flame that dances, not ten that blink
     const m = this.weapons[slot - 1].getObjectByName('muzzleSocket'); if (m) { m.add(this.flash); this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar(this.atts & 1 ? 0.2 : slot === 4 ? 1.05 : slot === 1 ? 0.8 : 0.28); }
   }
+  /** One press on R while it is jammed: the hand comes down on the gun once. */
+  strike() { this.hitT = 0; const v = this.vel; v[0] += (Math.random() - 0.5) * 0.7; v[1] -= 0.55; v[2] += (Math.random() < 0.5 ? -1 : 1) * 2.4; }
   /** Pushes the springs: aim movement in radians, sideways and landing speed in m/s. */
   push(yaw: number, pitch: number, side: number, drop: number) {
     const v = this.vel; v[0] += THREE.MathUtils.clamp(yaw * 2.2, -0.35, 0.35) - side * 0.05; v[1] -= THREE.MathUtils.clamp(pitch * 1.8, -0.3, 0.3) + drop * 0.05; v[2] += THREE.MathUtils.clamp(yaw * 9, -1.6, 1.6) + side * 0.35;
@@ -182,12 +202,13 @@ export class Viewmodel {
   private handle(dt: number, slot: number, reloading: boolean, jammed: boolean) {
     const c = this.ctrl, gun = slot !== 3 ? this.weapons[slot - 1] : null, h = this.pose;
     if (this.at >= 0) { this.at += dt; if (!reloading && this.at < 0.97) this.at = 0.97; if (this.at > DONE) this.at = -1; }
-    this.stuck += ((jammed ? 1 : 0) - this.stuck) * (1 - Math.exp(-(jammed ? 16 : 13) * dt)); if (this.stuck < 0.01) this.stuck = 0; this.stuckT = this.stuck ? this.stuckT + dt : 0;
+    this.stuck += ((jammed ? 1 : 0) - this.stuck) * (1 - Math.exp(-(jammed ? 16 : 13) * dt)); if (this.stuck < 0.01) this.stuck = 0; this.stuckT = this.stuck ? this.stuckT + dt : 0; this.hitT += dt;
     if (this.at >= 0 || this.stuck > 0 || c.upperOneShot === 'reload') this.free = AFTER; else this.free -= dt;
     for (let i = 0; i < 6; i++) h[i] = 0; if (!gun) return;
     if (this.free > 0) { gun.updateWorldMatrix(true, false); this.align.matrix.copy(this.root.matrixWorld).invert().multiply(gun.matrixWorld).invert(); }
     if (this.at >= 0) { const e = ramp(0, 0.17, this.at) * (1 - ramp(1.02, 1.3, this.at)), push = slot === 4 ? 0 : ramp(0.82, 0.88, this.at) * (1 - ramp(0.88, 1.0, this.at)), pull = slot === 4 ? 0 : ramp(0.2, 0.24, this.at) * (1 - ramp(0.24, 0.36, this.at)); for (let i = 0; i < 6; i++) h[i] = TIP[slot - 1][i] * e; h[1] += push * 0.018 - pull * 0.012; h[3] += push * 0.05 - pull * 0.03; }
-    if (this.stuck > 0) { const beat = Math.sin(this.stuckT * 13) * this.stuck; for (let i = 0; i < 6; i++) h[i] += JOLT[slot - 1][i] * this.stuck; h[5] += beat * 0.035; h[0] -= Math.max(0, beat) * 0.008; }
+    if (this.stuck > 0) { const e = Math.exp(-this.hitT * 13) * this.stuck, beat = e * Math.cos(this.hitT * 46); for (let i = 0; i < 6; i++) h[i] += JOLT[slot - 1][i] * this.stuck; h[0] -= beat * 0.012; h[1] -= e * 0.014; h[3] += beat * 0.07; h[5] += beat * 0.10 + 0.008 * this.stuck * Math.sin(this.stuckT * 31); } // every shake is a press on R, and between two of them it only trembles
+    if (slot === 2) { const jam = ramp(0.15, 0.6, this.stuck); if (this.top) this.top.position.z = -Math.max(Math.min(1, this.kick) ** 2 * TRAVEL, jam * (HALF + 0.005 * Math.exp(-this.hitT * 18) * Math.sin(this.hitT * 60))); this.stove.visible = jam > 0.5; }
     if (slot === 4) { this.feed(dt); return; }
     const m = this.mags[slot - 1], loose = this.at > OUT && this.at < IN; if (!m.o) return;
     // The controller hides the magazine and hangs a copy in the hand. Here one magazine makes the whole trip.
@@ -197,7 +218,7 @@ export class Viewmodel {
   }
   /** Pump and shells. `at` runs like that of a magazine; what the hand does with it is in `load1`. */
   private feed(dt: number) {
-    this.pumped += dt; const w = this.weapons[3], on = this.at >= 0, last = on ? ramp(SHUT, SHUT + 0.09, this.at) * (1 - ramp(SHUT + 0.12, SHUT + 0.22, this.at)) : 0; this.slide = Math.max(pumpAt(this.pumped), last, 0.22 * this.check, this.stuck * (0.5 + 0.5 * Math.sin(this.stuckT * 13))); rack(w, this.slide);
+    this.pumped += dt; const w = this.weapons[3], on = this.at >= 0, last = on ? ramp(SHUT, SHUT + 0.09, this.at) * (1 - ramp(SHUT + 0.12, SHUT + 0.22, this.at)) : 0; this.slide = Math.max(pumpAt(this.pumped), last, 0.22 * this.check, this.stuck * (0.45 + 0.5 * Math.exp(-this.hitT * 9))); rack(w, this.slide);
     const { n, f } = this.beat(), seen = on && n >= 0 && f > 0.06 && f < 0.80; this.round.visible = seen;
     if (on) { const done = this.at >= FEED[1] ? this.feeding : n + (f > 0.8 ? 1 : 0); while (this.fed < done) { this.fed++; this.onShell?.(false); } if (this.at >= SHUT && !this.racked) { this.racked = true; if (this.fed) this.onShell?.(true); } }
     if (seen) { this.hand(4, _t, _hq); _w.copy(GATE.q).invert(); this.round.position.copy(AT_GATE).sub(GATE.p).applyQuaternion(_w).applyQuaternion(_hq).add(_t); this.round.quaternion.copy(_w).premultiply(_hq); } // it lies in the hand as it would at the gate
@@ -229,7 +250,7 @@ export class Viewmodel {
       p.lerp(m.p, on); q.slerp(m.q, on); p.x += a[2] + (b[2] - a[2]) * k; p.y += a[3] + (b[3] - a[3]) * k; p.z += a[4] + (b[4] - a[4]) * k;
       const arc = Math.sin(Math.PI * on) * 0.05; p.x += arc; p.y -= arc; // round the gun, not through it
     }
-    if (this.stuck > 0) { const back = 0.5 - 0.5 * Math.sin(this.stuckT * 13); p.lerp(_e.copy(SLAP.p).addScaledVector(DRAW, back * back), this.stuck); q.slerp(SLAP.q, this.stuck); }
+    if (this.stuck > 0) { const back = ramp(0.04, 0.22, this.hitT) * 0.9; p.lerp(_e.copy(SLAP.p).addScaledVector(DRAW, back * back), this.stuck); q.slerp(SLAP.q, this.stuck); }
   }
 
   /** The left hand with a shell: from the pump to the pouch, up to the gate, in with it, and down for the next. */

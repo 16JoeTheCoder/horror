@@ -32,7 +32,7 @@ fn target(all: &[PlayerState], threats: &[Threat], flash: bool, i: usize) -> f32
     if p.downed || p.hp < d.low_hp {
         f += d.low_hp_add;
     }
-    if p.jammed && p.weapon == 0 {
+    if p.jammed && p.weapon == 1 {
         f += d.jam_add;
     }
     if mates().any(|q| q.voice_level >= d.scream_voice && near(q)) {

@@ -37,6 +37,7 @@ pub struct InputFrame {
     pub ads: bool,
     pub fire: bool,
     pub reload: bool,
+    /// Pulse: one hammered press of R on a jam. A held key is one press.
     pub clear_jam: bool,
     /// Hold F: revive, else interact, else board or leave the cart.
     pub revive: bool,
@@ -93,6 +94,14 @@ pub enum ClientMsg {
     Radio { on: bool },
     /// Cameras on the two screens of the desk, 0 = walked away from it.
     Cctv { a: u8, b: u8 },
+    /// The map was folded away: a moment nobody is ready in.
+    MapClosed,
+    /// The dead make a lamp near this living one flicker.
+    LampPing { target: u32 },
+    /// Light on the pole of this camera, from the desk on the hill.
+    Floodlight { cam: u8 },
+    /// Host only.
+    HostMod { id: u32, block: bool },
     Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
     Demolish { id: u32 },
     ClipCaptured { reason: ClipReason },
@@ -115,13 +124,16 @@ wire_enum! {
     /// What has been broken this time (CS14).
     TaskKind { Keys, Fuse, Drum, Code }
     MapId { Camp, Pinefall, Site09, Endless, Flat, StJude }
-    EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination }
-    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Dead }
+    EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination, Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden }
+    /// The six haunters of CS15.
+    ArchetypeId { Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden }
+    ScareWindow { QuietDrift, CctvExit, MapClose, QuietDoorOpen, MidReloadOrJam, CabinetPeek, DarkTurnaround, ColdOpenSting }
+    EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Recoil, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
     NpcState { Wait, Follow, Odd, Flee, Held, Dead }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
     PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
@@ -230,6 +242,20 @@ pub struct ZoneInit {
     pub mask: f32,
 }
 
+/// A camera on a pole of Gallows Hill, numbered from 1.
+#[derive(Debug, Clone, Serialize)]
+pub struct CameraInit {
+    pub id: u8,
+    pub label: &'static str,
+    /// The lens.
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    #[serde(serialize_with = "r3")]
+    pub pitch: f32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct WorldInit<'a> {
     pub room_code: &'a str,
@@ -256,6 +282,7 @@ pub struct WorldInit<'a> {
     pub pools: &'a [[f32; 3]],
     /// Lines the mine trolleys run on.
     pub rails: &'a [Vec<[f32; 3]>],
+    pub cameras: &'a [CameraInit],
     pub weapons: &'a [WeaponDef],
     pub characters: &'a [CharacterDef],
     pub dev_actions: bool,
@@ -400,6 +427,9 @@ pub struct PlayerSnap {
     pub breath: f32,
     #[serde(skip_serializing_if = "zero")]
     pub holding: bool,
+    /// Seconds until a dead player can make a lamp flicker again.
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub ping_cd: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -491,7 +521,7 @@ pub struct VehicleSnap {
     pub steer: f32,
     #[serde(serialize_with = "r3")]
     pub speed: f32,
-    pub seats: [u32; 5],
+    pub seats: [u32; 6],
     #[serde(serialize_with = "r3")]
     pub hp: f32,
     pub light: bool,
@@ -548,6 +578,52 @@ pub struct MatchSnap {
     /// The night shift, ten times a second; left out in between and in every other mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub watch: Option<WatchSnap>,
+    /// Where to go now. Left out while nothing has changed since the last second.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beacons: Option<Vec<BeaconSnap>>,
+    /// The six poles, three times a second, on Gallows Hill only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poles: Option<Vec<PoleSnap>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BeaconSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    /// Two to four words.
+    pub label: String,
+}
+/// Times are seconds left.
+#[derive(Debug, Clone, Serialize)]
+pub struct PoleSnap {
+    pub id: u8,
+    pub sabotaged: bool,
+    #[serde(serialize_with = "r3")]
+    pub flood: f32,
+    #[serde(serialize_with = "r3")]
+    pub flood_cd: f32,
+    #[serde(serialize_with = "r3")]
+    pub alert: f32,
+    /// 0..1 of a repair.
+    #[serde(serialize_with = "r3")]
+    pub fix: f32,
+}
+/// A cabinet: 0 shut, 0.15 a crack to look through, 1 open.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HideSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3")]
+    pub open: f32,
+    pub occupant: u32,
+    pub forced: bool,
+}
+/// A door somebody shut that something wants open.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DoorSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3")]
+    pub bash: f32,
 }
 
 /// What the desk in St. Jude knows (CS14).
@@ -600,7 +676,7 @@ pub struct TaskSnap {
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None }
     }
 }
 
@@ -678,6 +754,9 @@ pub struct Snapshot {
     pub pickups: Option<Vec<PickupSnap>>,
     pub used: Option<Vec<u32>>,
     pub traps: Option<Vec<TrapSnap>>,
+    /// Only cabinets that are not shut and empty, and only doors under attack.
+    pub hides: Option<Vec<HideSnap>>,
+    pub bashed: Option<Vec<DoorSnap>>,
     pub thrown: Vec<ThrownSnap>,
     pub npcs: Vec<NpcSnap>,
     pub trolleys: Vec<TrolleySnap>,
@@ -741,6 +820,34 @@ pub enum GameEvent {
     },
     /// One small scare. `what`: "twig", "breath", "knock", "whisper" or "steps"; `side`: -1 left, 1 right.
     Scare { target: u32, what: &'static str, side: i8 },
+    /// One of them, in the face of this player, with every key still alive.
+    ScareCue { target: u32, archetype: ArchetypeId, non_lethal: bool, window: ScareWindow, seed: u32 },
+    /// What: stagger (it screams, everywhere), vanish (black smoke), back.
+    Haunt {
+        id: u32,
+        archetype: ArchetypeId,
+        what: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// Somebody dead has touched the lamp nearest to `target`.
+    LampFlicker {
+        source: u32,
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
+    /// This dead player now speaks out of that monster, 0 = has the ear of the squad again.
+    DeadAir { target: u32, monster: u32 },
+    /// What: motion, smash, fixed, flood.
+    Pole {
+        id: u8,
+        what: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
     /// The world goes quiet for this player. 0 = something real broke it.
     Silence {
         target: u32,
@@ -1021,6 +1128,8 @@ pub enum ServerMsg<'a> {
     Events { list: &'a [GameEvent] },
     MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals] },
     Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },
+    /// What the owner has turned on `/admin`, as far as a client has to reckon with it. After the world, and at every change.
+    Tuning { speed: f32, bleedout: f32, intervals: [f32; 4] },
     RtcSignal { from_id: u32, kind: &'a str, payload: &'a serde_json::Value },
     Error { code: &'a str, message: &'a str },
 }

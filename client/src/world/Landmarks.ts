@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakableInit, IndoorInit, InteractInit, SolidInit } from '../../../shared/protocol';
 import { roofedLights, triMaterial } from '../textures/triplanar';
+import { thingOf } from './Kit';
 import { dressed } from './Places';
 import { bigOf, heightAt, isDam, outside, rng, type WorldShape } from './terrain';
 
@@ -61,7 +62,7 @@ export class Landmarks {
     const fire = w.landmarks.find(l => l.key === 'campfire');
     const home = (x: number, z: number) => { let best = -1, d = 1.2; w.indoors.forEach((h, i) => { const o = outside(h, x, z); if (o < d) { d = o; best = i; } }); return best; };
     for (const s of w.solids) {
-      if (bigOf(s)) continue; // a wreck or a stone, drawn by Endless.ts
+      if (bigOf(s) || thingOf(s) === 'locker') continue; // a wreck or a stone, drawn by Endless.ts; a cabinet, drawn by entities/Locker.ts
       if (s.shape !== 'box') {
         if (fire && Math.hypot(s.p[0] - fire.p[0], s.p[2] - fire.p[2]) < 0.1) continue; // the fire ring, drawn by Forest.ts
         out.push(paint(new THREE.CylinderGeometry(s.half[0], s.half[0], s.half[1] * 2, 14, 1).applyMatrix4(pose(s)), w, PAINT[0][0], PAINT[0][1])); continue;
@@ -118,7 +119,7 @@ export class Landmarks {
   }
 
   private thing(w: WorldShape, t: InteractInit, boards: THREE.BufferGeometry[], kit: Kit) {
-    if (t.kind === 'campfire' || t.kind === 'locker' || t.kind === 'crank' || t.key === 'phone' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
+    if (t.kind === 'campfire' || t.kind === 'locker' || t.kind === 'crank' || t.kind === 'console' || t.kind === 'pole' || t.key === 'phone' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
     const h = this.hold(w, t), up = t.p[1] - h.floor, open = w.indoors.some(r => inside(r, _p.fromArray(t.p), 0.05)) ? 0 : 1;
     const wood = (g: THREE.BufferGeometry, along = 0) => boards.push(paint(g, w, SHELF, SHELF, along)), side = (yaw: number) => Math.abs(Math.sin(yaw)) > 0.7 ? 2.3 : 1.3, at = (yaw: number) => _m.compose(_p.fromArray(t.p), _q.setFromAxisAngle(UP, yaw), _s.setScalar(1));
     kit.begin(t.id, open);
@@ -204,7 +205,7 @@ function fuse(k: Kit, axis: 'x' | 'y', x: number, y: number, z: number) {
   k.tube(0.042, 0.17, axis, ...at(0), CLAY); k.tube(0.043, 0.05, axis, ...at(0), TAPE, 1); for (const e of [-1, 1]) { k.tube(0.048, 0.05, axis, ...at(e * 0.105), BRASS, 0.35); k.tube(0.016, 0.05, axis, ...at(e * 0.15), BRASS, 0.35, 8); }
 }
 /** Things on a shelf have y = 0 on it and face +Z. Things on a wall are centred and have their back at z = -0.03. */
-const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker' | 'crank'>, (k: Kit, hung: boolean) => void> = {
+const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker' | 'crank' | 'console' | 'pole'>, (k: Kit, hung: boolean) => void> = {
   note(k, hung) {
     // Written upright, then laid flat unless it hangs.
     const page = (g: THREE.BufferGeometry) => { if (!hung) g.rotateX(-Math.PI / 2); return g; }, put = (sx: number, sy: number, x: number, y: number, z: number, c: RGB, shine = 0) => k.add(page(new THREE.BoxGeometry(sx, sy, 0.003).translate(x, y, z)), 0, hung ? 0 : 0.003, 0, c, shine);

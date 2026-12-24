@@ -1,6 +1,7 @@
 //! Monsters: senses, states, attacks, limb health, The Extra, Dead Air and Wrong Camera. Runs once per playing tick after players and bullets, before the snapshot. Bodies are
 //! circles on `nav`'s grid at terrain height; nothing here touches the Rapier character controller.
 pub mod boss;
+pub mod haunt;
 mod hoard;
 pub mod linger;
 pub mod npc;
@@ -10,6 +11,8 @@ use std::collections::HashMap;
 
 use rapier3d::prelude::*;
 
+use crate::enemies::haunt::archetype;
+use crate::tune::{self, G, M, T};
 use crate::breakables;
 use crate::build;
 use crate::combat;
@@ -32,6 +35,10 @@ const SCENT: f32 = 4.0;
 const GIVE_UP: f32 = 7.0;
 const ATTACK_SEC: f32 = 0.35;
 const FLEE_SEC: f32 = 3.5;
+/// Seconds between two blows on a door.
+const BASH_EVERY: f32 = 0.7;
+/// Dead Air: how near a monster has to be to the living.
+const HIJACK_REACH: f32 = 40.0;
 const CORPSE_TICKS: f32 = 0.34;
 /// The Lurker keeps this far away until its prey looks elsewhere, the Mimic waits a little farther out.
 const LURK_DIST: f32 = 8.5;
@@ -132,6 +139,7 @@ pub struct Enemy {
     quarry: u32,
     /// Whose body it stays near: `linger.rs`.
     pub guard: linger::Guard,
+    pub haunt: haunt::Haunt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -177,6 +185,7 @@ impl Enemy {
     fn phase(&self) -> u8 {
         match (self.perch, self.cover) {
             _ if self.is_boss() => self.boss_phase(),
+            _ if self.haunt.masked => 1,
             _ if self.disguised => if self.wit.torch { 6 } else { 1 },
             (Perch::Fall(..), _) => 5,
             (Perch::Sit | Perch::Tell(_), _) => 4,
@@ -233,7 +242,11 @@ fn watched_by(p: &PlayerState, at: Vector, cos: f32) -> bool {
 pub struct EnemySystem {
     pub ticks: u64,
     pub list: Vec<Enemy>,
+    /// Haunters gone up in smoke, on their way round (`haunt.rs`).
+    pub away: Vec<Enemy>,
     nav: Nav,
+    /// Seconds each dead player has the ear of the squad, or a monster has their voice (negative).
+    hijack: HashMap<u32, f32>,
     trails: Trails,
     next_id: u32,
     age: f32,
@@ -246,12 +259,14 @@ pub struct EnemySystem {
 
 impl EnemySystem {
     pub fn new(world: &WorldData) -> Self {
-        EnemySystem { ticks: 0, list: vec![], nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new(), npcs: vec![], settled: false }
+        EnemySystem { ticks: 0, list: vec![], away: vec![], hijack: HashMap::new(), nav: Nav::new(world), trails: Trails::default(), next_id: 1, age: 0.0, cuts: HashMap::new(), plans: HashMap::new(), npcs: vec![], settled: false }
     }
 
     /// A new stage or match on the same map. Ids keep counting, so clients never confuse two monsters.
     pub fn reset(&mut self) {
         self.list.clear();
+        self.away.clear();
+        self.hijack.clear();
         self.trails = Trails::default();
         self.age = 0.0;
         self.cuts.clear();
@@ -268,6 +283,7 @@ impl EnemySystem {
 
     pub fn clear(&mut self) {
         self.list.clear();
+        self.away.clear();
     }
 
     pub fn snaps(&self) -> Vec<EnemySnap> {
@@ -285,13 +301,14 @@ impl EnemySystem {
 
     /// Puts one monster on the nearest walkable ground. None when the room is full or there is no ground.
     pub fn spawn(&mut self, sim: &Sim, kind: EnemyKind, at: Vector) -> Option<u32> {
-        if self.list.len() >= MAX_ENEMIES {
+        if self.list.len() >= tune::get(T::MobCap) as usize {
             return None;
         }
         let def = &DESIGN.enemies[&kind];
         let [x, z] = self.nav.nearest(flat(at), Nav::size_of(def.radius))?;
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
-        let hp = def.hp * DESIGN.scaling.hp[squad - 1];
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
+        let sturdy = tune::mob_share(kind, M::Health) * tune::get(T::MobHealth);
+        let hp = if archetype(kind).is_some() { def.hp } else { def.hp * DESIGN.scaling.hp[squad - 1] * sturdy };
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let pos = Vector::new(x, sim.data.height_at(x, z), z);
@@ -306,7 +323,7 @@ impl EnemySystem {
             state_t: 0.0,
             hp,
             max_hp: hp,
-            limb_hp: def.limb_hp.clone(),
+            limb_hp: def.limb_hp.iter().map(|h| h * if archetype(kind).is_some() { 1.0 } else { sturdy }).collect(),
             limbs: 0,
             target: 0,
             disguised: false,
@@ -336,6 +353,7 @@ impl EnemySystem {
             boss: Default::default(),
             quarry: 0,
             guard: Default::default(),
+            haunt: haunt::Haunt::of(kind),
         });
         Some(id)
     }
@@ -417,6 +435,7 @@ impl EnemySystem {
         self.hoard(sim);
         self.packs(sim, dt);
         self.flares(sim);
+        self.banishing(sim);
         let mut list = std::mem::take(&mut self.list);
         let mut shrieks = vec![];
         for e in &mut list {
@@ -443,7 +462,7 @@ impl EnemySystem {
         }
         for (id, at, radius, pid) in shrieks {
             // Whatever hears a Shrieker comes running, except the Lurker, which hates noise.
-            for e in list.iter_mut().filter(|e| e.id != id && !e.disguised && !e.perched() && e.kind != EnemyKind::Lurker && matches!(e.state, S::Idle | S::Stalk)) {
+            for e in list.iter_mut().filter(|e| e.id != id && !e.disguised && !e.perched() && !e.is_haunter() && e.kind != EnemyKind::Lurker && matches!(e.state, S::Idle | S::Stalk)) {
                 if dist2(e.pos, at) < radius {
                     let lead = sim.players.iter().find(|p| p.pid == pid).map_or(at, |p| p.m.pos);
                     e.hunt(pid, lead, SCENT);
@@ -491,7 +510,7 @@ impl EnemySystem {
         grab::sweep(sim, |id, pid| list.iter().any(|e| e.id == id && e.state == S::Grab && e.grip.is_some_and(|g| g.pid == pid)), dt);
         self.shove_props(sim);
         self.publish(sim);
-        self.dead_air(sim);
+        self.dead_air(sim, dt);
         self.wrong_camera(sim, dt);
     }
 
@@ -502,7 +521,7 @@ impl EnemySystem {
         for e in self.list.iter().filter(|e| e.state != S::Dead) {
             sim.targets.push(Target { id: e.id, pos: e.pos, radius: e.def.radius, height: e.def.height });
             // Nobody is afraid of a friend, nor of what they have not noticed.
-            if !e.disguised && !e.perched() {
+            if !e.disguised && !e.perched() && !e.haunt.masked {
                 sim.threats.push(Threat { pos: e.pos, scare: e.def.scare, sees: e.sees });
             }
         }
@@ -515,7 +534,7 @@ impl EnemySystem {
             *t = (*t - dt).max(0.0);
         }
         let prey = sim.players.iter().position(|p| p.pid == e.target && huntable(p));
-        if sim.mods & MOD_VOICES != 0 && e.kind != EnemyKind::Mimic && !e.is_boss() && e.voice_cd <= 0.0 && matches!(e.state, S::Stalk | S::Chase) && prey.is_some_and(|i| dist2(sim.players[i].m.pos, e.pos) < MIMIC_VOICE_RANGE) {
+        if sim.mods & MOD_VOICES != 0 && e.kind != EnemyKind::Mimic && !e.is_boss() && !e.is_haunter() && e.voice_cd <= 0.0 && matches!(e.state, S::Stalk | S::Chase) && prey.is_some_and(|i| dist2(sim.players[i].m.pos, e.pos) < MIMIC_VOICE_RANGE) {
             speak(sim, e);
         }
         if prey.is_none() {
@@ -528,7 +547,7 @@ impl EnemySystem {
             } else {
                 e.lost_t += dt;
             }
-            if e.scent_t > 0.0 {
+            if e.scent_t > 0.0 && e.kind != EnemyKind::Seamstress {
                 e.lead = sim.players[i].m.pos;
             }
         }
@@ -566,7 +585,7 @@ impl EnemySystem {
                     let watched = e.sees == p.pid && watched_by(p, e.eye(), 0.82);
                     let (ring, lunge) = if e.kind == EnemyKind::Lurker { (LURK_DIST, 5.0) } else { (MIMIC_DIST, 6.5) };
                     e.cover_t -= dt;
-                    if !watched && e.cover_t <= 0.0 {
+                    if !watched && e.cover_t <= 0.0 && !e.is_haunter() {
                         // Behind a trunk for a while, then nearer, then behind the next one.
                         e.cover = if e.cover.is_none() && (COVER_NEAR..COVER_FAR + COVER_WALK).contains(&d) { cover(sim, e, p.m.pos) } else { None };
                         e.cover_t = if e.cover.is_some() { sim.rng.range(4.0, 8.0) } else { sim.rng.range(1.0, 2.5) };
@@ -626,7 +645,7 @@ impl EnemySystem {
                 }
                 if e.state_t >= e.def.windup {
                     e.set(S::Attack);
-                    e.attack_cd = e.def.cooldown;
+                    e.attack_cd = e.def.cooldown * tune::get(T::MobRest);
                     if let Some(i) = prey {
                         self.strike(sim, e, i);
                     }
@@ -676,9 +695,14 @@ impl EnemySystem {
                     }
                 }
             }
+            S::Recoil => {}
             S::Dead => return,
         }
-        self.wits(sim, e, prey, &mut want, dt);
+        if e.is_haunter() {
+            self.haunting(sim, e, prey, &mut want, &mut face, dt);
+        } else {
+            self.wits(sim, e, prey, &mut want, dt);
+        }
         self.walk(sim, e, want, face, dt);
     }
 
@@ -692,10 +716,10 @@ impl EnemySystem {
         if dist2(e.pos, p.m.pos) > e.def.reach * 1.2 + climb || !sees(sim, e.eye(), to) {
             return;
         }
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let arms = [1.0, 0.6, 0.35][e.lost("arm").min(2)];
         let dir = combat::aim_dir(heading(e.pos, p.m.pos), 0.0);
-        let dmg = e.def.dmg * DESIGN.scaling.dmg[squad - 1] * arms;
+        let dmg = e.bite() * DESIGN.scaling.dmg[squad - 1] * arms * sim.mercy;
         if sim.players[i].grabbed_by != 0 {
             return; // that one is taken
         }
@@ -706,6 +730,11 @@ impl EnemySystem {
                 e.set(S::Grab);
                 return;
             }
+        }
+        if let Some(archetype) = e.haunt.id.filter(|_| dmg >= sim.players[i].hp) {
+            // The last thing they see.
+            let seed = sim.rng.next_u64() as u32;
+            sim.events.push(GameEvent::ScareCue { target: pid, archetype, non_lethal: false, window: crate::protocol::ScareWindow::QuietDrift, seed });
         }
         combat::damage(sim, i, 0, 0, dmg, to, dir, e.def.knock, e.def.lift);
     }
@@ -728,7 +757,7 @@ impl EnemySystem {
         let legs = e.lost("leg");
         let mut go = Vector::ZERO;
         if let Some((to, speed)) = want {
-            let speed = speed * [1.0, 0.5, 0.25][legs.min(2)];
+            let speed = speed * tune::mob_share(e.kind, M::Speed) * tune::get(T::MobSpeed) * [1.0, 0.5, 0.25][legs.min(2)];
             if let Some([x, z]) = self.nav.steer(flat(e.pos), flat(to), Nav::size_of(e.def.radius)) {
                 let (s, c) = (e.sidestep * 1.1).sin_cos();
                 go = Vector::new(x * c + z * s, 0.0, z * c - x * s) * speed;
@@ -752,7 +781,7 @@ impl EnemySystem {
             && let Some(id) = self.nav.door(p, e.def.radius)
             && let Some(k) = sim.breakables.iter().position(|b| b.id == id && b.collider.is_some())
         {
-            if self.try_handle(sim, e, id) {
+            if !e.is_haunter() && self.try_handle(sim, e, id) {
                 return;
             }
             if visiting {
@@ -763,8 +792,12 @@ impl EnemySystem {
             }
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
             sim.hitter = 0;
-            breakables::damage(sim, k, e.def.dmg, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
-            e.attack_cd = e.def.cooldown;
+            // A shut door is worth BASH_SEC, whoever stands behind it and whatever hits it.
+            let blow = breakables::hit_points(sim.breakables[k].kind) * BASH_EVERY / tune::get(T::DoorBash) * if e.is_boss() { 3.0 } else { 1.0 };
+            sim.bashed.insert(id, 2.0);
+            breakables::damage(sim, k, blow, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
+            combat::make_noise(sim, NoiseKind::Door, 0, e.pos, 18.0);
+            e.attack_cd = BASH_EVERY;
             e.set(S::Attack);
         }
         // Nor pulls down a wall. The Brute is made for it.
@@ -862,7 +895,7 @@ impl EnemySystem {
 
     // ---------- damage ----------
 
-    fn hit(&mut self, sim: &mut Sim, h: Hit) {
+    fn hit(&mut self, sim: &mut Sim, mut h: Hit) {
         let Some(e) = self.list.iter_mut().find(|e| e.id == h.id && e.state != S::Dead) else { return };
         if e.disguised {
             unmask(sim, e);
@@ -872,8 +905,20 @@ impl EnemySystem {
         let weak = limb.is_some_and(|i| e.def.limbs[i] == "head");
         let boss = e.is_boss();
         let name = limb.map(|i| e.def.limbs[i].as_str());
+        // One shot in 0.65 s: against something this big each of them has to count, or the fight is only long.
+        if boss && (1..=4).contains(&h.weapon) {
+            h.dmg *= tune::gun(h.weapon as usize - 1, G::Boss);
+        }
+        if weak && !boss {
+            h.dmg *= tune::get(T::Headshot);
+        }
         let dmg = if boss { e.boss_dmg(name, h.dmg) } else { h.dmg * if weak { e.def.head_mult } else { 1.0 } };
         let weak = if boss { matches!(name, Some("throat" | "core")) && e.bare() } else { weak };
+        if e.is_haunter() {
+            sim.events.push(GameEvent::EnemyHit { id: e.id, by: h.by, weapon: h.weapon, dmg, p: h.at.into(), impulse: [0.0; 3], weak });
+            Self::wound(sim, e, &h, weak);
+            return;
+        }
         let push = Vector::new(h.dir.x, 0.0, h.dir.z).normalize_or_zero() * (h.knock * 70.0 / e.def.mass * if sim.mods & MOD_RUDE != 0 { RUDE } else { 1.0 }).min(14.0);
         e.hp -= dmg;
         sim.events.push(GameEvent::EnemyHit { id: e.id, by: h.by, weapon: h.weapon, dmg, p: h.at.into(), impulse: push.into(), weak });
@@ -954,29 +999,49 @@ impl EnemySystem {
 
     // ---------- Dead Air and Wrong Camera ----------
 
-    /// A dead player's voice comes out of the monster nearest to somebody who can still hear it. It moves
-    /// at once when that monster dies, and otherwise only to one that is clearly nearer.
-    fn dead_air(&self, sim: &mut Sim) {
+    /// The dead have the ear of the squad. Now and then something takes their voice for a while, and then it comes out of the
+    /// monster nearest to somebody who can hear it. Whatever stands over the body has it for as long as it stands there.
+    fn dead_air(&mut self, sim: &mut Sim, dt: f32) {
         let reach = |e: &Enemy| sim.players.iter().filter(|p| huntable(p)).map(|p| dist2(p.m.pos, e.pos)).fold(f32::MAX, f32::min);
         // A disguised Extra stays silent, or it would give itself away.
-        let near: Vec<(u32, f32)> = self.list.iter().filter(|e| e.state != S::Dead && !e.disguised).map(|e| (e.id, reach(e))).collect();
-        let best = near.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1));
+        let near: Vec<(u32, f32)> = self.list.iter().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.disguised && !e.haunt.masked).map(|e| (e.id, reach(e))).collect();
+        let best = near.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)).filter(|b| b.1 < HIJACK_REACH);
         for p in &mut sim.players {
+            let had = p.haunts;
             if !p.dead || !p.connected {
                 p.haunts = 0;
-                continue;
+                self.hijack.remove(&p.pid);
+            } else {
+                let t = self.hijack.entry(p.pid).or_insert_with(|| tune::get(T::AirFirst));
+                // Positive: seconds until something wants it. Negative: seconds it still has it.
+                if *t > 0.0 {
+                    *t -= dt;
+                    if *t <= 0.0 {
+                        *t = if best.is_some() { -tune::get(T::AirLong) } else { 2.0 };
+                    }
+                } else {
+                    *t += dt;
+                    if *t >= 0.0 {
+                        *t = tune::get(T::AirGap);
+                    }
+                }
+                let guard = self.list.iter().find(|e| e.guard.pid == p.pid && !matches!(e.state, S::Dead | S::Recoil));
+                p.haunts = if let Some(e) = guard { e.id } else if *t >= 0.0 { 0 } else {
+                    match (near.iter().find(|n| n.0 == had), best) {
+                        (Some(n), Some(b)) if n.1 <= b.1 + 5.0 => n.0,
+                        (_, b) => b.map_or(0, |b| b.0),
+                    }
+                };
             }
-            // Whatever stands over the body speaks with its voice.
-            if let Some(e) = self.list.iter().find(|e| e.guard.pid == p.pid && e.state != S::Dead) {
-                p.haunts = e.id;
-                continue;
+            if p.haunts != had && (p.dead || had != 0) {
+                sim.events.push(GameEvent::DeadAir { target: p.pid, monster: p.haunts });
             }
-            let now = near.iter().find(|n| n.0 == p.haunts);
-            p.haunts = match (now, best) {
-                (Some(n), Some(b)) if n.1 <= b.1 + 5.0 => n.0,
-                (_, b) => b.map_or(0, |b| b.0),
-            };
         }
+    }
+
+    /// Dev and checks: something takes this voice at the next chance.
+    pub fn hijack_now(&mut self, pid: u32) {
+        self.hijack.insert(pid, -tune::get(T::AirLong));
     }
 
     /// Now and then a stalked player's bodycam shows what is watching them. Only while they are unhurt
@@ -1032,7 +1097,7 @@ impl EnemySystem {
     }
     /// All but these.
     pub fn press_but(&mut self, sim: &Sim, but: &[u32]) {
-        for e in self.list.iter_mut().filter(|e| !but.contains(&e.id) && !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
+        for e in self.list.iter_mut().filter(|e| !but.contains(&e.id) && !e.is_haunter() && !e.disguised && !e.perched() && matches!(e.state, S::Idle | S::Stalk | S::Chase)) {
             let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, e.pos).total_cmp(&dist2(b.m.pos, e.pos)));
             let Some(p) = near else { continue };
             let new = e.target != p.pid;
@@ -1046,6 +1111,7 @@ impl EnemySystem {
 
     /// Daylight: whatever is left falls apart where it stands.
     pub fn burn(&mut self, sim: &mut Sim) {
+        self.hush_haunters(sim);
         for e in self.list.iter_mut().filter(|e| e.state != S::Dead) {
             e.hp = 0.0;
             e.set(S::Dead);
@@ -1053,8 +1119,9 @@ impl EnemySystem {
         }
     }
 
+    /// Those that can be killed: no night waits for a haunter to end.
     pub fn alive(&self) -> usize {
-        self.list.iter().filter(|e| e.state != S::Dead).count()
+        self.list.iter().filter(|e| e.state != S::Dead && !e.is_haunter()).count()
     }
 
     /// Tells a stalker or scout where somebody is, without making it charge.
@@ -1104,7 +1171,7 @@ impl EnemySystem {
         let at = e.pos + Vector::Y * 0.15;
         self.hit(sim, Hit { id, by: 0, weapon: 0, dmg, at, dir: Vector::ZERO, knock: 0.0 });
         // A hand full of somebody stays closed.
-        if let Some(e) = self.list.iter_mut().find(|e| e.id == id && e.state != S::Dead && e.grip.is_none() && !e.is_boss()) {
+        if let Some(e) = self.list.iter_mut().find(|e| e.id == id && !matches!(e.state, S::Dead | S::Recoil) && e.grip.is_none() && !e.is_boss()) {
             e.vel = Vector::ZERO;
             e.set(S::Stagger);
             e.state_t = 0.4 - seconds;
@@ -1113,7 +1180,7 @@ impl EnemySystem {
 
     /// Lightning beside them: every monster in reach forgets what it was doing.
     pub fn stun(&mut self, at: Vector, radius: f32) {
-        for e in self.list.iter_mut().filter(|e| e.state != S::Dead && !e.disguised && !e.is_boss() && dist2(e.pos, at) < radius) {
+        for e in self.list.iter_mut().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.disguised && !e.is_boss() && dist2(e.pos, at) < radius) {
             e.set(S::Stagger);
             e.state_t = -2.0;
         }
@@ -1141,6 +1208,9 @@ impl EnemySystem {
 
 /// Eyes and ears. Called every `SENSE_TICKS` for each monster.
 fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)>) {
+    if e.is_haunter() && EnemySystem::haunt_sense(sim, e) {
+        return;
+    }
     if e.state == S::Flee {
         e.heard = e.heard.max(sim.tick);
         return;
@@ -1156,7 +1226,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
         .filter_map(|(i, p)| {
             let d = dist2(p.m.pos, e.pos);
             let light = if p.torch.beam > 0.3 { e.def.light_aggro } else { 1.0 };
-            let range = e.def.sight * light * if p.m.crouched() { 0.55 } else { 1.0 };
+            let range = e.def.sight * tune::get(T::MobSight) * light * if p.m.crouched() { 0.55 } else { 1.0 };
             let front = forward.dot(p.m.pos - e.pos) > -0.17 * d;
             // Keeps its prey unless somebody else is much closer.
             let score = if p.pid == e.target { d * 0.6 } else { d };
@@ -1168,7 +1238,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
     e.sees = 0;
 
     let ear = flat(e.pos);
-    let loud = |n: &NoiseEvent| 1.0 - (n.pos[0] - ear[0]).hypot(n.pos[2] - ear[1]) / (n.radius * e.def.hearing).max(0.01);
+    let loud = |n: &NoiseEvent| 1.0 - (n.pos[0] - ear[0]).hypot(n.pos[2] - ear[1]) / (n.radius * e.def.hearing * tune::get(T::MobHearing)).max(0.01);
     let noise = sim
         .noise
         .recent()
@@ -1204,7 +1274,8 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
 /// Each host's first move once it knows about somebody.
 fn alert(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)>) {
     match e.kind {
-        EnemyKind::Lurker | EnemyKind::Mimic => {
+        // The haunters come closer before they come.
+        EnemyKind::Lurker | EnemyKind::Mimic | EnemyKind::Confessor | EnemyKind::Spindle | EnemyKind::FrameSkip | EnemyKind::Hollow => {
             if e.state == S::Idle {
                 e.set(S::Stalk);
             }

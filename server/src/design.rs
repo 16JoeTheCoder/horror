@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use crate::protocol::{BuildKind, EnemyKind};
+use crate::protocol::{ArchetypeId, BuildKind, EnemyKind};
 
 pub static DESIGN: LazyLock<Design> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../shared/game_design.json")).expect("shared/game_design.json matches server/src/design.rs"));
@@ -15,6 +15,7 @@ pub static DESIGN: LazyLock<Design> =
 pub struct Design {
     pub version: u32,
     pub enemies: BTreeMap<EnemyKind, EnemyDef>,
+    pub archetypes: BTreeMap<ArchetypeId, ArchetypeDef>,
     /// Remaining health fractions at which a boss enters phase 2 and 3.
     pub boss_phases: [f32; 2],
     pub scaling: Scaling,
@@ -66,13 +67,28 @@ pub struct EnemyDef {
     pub cost: f32,
 }
 
+/// The haunters of CS15 do not die. Shot often enough they scream, and are gone for a while.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchetypeDef {
+    pub height_m: f32,
+    /// One body shot of the rifle is 1.
+    pub stagger_threshold: f32,
+    pub body_dmg_mult: f32,
+    pub head_dmg_mult: f32,
+    pub banish_sec: [f32; 2],
+    pub recoil_sec: f32,
+    /// Further than this the naked eye hardly sees it; a camera does.
+    pub cctv_only_past_m: Option<f32>,
+}
+
 /// Indexed by squad size - 1.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scaling {
-    pub hp: [f32; 5],
-    pub count: [f32; 5],
-    pub dmg: [f32; 5],
+    pub hp: [f32; 6],
+    pub count: [f32; 6],
+    pub dmg: [f32; 6],
 }
 
 /// Pairs are [min, max].
@@ -186,7 +202,7 @@ pub struct VehicleDef {
     pub steer_deg: f32,
     pub hp: f32,
     /// Seat anchors in chassis space; 0 is the driver. +Z is forward, +X is left.
-    pub seats: [[f32; 3]; 5],
+    pub seats: [[f32; 3]; 6],
 }
 
 /// Multipliers on the weapon it is fitted to.
@@ -269,7 +285,7 @@ mod tests {
     #[test]
     fn design_parses_and_is_internally_consistent() {
         let d = &*DESIGN;
-        assert_eq!(d.enemies.len(), 7);
+        assert_eq!(d.enemies.len(), 13);
         for (k, e) in &d.enemies {
             assert_eq!(e.limbs.len(), e.limb_hp.len(), "{k:?} limbs and limb_hp differ in length");
             assert!(e.height >= e.radius * 2.0, "{k:?} is not a valid capsule");
