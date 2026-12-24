@@ -381,6 +381,7 @@ impl Room {
                     self.modifiers = mask & self.unlocked;
                 }
             }
+            ClientMsg::RedlineRifle { .. } => {}
             ClientMsg::MicState { on } => {
                 let p = &mut self.sim.players[i];
                 p.mic = on;
@@ -717,7 +718,7 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         let bill = self.comedy.bill();
         self.badge = self.comedy.badge(&mut self.sim);
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1 });
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1, redline: None });
         self.phase = Phase::Lobby;
         self.opening = 0.0;
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
@@ -760,7 +761,7 @@ impl Room {
         if self.films {
             (self.opening, self.film) = (OPENING_SEC, (self.sim.rng.next_u64() % FILMS) as u8);
         }
-        self.start_on(if self.night_shift() { MapId::StJude } else if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
+        self.start_on(if self.night_shift() { MapId::StJude } else if self.mode == Mode::ZombiesRedline { MapId::RedlineSector9 } else if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
     }
 
     fn night_shift(&self) -> bool {
@@ -1007,6 +1008,7 @@ impl Room {
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
+            zombies: None,
             vehicles: vehicle::snaps(&self.sim),
             env: self.storm.snap(&self.sim, self.director.tension, self.director.blackout_t > 0.0),
             match_: self.match_snap(all_props),

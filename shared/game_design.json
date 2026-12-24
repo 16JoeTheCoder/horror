@@ -150,6 +150,7 @@
       "zones": { "town": [-88, 84, 20], "morgue": [-40, 86, 11], "yard": [66, 62, 13], "hall": [92, 28, 18], "spill": [82, -110, 9], "exit": [122, 4, 8] }
     },
     "st_jude": { "name": "St. Jude Morgue and Panopticon Asylum", "size": 200, "grid": 151, "zones": { "grounds": [0, 0, 84] } },
+    "redline_sector9": { "name": "Redline Sector-9", "size": 220, "grid": 176, "zones": { "bunker": [0, 0, 16], "north": [0, -72, 16], "east": [72, 0, 16], "south": [0, 72, 16], "west": [-72, 0, 16] } },
     "endless": {
       "name": "Gallows Hill", "size": 180, "grid": 136,
       "zones": { "camp": [0, 0, 18], "scrapyard": [34, 14, 8], "cabins": [-32, 20, 9], "quarry": [8, -36, 9], "graveyard": [-31, -22, 11], "farm_n": [2, 41, 7], "farm_e": [35, -24, 7] }

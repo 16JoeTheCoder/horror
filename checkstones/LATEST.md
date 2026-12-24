@@ -1,7 +1,7 @@
 # LATEST: CS16 built
 
 1. Read `CHECKSTONE_16.md` (rules, numbers, gaps). Gate: `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS16`.
-2. Active: nothing. Next comes from the owner, or from the backlog in `MASTER_PLAN.md` section 5.
+2. Active: CS17 Redline Sector-9. Spec `CS17_PLAN.md`, frozen contracts `CS17_CONTRACTS.md` (phase 0 done). MAIN owns the server and integration, one builder owns the client folders named there.
 3. Work in `~/Documents/horror` itself, never in a worktree under /tmp. Save with a commit and a push at every milestone.
 4. Going live is done by the owner's deployment agent, with `DEPLOYMENT.md` as its prompt.
 

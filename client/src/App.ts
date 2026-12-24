@@ -1,5 +1,6 @@
 // Client composition root: owns the renderer, the frame loop and the wiring between net, world, FPS,
 // physics, audio and UI. MAIN owns this file; features live in their own folders.
+import { disposeRedlineClient, initRedlineClient, updateRedlineClient } from './zombies/entry';
 import * as THREE from 'three';
 import type { BuildKind, StructureSnap, BreakableSnap, GameEvent, PickupSnap, PlayerSnap, Snapshot, TrapSnap, Vec3, WatchSnap, WorldInit } from '../../shared/protocol';
 import { ARRIVAL_SEC, CARRY_LIFT, MAX_PLAYERS, REVIVE_RANGE } from '../../shared/protocol';
@@ -201,7 +202,7 @@ async function boot() {
     get scaling() { return last16.scaling; }, get setup() { return last16.setup; }, get shift() { return last16.shift; }, get gentle() { return settings.softFlash; },
     where: id => id === me ? fps.feet : avatars.get(id)?.holder.position ?? null, name: id => nameOf(id), send: m => net.send(m),
   };
-  const kinds: Record<string, Feature> = Object.fromEntries(Object.entries({ ...PROPS, ...EVENTS, ...SHIFT, ...SCREENS, tapeRecorder, ...Object.fromEntries(Object.entries(SOUNDS).map(([k, m]) => [`${k}Sound`, m])) }).map(([k, m]) => [k, m(stage)])); features = Object.values(kinds);
+  const kinds: Record<string, Feature> = Object.fromEntries(Object.entries({ ...PROPS, ...EVENTS, ...SHIFT, ...SCREENS, tapeRecorder, ...Object.fromEntries(Object.entries(SOUNDS).map(([k, m]) => [`${k}Sound`, m])) }).map(([k, m]) => [k, m(stage)])); features = [...Object.values(kinds), { ...initRedlineClient(stage), update: updateRedlineClient, clear: disposeRedlineClient }];
   fps.hands.give(toys.core()); const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
   shift.onCams = desk.onCams = (a, b) => net.send({ type: 'Cctv', a, b }); desk.onFlood = cam => net.send({ type: 'Floodlight', cam }); desk.onOpen = () => map.close(); desk.onPing = () => { if (!sfx.running) return; const g = sfx.synth.gain(0.16); sfx.synth.tone(g, 'sine', 1180, 1170, 0.22, 1); setTimeout(() => g.disconnect(), 600); };
   map.onClose = () => net.send({ type: 'MapClosed' }); bar.onPing = target => net.send({ type: 'LampPing', target });
@@ -465,7 +466,7 @@ async function boot() {
     if (mode === 'playing' && s && jude.here) jude.update(dt, { camera, feet: fps.feet, blackout: env.blackout || !!watch && (watch.flags & 1) > 0, players: s.players, bodies });
     parts.update(); if (mode === 'playing' && jude.here) jude.feeds(dt, shift.cams);
     if (mode === 'playing') desk.feeds(dt); scares.update(dt, camera.aspect); if (mode === 'playing' && fps.me?.dead) haunters.lens(true);
-    scares.bend(camera); pass.render(draw, cine, dt); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
+    scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
   }
   /** Monsters, The Extra and the voices that come out of them. After the ragdolls, before the camera is final. */
   function hosted(s: Snapshot, now: number, dt: number) {
@@ -496,7 +497,7 @@ async function boot() {
   const draw = () => {
     renderer.clear(); renderer.render(scene, camera);
     if (mode === 'playing' && fps.alive && !active.has(me) && !qaCam && !cut.active && !cold.active) { renderer.clearDepth(); fps.vm.camera.updateProjectionMatrix(); renderer.render(fps.vm.scene, fps.vm.camera); }
-    scares.draw(renderer);
+    scares.draw(renderer); for (const f of features) f.over?.(renderer);
   };
   let lastW = 0, lastH = 0;
   // QA only (?qa): a forced fear, and the current frame drawn again with other bodycam inputs, as RGBA pixels.

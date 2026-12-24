@@ -119,7 +119,7 @@ export class Landmarks {
   }
 
   private thing(w: WorldShape, t: InteractInit, boards: THREE.BufferGeometry[], kit: Kit) {
-    if (t.kind === 'campfire' || t.kind === 'locker' || t.kind === 'crank' || t.kind === 'console' || t.kind === 'pole' || t.kind === 'duck' || t.kind === 'cushion' || t.kind === 'fish' || t.kind === 'red_button' || t.kind === 'bed' || t.kind === 'lift_button' || t.key === 'phone' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
+    if (t.kind === 'campfire' || t.kind === 'locker' || t.kind === 'crank' || t.kind === 'console' || t.kind === 'pole' || t.kind === 'duck' || t.kind === 'cushion' || t.kind === 'fish' || t.kind === 'red_button' || t.kind === 'bed' || t.kind === 'lift_button' || t.kind === 'mg' || t.kind === 'med' || t.kind === 'ammo_crate' || t.kind === 'flood_switch' || t.kind === 'claymore_switch' || t.key === 'phone' || (dressed(w) && !isDam(w) && ((t.kind === 'switch' && t.key === 'bell') || t.kind === 'gate'))) return; // a rope and a wheel: Oakhaven.ts; lockers: entities/Locker.ts
     const h = this.hold(w, t), up = t.p[1] - h.floor, open = w.indoors.some(r => inside(r, _p.fromArray(t.p), 0.05)) ? 0 : 1;
     const wood = (g: THREE.BufferGeometry, along = 0) => boards.push(paint(g, w, SHELF, SHELF, along)), side = (yaw: number) => Math.abs(Math.sin(yaw)) > 0.7 ? 2.3 : 1.3, at = (yaw: number) => _m.compose(_p.fromArray(t.p), _q.setFromAxisAngle(UP, yaw), _s.setScalar(1));
     kit.begin(t.id, open);
@@ -205,7 +205,7 @@ function fuse(k: Kit, axis: 'x' | 'y', x: number, y: number, z: number) {
   k.tube(0.042, 0.17, axis, ...at(0), CLAY); k.tube(0.043, 0.05, axis, ...at(0), TAPE, 1); for (const e of [-1, 1]) { k.tube(0.048, 0.05, axis, ...at(e * 0.105), BRASS, 0.35); k.tube(0.016, 0.05, axis, ...at(e * 0.15), BRASS, 0.35, 8); }
 }
 /** Things on a shelf have y = 0 on it and face +Z. Things on a wall are centred and have their back at z = -0.03. */
-const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker' | 'crank' | 'console' | 'pole' | 'duck' | 'cushion' | 'fish' | 'red_button' | 'bed' | 'lift_button'>, (k: Kit, hung: boolean) => void> = {
+const SHAPES: Record<Exclude<InteractInit['kind'], 'campfire' | 'locker' | 'crank' | 'console' | 'pole' | 'duck' | 'cushion' | 'fish' | 'red_button' | 'bed' | 'lift_button' | 'mg' | 'med' | 'ammo_crate' | 'flood_switch' | 'claymore_switch'>, (k: Kit, hung: boolean) => void> = {
   note(k, hung) {
     // Written upright, then laid flat unless it hangs.
     const page = (g: THREE.BufferGeometry) => { if (!hung) g.rotateX(-Math.PI / 2); return g; }, put = (sx: number, sy: number, x: number, y: number, z: number, c: RGB, shine = 0) => k.add(page(new THREE.BoxGeometry(sx, sy, 0.003).translate(x, y, z)), 0, hung ? 0 : 0.003, 0, c, shine);

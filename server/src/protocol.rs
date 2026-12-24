@@ -118,6 +118,8 @@ pub enum ClientMsg {
     TapeRecord { on: bool },
     /// Away with it, with this much on the tape.
     TapeThrow { ms: u16 },
+    /// Sector-9 (CS17): bursts of three instead of full automatic (B), and the own laser (L).
+    RedlineRifle { burst: bool, laser: bool },
     Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
     Demolish { id: u32 },
     ClipCaptured { reason: ClipReason },
@@ -136,10 +138,14 @@ macro_rules! wire_enum {
 }
 wire_enum! {
     Phase { Lobby, Playing }
-    Mode { Story1, Story2, Survival, Watch, Lockdown }
+    Mode { Story1, Story2, Survival, Watch, Lockdown, ZombiesRedline }
     /// What has been broken this time (CS14).
     TaskKind { Keys, Fuse, Drum, Code }
-    MapId { Camp, Pinefall, Site09, Endless, Flat, StJude }
+    MapId { Camp, Pinefall, Site09, Endless, Flat, StJude, RedlineSector9 }
+    /// CS17.
+    ZombieVariant { TrenchCorpse, CaveSpelunker, BarbedStrangler, GasMaskSoldier, TurnedTeammate }
+    ZombieState { Prowling, SoundConverging, EnragedSprint, LungeBite, LeglessCrawl, RagdollDead }
+    HitZone { Head, Torso, Leg }
     EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination, Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden }
     /// The six haunters of CS15.
     ArchetypeId { Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden }
@@ -149,7 +155,7 @@ wire_enum! {
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
     NpcState { Wait, Follow, Odd, Flee, Held, Dead }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole, Duck, Cushion, Fish, RedButton, Bed, LiftButton }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole, Duck, Cushion, Fish, RedButton, Bed, LiftButton, Mg, Med, AmmoCrate, FloodSwitch, ClaymoreSwitch }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
     PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard, Recorder }
@@ -644,6 +650,9 @@ pub struct MatchSnap {
     /// What St. Jude has in store tonight, with `watch`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shift: Option<ShiftSnap>,
+    /// Sector-9, in every snapshot there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redline: Option<RedlineSnap>,
 }
 
 /// CS16. `server/src/pacing.rs` and `shared/pacing.ts` hold the same three.
@@ -777,6 +786,107 @@ pub struct BeaconSnap {
     /// Two to four words.
     pub label: String,
 }
+/// CS17. One of the horde. Dead ones are not in the list any more: `Gore` with `dead` was the last anybody heard of them.
+#[derive(Debug, Clone, Serialize)]
+pub struct ZombieSnap {
+    pub id: u32,
+    pub variant: ZombieVariant,
+    pub state: ZombieState,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    /// Has both legs.
+    pub legs: bool,
+    /// Whose body this was, 0 = nobody's you knew.
+    pub of: u32,
+}
+/// All of Sector-9. Times are seconds left, `zones` and `gear` go by zone: 0 bunker, 1 north, 2 east, 3 south, 4 west.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RedlineSnap {
+    /// 0..100, and where it is loudest.
+    #[serde(serialize_with = "r3")]
+    pub heat: f32,
+    #[serde(serialize_with = "r3a")]
+    pub hottest: [f32; 3],
+    pub enraged: bool,
+    pub zones: Vec<PressureSnap>,
+    pub mgs: Vec<MgSnap>,
+    pub gear: Vec<OutpostSnap>,
+    pub squad: Vec<SoldierSnap>,
+    pub kills: u32,
+    pub rotated: u16,
+    pub cured: u16,
+    pub turned: u8,
+}
+/// How long they have sat in one place, 0..100. Tremor from 65, overrun from 95 until it is down to 35.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PressureSnap {
+    #[serde(serialize_with = "r3")]
+    pub pressure: f32,
+    pub tremor: bool,
+    pub overrun: bool,
+}
+/// The gun of an outpost. It stands at the interact `mg_<zone>`.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MgSnap {
+    pub zone: u8,
+    /// Player at the grips, 0 = nobody.
+    pub operator: u32,
+    #[serde(serialize_with = "r3")]
+    pub yaw: f32,
+    #[serde(serialize_with = "r3")]
+    pub pitch: f32,
+    /// 0..100, and seconds of steam once it has been there.
+    #[serde(serialize_with = "r3")]
+    pub heat: f32,
+    #[serde(serialize_with = "r3")]
+    pub steam: f32,
+    pub firing: bool,
+}
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct OutpostSnap {
+    #[serde(serialize_with = "r3")]
+    pub flood: f32,
+    #[serde(serialize_with = "r3")]
+    pub flood_cd: f32,
+    pub armed: bool,
+    #[serde(serialize_with = "r3")]
+    pub clay_cd: f32,
+    #[serde(serialize_with = "r3")]
+    pub med_cd: f32,
+}
+/// What only this mode knows of a player.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SoldierSnap {
+    pub id: u32,
+    /// Seconds until they turn, 0 = clean.
+    #[serde(serialize_with = "r3")]
+    pub infected: f32,
+    /// Zombie that has its teeth in them, 0 = none, and how far they have pushed it off, 0..1.
+    pub biter: u32,
+    #[serde(serialize_with = "r3")]
+    pub shove: f32,
+    pub syringe: bool,
+    #[serde(serialize_with = "r3")]
+    pub ammo_cd: f32,
+    /// 0..1 of whatever they hold F for: med station, ammo crate, a friend's cure.
+    #[serde(serialize_with = "r3")]
+    pub hold: f32,
+    pub burst: bool,
+    pub laser: bool,
+}
+/// The debrief of Sector-9.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RedlineEnd {
+    #[serde(serialize_with = "r3")]
+    pub survived: f32,
+    pub kills: u32,
+    pub rotated: u16,
+    pub cured: u16,
+    pub turned: u8,
+}
+
 /// Times are seconds left.
 #[derive(Debug, Clone, Serialize)]
 pub struct PoleSnap {
@@ -859,7 +969,7 @@ pub struct TaskSnap {
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None, scaling: None, setup: None, shift: None }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None, scaling: None, setup: None, shift: None, redline: None }
     }
 }
 
@@ -927,6 +1037,9 @@ pub struct Snapshot {
     pub props: Vec<PropSnap>,
     /// 15 Hz. None on odd ticks.
     pub enemies: Option<Vec<EnemySnap>>,
+    /// CS17, 15 Hz like the monsters. None on odd ticks and everywhere but in Sector-9.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zombies: Option<Vec<ZombieSnap>>,
     pub vehicles: Vec<VehicleSnap>,
     pub env: EnvSnap,
     #[serde(rename = "match")]
@@ -1090,6 +1203,46 @@ pub enum GameEvent {
         id: u32,
         what: &'static str,
         by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// CS17. A zombie was hit. `off`: the head burst or the leg came off; `dead`: this was the last of it, let it fall along `dir`.
+    Gore {
+        id: u32,
+        variant: ZombieVariant,
+        zone: HitZone,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        dir: [f32; 3],
+        off: bool,
+        dead: bool,
+    },
+    /// What = grab, shove (got it off, or a friend did), tear (nobody did).
+    Bite { target: u32, id: u32, variant: ZombieVariant, what: &'static str },
+    Cured { target: u32, by: u32 },
+    /// The minute is over: `target` is dead, and `id` gets up.
+    Turned { target: u32, id: u32 },
+    /// One round of a mounted gun, and where it ended.
+    MgShot {
+        zone: u8,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        to: [f32; 3],
+    },
+    Claymore {
+        zone: u8,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        yaw: f32,
+    },
+    /// What = tremor, overrun, clear, enraged, calm, rotation (a new outpost held: syringes are full again).
+    Redline {
+        what: &'static str,
+        zone: u8,
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],
     },
@@ -1388,7 +1541,9 @@ pub enum ServerMsg<'a> {
     Snapshot(&'a Snapshot),
     /// Everything that happened in one tick, in order.
     Events { list: &'a [GameEvent] },
-    MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals], bill: &'a [BillItem], badge: u32, voice: VoiceBadge },
+    MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals], bill: &'a [BillItem], badge: u32, voice: VoiceBadge,
+        /// Sector-9 only.
+        redline: Option<RedlineEnd> },
     Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },
     /// What the owner has turned on `/admin`, as far as a client has to reckon with it. After the world, and at every change.
     Tuning { speed: f32, stamina: f32, bleedout: f32, intervals: [f32; 4] },
