@@ -163,7 +163,7 @@ export class Hud {
       text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click: next` : v.cams ? 'Your camera. Click: next' : 'Your camera') : needle ? me.revive > 0 ? 'Keep holding' : `Hold ${settings.keyName('KeyF')} for the injector. ${Math.ceil(me.bleedout)} s` : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s. ${v.cams ? 'Call for help' : 'Nobody is coming'}`);
       show(this.downWhen, me.dead); show(this.downVoice, me.dead);
       if (me.dead) {
-        text(this.downWhen, jude.here ? 'A friend can revive you' : v.survival ? 'Back at dawn' : 'Back next stage');
+        text(this.downWhen, jude.here ? 'A friend can revive you' : tuned.sector.on ? 'Nobody comes back here' : v.survival ? 'Back at dawn' : 'Back next stage');
         text(this.downVoice, v.mic !== 'on' ? 'Mic is off' : me.haunts ? 'You speak through a monster' : 'No monster near'); cls(this.downVoice, 'on', v.mic === 'on' && me.haunts > 0);
       }
       this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / (needle ? this.fuse = Math.max(this.fuse, me.bleedout) : tuned.bleedout))));

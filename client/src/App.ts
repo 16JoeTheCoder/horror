@@ -356,7 +356,9 @@ async function boot() {
       }
       case 'player_downed': if (e.target === me) cut.stop(); startDoll(e.target, e.impulse, 1.5, true); sfx.play('down', e.target === me ? null : avatars.get(e.target)?.holder.position.clone() ?? null); hud.say(e.by === e.target || !e.by ? `${nameOf(e.target)} went down` : `${nameOf(e.by)} dropped ${nameOf(e.target)}`); break;
       case 'player_revived': endDoll(e.target); sfx.play('revive', e.target === me ? null : avatars.get(e.target)?.holder.position.clone() ?? null); hud.say(`${nameOf(e.by)} revived ${nameOf(e.target)}`); break;
-      case 'player_died': startDoll(e.target, [0, 1.5, 0], Infinity, false); hud.say(`${nameOf(e.target)} bled out`); break;
+      // The one who gets up is the body: no second one stays on the floor. My own camera lies on mine.
+      case 'turned': { hud.say(e.target === me ? 'You are one of them now' : `${nameOf(e.target)} is one of them now`); const r = active.get(e.target), v = avatars.get(e.target); if (r && e.target !== me) { dolls.remove(r.d); active.delete(e.target); if (v) { v.hidden = true; v.root.visible = false; } } break; }
+      case 'player_died': startDoll(e.target, [0, 1.5, 0], Infinity, false); hud.say(`${nameOf(e.target)} ${tuned.sector.on ? 'is dead' : 'bled out'}`); break;
       case 'lens_crack': if (e.target === me) sfx.play('glass'); break;
       case 'player_respawned': if (e.target === me) spectate.reset(); endDoll(e.target); break;
       case 'stage': hud.stage(e.what); break;
