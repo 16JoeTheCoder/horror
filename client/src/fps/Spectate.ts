@@ -26,6 +26,10 @@ export class Spectate {
   next(mates: readonly SpectateMate[]) {
     const i = mates.findIndex(m => m.id === this.watching), n = mates[i + 1]; this.watching = n ? n.id : 0; this.fresh = true;
   }
+  /** Right click: the same way round, backwards. */
+  back(mates: readonly SpectateMate[]) {
+    const i = mates.findIndex(m => m.id === this.watching), n = i < 0 ? mates[mates.length - 1] : mates[i - 1]; this.watching = n ? n.id : 0; this.fresh = true;
+  }
   /** Call when the player respawns or the match ends. */
   reset() { this.watching = 0; this.fresh = true; }
 

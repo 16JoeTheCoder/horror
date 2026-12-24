@@ -217,10 +217,15 @@ fn a_door_stops_a_player_and_a_bullet_until_it_breaks() {
     assert_eq!(hit[0]["surface"], "wood");
     let dmg = DOOR - room.sim.breakables[k].hp;
     assert!(dmg > 1.0);
-    shots(&mut room, &mut c, (DOOR / dmg).ceil() as usize - 1);
+    // A jam swallows a shot now and then.
+    for _ in 0..(DOOR / dmg).ceil() as usize + 4 {
+        if room.sim.breakables[k].collider.is_some() {
+            shots(&mut room, &mut c, 1);
+        }
+    }
     assert!(room.sim.breakables[k].collider.is_none(), "{} left", room.sim.breakables[k].hp);
     // Now both go through.
-    let hit = shots(&mut room, &mut c, 1);
+    let hit = (0..5).map(|_| shots(&mut room, &mut c, 1)).find(|h| !h.is_empty()).expect("five jams");
     let p = &hit[0]["p"];
     assert!(side(Vector::new(p[0].as_f64().unwrap() as f32, 0.0, p[2].as_f64().unwrap() as f32)) < -1.0, "{hit:?}");
     run(&mut room, &mut c, 30, |_| InputFrame { move_z: 1.0, yaw, ..Default::default() });
@@ -363,7 +368,7 @@ fn monsters_batter_doors_and_never_pass_a_closed_one() {
         let inside = |v: Vector| (v.x - d.p[0]) * d.yaw.sin() + (v.z - d.p[2]) * d.yaw.cos() < -0.15;
         put(&mut room, 0, d.p[0] - 1.5 * d.yaw.sin() - 1.0, d.p[2] - 1.5 * d.yaw.cos(), 0.0);
         let out = Vector::new(d.p[0] + d.yaw.sin() * (8.0 + seed as f32), 0.0, d.p[2] + d.yaw.cos() * 8.0 + 1.0);
-        let id = room.enemies.spawn(&room.sim, EnemyKind::Crawler, out).unwrap();
+        let id = room.enemies.spawn(&room.sim, EnemyKind::Lurker, out).unwrap();
         let (mut broke, mut hurt) = (0, false);
         for t in 0..1200 {
             let pid = c[0].pid;

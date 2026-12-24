@@ -29,7 +29,7 @@ const m = await p.evaluate(async () => {
   out.duckWas = await beside(oldMaster, s => oldRifle(s, s.gain(0.86))); out.duck = await beside(master, (s, bus) => recipe(s, 'rifle', v => s.gain(v, bus.loud)));
 
   // The heart at its worst, by the real code: stepped at 60 Hz while rendering.
-  const chest = (c, s, bus, on = true) => Object.assign(Object.create(Sfx.prototype, { running: { value: on } }), { ctx: c, synth: s, listener: { getInput: () => bus.mix, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, noise: g.sfx.noise, steps: 0, bpm: 62, beat: 0, beatT: 0, breathT: 0, inhale: false, effort: 0, shock: 0, hp: 100, body: null });
+  const chest = (c, s, bus, on = true) => Object.assign(Object.create(Sfx.prototype, { running: { value: on } }), { ctx: c, synth: s, listener: { getInput: () => bus.mix, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, noise: g.sfx.noise, steps: 0, bpm: 62, beat: 0, beatT: 0, breathT: 0, inhale: false, effort: 0, shock: 0, hp: 100, body: null, panting: 0 });
   const stepped = (c, sec, f) => { for (let t = 0.02; t < sec; t += 1 / 60) void c.suspend(t).then(() => { f(c.currentTime); return c.resume(); }); };
   const heart = await render(5, (c, s, bus) => { const h = chest(c, s, bus); out.bpm = []; stepped(c, 5, () => { h.pulse({ fear: 1, hp: 30, downed: false, dead: false, bleedout: 0 }, 7, 1 / 60); h.breathT = 9; out.bpm.push(h.bpm); }); });
   out.heart = { peak: db(peak(heart)), speech: db(rms(cut(heart, 350, true), 1, 5)), rms: db(rms(heart, 1, 5)), bpm: out.bpm.at(-1) };
@@ -52,14 +52,14 @@ const m = await p.evaluate(async () => {
   out.stopR = await stop(1, 1.75); out.stopL = await stop(-1, 1.75); out.stays = await stop(1, 1.4);
   const w = await scene(9, 'twig', 1, { beds: true, silence: 20, at: 4 }), at = t => w.hush.find(h => h[0] >= t)[1]; out.silence = { before: db(rms(w.x, 0.1, 0.5)), deep: db(rms(w.x, 2.5, 3.9)), back: db(rms(w.x, 8.2, 9)), h15: at(2.02), h5: at(8.9), scare: at(4.0) };
 
-  // --- CS10. The walkie: the same voice, straight and through it, by bands of its spectrum.
+  // --- CS10. The walkie: the same voice, straight and through it, by bands of its spectrum. Since CS15 it opens at 420 Hz, not 500.
   const { handset, squelch } = g.voice.constructor.bench, { ringing, deafness, RING } = g.gear.constructor.bench, { ZoneMix } = g.zoneSfx.constructor.bench;
   const band = (d, from, lo, hi) => { const N = 65536, re = new Float64Array(N), im = new Float64Array(N); for (let i = 0; i < N; i++) re[i] = (d[from + i] || 0) * (0.5 - 0.5 * Math.cos(6.283185307 * i / N));
     for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; } }
     for (let L = 2; L <= N; L <<= 1) { const a = -6.283185307 / L; for (let k = 0; k < L / 2; k++) { const c = Math.cos(a * k), s = Math.sin(a * k); for (let i = k; i < N; i += L) { const j = i + L / 2, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; } } }
     let e = 0; for (let i = Math.max(1, Math.round(lo * N / RATE)); i < hi * N / RATE; i++) e += re[i] * re[i] + im[i] * im[i]; return 10 * Math.log10(e + 1e-12); };
   const man = c => { const b = phrase(c), s = c.createBufferSource(), warm = c.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 260; warm.gain.value = 9; s.buffer = b; s.loop = true; s.connect(warm); s.start(); return warm; }; // a voice with a chest
-  const straight = await render(2.2, (c, s, bus) => { man(c).connect(bus.mix); }), wire = await render(2.2, (c, s, bus) => { man(c).connect(handset(c, bus.mix)); }), spec = x => ({ low: band(x[0], 24000, 40, 300), mid: band(x[0], 24000, 500, 3000), high: band(x[0], 24000, 4500, 12000), rms: db(rms(x, 0.5, 2)) });
+  const straight = await render(2.2, (c, s, bus) => { man(c).connect(bus.mix); }), wire = await render(2.2, (c, s, bus) => { man(c).connect(handset(c, bus.mix)); }), spec = x => ({ low: band(x[0], 24000, 40, 200), mid: band(x[0], 24000, 500, 3000), high: band(x[0], 24000, 4500, 12000), rms: db(rms(x, 0.5, 2)) });
   out.straight = spec(straight); out.wire = spec(wire); const click = await render(0.8, (c, s, bus) => { squelch(s, s.gain(0.24, bus.mix), true); squelch(s, s.gain(0.24, bus.mix), false, 0.4); }); out.squelch = { open: db(peak(click, 0, 0.1)), close: db(peak(click, 0.4, 0.6)), end: db(rms(click, 0.65, 0.8)) };
 
   // --- Tinnitus: a steady world under it, the zones driven like Gear.ts drives them.
@@ -103,7 +103,7 @@ for (const [n, e] of [['right', m.stopR], ['left', m.stopL]]) check(`whisper on 
 check('and not before 90 degrees', m.stays.turnedAt === 0 && m.stays.last > 1.2, `still there at ${f(m.stays.last)} s`);
 check('silence is there in 1.5 s and takes the woods down at least 20 dB', m.silence.h15 > 0.9 && m.silence.before - m.silence.deep >= 20, `hush ${m.silence.h15.toFixed(2)}, ${dB(m.silence.before)} -> ${dB(m.silence.deep)}`);
 check('the woods are back 5 s after the scare', m.silence.h5 < 0.2 && m.silence.before - m.silence.back < 2.5, `hush ${m.silence.h5.toFixed(2)}, ${dB(m.silence.back)}`);
-check('radio: at least 20 dB less below 300 Hz than the same voice beside you', m.straight.low - m.wire.low >= 20, `${dB(m.straight.low - m.wire.low)} less, and ${dB(m.straight.mid - m.wire.mid)} between 500 and 3000 Hz`);
+check('radio: at least 20 dB less below 200 Hz than the same voice beside you', m.straight.low - m.wire.low >= 20, `${dB(m.straight.low - m.wire.low)} less, and ${dB(m.straight.mid - m.wire.mid)} between 500 and 3000 Hz`);
 check('  and still a voice, thin and as loud as it needs to be', m.wire.mid - m.wire.low > 25 && m.straight.rms - m.wire.rms < 12, `${dB(m.straight.rms)} -> ${dB(m.wire.rms)}`);
 check('  the channel clicks open and shut, then nothing', m.squelch.open > -30 && m.squelch.close > -34 && m.squelch.end < -60, `${dB(m.squelch.open)}, ${dB(m.squelch.close)}, ${dB(m.squelch.end)}`);
 check('tinnitus: the world goes under at once', m.deaf.sec === 3.5 && m.deaf.down > 10 && m.deaf.dull > 25, `${dB(m.deaf.down)} down, above 3 kHz ${dB(m.deaf.dull)}`);

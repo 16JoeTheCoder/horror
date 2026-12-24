@@ -2,6 +2,7 @@
 // the scene, the small noises wait.
 import type * as THREE from 'three';
 import type { EnemyKind, EnemyState, GameEvent } from '../../../shared/protocol';
+import { isArchetype } from '../../../shared/monsters';
 import type { MonsterPose } from '../net/MonsterPose';
 import type { Sfx } from './Sfx';
 import { Spot } from './Synth';
@@ -13,10 +14,11 @@ const enum P { ambient, tell, blow, lead }
 interface Voice { id: number; g: GainNode; spot: Spot | null; pan: StereoPannerNode | null; vol: number; end: number; prio: P; d: number; step: boolean }
 interface Mind { kind: EnemyKind; state: EnemyState; stride: number; next: number; quiet: number; run: number; x: number; y: number; z: number; masked: boolean }
 /** Metres at which each host's own small noises stop being worth a voice. */
-const EARSHOT: Record<EnemyKind, number> = { shrieker: 0, lurker: 13, mimic: 12, crawler: 18, brute: 42, matriarch: 50, abomination: 50 };
+/** The haunters of CS15 are heard through horror/Haunters.ts. */
+const EARSHOT: Partial<Record<EnemyKind, number>> = { shrieker: 0, lurker: 13, mimic: 12, crawler: 18, brute: 42, matriarch: 50, abomination: 50 };
 const STRIDE: Partial<Record<EnemyKind, number>> = { crawler: 0.95, brute: 1.55 };
 /** Boss.ts speaks for these two. Here they only flinch. */
-const mute = (k: EnemyKind | undefined) => k === 'matriarch' || k === 'abomination';
+const mute = (k: EnemyKind | undefined) => k === 'matriarch' || k === 'abomination' || (!!k && isArchetype(k));
 
 export class MonsterSfx {
   private voices: Voice[] = []; private minds = new Map<number, Mind>();
@@ -36,7 +38,7 @@ export class MonsterSfx {
       const d = this.dist(p.x, p.y, p.z);
       for (const v of this.voices) if (v.id === p.id) { v.d = d; v.spot?.move(p.x, p.y + 1, p.z); }
       if (p.state !== m.state) { m.state = p.state; if (on && !m.masked && !mute(p.kind)) this.turn(p, d); }
-      if (m.masked || mute(p.kind) || p.state === 'dead' || d > EARSHOT[p.kind]) { m.stride = 0; continue; }
+      if (m.masked || mute(p.kind) || p.state === 'dead' || d > (EARSHOT[p.kind] ?? 0)) { m.stride = 0; continue; }
       const step = STRIDE[p.kind]; if (step) m.stride += p.speed * dt; m.next -= dt;
       if (((step && m.stride > step) || m.next <= 0) && d < bestD) { best = m; bestId = p.id; bestD = d; }
       if (step && m.stride > step * 2) m.stride = step; // had to wait for a nearer one: keep the beat, do not hoard steps
@@ -58,7 +60,7 @@ export class MonsterSfx {
         if ((m.state !== 'stalk' && m.state !== 'idle') || now < this.whisperEnd) break;
         // Not at the monster: at your ear, on the side it is on.
         const e = this.sfx.listener.matrixWorld.elements, side = (m.x - this.ear.x) * e[0] + (m.z - this.ear.z) * e[2] >= 0 ? 1 : -1;
-        const o = this.open(id, m, d, 0.14 + 0.32 * (1 - d / EARSHOT.lurker), 0, P.ambient, side * 0.88); if (o) { this.close(o, throat.whisper(s, o.g, 0.7)); this.whisperEnd = o.end + 1.5; } break;
+        const o = this.open(id, m, d, 0.14 + 0.32 * (1 - d / EARSHOT.lurker!), 0, P.ambient, side * 0.88); if (o) { this.close(o, throat.whisper(s, o.g, 0.7)); this.whisperEnd = o.end + 1.5; } break;
       }
       case 'mimic': { const o = this.open(id, m, d, 0.4, 3, P.ambient); if (o) this.close(o, throat.radio(s, o.g)); break; }
       case 'shrieker': break;

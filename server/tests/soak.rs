@@ -24,7 +24,7 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
-const MODES: [Mode; 5] = [Mode::Watch, Mode::Survival, Mode::Story2, Mode::Lockdown, Mode::Story1];
+const MODES: [Mode; 6] = [Mode::ZombiesRedline, Mode::Watch, Mode::Survival, Mode::Story2, Mode::Lockdown, Mode::Story1];
 
 struct Squad {
     room: Room,
@@ -73,7 +73,7 @@ impl Squad {
                 self.say(p, ClientMsg::InputFrame(f));
             }
             self.room.tick();
-            most = most.max(self.room.enemies.list.len());
+            most = most.max(self.room.enemies.list.len() + self.room.redline.list.len());
             for rx in &mut self.rx {
                 while let Ok(m) = rx.try_recv() { bytes += m.len() }
             }

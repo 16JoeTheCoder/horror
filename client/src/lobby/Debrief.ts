@@ -19,7 +19,10 @@ const clock = (s: number) => { const t = Math.max(0, Math.round(s)), two = (n: n
 export class Debrief {
   private title = h('h2', { id: 'debrief-title' }); private sub = h('p'); private prizes = h('ul'); private table = h('table');
   private shut = h('button', { type: 'button', 'data-qa': 'debrief-close', onclick: () => this.close() }, 'Close');
-  readonly root = h('section', { class: 'debrief', 'aria-labelledby': 'debrief-title', 'data-qa': 'debrief', hidden: true }, this.title, this.sub, this.prizes, h('div', { class: 'wide' }, this.table), this.shut);
+  /** Sector-9 (CS17): the same again at once. For everybody. */
+  onRetry: (() => void) | null = null; private retry = h('button', { type: 'button', class: 'main', 'data-qa': 'debrief-retry', hidden: true, onclick: () => this.onRetry?.() }, 'Retry');
+  private nine = h('dl', { class: 'nine', hidden: true });
+  readonly root = h('section', { class: 'debrief', 'aria-labelledby': 'debrief-title', 'data-qa': 'debrief', hidden: true }, this.title, this.sub, this.nine, h('div', { class: 'row' }, this.retry, this.shut), this.prizes, h('details', { class: 'wide' }, h('summary', {}, 'Totals'), this.table));
   /** Brings it back. For the lobby's own row of buttons; hidden until there was a match. */
   readonly again = h('button', { type: 'button', 'data-qa': 'debrief-again', hidden: true, onclick: () => { show(this.root, true); show(this.again, false); this.shut.focus(); } }, 'Last match');
 
@@ -31,12 +34,17 @@ export class Debrief {
   /** On MatchEnd, with the squad as it was in the last snapshot: the lobby world follows at once. */
   show(m: Ending, squad: readonly { id: number; name: string }[], me: number): void {
     const names = new Map(squad.map(p => [p.id, p.name])), who = (id: number) => names.get(id) ?? 'Somebody who left', survival = m.mode === 'survival', watch = m.mode === 'watch';
-    text(this.title, m.won ? survival || watch ? 'The sun came up' : 'You got out' : survival ? 'The fire went out' : 'Nobody signed out'); this.title.className = m.won ? 'won' : 'lost';
-    text(this.sub, `${m.won ? 'Won' : 'Lost'}. ${survival ? `Camp Endless, night ${m.night}` : m.mode === 'story2' ? 'Story, chapter 2' : watch ? 'St. Jude, Night Watch' : m.mode === 'lockdown' ? 'St. Jude, Lockdown' : 'Story'}, ${clock(m.elapsed)} on tape.`);
-    this.prizes.replaceChildren(...(m.awards.length ? m.awards.map((a, i) => this.prize(a, who(a.player_id), Math.round(m.elapsed) + i)) : [h('li', {}, h('span', {}, 'No awards. Nobody did anything worth writing down.'))]));
+    text(this.title, m.won ? survival || watch ? 'The sun came up' : 'You got out' : survival ? 'The fire went out' : m.redline ? 'Sector-9 is theirs' : 'Nobody signed out'); this.title.className = m.won ? 'won' : 'lost';
+    show(this.retry, true); show(this.nine, !!m.redline); text(this.shut, 'Lobby'); if (m.redline) this.sector(m.redline);
+    text(this.sub, m.redline ? '' : `${m.won ? 'Won' : 'Lost'}. ${survival ? `Camp Endless, night ${m.night}` : m.mode === 'story2' ? 'Story, chapter 2' : watch ? 'St. Jude, Night Watch' : m.mode === 'lockdown' ? 'St. Jude, Lockdown' : 'Story'}, ${clock(m.elapsed)} on tape.`);
+    this.prizes.replaceChildren(...(m.awards.length ? m.awards.map((a, i) => this.prize(a, who(a.player_id), Math.round(m.elapsed) + i)) : []));
     this.table.replaceChildren(h('caption', {}, 'Totals'), h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), ...COLUMNS.map(c => h('th', { scope: 'col', title: c[1], 'aria-label': c[1] }, c[0])))), h('tbody', {}, ...m.totals.map(t => h('tr', { class: t.player_id === me ? 'me' : null }, h('th', { scope: 'row' }, who(t.player_id)), ...COLUMNS.map(c => h('td', {}, String(c[2](t))))))));
     show(this.root, true); show(this.again, false); this.root.scrollTop = 0; this.onShow?.(m);
   }
+  private sector(r: NonNullable<Ending['redline']>) {
+    this.nine.replaceChildren(...([['Time', clock(r.survived)], ['Best', clock(this.best(r.survived))], ['Kills', r.kills], ['Outposts', r.rotated], ['Cured', r.cured], ['Turned', r.turned]] as const).filter(([, v]) => v !== 0).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
+  }
+  private best(now: number): number { let was = 0; try { was = Number(localStorage.getItem('horror.sector9')) || 0; localStorage.setItem('horror.sector9', String(Math.max(was, now))); } catch { /* no storage, no record */ } return Math.max(was, now); }
   private prize(a: Award, name: string, seed: number) { const l = LINES[a.key]; return h('li', { 'data-qa': `award-${a.key}` }, h('b', {}, a.title), h('span', {}, `${name}, ${SAYS[a.key]?.(a.value) ?? String(Math.round(a.value))}`), l ? h('i', {}, l[(seed + a.player_id) % l.length]) : null); }
   close(): void { if (this.root.hidden) return; const had = this.root.contains(document.activeElement); show(this.root, false); show(this.again, true); if (had) this.again.focus(); this.onClose?.(); }
   /** The next match begins, or the room is left. */

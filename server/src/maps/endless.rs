@@ -2,6 +2,8 @@
 //! round it, and at the foot of the hill the trenches and two crypts, with the best of it. The crypts shut at dusk.
 use super::dig::{Cut, Passage, dig};
 use super::*;
+use crate::protocol::{CameraInit, SolidInit};
+use std::f32::consts::FRAC_PI_2;
 use BreakableKind::*;
 
 /// What stands about in the scrapyard, quarry and cabins: half size, then x, z, yaw and metres above the ground.
@@ -105,6 +107,35 @@ fn graves(w: &mut WorldData, rng: &mut Rng, [cx, cz, r]: [f32; 3]) {
     }
 }
 
+fn hide(w: &mut WorldData, h: &House, x: f32, z: f32, turn: f32) {
+    let (p, yaw) = (h.inside(w, x, 1.0, z), h.yaw() + turn);
+    w.interact(InteractKind::Locker, "locker", p, yaw);
+    w.solid_box(p, [0.38, 1.0, 0.34], yaw);
+}
+
+/// Label, foot of the pole, and what the lens looks at. North is +X, east is +Z.
+const POLES: [(&str, [f32; 2], [f32; 2]); 6] = [
+    ("NORTH BRIDGE", [60.0, 5.0], [70.0, 0.0]),
+    ("SOUTH BRIDGE", [-60.0, -5.0], [-70.0, 0.0]),
+    ("WEST GRAVEYARD", [-20.0, -10.0], [-31.0, -21.0]),
+    ("EAST FARMHOUSE", [-5.0, 34.0], [2.0, 42.0]),
+    ("NORTH CRYPT", [71.5, -12.0], [76.5, -4.0]),
+    ("SOUTH CRYPT", [-71.5, 12.0], [-76.5, 4.0]),
+];
+const LENS: f32 = 4.2;
+
+fn poles(w: &mut WorldData) {
+    for (k, (label, [x, z], [tx, tz])) in POLES.into_iter().enumerate() {
+        let y = w.height_at(x, z);
+        w.solids.push(SolidInit { shape: "cylinder", p: [x, q(y + LENS * 0.5), z], half: [0.12, q(LENS * 0.5), 0.12], q: [0.0, 0.0, 0.0, 1.0] });
+        w.interact(InteractKind::Pole, &format!("pole_{}", k + 1), [x, y + 1.2, z], 0.0);
+        // Nothing grows between the lens and what it is for.
+        w.open.push([x, z, tx, tz, 1.5]);
+        let flat = (tx - x).hypot(tz - z);
+        w.cameras.push(CameraInit { id: k as u8 + 1, label, p: [x, q(y + LENS), z], yaw: q((tx - x).atan2(tz - z)), pitch: q(-(LENS - 1.0).atan2(flat)) });
+    }
+}
+
 pub fn build(seed: u32) -> WorldData {
     let mut rng = Rng::new(seed ^ 0xE4D1_E550);
     let mut w = terrain(MapId::Endless, &mut rng);
@@ -133,6 +164,13 @@ pub fn build(seed: u32) -> WorldData {
             w.solid_box([x, y, z], half, yaw);
         }
     }
+
+    // The chapel by the fire: a desk in it that sees the whole foot of the hill.
+    let chapel = House { x: 13.0, z: -9.0, turn: 0, half: [3.0, 1.6, 3.4] };
+    chapel.raise(&mut w, &[door(3, 0.5), window(0, 0.0), window(2, 0.0)]);
+    let desk = chapel.inside(&w, 2.3, 0.45, -0.6);
+    w.solid_box(desk, [0.4, 0.45, 0.9], 0.0);
+    w.interact(InteractKind::Console, "console", [desk[0] - 0.3, desk[1] + 0.55, desk[2]], -FRAC_PI_2);
 
     graves(&mut w, &mut rng, zones["graveyard"]);
     let farms = [farm(&mut w, 2.0, 41.0, 2), farm(&mut w, 35.0, -24.0, 1)];
@@ -175,13 +213,23 @@ pub fn build(seed: u32) -> WorldData {
         }
     }
     w.spots = spots;
+    // Rooms to hide in: a locker in every house, and two sheds with nothing else in them.
+    for (h, lx, lz, turn) in [(&cabins[0], 0.9, -1.6, 0.0), (&cabins[1], -1.8, -0.6, FRAC_PI_2), (&farms[0], -3.2, 0.2, FRAC_PI_2), (&farms[1], -3.2, 0.2, FRAC_PI_2), (&chapel, 2.6, 2.2, -FRAC_PI_2)] {
+        hide(&mut w, h, lx, lz, turn);
+    }
+    for (x, z) in [(8.0, 45.0), (-32.0, 28.0)] {
+        let shed = House { x, z, turn: 2, half: [1.4, 1.2, 1.4] };
+        shed.raise(&mut w, &[door(0, 0.5)]);
+        hide(&mut w, &shed, -0.9, -1.0, 0.0);
+    }
+    poles(&mut w);
     // Crates at the edge of the camp, out of the way of the first walls.
     w.props = WorldData::generate(seed).props.into_iter().map(|mut p| {
         let r = p.p[0].hypot(p.p[2]);
         let k = 15.5 / r;
         (p.p[0], p.p[2]) = (q(p.p[0] * k), q(p.p[2] * k));
         p
-    }).collect();
+    }).filter(|p| open(&w, p.p[0], p.p[2])).collect();
     forest(&mut w, &mut rng, 90, 620);
     w
 }

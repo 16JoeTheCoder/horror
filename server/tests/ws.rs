@@ -157,16 +157,16 @@ async fn two_clients_lobby_match_move_crouch_roll_reconnect() {
     let now = me(&s, bid);
     assert_eq!((&now["char_id"], &now["weapon"], &now["connected"]), (&before["char_id"], &json!(2), &json!(true)));
 
-    // Fill the room; the sixth is refused, the socket survives to retry.
+    // Fill the room; the seventh is refused, the socket survives to retry.
     let mut extra = vec![];
-    for i in 0..3 {
+    for i in 0..4 {
         let mut c = Client::connect(&url).await;
         assert_eq!(c.join(Some(&code), &format!("auth-extra-{i}")).await["type"], "WorldInit");
         extra.push(c);
     }
-    let mut sixth = Client::connect(&url).await;
-    assert_eq!(sixth.join(Some(&code), "auth-sixth").await["code"], "room_full");
-    assert_eq!(sixth.join(None, "auth-sixth").await["type"], "WorldInit");
+    let mut seventh = Client::connect(&url).await;
+    assert_eq!(seventh.join(Some(&code), "auth-seventh").await["code"], "room_full");
+    assert_eq!(seventh.join(None, "auth-seventh").await["type"], "WorldInit");
 }
 
 #[tokio::test]

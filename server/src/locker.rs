@@ -1,12 +1,13 @@
 //! Lockers. Inside one nobody finds you, as long as you are dark and quiet, and nothing saw you get in.
 use rapier3d::prelude::Vector;
 
+use crate::tune::{self, T};
 use crate::combat;
 use crate::constants::DT;
 use crate::enemies::{EnemySystem, dist2};
 use crate::memory;
 use crate::noise::NoiseKind;
-use crate::protocol::{GameEvent, InteractKind};
+use crate::protocol::{EnemyKind, GameEvent, HideSnap, InteractKind};
 use crate::sim::Sim;
 
 /// Louder than this and the door might as well be glass.
@@ -20,6 +21,11 @@ const BREATH: f32 = 3.0;
 pub const LISTEN: f32 = 2.5;
 const DOOR: f32 = 1.7;
 const OPENED: f32 = 14.0;
+/// How long a door stays open that was torn open, and how far a peek opens it.
+const TORN: f32 = 1.2;
+const CRACK: f32 = 0.15;
+/// Who peeks at something this near is seen peeking.
+const EYE_TO_EYE: f32 = 3.0;
 /// From the middle of the locker to the free floor in front of it.
 pub const STEP_OUT: f32 = 0.95;
 /// From its middle to its door, where a hand takes hold of it.
@@ -61,18 +67,26 @@ pub fn step(sim: &mut Sim, enemies: &EnemySystem) {
         let (pid, at, gone) = (p.pid, p.m.pos, !p.connected || !p.alive());
         let found = p.found.unwrap_or_else(|| seen(enemies, pid, at));
         let holding = p.holding();
-        if sim.memory.hides >= memory::HIDES && !found {
-            let there = enemies.list.iter().any(|e| e.hp > 0.0 && !e.is_boss() && dist2(e.pos, at) < DOOR);
+        // Two of them know about lockers from the first night.
+        let hand = enemies.list.iter().find(|e| EnemySystem::pries(e) && dist2(e.pos, at) < DOOR).map(|e| e.kind);
+        let limit = match hand {
+            Some(EnemyKind::Spindle) => tune::get(T::LockerPry),
+            Some(_) => tune::get(T::LockerBash),
+            None => LISTEN,
+        };
+        if (sim.memory.hides >= memory::HIDES || hand.is_some()) && !found {
+            let there = hand.is_some() || enemies.list.iter().any(|e| e.hp > 0.0 && !e.is_boss() && !e.is_haunter() && dist2(e.pos, at) < DOOR);
             let t = &mut sim.players[i].listened;
             if there && *t == 0.0 {
                 sim.events.push(GameEvent::Interact { id: sim.players[i].locker, by: pid, what: InteractKind::Locker, key: "knock".into() });
             }
             let t = &mut sim.players[i].listened;
-            *t = if !there { 0.0 } else if holding { t.max(DT) } else { *t + DT };
-            if *t > LISTEN {
+            *t = if !there { 0.0 } else if holding && hand != Some(EnemyKind::Spindle) { t.max(DT) } else { *t + DT };
+            if *t > limit {
                 *t = 0.0;
                 sim.events.push(GameEvent::Interact { id: sim.players[i].locker, by: pid, what: InteractKind::Locker, key: "found".into() });
                 // The door comes open, and everything near knows.
+                sim.forced.insert(sim.players[i].locker, TORN);
                 leave(sim, i);
                 combat::damage(sim, i, 0, 0, 12.0, at, Vector::ZERO, 0.0, 1.0);
                 combat::make_noise(sim, NoiseKind::Door, pid, at, OPENED);
@@ -83,7 +97,8 @@ pub fn step(sim: &mut Sim, enemies: &EnemySystem) {
         // Who has no microphone still breathes: hold it while one stands outside.
         let breath = p.no_mic && !p.holding() && enemies.list.iter().any(|e| e.hp > 0.0 && dist2(e.pos, at) < BREATH);
         let voice = p.voice_level > WHISPER && !p.holding() || p.gasp_t > 0.0 || breath;
-        let shows = voice || p.torch.beam > 0.0 || p.torch.cranking || found;
+        let stare = p.input.ads && enemies.list.iter().any(|e| e.solid_here() && dist2(e.pos, at) < EYE_TO_EYE);
+        let shows = voice || stare || p.torch.beam > 0.0 || p.torch.cranking || found;
         (sim.players[i].shows, sim.players[i].found) = (shows, Some(found));
         if gone {
             leave(sim, i);
@@ -97,4 +112,11 @@ pub fn step(sim: &mut Sim, enemies: &EnemySystem) {
 /// Did anything watch this one climb in?
 fn seen(enemies: &EnemySystem, pid: u32, at: Vector) -> bool {
     enemies.list.iter().any(|e| e.hp > 0.0 && e.watches(pid) && dist2(e.pos, at) < KNOWN)
+}
+
+/// Every locker that is not simply shut and empty.
+pub fn snaps(sim: &Sim) -> Vec<HideSnap> {
+    let mut list: Vec<HideSnap> = sim.players.iter().filter(|p| p.locker != 0).map(|p| HideSnap { id: p.locker, open: if p.input.ads { CRACK } else { 0.0 }, occupant: p.pid, forced: false }).collect();
+    list.extend(sim.forced.iter().filter(|f| !sim.players.iter().any(|p| p.locker == *f.0)).map(|f| HideSnap { id: *f.0, open: 1.0, occupant: 0, forced: true }));
+    list
 }

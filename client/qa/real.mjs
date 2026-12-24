@@ -1,17 +1,17 @@
-// No QA hooks: pointer lock, mouse look and the resume overlay as a player gets them. Plus a full five-player lobby.
+// No QA hooks: pointer lock, mouse look and the resume overlay as a player gets them. Plus a full six-player lobby.
 import { boot, out, sleep } from './lib.mjs';
 const q = await boot(); let failed = false;
 const check = (n, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${info !== '' ? `  (${info})` : ''}`); if (!ok) failed = true; };
-const names = ['Paul', 'Kyle', 'Toby', 'Marco', 'Chad'], pages = []; let code = '';
+const names = ['Paul', 'Kyle', 'Toby', 'Marco', 'Chad', 'Dee'], pages = []; let code = '';
 for (const n of names) {
   const p = await q.page(n, { hooks: false, w: n === 'Paul' ? 1280 : 480, h: n === 'Paul' ? 720 : 360 }); pages.push(p);
   if (!code) { await p.click('[data-qa=create]'); await p.waitForSelector('[data-qa=roomcode]:not(:empty)', { state: 'visible' }); code = await p.textContent('[data-qa=roomcode]'); }
-  else { await p.fill('[data-qa=code]', code); await p.click('[data-qa=join]'); await p.waitForSelector('[data-qa=ready]', { state: 'visible' }); if (n !== 'Marco') await p.click('[data-qa=ready]'); }
+  else { await p.fill('[data-qa=code]', code); await p.click('[data-qa=join]'); await p.waitForSelector('[data-qa=start]', { state: 'visible' }); }
 }
 const [a] = pages; await sleep(3000); await a.screenshot({ path: `${out}/lobby_full.png` });
-check('every character is taken', await a.evaluate(() => [...document.querySelectorAll('.pick button')].filter(b => b.disabled).length === 4));
-const sixth = await q.page('Late', { hooks: false, w: 900, h: 600 }); await sixth.fill('[data-qa=code]', code); await sixth.click('[data-qa=join]'); await sleep(600);
-check('sixth player gets a clear message', /five players/.test(await sixth.textContent('.err')), await sixth.textContent('.err')); await sixth.screenshot({ path: `${out}/menu_error.png` });
+check('every character is taken', await a.evaluate(() => [...document.querySelectorAll('.pick button')].filter(b => b.disabled).length === 5));
+const late = await q.page('Late', { hooks: false, w: 900, h: 600 }); await late.fill('[data-qa=code]', code); await late.click('[data-qa=join]'); await sleep(600);
+check('seventh player gets a clear message', /six players/.test(await late.textContent('.err')), await late.textContent('.err')); await late.screenshot({ path: `${out}/menu_error.png` });
 await a.click('[data-qa=start]'); await a.waitForSelector('.hud', { state: 'visible' }); await sleep(1500);
 check('START MATCH locks the pointer for the host', await a.evaluate(() => document.pointerLockElement?.id === 'view'));
 check('guests get the click-to-play overlay', await pages[1].isVisible('.resume')); await pages[1].screenshot({ path: `${out}/resume.png` });

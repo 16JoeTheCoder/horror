@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PropSnap, RockInit } from '../../../shared/protocol';
-import { CAMP_RADIUS, MAX_PLAYERS } from '../../../shared/protocol';
+import { CAMP_RADIUS } from '../../../shared/protocol';
+import { Cones } from '../lighting/Cones';
+import { torchLights, Torches } from '../lighting/Torches';
 import type { PbrKind } from '../textures/generate';
 import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
@@ -17,7 +19,9 @@ import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks,
 
 /** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
  *  dark side of a trunk: near trees stand out against the haze between the far ones, also where no sky shows. */
-const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0043, 0.0060, 0.0138), THICK = 0.040;
+const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0043, 0.0060, 0.0138);
+/** FogExp2 of the night: 60% of a trunk is left at 11 m, a sixth at 21 m, 4% at 28 m. A torch reads as far as that and no further. Zones.ts has the factors. */
+const THICK = 0.063;
 /** What the open sky has over the air, linear: just enough that trees and cliffs stand out against it with the torch off. */
 const GLOW = new THREE.Color(0.0026, 0.0036, 0.0080);
 /** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
@@ -38,20 +42,17 @@ export const blaze = { want: 1 };
 export const FIRE = 46;
 /** A blackout leaves this much of the fire, in this colour. */
 const EMBER = 0.045, FIRE_HOT = new THREE.Color(0xffa662), FIRE_LOW = new THREE.Color(0xff4a1c), DARK_SEC = 0.3, RELIGHT_SEC = 1;
-// App.ts drives torch intensity (around 100). The dim colour turns that into a beam that does not burn out bark at arm's length,
-// and a falloff just below zero makes up for the haze: what stands 12 m away is as bright as what stands 3 m away.
-const TORCH = new THREE.Color(0xfff0d0).multiplyScalar(0.0725), CONE = 0.56, FALL = -0.06;
-/** A reflector torch: a small hard spot in a wide, faint spill. three.js knows one soft edge per light, so the lights that ask
- *  for a penumbra of exactly 1 get this profile instead; lamps keep theirs. Set before anything compiles. */
-THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('return smoothstep( coneCosine, penumbraCosine, angleCosine );', /* glsl */`
-    if ( penumbraCosine < 0.99999 ) return smoothstep( coneCosine, penumbraCosine, angleCosine );
-    float x = ( angleCosine - coneCosine ) / ( 1.0 - coneCosine ); return 0.93 * smoothstep( 0.79, 0.945, x ) + 0.07 * smoothstep( 0.0, 0.7, x );`);
+/** Density by the height of what is seen: a quarter more near the ground and in trenches, all of it gone at 1.8 m, a little cleaner above.
+ *  Deeper than six metres nothing changes: Blackwater lies at -18 as a whole. In the
+ *  shared chunk and not material by material: half of them have a hook of their own, and a body must not fade otherwise than the wall behind it. */
+const LOW_FOG = /* glsl */`float fogLow() { return fogDensity * mix( 1.0, mix( 1.25, 0.95, smoothstep( 0.6, 1.8, vFogY ) ), smoothstep( -6.0, -4.5, vFogY ) ); }`;
 // The same haze with a floor of fog under it: each ray counts how much of it runs through the low, thick part, and that part is paler.
-THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist; uniform vec2 fogMist;');
+THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; uniform vec2 fogMist;');
 THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z;
-	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
-THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist;');
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( gl_FragColor.rgb, fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
+	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vFogY = fogY; vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
+THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY;').replace('uniform float fogDensity;', `uniform float fogDensity;\n${LOW_FOG}`);
+// Colour goes before shape does: half of it is lost to the haze a little ahead of the rest. Here and not in the bodycam pass, which knows no distances.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogLow() * fogLow() * vFogDepth * vFogDepth )').replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ), fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
 for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) s.uniforms.fogMist = { value: mist };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere();
@@ -84,7 +85,8 @@ interface Prop { kind: 0 | 1; at: THREE.Vector3; rot: THREE.Quaternion; size: TH
 
 export class Forest {
   readonly group = new THREE.Group();
-  readonly flashlights: THREE.SpotLight[] = [];
+  /** The four real torches, the first one yours. `torches` hands them out, `beams` is what shows of light in the air. */
+  readonly flashlights: THREE.SpotLight[] = torchLights(); readonly beams: Cones; readonly torches: Torches;
   readonly fireLight = new THREE.PointLight(FIRE_HOT, FIRE, 34, 1.45);
   /** Soft key from the lobby camera so faces and outfits read; off while playing. */
   readonly lobbyKey = new THREE.DirectionalLight(0xcdd6ff, 0);
@@ -124,12 +126,8 @@ export class Forest {
     this.lobbyKey.position.set(2.5, 4, 9); this.group.add(this.lobbyKey);
     this.buildSky(); this.buildFire();
     // Always present and only dimmed: changing the light count would recompile every material.
-    for (let i = 0; i < MAX_PLAYERS; i++) {
-      const s = new THREE.SpotLight(TORCH, 0, 34, CONE, 1, FALL);
-      s.position.set(0, -50, 0); s.target.position.set(0, -50, 1);
-      if (i === 0) { s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.camera.near = 0.3; s.shadow.camera.far = 34; s.shadow.bias = -0.002; }
-      this.flashlights.push(s); this.group.add(s, s.target);
-    }
+    for (const l of this.flashlights) this.group.add(l, l.target);
+    this.beams = new Cones(scene); this.torches = new Torches(this.flashlights, this.beams);
   }
 
   /**
@@ -295,7 +293,7 @@ export class Forest {
       stones.push(this.caster(stone(o, i, w.seed ?? 77).applyMatrix4(_m.compose(_p.fromArray(o.p), _q.setFromAxisAngle(UP, o.yaw), _s.set(1, 1, 1)))));
     });
     // Houses are drawn by Landmarks.ts, but cast from here: walls, stones and logs together are one call per pass.
-    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s) && !flush(s) && !isStone(s) && !(isDam(w) && furniture(thingOf(s)))) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
+    for (const s of w.solids) if (s.shape === 'box' && !bigOf(s) && !flush(s) && !isStone(s) && thingOf(s) !== 'locker' && !(isDam(w) && furniture(thingOf(s)))) { const g = new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2).applyMatrix4(_m.compose(_p.fromArray(s.p), _q.fromArray(s.q).normalize(), _s.set(1, 1, 1))); this.caster(g); g.dispose(); }
     // Pebbles are too low to cast anything worth a triangle, and nobody sees one from far away.
     const near = new Map<string, typeof this.plan.pebbles>(); for (const o of this.plan.pebbles) { const k = `${Math.floor(o.x / 14)},${Math.floor(o.z / 14)}`; const l = near.get(k); if (l) l.push(o); else near.set(k, [o]); }
     const small = [...near.values()].map(l => ({ g: pebbleMesh(l)! })); if (stones.length) this.batch(triMaterial('rock', { vertexColors: true }), stones.map(g => ({ g })), 'stones'); if (small.length) this.batch(triMaterial('rock', { vertexColors: true }), small, 'pebbles', 32);

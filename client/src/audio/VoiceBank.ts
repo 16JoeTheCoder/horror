@@ -29,14 +29,14 @@ const WORKLET = `class Tap extends AudioWorkletProcessor {
 }
 registerProcessor('voice-tap', Tap);`;
 
-interface Phrase { /** Position in the endless stream of kept samples. */ from: number; n: number; at: number }
+interface Phrase { /** Position in the endless stream of kept samples. */ from: number; n: number; at: number; /** How loud it was said, rms. */ loud: number }
 /** One player's ring buffer and the cutter that fills it. Exported for tests: push() takes plain mono samples. */
 export class Ring {
   readonly phrases: Phrase[] = [];
   private buf: Float32Array; private head = 0;
   private lead: Float32Array; private leadAt = 0; private leadN = 0;
   private frame: Float32Array; private fill = 0; private floor = 0.004;
-  private from = -1; private voiced = 0; private quiet = 0; private lastLoud = 0; private clock = 0;
+  private from = -1; private voiced = 0; private quiet = 0; private power = 0; private lastLoud = 0; private clock = 0;
   constructor(readonly rate: number, private how: Cut = PHRASES) { this.buf = new Float32Array(Math.floor(rate * (how.keep + how.max + 0.1))); this.lead = new Float32Array(Math.ceil(rate * LEAD)); this.frame = new Float32Array(Math.round(rate * FRAME_SEC)); }
   /** Seconds of audio seen so far, silence included. */
   get time() { return this.clock / this.rate; }
@@ -54,15 +54,15 @@ export class Ring {
     this.floor += (Math.min(rms, 0.05) - this.floor) * (rms < this.floor ? 0.08 : loud ? 0.0004 : 0.01);
     if (this.from < 0) {
       if (!loud) { for (let i = 0; i < f.length; i++) { this.lead[this.leadAt] = f[i]; this.leadAt = (this.leadAt + 1) % this.lead.length; } this.leadN = Math.min(this.lead.length, this.leadN + f.length); return; }
-      this.from = this.head; this.voiced = this.quiet = 0; // a little of what came before, so no first consonant is lost
+      this.from = this.head; this.voiced = this.quiet = this.power = 0; // a little of what came before, so no first consonant is lost
       const L = this.lead.length, a = (this.leadAt - this.leadN + L) % L; if (a + this.leadN <= L) this.write(this.lead, a, a + this.leadN); else { this.write(this.lead, a, L); this.write(this.lead, 0, a + this.leadN - L); } this.leadN = 0;
     }
-    this.write(f); if (loud) { this.voiced += f.length; this.quiet = 0; this.lastLoud = this.head; } else this.quiet += f.length;
+    this.write(f); this.power += e; if (loud) { this.voiced += f.length; this.quiet = 0; this.lastLoud = this.head; } else this.quiet += f.length;
     const n = this.head - this.from, h = this.how; if ((this.quiet >= h.pause * this.rate && n >= h.least * this.rate) || n >= h.max * this.rate) this.end();
   }
   private end() {
     const h = this.how, stop = Math.min(this.head, this.from + Math.floor(h.max * this.rate), Math.max(this.lastLoud + Math.round(TRAIL * this.rate), this.from + Math.ceil(h.least * this.rate))), n = stop - this.from;
-    if (this.voiced >= h.voiced * this.rate && n >= h.min * this.rate) { this.phrases.push({ from: this.from, n, at: this.time }); this.head = stop; } else this.head = this.from;
+    if (this.voiced >= h.voiced * this.rate && n >= h.min * this.rate) { this.phrases.push({ from: this.from, n, at: this.time, loud: Math.sqrt(this.power / Math.max(1, this.voiced)) }); this.head = stop; } else this.head = this.from;
     this.from = -1; while (this.phrases.length && this.phrases[0].from < this.head - this.rate * h.keep) this.phrases.shift();
   }
   read(p: Phrase, out: Float32Array) { const L = this.buf.length; for (let i = 0; i < out.length; i++) out[i] = this.buf[(p.from + i) % L]; }
@@ -91,9 +91,15 @@ export class VoiceBank {
   /** Stops listening, for a reconnect. The phrases stay until `forget`, `wipe` or `clear`. */
   detach(id: number): void {
     const t = this.taps.get(id); if (!t) return;
-    if (t.node) { try { t.src?.disconnect(t.node); } catch { /* already gone */ } t.node.disconnect(); (t.node as AudioWorkletNode).port?.postMessage(0); if ('onaudioprocess' in t.node) (t.node as ScriptProcessorNode).onaudioprocess = null; }
+    if (t.node) this.release(t.src, t.node);
     t.src = t.node = null;
   }
+  /** Plain mono samples of `src` at half the rate of the context, block by block, until the returned function is called. Keeps nothing. */
+  tap(src: AudioNode, take: (x: Float32Array) => void): () => void {
+    let node: AudioNode | null = null, over = false; void this.load().then(worklet => { if (!over) node = this.pull(src, worklet, take); }).catch(() => undefined);
+    return () => { if (over) return; over = true; if (node) this.release(src, node); };
+  }
+  private release(src: AudioNode | null, n: AudioNode) { try { src?.disconnect(n); } catch { /* already gone */ } n.disconnect(); (n as AudioWorkletNode).port?.postMessage(0); if ('onaudioprocess' in n) (n as ScriptProcessorNode).onaudioprocess = null; }
   clear(): void { for (const id of [...this.taps.keys()]) this.forget(id); }
   seconds(id: number): number { return this.taps.get(id)?.ring.seconds ?? 0; }
   /** What the short ring holds of them: seconds of it, pieces, and all it has room for. */
@@ -101,6 +107,12 @@ export class VoiceBank {
 
   /** An utterance of 1.5 to 2.5 s out of the short ring, chosen like `pick`. null = none yet, or they are gone. */
   echo(id: number, seed: number): AudioBuffer | null { return this.take(this.taps.get(id)?.living, seed); }
+
+  /** One of the louder utterances of a living teammate, anybody but `me`. For this ear alone, so it need not be the same one everywhere. null = nobody has said enough. */
+  living(seed: number, me: number): AudioBuffer | null {
+    const who = [...this.taps].filter(([id, t]) => id !== me && t.alive && t.living?.phrases.length); if (!who.length) return null;
+    const ring = who[mix(seed + 3) % who.length][1].living!, best = [...ring.phrases].sort((a, b) => b.loud - a.loud); return this.copy(ring, best[mix(seed) % Math.ceil(best.length / 2)]);
+  }
 
   /**
    * A phrase that player said, chosen by seed. Counted back from the newest settled one, so clients whose buffers
@@ -137,12 +149,13 @@ export class VoiceBank {
     })();
   }
   private fill(t: Tap, x: Float32Array) { t.ring.push(x); if (t.alive) t.living!.push(x); }
-  private listen(t: Tap, src: AudioNode, worklet: boolean) {
-    if (worklet) { const n = new AudioWorkletNode(this.ctx, 'voice-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); n.port.onmessage = e => { const x = e.data as Float32Array<ArrayBuffer>; this.fill(t, x); n.port.postMessage(x, [x.buffer]); }; t.node = n; } // the block goes back to be filled again
+  private listen(t: Tap, src: AudioNode, worklet: boolean) { t.node = this.pull(src, worklet, x => this.fill(t, x)); }
+  private pull(src: AudioNode, worklet: boolean, take: (x: Float32Array) => void): AudioNode | null {
+    let node: AudioNode; if (worklet) { const n = new AudioWorkletNode(this.ctx, 'voice-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); n.port.onmessage = e => { const x = e.data as Float32Array<ArrayBuffer>; take(x); n.port.postMessage(x, [x.buffer]); }; node = n; } // the block goes back to be filled again
     else if (this.ctx.createScriptProcessor) {
       const n = this.ctx.createScriptProcessor(4096, 1, 1), half = new Float32Array(2048);
-      n.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0); for (let i = 0; i < 2048; i++) half[i] = (x[2 * i] + x[2 * i + 1]) / 2; this.fill(t, half); }; t.node = n;
-    } else return;
-    src.connect(t.node); t.node.connect(this.sink); // a node nobody pulls is never run
+      n.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0); for (let i = 0; i < 2048; i++) half[i] = (x[2 * i] + x[2 * i + 1]) / 2; take(half); }; node = n;
+    } else return null;
+    src.connect(node); node.connect(this.sink); return node; // a node nobody pulls is never run
   }
 }

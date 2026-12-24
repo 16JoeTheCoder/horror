@@ -14,6 +14,8 @@ You are an agent that is already connected to Tencent Cloud Lighthouse. Your job
 
 You need no keys and no `.env` file. `DEV_ACTIONS` must be `0`. That is the default of `docker-compose.yml`; never change it on a public server, it would give every player cheat keys.
 
+One optional secret: `ADMIN_KEY` in `/opt/horror/.env` (12 characters or more) switches on the owner's tuning page at `/admin`. The owner puts it there; never print it or repeat it in a report. Without it the page is off and answers 401. What the owner sets there lives in `tuning.json` in the same volume as the profiles.
+
 ## 2. How to work
 
 - Run commands with `execute_command` (`Region`, `InstanceId`, `Command`, `SystemType: Linux`). You are `root`, every call is a new shell, and a command may have 2048 characters at most.

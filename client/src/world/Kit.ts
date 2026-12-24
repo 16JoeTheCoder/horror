@@ -10,7 +10,7 @@ import { bumps, mote, Mold, warp, type Look, type RGB } from './Mold';
 import { dressed, inner, inRoom, lampLight, placesOf, yawOf, zoneOf, type HouseAt, type HouseKind, type Places, type Way } from './Places';
 import { dead, farmRoom, hill, hillOf, isStone, isTower, raised, vault } from './Hill';
 import { COAL, dam, onCrest, rooms, strata } from './Dam';
-import { bigOf, CAGE, dug, flush, heightAt, isDam, isHill, landAt, outside, rng, type WorldShape } from './terrain';
+import { bigOf, CAGE, dug, fitted, flush, heightAt, isDam, isHill, landAt, outside, rng, type WorldShape } from './terrain';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = V(), _p = V();
 const { smoothstep, clamp } = THREE.MathUtils;
@@ -72,7 +72,7 @@ export class Kit {
     if (dressed(w) && w.map_id !== 'st_jude') { // St. Jude dresses its own walls: world/jude
       const homes = this.p.houses.map(h => ({ h, m: new Mold() })), rest: SolidInit[] = [];
       for (const s of w.solids) {
-        if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what)) continue;
+        if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what) || fitted(w, s)) continue;
         const o = homes.find(o => outside(o.h.room, s.p[0], s.p[2]) < 0.45 && s.p[1] > o.h.ground - 0.5);
         if (!o) { rest.push(s); continue; }
         if (o.h.kind === 'farm' && s.half[1] > 0.15 && s.half[1] < 0.7 && Math.min(s.half[0], s.half[2]) > 0.2) raised(o.m, s, poseOf(s)); else if (what === 'pew') this.pew(o.m, s); else if (what === 'altar') this.altar(o.m, s); else if (what === 'loft') this.loft(o.m, s); else if (s.half[1] < 0.101 && Math.min(s.half[0], s.half[2]) > 1.5) this.roof(o.m, o.h, s); else this.panel(o.m, o.h, s);

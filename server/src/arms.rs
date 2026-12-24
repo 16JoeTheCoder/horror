@@ -5,6 +5,7 @@ use crate::design::{AttachmentDef, DESIGN};
 use crate::director::{Loot, leave};
 use crate::protocol::PickupKind;
 use crate::sim::{PlayerState, Sim};
+use crate::tune::{self, T};
 
 /// Index in `WEAPONS`.
 pub const SHOTGUN: usize = 3;
@@ -23,7 +24,12 @@ fn fits(part: u8, weapon: usize) -> bool {
 impl PlayerState {
     /// Rounds in a full magazine of this gun, as it is now.
     pub fn cap(&self, w: usize) -> u16 {
-        (WEAPONS[w].mag as f32 * mult(self.atts[w], |a| a.mag)).round() as u16
+        let mag = match w {
+            0 if self.sector => tune::get(T::RlRifleMag),
+            1 if self.sector => tune::get(T::RlPistolMag),
+            _ => WEAPONS[w].mag as f32,
+        };
+        (mag * mult(self.atts[w], |a| a.mag)).round() as u16
     }
     pub fn owns(&self, w: usize) -> bool {
         w != SHOTGUN || self.has_shotgun
@@ -35,15 +41,16 @@ impl PlayerState {
     /// Is there a use for it?
     pub fn wants(&self, what: Loot) -> bool {
         match what {
-            Loot::Shotgun => !self.has_shotgun || self.reserve[SHOTGUN] < WEAPONS[SHOTGUN].reserve,
+            Loot::Shotgun => !self.has_shotgun || self.reserve[SHOTGUN] < crate::tune::reserve(SHOTGUN),
             Loot::Part(k) => self.mount(k).is_some(),
+            Loot::Recorder => self.tape == 0,
             _ => true,
         }
     }
     pub fn take_gun(&mut self) {
         let def = &WEAPONS[SHOTGUN];
         if self.has_shotgun {
-            self.reserve[SHOTGUN] = (self.reserve[SHOTGUN] + def.mag).min(def.reserve);
+            self.reserve[SHOTGUN] = (self.reserve[SHOTGUN] + def.mag).min(crate::tune::reserve(SHOTGUN));
         } else {
             self.has_shotgun = true;
             self.mag[SHOTGUN] = def.mag;

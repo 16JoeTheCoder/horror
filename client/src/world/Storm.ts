@@ -2,7 +2,7 @@
 // ever answers a `lightning` event. Nothing is created here after the constructor.
 import * as THREE from 'three';
 import type { EnvSnap, IndoorInit, Vec3 } from '../../../shared/protocol';
-import { MAX_PLAYERS } from '../../../shared/protocol';
+import { BEAM, beamGlsl } from '../lighting/Torches';
 import { weather } from '../textures/weather';
 import { FIRE, type Forest } from './Forest';
 import { rng } from './terrain';
@@ -17,7 +17,7 @@ const ROOFS = 20, EAVES = 0.4, SLAB = 0.2;
 const _f = new THREE.Vector3(), _at = new THREE.Vector3();
 
 const VERT = /* glsl */`
-uniform vec3 uBox, uFall, uVel, uMid; uniform float uPixel, uFlash; uniform vec4 uTorch[ ${MAX_PLAYERS} ]; uniform vec3 uAim[ ${MAX_PLAYERS} ]; uniform vec4 uFire;
+uniform vec3 uBox, uFall, uVel, uMid; uniform float uPixel, uFlash; uniform vec4 uTorch[ ${BEAM.lights} ]; uniform vec3 uAim[ ${BEAM.lights} ]; uniform vec4 uFire;
 uniform vec4 uRoof[ ${ROOFS} ]; uniform vec3 uTurn[ ${ROOFS} ]; uniform int uRoofs;
 attribute vec4 aSeed; varying vec3 vC; varying vec2 vQ;
 void main() {
@@ -28,9 +28,9 @@ void main() {
   float w = 0.0035 + 0.002 * aSeed.w, wide = max( w, d * uPixel * 0.55 );
   vec3 q = abs( p - uMid ) / ( 0.5 * uBox ); float fade = ( 1.0 - smoothstep( 0.75, 1.0, max( q.x, q.z ) ) ) * smoothstep( 0.7, 2.6, d );
   vec3 light = vec3( 0.014, 0.017, 0.028 ) + uFlash * vec3( 0.30, 0.35, 0.48 );
-  for ( int i = 0; i < ${MAX_PLAYERS}; i ++ ) {
+  for ( int i = 0; i < ${BEAM.lights}; i ++ ) {
     vec3 t = p - uTorch[ i ].xyz; float r = max( length( t ), 0.4 );
-    light += vec3( 1.0, 0.93, 0.80 ) * uTorch[ i ].w * ( smoothstep( 0.963, 0.989, dot( t / r, uAim[ i ] ) ) + 0.07 * smoothstep( 0.85, 0.95, dot( t / r, uAim[ i ] ) ) ) * 1.9 / ( 1.0 + 0.035 * r * r );
+    light += vec3( 1.0, 0.93, 0.80 ) * uTorch[ i ].w * 0.45 * ${beamGlsl('dot( t / r, uAim[ i ] )')} * 1.9 / ( 1.0 + 0.035 * r * r );
   }
   vec3 h = p - uFire.xyz; light += vec3( 1.0, 0.45, 0.16 ) * uFire.w * 1.3 / ( 1.0 + 0.30 * dot( h, h ) );
   vC = light * fade * ( w / wide ) * ( 0.55 + 0.45 * aSeed.w ); vQ = position.xy;
@@ -50,7 +50,7 @@ void main() { gl_FragColor = vec4( vC * smoothstep( 0.5, 0.1, abs( vQ.y ) ), 1.0
 export class Storm {
   readonly rain: THREE.Mesh;
   private geo = new THREE.InstancedBufferGeometry();
-  private torch = Array.from({ length: MAX_PLAYERS }, () => new THREE.Vector4()); private aim = Array.from({ length: MAX_PLAYERS }, () => new THREE.Vector3(0, 0, 1));
+  private torch = Array.from({ length: BEAM.lights }, () => new THREE.Vector4()); private aim = Array.from({ length: BEAM.lights }, () => new THREE.Vector3(0, 0, 1));
   private u = {
     uBox: { value: BOX }, uFall: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -FALL, 0) }, uMid: { value: new THREE.Vector3() }, uPixel: { value: 0.001 }, uFlash: weather.flash,
     uTorch: { value: this.torch }, uAim: { value: this.aim }, uFire: { value: new THREE.Vector4() },

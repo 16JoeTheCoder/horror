@@ -122,15 +122,16 @@ fn a_beam_makes_a_crawler_dart_aside_until_it_is_too_near() {
         let mut w = World::new(MapId::Camp, &[[0.0, 10.0, PI]]);
         let id = w.en.spawn(&w.sim, EnemyKind::Crawler, Vector::new(0.0, 0.0, -8.0)).unwrap();
         w.en.hunt(&w.sim, id, 1, 20.0);
-        let mut side = 0.0f32;
+        let (mut side, mut came) = (0.0f32, f32::MAX);
         for _ in 0..180 {
             w.run(1, look(if lit { PI } else { 0.0 }));
             let Some(e) = w.en.get(id) else { break };
+            came = came.min((e.pos - w.sim.players[0].m.pos).length());
             if (e.pos - w.sim.players[0].m.pos).length() > 5.0 {
                 side = side.max(e.pos.x.abs());
             }
         }
-        assert!(w.sim.players[0].hp < MAX_HP, "it never arrived");
+        assert!(came < 2.2 && w.sim.players[0].hp == MAX_HP, "it comes, and it no longer bites");
         side
     };
     // The fire is in the way of both.

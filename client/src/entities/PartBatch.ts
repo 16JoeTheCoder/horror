@@ -2,11 +2,11 @@
 // because animation, clones, ragdolls and dismemberment live there, but on a layer no camera looks at.
 // Object3D.copy keeps that layer: a clone stays invisible until its own root is adopted.
 import * as THREE from 'three';
-import { paintOf } from './partMaterial';
+import { RIM, paintOf } from './partMaterial';
 import { RigidBatch } from './RigidBatch';
 
 const SOURCE_LAYER = 31, KEEP_FRAMES = 120;
-interface Slot { mesh: THREE.Mesh; id: number; geometry: THREE.BufferGeometry; material: THREE.Material; seen: number }
+interface Slot { mesh: THREE.Mesh; id: number; geometry: THREE.BufferGeometry; material: THREE.Material; seen: number; rim: number }
 const _c = new THREE.Color();
 
 export class PartBatch {
@@ -26,7 +26,7 @@ export class PartBatch {
 
   update() {
     this.frame++;
-    for (let i = 0; i < this.roots.length; i++) if (this.reaches(this.roots[i])) this.walk(this.roots[i]);
+    for (let i = 0; i < this.roots.length; i++) if (this.reaches(this.roots[i])) this.walk(this.roots[i], 0);
     for (let i = this.list.length - 1; i >= 0; i--) { const s = this.list[i], on = s.seen === this.frame; this.batch.show(s.id, on); if (!on && this.frame - s.seen > KEEP_FRAMES) this.free(s); }
     this.batch.dirty = true;
   }
@@ -37,26 +37,27 @@ export class PartBatch {
 
   /** In our scene, with nothing hidden on the way up. */
   private reaches(o: THREE.Object3D | null): boolean { for (; o; o = o.parent) { if (!o.visible) return false; if (o === this.scene) return true; } return false; }
-  private walk(o: THREE.Object3D) {
-    if (!o.visible) return;
-    if ((o as THREE.Mesh).isMesh) this.touch(o as THREE.Mesh);
-    const c = o.children; for (let i = 0; i < c.length; i++) this.walk(c[i]);
+  /** rim: `userData.rim` of the nearest one above that has it, the colour a squad member is outlined in (Avatar.ts). */
+  private walk(o: THREE.Object3D, rim: number) {
+    if (!o.visible) return; rim = o.userData.rim ?? rim;
+    if ((o as THREE.Mesh).isMesh) this.touch(o as THREE.Mesh, rim);
+    const c = o.children; for (let i = 0; i < c.length; i++) this.walk(c[i], rim);
   }
-  private touch(m: THREE.Mesh) {
+  private touch(m: THREE.Mesh, rim: number) {
     let s = this.slots.get(m); const mat = m.material as THREE.Material;
     if (!s) {
       // Rings, flashes and other see-through or unlit helpers are not body parts.
       if (Array.isArray(mat) || mat.transparent || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.InstancedMesh).isInstancedMesh) return;
-      m.layers.set(SOURCE_LAYER); const finish = this.look(m, mat);
-      s = { mesh: m, id: this.batch.attachNode(m, this.batch.geometryId(m.geometry), _c, finish), geometry: m.geometry, material: mat, seen: 0 }; this.slots.set(m, s); this.list.push(s);
-    } else if (s.geometry !== m.geometry || s.material !== mat) {
-      const finish = this.look(m, mat);
+      m.layers.set(SOURCE_LAYER); const finish = this.look(m, mat, rim);
+      s = { mesh: m, id: this.batch.attachNode(m, this.batch.geometryId(m.geometry), _c, finish), geometry: m.geometry, material: mat, seen: 0, rim }; this.slots.set(m, s); this.list.push(s);
+    } else if (s.geometry !== m.geometry || s.material !== mat || s.rim !== rim) {
+      const finish = this.look(m, mat, rim); s.rim = rim;
       this.batch.setGeometryIdAt(s.id, this.batch.geometryId(m.geometry)); this.batch.paint(s.id, _c, finish); s.geometry = m.geometry; s.material = mat;
     }
     s.seen = this.frame;
   }
   /** Fills _c. A geometry that brings its own paint (Weapons.ts) is drawn as it is. */
-  private look(m: THREE.Mesh, mat: THREE.Material) { if (m.geometry.attributes.aPaint) { if (m.userData.tint?.isColor) _c.copy(m.userData.tint); else _c.setScalar(1); return 0; } return paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c); }
+  private look(m: THREE.Mesh, mat: THREE.Material, rim: number) { if (m.geometry.attributes.aPaint) { if (m.userData.tint?.isColor) _c.copy(m.userData.tint); else _c.setScalar(1); return 0; } return paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c) + rim * RIM; }
   private free(s: Slot) { this.slots.delete(s.mesh); const i = this.list.indexOf(s); this.list[i] = this.list[this.list.length - 1]; this.list.pop(); this.batch.drop(s.id); }
 
   dispose() { while (this.roots.length) this.release(this.roots[0]); this.batch.dispose(); this.slots.clear(); this.list.length = 0; }

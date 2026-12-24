@@ -3,6 +3,7 @@
 //! match on its own: each door has a crank, each gate a second handle, and the dark a generator.
 use rapier3d::prelude::Vector;
 
+use crate::tune::{self, T};
 use crate::blame::{self, Stamp};
 use crate::breakables;
 use crate::combat;
@@ -16,9 +17,14 @@ use crate::noise::NoiseKind;
 use crate::protocol::{BreakableKind, EnemyKind, GameEvent, HoldSnap, InteractKind, MatchSnap, TaskKind, TaskSnap, WatchSnap};
 use crate::sim::{PlayerState, Sim};
 
-pub const SHIFT: f32 = 360.0;
-/// Per cent a second.
-pub const DRAIN: f32 = 0.15;
+mod shift;
+pub use shift::{BEDS, REFUSE, SWAPPED, Shift, VOTE};
+
+pub const SHIFT: f32 = crate::pacing::SHIFT_STANDARD;
+/// Nobody sits out a lockdown: its clock is only for how bad it gets.
+const LOCKDOWN: f32 = 360.0;
+/// Per cent a second, in a shift of twenty minutes. A shorter one takes more.
+pub const DRAIN: f32 = 0.08;
 pub const DRAIN_CCTV: f32 = 0.05;
 pub const DRAIN_DOOR: f32 = 0.65;
 pub const DRAIN_LIGHT: f32 = 0.35;
@@ -35,7 +41,11 @@ pub const BOTH: f32 = 3.0;
 /// What one alone needs for the work of two, and how far it is heard.
 pub const ALONE: f32 = 2.5;
 const RACKET: f32 = 45.0;
-const TASK_EVERY: [f32; 2] = [65.0, 85.0];
+const TASK_EVERY: [f32; 2] = [110.0, 145.0];
+const TASK_ESCAPE: [f32; 2] = [65.0, 85.0];
+/// Alone: the lever is up after this, and ticks down for everybody to hear.
+const RATCHET: f32 = 1.5;
+const TICKING: f32 = 30.0;
 /// A job nobody does costs this much power, again and again.
 const OVERDUE: f32 = 75.0;
 const SURGE: f32 = 10.0;
@@ -124,6 +134,8 @@ pub struct Task {
 pub struct Watch {
     pub escape: bool,
     pub left: f32,
+    /// How long this shift is.
+    pub length: f32,
     pub power: f32,
     pub out: bool,
     cool: f32,
@@ -173,6 +185,8 @@ pub struct Watch {
     pub borrow_t: f32,
     /// Seconds since three o'clock struck, while it matters.
     three: Option<f32>,
+    /// Everything the clock brings, see `watch/shift.rs`.
+    pub shift: Shift,
 }
 
 fn wing(p: Vector) -> Option<usize> {
@@ -202,7 +216,7 @@ fn place(sim: &Sim, key: &str) -> Vector {
 }
 
 impl Watch {
-    pub fn start(&mut self, sim: &mut Sim, escape: bool) {
+    pub fn start(&mut self, sim: &mut Sim, escape: bool, quick: bool) {
         let at = |x: f32, z: f32| sim.data.breakables.iter().position(|b| b.kind == BreakableKind::Shutter && (b.p[0] - x).hypot(b.p[2] - z) < 0.5).unwrap_or(0);
         let mut doors = [Shut::default(); 6];
         for (k, d) in DOORS.iter().enumerate() {
@@ -221,12 +235,15 @@ impl Watch {
         let mut tags = bodies.iter().filter(|b| b.what == Lies::Riser).fold(0u32, |m, b| m | 1 << (b.id - 1));
         let lie = pool[(sim.rng.next_u64() % pool.len() as u64) as usize];
         tags = (tags & (tags - 1)) | 1 << lie;
+        let length = if escape { LOCKDOWN } else { tune::get(T::ShiftLength) * if quick { 0.5 } else { 1.0 } };
         *self = Watch {
             tags,
+            shift: Shift::new(sim),
             ring_t: sim.rng.range(16.0, 24.0),
             borrow_t: sim.rng.range(BORROW_EVERY[0], BORROW_EVERY[1]),
             escape,
-            left: SHIFT,
+            left: length,
+            length,
             power: 100.0,
             doors,
             steam: true,
@@ -243,7 +260,7 @@ impl Watch {
         for (k, d) in self.doors.iter().enumerate() {
             breakables::set(sim, d.b, k < 4);
         }
-        (sim.revive_sec, sim.raise_dead) = (DEFIB, true);
+        sim.raise_dead = true;
         self.supply(sim, 4);
     }
 
@@ -317,6 +334,9 @@ impl Watch {
         self.dead(sim, enemies, dt);
         self.watching(sim, enemies, dt);
         self.scald(sim, dt);
+        if !self.open {
+            self.night(sim, enemies, dt);
+        }
         self.causes(sim, enemies);
         self.wave(sim, enemies, dt);
         self.power_cue(sim);
@@ -333,11 +353,11 @@ impl Watch {
         for (by, key) in list {
             let (what, n) = key.rsplit_once('_').map_or((key.as_str(), 0), |(a, b)| (a, b.parse::<usize>().unwrap_or(0)));
             match what {
-                "door" if n < 4 && !self.out && self.doors[n].held <= 0.0 && !self.open => {
+                "door" if n < 4 && !self.out && !self.shift.dark() && self.shift.drill_open <= 0.0 && self.doors[n].held <= 0.0 && !self.open => {
                     let state = !self.shut(sim, n) as u8;
                     self.door(sim, n, state, by);
                 }
-                "light" if n < 4 && !self.out => {
+                "light" if n < 4 && !self.out && !self.shift.dark() => {
                     // Its breaker is one of the things that break.
                     if self.task.as_ref().is_some_and(|t| t.kind == TaskKind::Fuse) {
                         continue;
@@ -389,7 +409,7 @@ impl Watch {
         let desk = Vector::from(DESK);
         let console = sim.players.iter().any(|p| p.connected && p.alive() && booth(p) && dist2(p.m.pos, desk) < 2.2);
         let shut = (0..4).filter(|&k| self.shut(sim, k)).count() as f32;
-        DRAIN + if console { DRAIN_CCTV } else { 0.0 } + DRAIN_DOOR * shut + DRAIN_LIGHT * self.lights.count_ones() as f32
+        (DRAIN * (SHIFT / self.length).clamp(0.5, 2.0) + if console { DRAIN_CCTV } else { 0.0 } + DRAIN_DOOR * shut + DRAIN_LIGHT * self.lights.count_ones() as f32) * tune::get(T::PowerDrain) * sim.scaling.power_drain_mult
     }
 
     fn current(&mut self, sim: &mut Sim, dt: f32) {
@@ -414,7 +434,7 @@ impl Watch {
                 if was == 0.0 || was.floor() != self.crank.floor() {
                     combat::make_noise(sim, NoiseKind::Engine, by, at, 40.0);
                 }
-                if self.crank >= CRANK_SEC {
+                if self.crank >= CRANK_SEC * sim.scaling.crank_time / PRY_SEC {
                     (self.out, self.power, self.crank, self.cool) = (false, RESTORED, 0.0, COOL);
                     sim.events.push(GameEvent::Blackout { on: false });
                 }
@@ -458,7 +478,7 @@ impl Watch {
                 combat::make_noise(sim, NoiseKind::Door, by, at, 24.0);
                 cue::send(sim, cue::DOOR_EVENT, &[k as u8, 3]);
             }
-            if self.doors[k].pry >= PRY_SEC {
+            if self.doors[k].pry >= sim.scaling.crank_time {
                 (self.doors[k].pry, self.doors[k].held) = (0.0, PRIED);
                 self.door(sim, k, 0, by);
             }
@@ -470,7 +490,13 @@ impl Watch {
         let out = hand(sim, "lever");
         let inner = hand(sim, "release");
         let solo = self.alone(sim);
-        let need = LEVER_SEC * if solo { ALONE } else { 1.0 };
+        let need = self.lever_sec(sim);
+        let ratchet = sim.scaling.bulkhead_latch;
+        if ratchet > 0.0 && self.latch > 0.0 && self.latch.floor() != (self.latch + dt).floor() {
+            // It counts down, tooth by tooth.
+            combat::make_noise(sim, NoiseKind::Engine, 0, place(sim, "lever"), TICKING);
+            cue::send(sim, cue::DOOR_EVENT, &[4, 3]);
+        }
         for (who, key) in [(out, "lever"), (inner, "release")] {
             let t = if key == "lever" { &mut self.lever } else { &mut self.release };
             let was = *t;
@@ -484,7 +510,7 @@ impl Watch {
             }
         }
         if self.release >= RELEASE_SEC || solo && self.lever >= need {
-            self.latch = LATCHED;
+            self.latch = if ratchet > 0.0 { ratchet } else { LATCHED };
         }
         let up = self.lever >= need || self.latch > 0.0;
         if up {
@@ -498,6 +524,10 @@ impl Watch {
             let by = self.doors[4].by;
             self.door(sim, 4, 2, by);
         }
+    }
+
+    fn lever_sec(&self, sim: &Sim) -> f32 {
+        if sim.scaling.bulkhead_latch > 0.0 { RATCHET } else if self.alone(sim) { LEVER_SEC * ALONE } else { LEVER_SEC }
     }
 
     // ---------- the work ----------
@@ -590,7 +620,8 @@ impl Watch {
         self.clean(sim);
         self.done += 1;
         self.last = Some(t.kind);
-        self.task_t = (sim.rng.range(TASK_EVERY[0], TASK_EVERY[1]) - t.age).max(if self.escape { 8.0 } else { 20.0 });
+        let every = if self.escape { TASK_ESCAPE } else { TASK_EVERY.map(|t| t * (self.length / SHIFT).clamp(0.5, 1.0)) };
+        self.task_t = (sim.rng.range(every[0], every[1]) * tune::get(T::TaskGap) - t.age).max(if self.escape { 8.0 } else { 20.0 });
         // Every one of them hangs on the same wires.
         (0..4).for_each(|w| self.wing_cams(sim, w, false));
         self.power = if self.out { 0.0 } else { (self.power + 8.0).min(100.0) };
@@ -605,7 +636,7 @@ impl Watch {
             let key = format!("key_{}_{n}", t.pair);
             let turned = sim.events.iter().any(|e| matches!(e, GameEvent::Interact { what: InteractKind::Switch, key: k, .. } if *k == key));
             if turned {
-                t.keys[n] = BOTH;
+                t.keys[n] = sim.scaling.dual_key_window;
                 combat::make_noise(sim, NoiseKind::Door, 0, place(sim, &key), 12.0);
             }
             if let Some(i) = hand(sim, &key).filter(|_| solo) {
@@ -706,7 +737,7 @@ impl Watch {
         let turn = |a: f32| Vector::new(away.x * a.cos() + away.z * a.sin(), 0.0, away.z * a.cos() - away.x * a.sin());
         let spot = [0.0f32, 0.8, -0.8, 1.6, -1.6].into_iter().filter_map(|a| enemies.floor(sim, { let p = b.p + turn(a) * 1.2; [p.x, p.z] })).find(|p| sim.players.iter().all(|q| !q.connected || dist2(q.m.pos, *p) >= 2.0));
         let Some(at) = spot else { return };
-        let kind = if b.id.is_multiple_of(2) { EnemyKind::Lurker } else { EnemyKind::Crawler };
+        let kind = if b.id.is_multiple_of(8) { EnemyKind::Crawler } else { EnemyKind::Lurker };
         let Some(id) = enemies.rise(sim, kind, at, pid, 1.3) else { return };
         self.risers.push(id);
         self.bodies[k].what = Lies::Gone;
@@ -722,10 +753,10 @@ impl Watch {
     /// Is one of these on a screen that somebody stands at?
     fn eyes(&self, sim: &Sim, w: usize) -> bool {
         let r = WINGS[w].0;
-        sim.players.iter().any(|p| p.connected && p.alive() && booth(p) && p.cctv.iter().any(|c| (r[0]..=r[1]).contains(c)))
+        !self.shift.dark() && sim.players.iter().any(|p| p.connected && p.alive() && booth(p) && p.cctv.iter().any(|c| (r[0]..=r[1]).contains(c)))
     }
     fn screen(&self, sim: &Sim, cam: u8) -> bool {
-        !self.out && sim.players.iter().any(|p| p.connected && p.alive() && booth(p) && p.cctv.contains(&cam))
+        !self.out && !self.shift.dark() && sim.players.iter().any(|p| p.connected && p.alive() && booth(p) && p.cctv.contains(&cam))
     }
 
     fn breaches(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) {
@@ -773,7 +804,7 @@ impl Watch {
         self.breach_t = sim.rng.range(BREACH_EVERY[0], BREACH_EVERY[1]);
         let [x, z] = SHAFTS[hole][1];
         let from = Vector::new(x, sim.data.height_at(x, z), z);
-        let kind = enemies.slip(sim, from, 30.0).unwrap_or(EnemyKind::Crawler);
+        let kind = enemies.slip(sim, from, 30.0).unwrap_or(EnemyKind::Lurker);
         self.breach = Some((TELEGRAPH, hole, kind));
         cue::send(sim, cue::BOOTH_BREACH_TELEGRAPH, &[hole as u8]);
     }
@@ -870,7 +901,7 @@ impl Watch {
             who.into_iter().for_each(|target| sim.events.push(GameEvent::Silence { target, seconds }));
         };
         let Some(t) = self.three else {
-            if !self.escape && self.left > SHIFT * 0.5 && self.left - dt <= SHIFT * 0.5 {
+            if !self.escape && self.left > self.length * 0.5 && self.left - dt <= self.length * 0.5 {
                 (self.three, self.ring, self.borrow) = (Some(0.0), 0.0, None);
                 all(sim, HUSH);
             }
@@ -1001,7 +1032,7 @@ impl Watch {
 
     fn wave(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) {
         // Nothing new comes while it is quiet.
-        if self.three.is_some() {
+        if self.three.is_some() || self.shift.vote > 0.0 {
             return;
         }
         self.press_t -= dt;
@@ -1019,18 +1050,21 @@ impl Watch {
         if self.open && !self.escape {
             return;
         }
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let k = self.pace();
-        let rate = (0.07 + 0.11 * k) * DESIGN.scaling.count[squad - 1] * if self.out { 1.5 } else { 1.0 } * if self.open { 2.2 } else { 1.0 };
+        let rate = (0.07 + 0.11 * k) * tune::get(T::JudeCrowd) * DESIGN.scaling.count[squad - 1] * if self.out { 1.5 } else { 1.0 } * if self.open || self.shift.overtime { 2.2 } else { 1.0 };
         self.credit = (self.credit + rate * dt).min(8.0);
-        let cap = (4 + 2 * squad + (6.0 * k) as usize).min(MAX_ENEMIES - 4);
+        let cap = (4 + 2 * squad + (6.0 * k) as usize).min(MAX_ENEMIES - 4).min(tune::get(T::MobCap) as usize);
         if enemies.alive() >= cap {
             return;
         }
         let kinds: &[EnemyKind] = if k < 0.25 { &[EnemyKind::Crawler, EnemyKind::Lurker] } else if k < 0.6 { &[EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic] } else { &[EnemyKind::Crawler, EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic, EnemyKind::Brute] };
         let mut kind = kinds[(sim.tick / 7 % kinds.len() as u64) as usize];
         if kind == EnemyKind::Brute && enemies.list.iter().any(|e| e.kind == kind && e.hp > 0.0) {
-            kind = EnemyKind::Crawler;
+            kind = EnemyKind::Lurker;
+        }
+        if kind == EnemyKind::Crawler && !(sim.tick / 7 / kinds.len() as u64).is_multiple_of(4) {
+            kind = EnemyKind::Lurker;
         }
         let cost = DESIGN.enemies[&kind].cost;
         if self.credit < cost {
@@ -1055,7 +1089,10 @@ impl Watch {
 
     /// 0 at the start of the shift, 1 at its end.
     fn pace(&self) -> f32 {
-        if self.escape { ((SHIFT - self.left) / 240.0 * 0.5 + self.done as f32 * 0.25).min(1.0) } else { (1.0 - self.left / SHIFT).clamp(0.0, 1.0) }
+        if self.shift.overtime {
+            return 1.0;
+        }
+        if self.escape { ((self.length - self.left) / (self.length * 2.0 / 3.0) * 0.5 + self.done as f32 * 0.25).min(1.0) } else { (1.0 - self.left / self.length).clamp(0.0, 1.0) }
     }
     pub fn mood(&self) -> f32 {
         if self.out { 1.0 } else { 0.45 + 0.45 * self.pace() }
@@ -1066,7 +1103,7 @@ impl Watch {
     fn ending(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) -> Option<Turn> {
         self.left -= dt;
         if !self.open {
-            if if self.escape { self.done >= 3 } else { self.left <= 0.0 } {
+            if if self.escape { self.done >= 3 } else { self.left <= 0.0 && self.six(sim, dt) } {
                 self.open = true;
                 self.task = None;
                 self.clean(sim);
@@ -1088,16 +1125,41 @@ impl Watch {
         (all || late).then_some(Turn::Won)
     }
 
-    pub fn snap(&self, sim: &Sim, enemies: &EnemySystem) -> MatchSnap {
+    /// What needs hands right now, and where.
+    pub fn goals(&self, sim: &Sim) -> crate::beacons::Goals {
+        if self.open {
+            return vec![(Vector::new(GATE[0], 0.0, GATE[1]), "REACH THE GATE")];
+        }
+        if self.out {
+            return vec![(place(sim, "generator"), "START THE GENERATOR")];
+        }
+        let Some(t) = &self.task else { return vec![] };
+        match t.kind {
+            TaskKind::Keys => vec![(place(sim, &format!("key_{}_0", t.pair)), "TURN FIRST KEY"), (place(sim, &format!("key_{}_1", t.pair)), "TURN SECOND KEY")],
+            TaskKind::Code => vec![(place(sim, "code_0"), "ENTER THE CODE")],
+            TaskKind::Fuse | TaskKind::Drum => {
+                let fuse = t.kind == TaskKind::Fuse;
+                let id = if fuse { FUSE } else { DRUM_ID };
+                if let Some(d) = sim.drops.iter().find(|d| d.id == id) {
+                    vec![(d.pos, if fuse { "FETCH THE FUSE" } else { "FETCH THE DRUM" })]
+                } else {
+                    vec![(mark(sim, if fuse { "fuse_socket" } else { "drum_socket" }), if fuse { "FUSE SOCKET" } else { "FUEL INLET" })]
+                }
+            }
+        }
+    }
+
+    pub fn snap(&self, sim: &Sim, enemies: &EnemySystem, whole: bool) -> MatchSnap {
         let stage = if self.open { "extraction" } else if self.out { "blackout" } else if self.task.is_some() { "task" } else { "watch" };
         // Ten times a second is enough for a dial.
-        let watch = sim.tick.is_multiple_of(3).then(|| {
+        let now = whole || sim.tick.is_multiple_of(3);
+        let watch = now.then(|| {
             let mut holds = vec![];
             let mut hold = |key: &str, k: f32| if k > 0.0 { holds.push(HoldSnap { id: sim.data.interacts.iter().find(|t| t.key == key).map_or(0, |t| t.id), k: k.min(1.0) }) };
-            (0..4).for_each(|k| hold(&format!("crank_{k}"), self.doors[k].pry / PRY_SEC));
-            hold("generator", self.crank / CRANK_SEC);
+            (0..4).for_each(|k| hold(&format!("crank_{k}"), self.doors[k].pry / sim.scaling.crank_time));
+            hold("generator", self.crank / (CRANK_SEC * sim.scaling.crank_time / PRY_SEC));
             hold("release", self.release / RELEASE_SEC);
-            hold("lever", self.lever / (LEVER_SEC * if self.alone(sim) { ALONE } else { 1.0 }));
+            hold("lever", self.lever / self.lever_sec(sim));
             if let Some(t) = self.task.as_ref().filter(|t| t.alone > 0.0) {
                 (0..2).for_each(|n| hold(&format!("key_{}_{n}", t.pair), t.alone / (BOTH * ALONE)));
             }
@@ -1117,6 +1179,6 @@ impl Watch {
                 task: self.task.as_ref().map(|t| TaskSnap { kind: t.kind, pair: t.pair as u8, due: t.due, keys: t.keys.map(|k| k > 0.0), code: t.code, step: t.step as u8 }),
             }
         });
-        MatchSnap { stage: stage.into(), progress: self.done, goal: if self.escape { 3 } else { 0 }, timer: if self.escape && !self.open { -1.0 } else { self.left.max(0.0) }, enemies_left: enemies.alive() as u32, watch, ..Default::default() }
+        MatchSnap { stage: stage.into(), progress: self.done, goal: if self.escape { 3 } else { 0 }, timer: if self.escape && !self.open { -1.0 } else { self.left.max(0.0) }, enemies_left: enemies.alive() as u32, watch, shift: now.then(|| self.shift_snap(sim, enemies)), ..Default::default() }
     }
 }

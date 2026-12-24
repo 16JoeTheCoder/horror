@@ -49,7 +49,7 @@ pub enum Use {
 /// The one a player would use right now. The client runs the same rule for its prompt.
 pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
     let p = &sim.players[i];
-    if !p.alive() || !p.connected || p.carried_by != 0 || p.grabbed_by != 0 || p.m.roll_t > 0.0 {
+    if !p.alive() || !p.connected || p.carried_by != 0 || p.grabbed_by != 0 || p.pinned || p.m.roll_t > 0.0 {
         return None;
     }
     // Aboard, only friends aboard are in reach.
@@ -156,6 +156,7 @@ pub fn step(sim: &mut Sim) {
                 sim.events.push(GameEvent::Interact { id, by, what: InteractKind::Door, key: "locked".into() });
                 continue;
             }
+            Some(Use::Door(k)) if crate::uncanny::held(sim, k, by, at) => continue,
             Some(Use::Door(k)) => {
                 if let Some(open) = breakables::swing(sim, k) {
                     let id = sim.breakables[k].id;
@@ -169,7 +170,7 @@ pub fn step(sim: &mut Sim) {
         let (id, what, key) = (t.id, t.kind, t.key.clone());
         match what {
             // Held, not pressed: `watch.rs`.
-            InteractKind::Crank => continue,
+            InteractKind::Crank | InteractKind::Console | InteractKind::Pole | InteractKind::Med | InteractKind::AmmoCrate => continue,
             InteractKind::Fuse | InteractKind::Keycard => {
                 sim.bag.insert(key.clone());
             }

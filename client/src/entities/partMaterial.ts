@@ -2,10 +2,13 @@
 // procedural in the part's own space, in metres: it sticks to the limb and is the same size on every scale.
 // `finish` = kind + roughness (0.01..0.99) picks the surface; the kind comes from the source material's name.
 import * as THREE from 'three';
+import { SQUAD_COLORS } from '../../../shared/characters';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
 export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void', 'gunwood'] as const;
+/** A finish may carry a squad colour on top, 1 to 6 times this. */
+export const RIM = 32;
 export type PartKind = (typeof KINDS)[number];
 
 /** Longest match first where names overlap. Works on `<skin>_shirt`, on tool parts and on pbr() kinds. */
@@ -51,7 +54,7 @@ function noise3(): THREE.Data3DTexture {
 
 const VERT_PARS = /* glsl */`
 attribute vec4 aPaint;
-varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen;
+varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen; flat varying float vRim;
 `;
 const VERT = /* glsl */`
 {
@@ -61,13 +64,14 @@ const VERT = /* glsl */`
   vPartR = mat3( viewMatrix ) * mat3( pm[0] / ps.x, pm[1] / ps.y, pm[2] / ps.z );
   int pi = int( getIndirectIndex( gl_DrawID ) ), pw = textureSize( batchingColorTexture, 0 ).x;
   float pf = texelFetch( batchingColorTexture, ivec2( pi % pw, pi / pw ), 0 ).a;
+  vRim = pf > 0.0 ? floor( pf / 32.0 ) : 0.0; pf -= vRim * 32.0;
   vFinish = pf > 0.0 ? pf : aPaint.a; vColor.rgb *= aPaint.rgb;
   // Fixtures only: COVER says which face of a door or lamp is under a roof.
   vOpen = pf < -2.5 || ( pf < -1.5 && normal.z > -0.3 ) || ( pf < -0.5 && pf > -1.5 && normal.z < 0.3 ) ? 0.0 : 1.0;
 }
 `;
 const FRAG_PARS = /* glsl */`
-varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen;
+varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen; flat varying float vRim; uniform vec3 partRim[ 7 ];
 uniform highp sampler3D partNoise; uniform float partFlash;
 struct Part { vec3 color; vec3 bump; float rough; float metal; float glow; };
 /** Two noise octaves plus one pattern per surface. Fine patterns fade out before they can shimmer. */
@@ -185,7 +189,7 @@ const shared: (THREE.MeshStandardMaterial | undefined)[] = []; let noise: THREE.
 /** One instance and one program for every batch of bodies, so a second batch never compiles anything new. `fixture` = doors and lamps, which stay lit in a flash like the house around them. */
 export function partMaterial(fixture = false): THREE.MeshStandardMaterial {
   const old = shared[+fixture]; if (old) return old;
-  noise ??= noise3(); const uniforms = { partNoise: { value: noise }, partFlash: weather.flash };
+  noise ??= noise3(); const uniforms = { partNoise: { value: noise }, partFlash: weather.flash, partRim: { value: [new THREE.Color(0), ...SQUAD_COLORS.map(c => new THREE.Color(c))] } };
   // Double sided with the true normal on both faces: mirrored parts flip their winding and must not turn black.
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.name = fixture ? 'fixtures' : 'parts'; if (fixture) m.defines = { ...m.defines, PART_FIXTURE: '' };
   m.onBeforeCompile = s => {
@@ -198,13 +202,15 @@ export function partMaterial(fixture = false): THREE.MeshStandardMaterial {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = part.metal;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize( normal - vPartR * ( part.bump - dot( part.bump, partN ) * partN ) );')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += part.color * part.glow * 1.6;');
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += part.color * part.glow * 1.6;
+        // Friends have a thin edge in their colour, just enough to tell one in the dark.
+        if ( vRim > 0.5 ) { float edge = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ); totalEmissiveRadiance += partRim[ int( vRim + 0.5 ) ] * edge * edge * edge * 0.22; }`);
     // Lightning lights the haze, not the thing standing in it: from 14 m on a body turns into a black cut-out.
     if (fixture) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', roofedLights('vOpen'));
     else s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
         float cutout = partFlash * smoothstep( 14.0, 28.0, vFogDepth );
-        float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-        gl_FragColor.rgb = mix( gl_FragColor.rgb * ( 1.0 - 0.92 * cutout ), fogColor, fogFactor * ( 1.0 - 0.94 * cutout ) );
+        float fogFactor = 1.0 - exp( - fogLow() * fogLow() * vFogDepth * vFogDepth );
+        gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ) * ( 1.0 - 0.92 * cutout ), fogColor, fogFactor * ( 1.0 - 0.94 * cutout ) );
       #endif`);
   };
   m.customProgramCacheKey = () => m.name; return shared[+fixture] = m;

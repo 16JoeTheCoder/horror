@@ -58,7 +58,7 @@ export class Disguise {
       }
       w.seen = true; if (w.avatar.charId !== p.char_id) { w.avatar.setCharacter(p.char_id); w.held = false; }
       // Only what shows on the body is copied. Everything that is an action or a state of the real one stays neutral.
-      const s = w.snap, a = w.avatar; s.char_id = p.char_id; s.weapon = m.phase === 6 ? 2 : Math.min(3, Math.max(1, p.weapon)) as WeaponSlot; // one hand has to be free s.atts = p.atts;
+      const s = w.snap, a = w.avatar; s.char_id = p.char_id; s.weapon = m.phase === 6 ? 2 : Math.min(3, Math.max(1, p.weapon)) as WeaponSlot; s.atts = p.atts; s.slot = p.slot; // one hand has to be free
       s.v[0] = Math.sin(m.yaw) * m.speed; s.v[1] = 0; s.v[2] = Math.cos(m.yaw) * m.speed;
       s.grounded = true; s.crouch = p.crouch && m.speed < 2.8; s.sprint = m.speed > 5; s.aiming = false; s.roll_t = 0; s.roll_dir = 0; s.reload_t = 0; s.jammed = false; s.reviving = false; s.downed = s.dead = false; s.light = false; s.voice = 0;
       let limbs = p.limbs; for (let b = 0; b < LIMB_BITS.length; b++) if (m.limbs & (1 << b)) limbs |= 1 << LIMB_BITS[b]; s.limbs = limbs;

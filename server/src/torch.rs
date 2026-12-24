@@ -9,9 +9,6 @@ use crate::noise::NoiseKind;
 use crate::protocol::{GameEvent, TorchFault};
 use crate::sim::{PlayerState, Sim};
 
-/// Full to empty, and empty to full with the crank, in seconds.
-const LASTS: f32 = 200.0;
-const CRANK: f32 = 4.0;
 /// Below this charge it dims, down to `EMBER` of its light.
 const LOW: f32 = 0.2;
 const EMBER: f32 = 0.22;
@@ -85,7 +82,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
         t.cranking = crank;
         t.smack_cd = (t.smack_cd - dt).max(0.0);
         if on {
-            t.charge = (t.charge - dt / LASTS).max(if friend { LOW } else { 0.0 });
+            t.charge = (t.charge - dt / crate::tune::get(crate::tune::T::TorchLife)).max(if friend { LOW } else { 0.0 });
         }
         if t.fault != TorchFault::None {
             t.fault_t -= dt * if friend { 3.0 } else { 1.0 };
@@ -102,7 +99,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
             }
             heard = Some(("smack", SMACK_NOISE));
         } else if crank {
-            t.charge = (t.charge + dt / CRANK).min(1.0);
+            t.charge = (t.charge + dt / crate::tune::get(crate::tune::T::TorchCrank)).min(1.0);
             t.click_t -= dt;
             if t.click_t <= 0.0 {
                 t.click_t = CLICK;

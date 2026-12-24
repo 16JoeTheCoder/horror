@@ -26,7 +26,8 @@ export function inspect(file) {
   return { tris, size: max.map((v, i) => +(v - min[i]).toFixed(3)), nodes: (j.nodes ?? []).map(n => n.name) };
 }
 
-const scripts = walk(src, '.sculta').filter(f => !basename(f).startsWith('_')), queue = [...scripts.entries()];
+// parts of a face: their generators pack them into client/src/assets/monsters: tools/sculta/haunters is not shipped as such.
+const scripts = walk(src, '.sculta').filter(f => !basename(f).startsWith('_') && !relative(src, f).startsWith('haunters')), queue = [...scripts.entries()];
 await Promise.all(Array.from({ length: 4 }, async () => {
   for (let job; (job = queue.shift());) {
     const [i, f] = job, rel = relative(src, f).replace(/\.sculta$/, ''), shipped = join(pub, `${rel}.glb`), png = join(src, `${rel}.png`), out = join(tmp, `${i}.glb`);

@@ -34,6 +34,8 @@ pub struct Thrown {
     pub pos: Vector,
     vel: Vector,
     pub fuse: f32,
+    /// Has only just left the hand.
+    pub fresh: bool,
 }
 
 impl Thrown {
@@ -65,12 +67,46 @@ pub fn throw(sim: &mut Sim, i: usize) {
     // Starts at the eye and never beyond a wall the hand is pressed against.
     let free = sim.phys.query_pipeline_with_filter(walls()).cast_ray(&Ray::new(eye, dir), 0.45, true).map_or(0.45, |h| (h.1 - 0.1).max(0.0));
     sim.next_thrown += 1;
-    sim.thrown.push(Thrown { id: sim.next_thrown, kind, owner, pos: eye + dir * free, vel: dir * def.speed + run * 0.5, fuse: def.fuse });
+    sim.thrown.push(Thrown { id: sim.next_thrown, kind, owner, pos: eye + dir * free, vel: dir * def.speed + run * 0.5, fuse: def.fuse, fresh: true });
     if kind == ThrowKind::Flare {
         sim.memory.flares += 1;
     }
     if sim.thrown.len() > MOST {
         sim.thrown.remove(0);
+    }
+}
+
+/// One tick of a small thing in the air.
+pub fn fly(sim: &Sim, pos: &mut Vector, vel: &mut Vector, dt: f32) {
+    vel.y -= GRAVITY * dt;
+    let mut left = dt;
+    // A corner is two bounces in one tick.
+    for _ in 0..3 {
+        let step = *vel * left;
+        let len = step.length();
+        if len < 1e-4 {
+            break;
+        }
+        let dir = step / len;
+        let hit = sim.phys.query_pipeline_with_filter(walls()).cast_ray_and_get_normal(&Ray::new(*pos, dir), len + RADIUS, true);
+        let Some((_, h)) = hit else {
+            *pos += step;
+            break;
+        };
+        let go = (h.time_of_impact - RADIUS).max(0.0);
+        *pos += dir * go;
+        let n = h.normal;
+        *vel = (*vel - n * (vel.dot(n) * (1.0 + BOUNCE))) * GRIP;
+        if n.y > 0.7 && vel.length() < 1.2 {
+            *vel = Vector::ZERO;
+        }
+        left *= 1.0 - (go / len).min(1.0);
+    }
+    // Never below the ground, whatever the ray thought.
+    let floor = sim.data.height_at(pos.x, pos.z);
+    if pos.y < floor - 0.3 {
+        pos.y = floor + RADIUS;
+        *vel = Vector::ZERO;
     }
 }
 
@@ -83,36 +119,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
     let mut bang = vec![];
     list.retain_mut(|t| {
         t.fuse -= dt;
-        t.vel.y -= GRAVITY * dt;
-        let mut left = dt;
-        // A corner is two bounces in one tick.
-        for _ in 0..3 {
-            let step = t.vel * left;
-            let len = step.length();
-            if len < 1e-4 {
-                break;
-            }
-            let dir = step / len;
-            let hit = sim.phys.query_pipeline_with_filter(walls()).cast_ray_and_get_normal(&Ray::new(t.pos, dir), len + RADIUS, true);
-            let Some((_, h)) = hit else {
-                t.pos += step;
-                break;
-            };
-            let go = (h.time_of_impact - RADIUS).max(0.0);
-            t.pos += dir * go;
-            let n = h.normal;
-            t.vel = (t.vel - n * (t.vel.dot(n) * (1.0 + BOUNCE))) * GRIP;
-            if n.y > 0.7 && t.vel.length() < 1.2 {
-                t.vel = Vector::ZERO;
-            }
-            left *= 1.0 - (go / len).min(1.0);
-        }
-        // Never below the ground, whatever the ray thought.
-        let floor = sim.data.height_at(t.pos.x, t.pos.z);
-        if t.pos.y < floor - 0.3 {
-            t.pos.y = floor + RADIUS;
-            t.vel = Vector::ZERO;
-        }
+        fly(sim, &mut t.pos, &mut t.vel, dt);
         if t.fuse <= 0.0 && t.kind == ThrowKind::Frag {
             bang.push((t.pos, t.owner));
         }
@@ -141,7 +148,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
     }
     let d = &DESIGN.throwables["frag"];
     for (at, by) in bang {
-        explode(sim, at + Vector::Y * 0.1, d.radius, d.dmg, d.knock, by, d.noise);
+        explode(sim, at + Vector::Y * 0.1, crate::tune::get(crate::tune::T::FragRadius), crate::tune::get(crate::tune::T::FragDamage), d.knock, by, d.noise);
     }
 }
 

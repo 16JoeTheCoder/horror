@@ -1,12 +1,13 @@
 //! Authoritative simulation: player motion, crouch, rolls, props. Weapons live in `combat.rs`.
 //! `step_motion` is mirrored line for line by `client/src/fps/Prediction.ts`.
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::tune::{self, T};
 use crate::voices;
 use crate::arms;
 use crate::breakables::Breakable;
@@ -21,7 +22,8 @@ use crate::enemies::{Hit, Target, Threat};
 use crate::fear;
 use crate::interact;
 use crate::noise::NoiseEventBus;
-use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap};
+use crate::pacing::run;
+use crate::protocol::{GameEvent, InputFrame, PlayerSnap, PropSnap, VoiceBadge};
 use crate::toys;
 use crate::vehicle::{self, Cart};
 use crate::world::{self, G_FLOOR, G_LEVEL, G_PLAYER, G_PROP, G_STATIC, PropKind, Rng, WorldData, groups};
@@ -42,6 +44,9 @@ pub struct Motion {
     pub roll_v: [f32; 2],
     /// Seconds of reduced ground control after a knockback.
     pub stagger: f32,
+    /// Breath for running that is gone, and seconds until it comes back. See `pacing::run`.
+    pub tired: f32,
+    pub rest: f32,
 }
 
 impl Motion {
@@ -58,6 +63,8 @@ impl Motion {
             roll_cd: 0.0,
             roll_v: [0.0; 2],
             stagger: 0.0,
+            tired: 0.0,
+            rest: 0.0,
         }
     }
     pub fn crouched(&self) -> bool {
@@ -101,12 +108,15 @@ pub struct PlayerState {
     pub shots: u32,
     pub fire_cd: f32,
     pub reload_t: f32,
+    /// How far a jam is hammered free, 0..1, how long nobody has hit it, and how long ago the last blow was.
     pub clear_t: f32,
-    /// Seconds a press of R is remembered while the hands are still on a jam.
-    pub reload_ask: f32,
+    pub jam_idle: f32,
+    pub tap_t: f32,
+    pub last_shot: f32,
+    /// Dead: seconds until a lamp can be touched again.
+    pub ping_cd: f32,
     /// This reload has had its one try.
     pub tapped: bool,
-    pub clear_commit: bool,
 
     pub light: bool,
     pub torch: crate::torch::Torch,
@@ -175,12 +185,35 @@ pub struct PlayerState {
     pub carry_press: bool,
     /// Building material (CS06).
     pub scrap: u16,
+    /// CS16. Injectors, and how far the needle is (seconds). See `solo.rs`.
+    pub injector: u8,
+    pub needle: f32,
+    /// Pieces of chalk, strings of cans, and the tape recorder: 0 none, 1 has it, 2 records.
+    pub chalk: u8,
+    pub wires: u8,
+    pub tape: u8,
+    /// What the last match did to their voice.
+    pub badge: VoiceBadge,
+    /// Frost on the glass, 0..1.
+    pub frost: f32,
+    /// CS17. The loadout of Sector-9; rounds left of a burst; held by a bite or behind a mounted gun; bitten; and how often F went down
+    /// since `redline.rs` last looked.
+    pub sector: bool,
+    pub burst: bool,
+    pub burst_left: u8,
+    pub pinned: bool,
+    pub tainted: bool,
+    pub taps: u8,
 
     pub body: RigidBodyHandle,
     pub collider: ColliderHandle,
 }
 
 impl PlayerState {
+    /// Running now, and not only holding the key.
+    pub fn running(&self) -> bool {
+        self.m.rest >= STAMINA_DELAY
+    }
     pub fn alive(&self) -> bool {
         !self.downed && !self.dead
     }
@@ -202,25 +235,30 @@ impl PlayerState {
         self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
     }
     pub fn wants_ammo(&self) -> bool {
-        WEAPONS.iter().enumerate().any(|(i, w)| self.owns(i) && self.reserve[i] < w.reserve)
+        WEAPONS.iter().enumerate().any(|(i, w)| self.owns(i) && w.mag > 0 && self.reserve[i] < tune::reserve(i))
     }
     /// One magazine per gun.
     pub fn restock(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate().filter(|(i, _)| *i != arms::SHOTGUN || self.has_shotgun) {
-            self.reserve[i] = (self.reserve[i] + w.mag).min(w.reserve);
+            self.reserve[i] = (self.reserve[i] + w.mag).min(tune::reserve(i));
         }
     }
     pub fn refill(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate() {
             let full = self.owns(i);
             self.mag[i] = if full { self.cap(i) } else { 0 };
-            self.reserve[i] = if full { w.reserve } else { 0 };
+            self.reserve[i] = match i {
+                0 if self.sector => tune::get(T::RlRifleReserve) as u16,
+                1 if self.sector => tune::get(T::RlPistolReserve) as u16,
+                _ if full && w.mag > 0 => tune::reserve(i),
+                _ => 0,
+            };
         }
         self.jammed = false;
         self.shots = 0;
         self.reload_t = 0.0;
         self.clear_t = 0.0;
-        self.clear_commit = false;
+        self.jam_idle = 0.0;
         self.mag_t = 0.0;
     }
     pub fn snap(&self, revive_sec: f32) -> PlayerSnap {
@@ -240,7 +278,7 @@ impl PlayerState {
             height: m.height,
             grounded: m.grounded,
             crouch: m.crouched(),
-            sprint: self.input.sprint,
+            sprint: self.running(),
             aiming: self.input.ads && self.alive() && m.roll_t <= 0.0,
             roll_dir: if m.roll_t > 0.0 { m.roll_dir } else { 0 },
             roll_t: m.roll_t,
@@ -251,13 +289,22 @@ impl PlayerState {
             downed: self.downed,
             dead: self.dead,
             bleedout: self.bleedout,
-            revive: (self.revive / revive_sec).min(1.0),
+            revive: if self.needle > 0.0 { self.needle / INJECT_SEC } else { self.revive / revive_sec }.min(1.0),
             reviving: self.reviving,
             weapon: self.weapon as u8 + 1,
             ammo: [self.mag[self.weapon], self.reserve[self.weapon]],
-            jammed: self.jammed && self.weapon == 0,
+            jammed: self.jammed && self.weapon == 1,
             reload_t: self.reload_t,
             clear_t: self.clear_t,
+            ping_cd: self.ping_cd,
+            tired: m.tired,
+            rest_t: m.rest,
+            injector: self.injector,
+            chalk: self.chalk,
+            wires: self.wires,
+            tape: self.tape,
+            badge: self.badge,
+            frost: self.frost,
             light: self.light,
             beam: self.torch.beam,
             charge: self.torch.charge,
@@ -305,6 +352,14 @@ pub struct Sim {
     pub noise: NoiseEventBus,
     /// Seconds of thunder left that swallow noise.
     pub mask_t: f32,
+    /// How hard monsters hit: half at the start of a match, all of it later (`haunt.rs`).
+    pub mercy: f32,
+    /// Doors something is beating on, and seconds until it is forgotten.
+    pub bashed: HashMap<u32, f32>,
+    /// Lamps on poles that burn right now: where, and which way.
+    pub glare: Vec<(Vector, Vector)>,
+    /// Lockers with somebody in them, or torn open a moment ago (seconds left).
+    pub forced: HashMap<u32, f32>,
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
     pub drops: Vec<Drop>,
@@ -365,6 +420,22 @@ pub struct Sim {
     pub threats: Vec<Threat>,
     pub rng: Rng,
     pub tick: u64,
+    /// CS16. What this many people are measured by (`solo::measure`), and whether the needle of this stage has been used.
+    pub scaling: crate::protocol::ScalingProfile,
+    pub injected: bool,
+    /// Everything ordinary runs from here: where, how far, how long. Read and cleared by `enemies.rs`.
+    pub repel: Option<(Vector, f32, f32)>,
+    /// Nothing that hunts hurts anybody.
+    pub truce: bool,
+    /// How keen each of the six is, in the order of ArchetypeId. 10 = as designed.
+    pub levels: [u8; 6],
+    /// Whoever has not said a word for minutes.
+    pub quietest: u32,
+    pub kit: crate::tools::Kit,
+    /// The door that something holds shut, see `uncanny.rs`.
+    pub hold: crate::uncanny::Hold,
+    /// The old radio, while there is one: where, playing, and how far down its tape is, 0..1.
+    pub radio: Option<crate::uncanny::Wireless>,
 }
 
 /// Flares and grenades everybody starts with.
@@ -383,7 +454,7 @@ impl Sim {
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
         let sea = data.sea;
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, mercy: 1.0, bashed: HashMap::new(), glare: vec![], forced: HashMap::new(), flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0, scaling: crate::pacing::scaling(3), injected: false, repel: None, truce: false, levels: [10; 6], quietest: 0, kit: Default::default(), hold: Default::default(), radio: None };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -441,9 +512,11 @@ impl Sim {
             fire_cd: 0.0,
             reload_t: 0.0,
             clear_t: 0.0,
-            reload_ask: 0.0,
+            jam_idle: 0.0,
+            tap_t: 9.0,
+            last_shot: 9.0,
+            ping_cd: 0.0,
             tapped: false,
-            clear_commit: false,
             light: false,
             torch: crate::torch::Torch::new(),
             voice_level: 0,
@@ -480,6 +553,19 @@ impl Sim {
             throw_cd: 0.0,
             use_press: false,
             carry_press: false,
+            injector: 0,
+            needle: 0.0,
+            chalk: 0,
+            wires: 0,
+            tape: 0,
+            badge: VoiceBadge::None,
+            frost: 0.0,
+            sector: false,
+            burst: false,
+            burst_left: 0,
+            pinned: false,
+            tainted: false,
+            taps: 0,
             scrap: 0,
             body,
             collider,
@@ -579,6 +665,15 @@ impl Sim {
         self.tick += 1;
         self.noise.expire(self.tick);
         self.mask_t = (self.mask_t - dt).max(0.0);
+        for map in [&mut self.bashed, &mut self.forced] {
+            map.retain(|_, t| {
+                *t -= dt;
+                *t > 0.0
+            });
+        }
+        for p in &mut self.players {
+            p.ping_cd = (p.ping_cd - dt).max(0.0);
+        }
         self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
         voices::step(self, dt);
         for i in 0..self.players.len() {
@@ -594,6 +689,9 @@ impl Sim {
         self.falls();
         crate::trip::step(self, dt);
         combat::step_life(self, dt);
+        crate::solo::step(self, dt);
+        crate::steps::step(self);
+        crate::tools::step(self, dt);
         for p in &self.players {
             self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
         }
@@ -654,6 +752,8 @@ impl Sim {
         let p = &mut self.players[i];
         // Nobody aims down sights while hanging from a jaw.
         input.ads &= p.grabbed_by == 0;
+        // One arm round a drum.
+        input.ads &= p.core == 0;
         // On the ground: low, and going nowhere. The client does the same with its own frames.
         let fallen = p.trip_t > 0.0;
         input.crouch |= fallen;
@@ -664,13 +764,14 @@ impl Sim {
         }
         p.light = input.flashlight;
         p.use_press |= input.revive && !prev.revive;
+        p.taps = p.taps.saturating_add((input.revive && !prev.revive) as u8);
         p.carry_press |= input.carry && !prev.carry;
         if input.throw_kind != 0 && prev.throw_kind == 0 {
             p.throw_press = input.throw_kind;
         }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { DRUM_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0 || p.pinned, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { if self.scaling.players == 1 { DRUM_SPEED_ALONE } else { DRUM_SPEED_MULT } } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * tune::get(T::MoveSpeed) * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown, spend: tune::get(T::Stamina) };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));
@@ -748,11 +849,13 @@ pub struct MoveCtx {
     pub speed_mult: f32,
     pub roll_distance: f32,
     pub roll_cooldown: f32,
+    /// How fast running tires, 1 = as designed.
+    pub spend: f32,
 }
 
 impl Default for MoveCtx {
     fn default() -> Self {
-        MoveCtx { downed: false, reviving: false, held: false, loaded: false, level: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0 }
+        MoveCtx { downed: false, reviving: false, held: false, loaded: false, level: false, speed_mult: 1.0, roll_distance: 1.0, roll_cooldown: 1.0, spend: 1.0 }
     }
 }
 
@@ -798,6 +901,7 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
     m.roll_cd = (m.roll_cd - dt).max(0.0);
     m.stagger = (m.stagger - dt).max(0.0);
     if ctx.held {
+        run(&mut m.tired, &mut m.rest, false, ctx.spend, dt);
         return;
     }
     let (sin, cos) = m.yaw.sin_cos();
@@ -820,6 +924,9 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
         m.height = STAND_HEIGHT;
     }
 
+    let wants = input.sprint && input.move_z > 0.0 && !input.ads && !ctx.downed && !ctx.reviving && !rolling && !m.crouched();
+    let runs = run(&mut m.tired, &mut m.rest, wants, ctx.spend, dt);
+
     if rolling {
         // The last step covers only the remaining time, so distance is exactly speed * duration.
         let frac = (m.roll_t / dt).min(1.0);
@@ -837,7 +944,7 @@ pub fn step_motion(phys: &PhysicsWorld, m: &mut Motion, input: &InputFrame, ctx:
             DOWNED_SPEED
         } else if m.crouched() {
             CROUCH_SPEED
-        } else if input.sprint && input.move_z > 0.0 && !input.ads {
+        } else if runs {
             SPRINT_SPEED
         } else {
             WALK_SPEED

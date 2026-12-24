@@ -11,7 +11,7 @@ export type Wing = 'hub' | 'a' | 'b' | 'c' | 'd' | 'deep' | 'yard';
 /** A box of the server. Those that stand straight are kept in world axes, `m` only moves them. */
 export interface Slab { i: number; s: SolidInit; m: THREE.Matrix4; h: Vec3; lo: THREE.Vector3; hi: THREE.Vector3; straight: boolean; role: Role }
 export type Role = 'wall' | 'booth' | 'glass' | 'prop' | 'shelf' | 'boiler' | 'furnace' | 'cabinet' | 'transformer' | 'generator' | 'altar' | 'desk' | 'catwalk' | 'rail' | 'step' | 'tub';
-const SIZE: readonly (readonly [Role, number, number, number])[] = [['prop', 0.36, 0.42, 0.95], ['prop', 1, 0.35, 0.5], ['prop', 0.5, 0.4, 1], ['prop', 0.38, 1, 0.34], ['tub', 0.5, 0.6, 1], ['boiler', 1.6, 1.5, 1.4], ['furnace', 0.9, 1.4, 2.2], ['cabinet', 0.3, 1, 1.1], ['transformer', 0.7, 1, 0.5], ['generator', 1.3, 0.7, 0.35], ['altar', 1.1, 0.5, 0.55], ['desk', 1.9, 0.45, 0.4], ['catwalk', 9.9, 0.08, 1.2], ['rail', 9.8, 0.05, 0.05]];
+const SIZE: readonly (readonly [Role, number, number, number])[] = [['prop', 0.36, 0.42, 0.95], ['prop', 1, 0.35, 0.5], ['prop', 0.5, 0.4, 1], ['prop', 0.38, 1, 0.34], ['prop', 0.34, 0.48, 0.36], ['tub', 0.5, 0.6, 1], ['boiler', 1.6, 1.5, 1.4], ['furnace', 0.9, 1.4, 2.2], ['cabinet', 0.3, 1, 1.1], ['transformer', 0.7, 1, 0.5], ['generator', 1.3, 0.7, 0.35], ['altar', 1.1, 0.5, 0.55], ['desk', 1.9, 0.45, 0.4], ['catwalk', 9.9, 0.08, 1.2], ['rail', 9.8, 0.05, 0.05]];
 const near = (a: number, b: number) => Math.abs(a - b) < 4e-3;
 function roleOf(s: SolidInit): Role {
   const [x, y, z] = s.half; for (const [r, a, b, c] of SIZE) if (near(x, a) && near(y, b) && near(z, c)) return r;
@@ -23,10 +23,11 @@ export class Site {
   readonly w: WorldInit; readonly slabs: Slab[]; readonly sight: Sight; private molds = new Map<string, { wing: Wing; circuit: number; m: Mold }>();
   constructor(readonly plan: Plan) {
     this.w = plan.w; const q = new THREE.Quaternion();
+    const lift = plan.one('hub_lift');
     this.slabs = plan.w.solids.map((s, i) => {
       const yaw = 2 * Math.atan2(s.q[1], s.q[3]), quarter = yaw / (Math.PI / 2), straight = Math.abs(quarter - Math.round(quarter)) < 1e-3, turned = straight && Math.round(quarter) % 2 !== 0, h: Vec3 = turned ? [s.half[2], s.half[1], s.half[0]] : [...s.half], p = V(...s.p);
       const m = straight ? new THREE.Matrix4().makeTranslation(p) : new THREE.Matrix4().compose(p, q.fromArray(s.q).normalize(), V(1, 1, 1)), r = straight ? h : [Math.hypot(h[0], h[2]), h[1], Math.hypot(h[0], h[2])];
-      return { i, s, m, h, lo: V(p.x - r[0], p.y - r[1], p.z - r[2]), hi: V(p.x + r[0], p.y + r[1], p.z + r[2]), straight, role: roleOf(s) };
+      return { i, s, m, h, lo: V(p.x - r[0], p.y - r[1], p.z - r[2]), hi: V(p.x + r[0], p.y + r[1], p.z + r[2]), straight, role: lift && s.p[1] < 2 && Math.hypot(s.p[0] - lift.p[0], s.p[2] - lift.p[2]) < 1.2 ? 'prop' : roleOf(s) };
     }); this.sight = new Sight(plan, this.slabs);
   }
   /** Corners of `circuit` >= 0 glow with that lamp; -1 = whatever lamp is nearest. */

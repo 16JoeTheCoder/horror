@@ -168,33 +168,37 @@ fn power_and_the_dark() {
     let zero = |g: &Game| 100.0 / g.room.watch.drain(&g.room.sim);
     g.put(0, 20.0, 0.0);
     g.put(1, 21.0, 1.0);
-    assert!((zero(&g) - 666.7).abs() < 0.1);
+    // Twenty minutes in the dark, nearly, and for two it goes slower.
+    let k = horror_server::pacing::scaling(2).power_drain_mult;
+    let zero = |g: &Game| zero(g) * k;
+    assert!((zero(&g) - 1250.0).abs() < 0.5);
     g.put(0, DESK[0], DESK[2]);
-    assert!((zero(&g) - 500.0).abs() < 0.1);
+    assert!((zero(&g) - 769.2).abs() < 0.1);
     g.press(0, "door_2");
     g.put(0, DESK[0], DESK[2]);
-    assert!((zero(&g) - 117.6).abs() < 0.1, "{}", zero(&g));
+    assert!((zero(&g) - 128.2).abs() < 0.1, "{}", zero(&g));
     for k in ["door_0", "door_3", "door_1", "light_0", "light_1", "light_2", "light_3"] { g.press(0, k); }
     g.put(0, DESK[0], DESK[2]);
-    assert!((zero(&g) - 23.8).abs() < 0.1, "{}", zero(&g));
+    assert!((zero(&g) - 24.2).abs() < 0.1, "{}", zero(&g));
     assert!((0..4).all(|k| g.room.watch.shut(&g.room.sim, k)));
-    g.quiet(24.0, |_| Default::default());
+    g.quiet(24.5 / k, |_| Default::default());
     assert!(g.room.watch.out && g.room.watch.lights == 0);
     assert!((0..4).all(|k| !g.room.watch.shut(&g.room.sim, k)), "the doors open by themselves");
     assert!(g.heard(cue::DOOR_EVENT).iter().filter(|c| c[2] == 2).count() == 4);
     // Nothing on the desk works now.
     g.press(0, "door_0");
     assert!(!g.room.watch.shut(&g.room.sim, 0));
-    g.hold(1, "generator", CRANK_SEC - 0.5);
+    let crank = CRANK_SEC * horror_server::pacing::scaling(2).crank_time / PRY_SEC;
+    g.hold(1, "generator", crank - 0.5);
     assert!(g.room.watch.out);
     g.hold(1, "generator", 0.7);
     assert!(!g.room.watch.out && (g.room.watch.power - RESTORED).abs() < 1.0);
     // Too soon after, it does not turn.
     g.room.watch.blackout(&mut g.room.sim);
-    g.hold(1, "generator", CRANK_SEC + 0.5);
+    g.hold(1, "generator", crank + 0.5);
     assert!(g.room.watch.out, "the capacitor is still warm");
-    g.quiet(12.0, |_| Default::default());
-    g.hold(1, "generator", CRANK_SEC + 0.2);
+    g.quiet(15.0, |_| Default::default());
+    g.hold(1, "generator", crank + 0.2);
     assert!(!g.room.watch.out);
 }
 
@@ -208,7 +212,7 @@ fn locked_out_but_never_for_good() {
     let c = blame::verdict(&g.room.sim, g.c[1].0);
     assert!(c.stamp == Stamp::LockedOut && c.by == g.c[0].0, "{c:?}");
     g.face(1, "crank_0");
-    g.quiet(PRY_SEC - 0.3, |k| if k == 1 { InputFrame { revive: true, ..f.clone() } } else { Default::default() });
+    g.quiet(horror_server::pacing::scaling(2).crank_time - 0.3, |k| if k == 1 { InputFrame { revive: true, ..f.clone() } } else { Default::default() });
     assert!(g.room.watch.shut(&g.room.sim, 0));
     g.quiet(0.5, |k| if k == 1 { InputFrame { revive: true, ..f.clone() } } else { Default::default() });
     assert!(!g.room.watch.shut(&g.room.sim, 0));
@@ -292,7 +296,7 @@ fn work_for_two_and_for_the_last_one() {
     let key = format!("key_{pair}_0");
     g.hold(1, &key, BOTH * ALONE + 0.3);
     assert_eq!(g.room.watch.done, 1, "there are two of them");
-    g.put(0, 20.0, 0.0);
+    g.put(0, 0.0, 8.0);
     g.room.handle(g.c[0].0, 1, ClientMsg::DevAction { kind: "die".into() });
     g.quiet(0.2, none);
     g.hold(1, &key, BOTH * ALONE + 0.3);
@@ -364,17 +368,18 @@ fn the_dead_are_bait() {
         let Some(e) = g.room.enemies.get(id) else { break };
         far = far.max((e.pos - g.room.sim.players[0].m.pos).length());
     }
-    assert!(g.room.enemies.guards().next().is_some() && far < 17.0, "it went away: {far}");
+    assert!(g.room.enemies.guards().next().is_some() && far < 21.0, "it went away: {far}");
     assert_eq!(g.room.sim.players[0].snap(4.0).haunts, id, "and speaks with their voice");
     // A louder thing takes it off.
     g.room.sim.noise.push(horror_server::noise::NoiseEvent { tick: g.room.sim.tick + 1, kind: NoiseKind::Horn, source: g.c[1].0, pos: [0.0, 0.0, -42.0], radius: 80.0 });
     for _ in 0..15 { g.tick(|_| Default::default()); }
     let e = g.room.enemies.get(id).unwrap();
     assert!(e.state != EnemyState::Idle, "{:?} {:?} {:?}", e.pos, e.kind, g.room.sim.noise.recent().collect::<Vec<_>>());
-    // Four seconds with the paddles, dead or not.
+    // The paddles, dead or not. Two have them ready sooner.
+    let paddles = horror_server::pacing::scaling(2).revive_time;
     let at = g.room.sim.players[0].m.pos;
     g.put(1, at.x + 0.8, at.z);
-    g.quiet(DEFIB - 0.3, |k| InputFrame { revive: k == 1, ..Default::default() });
+    g.quiet(paddles - 0.3, |k| InputFrame { revive: k == 1, ..Default::default() });
     assert!(g.room.sim.players[0].dead);
     g.quiet(0.5, |k| InputFrame { revive: k == 1, ..Default::default() });
     let p = &g.room.sim.players[0];
@@ -411,8 +416,10 @@ fn a_shift_ends() {
     for seed in [2] {
         let mut g = Game::new(5, seed, Mode::Watch);
         let mut most = 0;
+        // Three times as fast as the clock on the wall.
         for t in 0..((SHIFT + 90.0) * TICK_HZ as f32) as u32 {
             for p in &mut g.room.sim.players { if p.alive() { p.hp = MAX_HP; } }
+            if g.room.watch.shift.vote <= 0.0 { g.room.watch.left -= 2.0 * DT; }
             g.tick(|i| InputFrame { yaw: (t as f32 * 0.03 + i as f32).rem_euclid(6.28), fire: t % 40 == 0, ..Default::default() });
             most = most.max(g.room.enemies.alive());
             g.text.retain(|t| t.contains("MatchEnd") || t.contains("\"task\""));

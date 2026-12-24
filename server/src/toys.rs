@@ -2,6 +2,7 @@
 //! speaker on the map: a decoy, and food for the Mimic.
 use rapier3d::prelude::*;
 
+use crate::tune::{self, T};
 use crate::blame::{self, Stamp};
 use crate::combat;
 use crate::constants::*;
@@ -12,7 +13,6 @@ use crate::sim::Sim;
 
 /// Seconds in the jaws, for anybody.
 pub const HOLD_SEC: f32 = 2.5;
-const DMG: f32 = 20.0;
 /// How near the plate a foot has to come.
 const PLATE: f32 = 0.42;
 /// Jaws closing are heard this far.
@@ -133,10 +133,10 @@ pub fn step(sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) {
             if p.carrying != 0 {
                 crate::carry::drop_from(sim, i);
             }
-            combat::damage(sim, i, 0, 0, DMG, t.pos + Vector::Y * 0.2, Vector::ZERO, 0.0, 0.0);
+            combat::damage(sim, i, 0, 0, tune::get(T::TrapDamage), t.pos + Vector::Y * 0.2, Vector::ZERO, 0.0, 0.0);
         } else if let Some(id) = enemies.list.iter().find(|e| !e.perched() && e.hp > 0.0 && on(e.pos)).map(|e| e.id) {
             spring(sim, k, 0, id);
-            enemies.snare(sim, id, DMG, HOLD_SEC);
+            enemies.snare(sim, id, tune::get(T::TrapDamage), HOLD_SEC);
         }
     }
 }

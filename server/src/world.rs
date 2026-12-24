@@ -59,6 +59,8 @@ pub struct PropInit {
 
 #[derive(Debug, Clone)]
 pub struct WorldData {
+    /// The six poles of Gallows Hill.
+    pub cameras: Vec<crate::protocol::CameraInit>,
     pub map: MapId,
     pub seed: u32,
     /// Side length in metres, grid points per side, and the `edge` distance where the cliff begins.
@@ -100,6 +102,8 @@ pub struct WorldData {
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
     pub spots: Vec<[f32; 3]>,
+    /// Free floor in and around the houses, on every map: for a radio, a recorder, a duck. Server only.
+    pub nooks: Vec<[f32; 3]>,
     /// Where the best of it lies, behind a gate.
     pub treasure: Vec<[f32; 3]>,
     /// Guns and parts for them.
@@ -139,6 +143,7 @@ impl WorldData {
             landmarks: vec![],
             breakables: vec![],
             interacts: vec![],
+            cameras: vec![],
             indoors: vec![],
             perches: vec![],
             traps: vec![],
@@ -154,6 +159,7 @@ impl WorldData {
             dug: vec![],
             spawns: vec![],
             spots: vec![],
+            nooks: vec![],
             treasure: vec![],
             arms: vec![],
         }
@@ -389,7 +395,7 @@ impl WorldData {
 
 /// Lobby semicircle behind the fire, facing the camera that sits on +Z.
 pub fn lobby_slot(slot: u8) -> ([f32; 3], f32) {
-    let a = (slot as f32 - 2.0) * 0.56;
+    let a = (slot as f32 - 2.5) * 0.46;
     let (x, z) = (a.sin() * 2.9, -a.cos() * 2.3);
     // Yaw 0 faces +Z; turn the outer slots part-way in towards the fire.
     ([x, 0.0, z], -a * 0.45)

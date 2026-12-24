@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { SQUAD_ORDER, type SkinId } from '../../../shared/characters';
+import { CHARACTERS, SQUAD_ORDER, type SkinId } from '../../../shared/characters';
 import { CharacterAnimController, type Stance } from './CharacterAnimController';
-import { applySkin } from './CharacterSkins';
+import { applySkin, dyed } from './CharacterSkins';
 import { Toys } from './Toys';
 import { loadWeapons } from './Weapons';
 
@@ -18,11 +18,13 @@ export class CharacterAssets {
 
   static async load(): Promise<CharacterAssets> {
     const l = new GLTFLoader(), scene = (u: string) => l.loadAsync(BASE + u).then(g => g.scene as THREE.Object3D);
-    const [rig, skins, weapons] = await Promise.all([
+    const files = [...new Set(SQUAD_ORDER.map(s => CHARACTERS[s].skin))];
+    const [rig, models, weapons] = await Promise.all([
       l.loadAsync(BASE + 'master_rig.glb'),
-      Promise.all(SQUAD_ORDER.map(s => scene(`skins/${s}.glb`))),
+      Promise.all(files.map(scene)), // two of them share one model
       loadWeapons(),
     ]);
+    const skins = SQUAD_ORDER.map(s => { const o = models[files.indexOf(CHARACTERS[s].skin)]; return CHARACTERS[s].skin === `skins/${s}.glb` ? o : dyed(o, s); });
     return new CharacterAssets(rig.scene, rig.animations, Object.fromEntries(SQUAD_ORDER.map((s, i) => [s, skins[i]])), weapons, await Toys.load(weapons[0]));
   }
 

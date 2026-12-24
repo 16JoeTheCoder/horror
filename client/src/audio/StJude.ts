@@ -7,7 +7,7 @@ import { CUE } from '../../../shared/protocol';
 import type { MonsterPose } from '../net/MonsterPose';
 import { jude } from '../ui/Watch';
 import { damRecipe } from './Dam';
-import { type Sfx, recipe } from './Sfx';
+import { Sfx, recipe } from './Sfx';
 import { Dial, Spot, type Synth, bed, filter, shaper } from './Synth';
 import { speak as talk, type Speaker } from './Speech';
 import type { VoiceBank } from './VoiceBank';
@@ -343,7 +343,7 @@ export class StJudeSfx {
     const c = this.sfx.ctx, ear = this.sfx.listener.getInput();
     if (!this.beds) {
       const slot = (to: AudioNode): Slot => ({ spot: new Spot(c, to, 5), g: null, end: 0, rank: 0 }); for (let i = 0; i < ROOMY; i++) this.room.push(slot(ear)); for (let i = 0; i < DRY; i++) this.dry.push(slot(this.sfx.bus.mix));
-      this.way = c.createGain(); this.beds = new WardBeds(c, this.way); this.booth = c.createGain(); this.speaker = new DeskSpeaker(c, this.booth); this.deskSpot = new Spot(c, ear, 1.7, 1.5, 40);
+      this.way = c.createGain(); this.way.gain.value = Sfx.CALM; this.beds = new WardBeds(c, this.way); this.booth = c.createGain(); this.speaker = new DeskSpeaker(c, this.booth); this.deskSpot = new Spot(c, ear, 1.7, 1.5, 40);
       this.bellBox = filter(c, 'lowpass', 9000, 0.5); this.bellCut = new Dial(c, this.bellBox.frequency, 0.08, 30); this.bellSpot = new Spot(c, ear, SPEC.bell[1], 1.1, 160);
     }
     const p = this.marks.get('desk') ?? [0, 2.4, 3.2]; this.deskSpot!.move(p[0] + 0.5, p[1] + 1.15, p[2] + 1.1, true); this.way!.connect(ear); this.booth!.connect(this.deskSpot!.panner);

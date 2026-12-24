@@ -1,0 +1,17 @@
+{
+  "tag": "cs17",
+  "rooms": 4,
+  "players": 24,
+  "monsters_per_room": 34.5,
+  "seconds": 20,
+  "rss_mb": 42.1,
+  "tick_p50_ms": 0.625,
+  "tick_p99_ms": 3.625,
+  "tick_max_ms": 4.835,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 182,
+  "structures_per_fort": 80,
+  "max_snapshot_kb": 18.5,
+  "bad_frames": 0,
+  "matches_begun_again": 1
+}

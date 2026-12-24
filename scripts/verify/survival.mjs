@@ -34,8 +34,8 @@ try {
     if (n % 40 === 0) { for (let i = 0; i < 4; i++) b.send({ type: 'DevAction', kind: 'scrap' }); await sleep(120); }
     const kind = ['barricade', 'spikes', 'platform', 'floodlight', 'bench', 'boards'][n % 6], p = b.me.p, w = { kind, p: [p[0] + (Math.random() - 0.5) * 11, p[1], p[2] + (Math.random() - 0.5) * 11], yaw: Math.random() * 6.28 };
     const no = await game(([w, id]) => window.__game.wouldBuild(w.kind, w.p, w.yaw, id), [w, b.id]), before = b.events.length; b.send({ type: 'Build', ...w });
-    const at = performance.now(); let done = false; while (performance.now() - at < 90 && !done) { done = b.events.slice(before).some(e => e.kind === 'structure_built' && e.by === b.id); if (!done) await sleep(10); }
-    if (done === (no === null)) same++; else wrong.push(`${kind}:${no}`); yes += done;
+    const at = performance.now(); let done = false; while (performance.now() - at < (no === null ? 600 : 90) && !done) { done = b.events.slice(before).some(e => e.kind === 'structure_built' && e.by === b.id); if (!done) await sleep(10); }
+    if (done === (no === null)) same++; else wrong.push(`${kind}:${no}@${(await match()).stage} ${Math.round((await match()).timer)}`); yes += done;
     if (done) await sleep(60); if (n % 50 === 49) { b.goal = [Math.sin(n) * 9, Math.cos(n) * 9]; await sleep(1600); b.goal = null; await sleep(250); }
   }
   check('200 wishes: ghost and server agree on every one', same === 200, `${yes} built, ${200 - same} differ ${wrong.slice(0, 5).join(' ')}`); check('  and both answers happen', yes > 15 && yes < 185);

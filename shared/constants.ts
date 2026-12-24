@@ -1,21 +1,21 @@
 // Shared gameplay constants. Mirrors server/src/constants.rs, which stays the source of truth.
 // `cargo test --test constants_sync` parses this file and fails if a value drifts. Numbers only.
 // Tunables that are not needed for prediction live in shared/game_design.json.
-export const MAX_PLAYERS = 5;
+export const MAX_PLAYERS = 6;
 export const TICK_HZ = 30;
 export const MAP_SIZE = 100.0;
 export const GRID_RES = 65;
 export const STAND_HEIGHT = 1.80;
 export const CROUCH_HEIGHT = 1.15;
 export const CAPSULE_RADIUS = 0.35;
-export const WALK_SPEED = 4.6;
-export const SPRINT_SPEED = 7.2;
-export const CROUCH_SPEED = 2.6;
+export const WALK_SPEED = 3.6;
+export const SPRINT_SPEED = 5.75;
+export const CROUCH_SPEED = 2.0;
 export const ADS_SPEED_MULT = 0.65;
 export const ROLL_DURATION = 0.55;
 export const ROLL_COOLDOWN = 0.95;
 export const ROLL_SPEED = 8.5;
-export const FRIENDLY_FIRE_SCALE = 0.25;
+export const FRIENDLY_FIRE_SCALE = 0.4;
 export const REVIVE_HOLD_SEC = 2.5;
 export const REVIVE_RANGE = 2.5;
 export const BLEEDOUT_SEC = 35.0;
@@ -44,7 +44,11 @@ export const MAX_SLOPE_DEG = 50.0;
 export const EYE_STAND = 1.62;
 export const EYE_CROUCH = 1.02;
 export const EYE_DOWNED = 0.45;
-export const JAM_CLEAR_SEC = 0.85;
+/** A jam is hammered free (CS15): share per press of R, what a pause costs a second, what counts as a pause, and the shortest gap between two presses. */
+export const JAM_TAP = 0.075;
+export const JAM_DECAY = 0.14;
+export const JAM_IDLE_SEC = 0.22;
+export const JAM_DEBOUNCE_SEC = 0.04;
 export const RELOAD_SEC = 1.35;
 /** Active reload (CS14): middle of the window as a share of the bar, its width when calm and when terrified. */
 export const TAP_AT = 0.55;
@@ -82,6 +86,7 @@ export const CORE_SPEED_MULT = 0.75;
 /** A full drum (CS14) goes by this id, and is heavier than a core. */
 export const DRUM_ID = 90;
 export const DRUM_SPEED_MULT = 0.72;
+export const DRUM_SPEED_ALONE = 0.85;
 /** The passenger's feet hang this high above the carrier's. */
 export const CARRY_LIFT = 0.8;
 export const INTERACT_RANGE = 2.6;
@@ -90,7 +95,7 @@ export const BUILD_RANGE = 5.0;
 export const BUILD_GRID = 0.5;
 export const MAX_STRUCTURES = 80;
 // ---------- vehicle (CS07) ----------
-export const CART_SEATS = 5;
+export const CART_SEATS = 6;
 export const CART_MAX_SPEED = 11.0;
 export const CART_EJECT_DV = 6.5;
 export const HORN_NOISE = 60.0;
@@ -100,3 +105,28 @@ export const RADIO_FAR = 45.0;
 // ---------- opening (CS13): the film, and the last seconds of it in which the squad arrives ----------
 export const OPENING_SEC = 42.0;
 export const ARRIVAL_SEC = 12.0;
+// ---------- CS15 ----------
+export const LAMP_PING_CD = 20.0;
+export const LAMP_PING_SEC = 2.5;
+export const FLOOD_SEC = 6.0;
+export const FLOOD_CD = 20.0;
+export const POLE_FIX_SEC = 3.0;
+/** What a hunter needs for a shut door. */
+export const BASH_SEC = 3.5;
+export const TELL_RADIUS = 15.0;
+// ---------- CS16 ----------
+/** Breath for running (CS16): a second of it costs 20, it waits 1.8 s and comes back in ten. Under PANT_BELOW everybody near hears it. */
+export const STAMINA_MAX = 100.0;
+export const STAMINA_DRAIN = 20.0;
+export const STAMINA_DELAY = 1.8;
+export const STAMINA_REGEN = 10.5;
+/** Whoever has run out needs this much before the next step. */
+export const STAMINA_START = 10.0;
+export const PANT_BELOW = 25.0;
+export const CHALK_RANGE = 3.0;
+export const WIRE_SPAN = 3.2;
+export const TAPE_MAX_SEC = 10.0;
+export const TAPE_PLAY_SEC = 20.0;
+/** Around the radio while it plays. */
+export const SAFE_RADIUS = 8.0;
+export const INJECT_SEC = 2.8;
