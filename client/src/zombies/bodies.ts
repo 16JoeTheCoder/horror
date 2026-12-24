@@ -1,7 +1,11 @@
 // Any number of bodies of any look in one draw call: a BatchedMesh whose vertices are skinned in the shader from rows of bone matrices.
 // Per slot, two texels: (row A, row B, blend, flags) and (tint, rage).
 import * as THREE from 'three';
+import { shortened } from '../world/Batch';
 import { N, ROW } from './skeleton';
+
+/** Fog depth at which 0.03 % of somebody is left. */
+const GONE = 3;
 
 export const FLAG = { headless: 1, legL: 2, legR: 4, sway: 8 } as const;
 /** What a vertex belongs to, see sculpt.ts. */
@@ -67,6 +71,8 @@ export class Bodies {
     m.customProgramCacheKey = () => 'redline-bodies';
     const verts = geos.reduce((n, g) => n + g.attributes.position.count, 0), index = geos.reduce((n, g) => n + g.index!.count, 0);
     const mesh = this.mesh = new THREE.BatchedMesh(o.capacity, verts, index, m); mesh.name = o.name; mesh.sortObjects = false; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
+    // Nobody is drawn whom the fog has swallowed whole. By the camera that looks and its fog, so the screens at the desk keep theirs.
+    const cull = mesh.onBeforeRender; mesh.onBeforeRender = (r, scene, c, g, mat, group) => { const thick = (scene?.fog as THREE.FogExp2 | null)?.density; cull.call(mesh, r, scene, thick ? shortened(c, GONE / thick) as THREE.PerspectiveCamera : c, g, mat, group); };
     // Bones move what the geometry's own bounds do not know about: one generous ball for all.
     for (const g of geos) { g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.9); g.boundingBox = new THREE.Box3(new THREE.Vector3(-1.9, -1, -1.9), new THREE.Vector3(1.9, 2.8, 1.9)); this.looks.push(mesh.addGeometry(g)); }
     for (let i = 0; i < o.capacity; i++) { mesh.addInstance(this.looks[0]); mesh.setVisibleAt(i, false); }

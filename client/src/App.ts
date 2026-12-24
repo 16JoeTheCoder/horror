@@ -135,7 +135,7 @@ const loading = h('div', { class: 'load', role: 'status' }, 'Lighting the campfi
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 let maxRatio = Math.min(devicePixelRatio, 1.75); let ratio = maxRatio; renderer.setPixelRatio(ratio); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.25; renderer.autoClear = false;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.25; renderer.autoClear = false;
 renderer.info.autoReset = false; // counted over a whole frame: shadows, scene, viewmodel and post together
 const pass = new BodycamPass(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
@@ -291,7 +291,7 @@ async function boot() {
   }
   /** For the checks: what the ghost of player `id` would say to this wish. */
   function wouldBuild(kind: BuildKind, p: Vec3, yaw: number, id: number) {
-    const s = interp.latest!, m = s.players.find(p => p.id === id)!; return plan(kind, p, yaw, { world: world!, phys: phys!, me: m, feet: { x: m.p[0], y: m.p[1], z: m.p[2] }, scrap: m.scrap, structures: built, players: s.players, enemies: s.enemies ?? [] }).no;
+    const s = interp.latest!, m = s.players.find(p => p.id === id)!; return plan(kind, p, yaw, { world: world!, phys: phys!, me: m, feet: { x: m.p[0], y: m.p[1], z: m.p[2] }, scrap: m.scrap, structures: built, players: s.players, enemies: interp.enemies }).no;
   }
   const nameOf = (id: number) => interp.latest?.players.find(p => p.id === id)?.name ?? 'Someone';
   function startDoll(id: number, impulse: Vec3, sec: number, steer: boolean) {

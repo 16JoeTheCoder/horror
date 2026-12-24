@@ -7,6 +7,7 @@ import type { RedlineSnap, Snapshot, Vec3, WorldInit } from '../../../../shared/
 import { pbr } from '../../textures/pbr';
 import type { Corpses } from '../../gore/corpses';
 import type { Splatter } from '../../gore/splatter';
+import { Batch } from '../Batch';
 import { type Kit, seeded } from '../../zombies/context';
 
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _s = new THREE.Vector3(), _c = new THREE.Color();
@@ -47,7 +48,7 @@ function coil() {
 }
 
 export class Dressing {
-  private group = new THREE.Group(); private own: (THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.InstancedMesh)[] = [];
+  private group = new THREE.Group(); private own: (THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.InstancedMesh | Batch)[] = [];
   private crosses!: THREE.InstancedMesh; private levers!: THREE.InstancedMesh; private wires!: THREE.InstancedMesh; private cones!: THREE.InstancedMesh; private pools!: THREE.InstancedMesh; private flaps!: THREE.InstancedMesh; private spins!: THREE.InstancedMesh; private hands!: THREE.InstancedMesh;
   private leverAt: { m: THREE.Matrix4; zone: number; flood: boolean }[] = []; private vents: Vec3[] = []; private doors: { id: number; a: number; marks: THREE.Matrix4[] }[] = [];
   private open = 0; private smoke = 0; private twitch = 3; private twitching = 0; private who = 0; private rnd = seeded(41); instances = 0;
@@ -132,7 +133,9 @@ export class Dressing {
     const quarters = (name: string, g: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[], solid = false) => { for (let k = 0; k < 4; k++) { const some = list.filter(({ elements: e }) => (Math.abs(e[12]) > Math.abs(e[14]) ? e[12] > 0 ? 0 : 1 : e[14] > 0 ? 2 : 3) === k); if (some.length) { const mesh = this.inst(name, g, m, some, solid); mesh.computeBoundingSphere(); mesh.frustumCulled = true; } } };
     quarters('bags', bag(), pbr('canvas', { tint: 0x8d7a55 }), bags, true);
     quarters('timber', new THREE.BoxGeometry(1, 1, 1), pbr('timber', { tint: 0x8a7866 }), timber, true);
-    quarters('wire', coil(), new THREE.MeshStandardMaterial({ color: 0x6b5446, roughness: 0.34, metalness: 0.75 }), wire);
+    // Coils are the most expensive thing out here: each for itself, and none beyond the fog.
+    const strand = coil(), rows = strand.toNonIndexed(), steel = new THREE.MeshStandardMaterial({ color: 0x6b5446, roughness: 0.34, metalness: 0.75 }), coils = new Batch(steel, [rows], wire.map(m => ({ g: 0, at: m })), { name: 'redline_wire', far: 45 });
+    this.group.add(coils.mesh); this.own.push(strand, rows, steel, coils); this.instances += wire.length;
     for (const [name, lump, m] of [['hardware', metal, std()], ['lamps', lit, new THREE.MeshBasicMaterial({ vertexColors: true })]] as const) { const mesh = new THREE.Mesh(lump.merge(), m); mesh.name = `redline_${name}`; mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; this.group.add(mesh); this.own.push(mesh.geometry, m); }
     const plus = mergeGeometries([new THREE.BoxGeometry(0.3, 0.09, 0.02), new THREE.BoxGeometry(0.09, 0.3, 0.02)]); plus.translate(0, 0, -0.29);
     this.crosses = this.inst('crosses', plus, new THREE.MeshBasicMaterial({ color: 0xffffff }), crosses); crosses.forEach((_, i) => this.crosses.setColorAt(i, _c.set(0x35e070)));

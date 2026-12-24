@@ -6,6 +6,8 @@ import { glass } from './Glass';
 
 /** Barrel strength. The corners stay put and the centre magnifies by 1 + CURVE, so no black edge ever shows. */
 const CURVE = 0.11;
+/** Strength of the sharpening, 0..1. */
+const SHARP = 0.40;
 /** The recorder's stamp, top right, where body cameras burn it in. CSS pixels; styles.css keeps .feed below it. */
 const TEXT_W = 250, TEXT_H = 36, TEXT_TOP = 18, TEXT_RIGHT = 24;
 /** Lens planes of the game camera, for reading distance out of the depth buffer. */
@@ -16,6 +18,19 @@ export interface BodycamState {
   /** Signal loss, 0..1 (FeedCut.amount). */ cut?: number; /** Drops and breath on the glass, 0..1 (LensWeather). */ rain?: number; fog?: number;
   /** Air left, 1 = plenty (`1 - PlayerSnap.breath`). The picture closes from the edges as it runs out. */ air?: number;
 }
+
+/** AgX for what is bright, and the picture everybody knows for what is not. AgX alone lifts the last steps above black to three times
+ *  their light, whatever the exposure, and no dark room survives that: up to 0.30 (display, linear) nothing changes at all. AGX_GAIN
+ *  is where the two curves run side by side, so the hand-over shows nowhere and flares, muzzles and lamps lose their hard, coloured edge. */
+const AGX_GAIN = 1.4;
+const AGX = 'vec3 AgXToneMapping( vec3 color ) {';
+if (!THREE.ShaderChunk.tonemapping_pars_fragment.includes(AGX)) throw new Error('three.js has moved AgX');
+// In the chunk, not in the pass: the bare canvas (P) and everything that includes it follow the same curve.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(AGX, 'vec3 agxPlain( vec3 color ) {') + /* glsl */`
+vec3 AgXToneMapping( vec3 color ) {
+  vec3 dark = ACESFilmicToneMapping( color ); float most = max( dark.r, max( dark.g, dark.b ) );
+  return most <= 0.30 ? dark : mix( dark, agxPlain( color * ${AGX_GAIN.toFixed(2)} ), smoothstep( 0.30, 0.95, most ) );
+}`;
 
 const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 /** The same, and once per picture how dark it is: 15 looks at a mip level a few pixels wide. A sensor turns its gain up in the dark. */
@@ -130,7 +145,13 @@ void main() {
   vec3 ice = vec3(0.0); if (frost > 0.003) { ice = rime(c, r2); q += (vec2(hash(floor(c * 190.0)), hash(floor(c * 190.0) + 9.0)) - 0.5) * 0.012 * ice.x; }
   if (wetness > 0.003) q.x += (lump(vec2(c.x * 2.0, c.y * 46.0)) - 0.5) * 0.016 * wetness; // what the hand has smeared runs along its way
   float rim = smoothstep(0.34, 1.0, r2); vec2 uv = 0.5 + 0.5 * q, ca = c * rim * (0.0016 + 0.0024 * fear); // colours part at the edge of the glass, never where you aim
-  vec3 col = safe(vec3(texture2D(tScene, uv + ca).r, texture2D(tScene, uv).g, texture2D(tScene, uv - ca).b));
+  vec3 mid = safe(texture2D(tScene, uv).rgb), col = vec3(safe(texture2D(tScene, uv + ca).rgb).r, mid.g, safe(texture2D(tScene, uv - ca).rgb).b);
+  { // Contrast adaptive sharpening (FidelityFX CAS, five taps, linear light). Where something is brighter than 1 the weight is 0: no rings round a flare.
+    vec2 px = 1.0 / size; vec3 n = safe(texture2D(tScene, uv + vec2(0.0, px.y)).rgb), s = safe(texture2D(tScene, uv - vec2(0.0, px.y)).rgb), e = safe(texture2D(tScene, uv + vec2(px.x, 0.0)).rgb), w = safe(texture2D(tScene, uv - vec2(px.x, 0.0)).rgb);
+    vec3 lo = min(mid, min(min(n, s), min(e, w))), hi = max(mid, max(max(n, s), max(e, w)));
+    vec3 k = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, vec3(1e-5)), 0.0, 1.0)) * -1.0 / mix(8.0, 5.0, ${SHARP.toFixed(2)});
+    col = max(vec3(0.0), col + clamp((mid + (n + s + e + w) * k) / (1.0 + 4.0 * k), lo * 0.5, hi * 1.5) - mid);
+  }
   vec3 near = soft(uv, 2.0), glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22;
   // Bloom: a faint veil from everything lit, and a real glow only from what is brighter than the sensor can hold.
   vec3 hot = max(vec3(0.0), near - 1.1) * 0.16 + max(vec3(0.0), glow - 0.55) * 0.34; float most = max(hot.r, max(hot.g, hot.b));
@@ -152,7 +173,7 @@ void main() {
   float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
   if (spent > 0.001) col *= 1.0 - spent * 0.55 * smoothstep(0.38, 1.05, r2);
   if (shut > 0.001) { float in_ = mix(1.25, 0.10, shut); vec2 e = c * vec2(1.0, 1.0 + 0.25 * shut); col *= 1.0 - shut * 0.97 * smoothstep(in_ - 0.25 - 0.3 * shut, in_ + 0.35, length(e)); } // no air: it closes to a tunnel
-  col = ACESFilmicToneMapping(col);
+  col = AgXToneMapping(col);
   // Grade: cold and thin where little light falls, left alone where there is plenty. Firelight and blood keep their colour.
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), warm = clamp((col.r - col.b) * 4.0 / (col.r + 0.02), 0.0, 1.0), low = 1.0 - smoothstep(0.0, 0.30, l), cold = (0.35 + 0.65 * vDark) * (1.0 - 0.75 * warm);
   col = mix(col, vec3(l), 0.22 * cold) * mix(vec3(1.0), vec3(0.86, 1.0, 1.10), low * cold);
@@ -176,6 +197,8 @@ void main() {
   }
   vec2 t = (gl_FragCoord.xy - textRect.xy) / textRect.zw;
   if (textRect.z > 0.0 && t.x > 0.0 && t.x < 1.0 && t.y > 0.0 && t.y < 1.0) { vec4 s = texture2D(tText, t); col = mix(col, s.rgb, s.a); }
+  // Half a step of interleaved gradient noise, last of all: dark fog has fewer steps than the eye has.
+  col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -263,7 +286,7 @@ export class BodycamPass {
     R.setRenderTarget(was); R.render(this.scene, this.cam);
   }
 
-  /** The scene colour that ACES turns into c. Solved once per colour, by bisection. */
+  /** The scene colour that comes out as c (skies are dark: the ACES part of the curve). Solved once per colour, by bisection. */
   private unmap(c: THREE.Color, exposure: number): THREE.Color {
     if (this.skyFrom.equals(c)) return this.sky; this.skyFrom.copy(c);
     const curve = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081), inv = (y: number) => { let a = 0, b = 60; for (let i = 0; i < 50; i++) { const m = (a + b) / 2; if (curve(m) < y) a = m; else b = m; } return a; };
