@@ -73,7 +73,7 @@ export class Net {
       case 'Events': for (const e of m.list) this.h.event(e); break;
       case 'MatchEnd': this.h.end(m); break;
       case 'Profile': this.h.profile(m); break;
-      case 'Tuning': tuned.speed = m.speed; tuned.bleedout = m.bleedout; tuned.intervals = m.intervals; break;
+      case 'Tuning': tuned.speed = m.speed; tuned.stamina = m.stamina; tuned.bleedout = m.bleedout; tuned.intervals = m.intervals; break;
       case 'RtcSignal': this.h.rtc(m.from_id, m.kind, m.payload); break;
       case 'Error':
         if (m.code === 'replaced' || m.code === 'kicked' || (m.code === 'blocked' && this.room) || (m.code === 'room_not_found' && this.room)) { this.stopped = true; this.room = null; }

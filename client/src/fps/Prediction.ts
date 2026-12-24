@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { InputFrame, PlayerSnap, Vec3 } from '../../../shared/protocol';
 import {
   ADS_SPEED_MULT, AIR_ACCEL, CAPSULE_RADIUS, CROUCH_HEIGHT, CROUCH_SPEED, DOWNED_SPEED, GRAVITY, GROUND_ACCEL, JUMP_SPEED, KCC_OFFSET,
-  MAX_SLOPE_DEG, CLIMB_SPEED, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAND_HEIGHT, STEP_HEIGHT,
+  MAX_SLOPE_DEG, CLIMB_SPEED, ROLL_COOLDOWN, ROLL_DURATION, ROLL_SPEED, SNAG_LIFT, SNAG_RATIO, SNAP_DISTANCE, SPRINT_SPEED, STAMINA_DELAY, STAMINA_DRAIN, STAMINA_MAX, STAMINA_REGEN, STAMINA_START, STAND_HEIGHT, STEP_HEIGHT,
   STEP_MIN_WIDTH, TICK_HZ, WADE_DEEP, WADE_FROM, WADE_SLOW, WALK_SPEED,
 } from '../../../shared/protocol';
 import { G_MOVE, G_MOVE_LEVEL, RAPIER, type Physics } from '../physics/World';
@@ -15,7 +15,7 @@ export const DT = 1 / TICK_HZ;
 const GLIDE = 1.4, SNAP = 0.8;
 export interface Motion {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; height: number; grounded: boolean;
-  rollDir: number; rollT: number; rollCd: number; rvx: number; rvz: number; stagger: number;
+  rollDir: number; rollT: number; rollCd: number; rvx: number; rvz: number; stagger: number; tired: number; rest: number;
 }
 export interface MoveCtx {
   downed: boolean; dead: boolean; reviving: boolean;
@@ -23,7 +23,14 @@ export interface MoveCtx {
   held: boolean;
   /** Somebody on their own back: no roll, no jump. */
   loaded: boolean; speedMult: number;
-  rollDistance: number; rollCooldown: number;
+  rollDistance: number; rollCooldown: number; /** How fast running tires, 1 = as designed. */ spend: number;
+}
+/** `pacing::run`: one tick of running, or of not running. rest stands at STAMINA_DELAY while somebody runs. */
+function run(m: Motion, wants: boolean, spend: number, dt: number): boolean {
+  const may = wants && m.tired < (m.rest >= STAMINA_DELAY ? STAMINA_MAX : STAMINA_MAX - STAMINA_START);
+  if (may) { m.tired = Math.min(STAMINA_MAX, m.tired + STAMINA_DRAIN * spend * dt); m.rest = STAMINA_DELAY; }
+  else if (m.rest > 0) m.rest = Math.max(0, m.rest - dt); else m.tired = Math.max(0, m.tired - STAMINA_REGEN * dt);
+  return may;
 }
 
 /** `wade` in sim.rs: the share of their speed somebody keeps in water this deep. */
@@ -35,7 +42,7 @@ export function depthAt(pools: readonly Vec3[], water: number, x: number, y: num
 
 const fromSnap = (s: PlayerSnap): Motion => ({
   x: s.p[0], y: s.p[1], z: s.p[2], vx: s.v[0], vy: s.v[1], vz: s.v[2], height: s.height, grounded: s.grounded,
-  rollDir: s.roll_dir, rollT: s.roll_t, rollCd: s.roll_cd, rvx: s.roll_v[0], rvz: s.roll_v[1], stagger: s.stagger,
+  rollDir: s.roll_dir, rollT: s.roll_t, rollCd: s.roll_cd, rvx: s.roll_v[0], rvz: s.roll_v[1], stagger: s.stagger, tired: s.tired, rest: s.rest_t,
 });
 
 export class Predictor {
@@ -132,7 +139,7 @@ export class Predictor {
     const m = { ...from }, dt = DT;
     if (ctx.dead) return m;
     m.rollCd = Math.max(0, m.rollCd - dt); m.stagger = Math.max(0, m.stagger - dt);
-    if (ctx.held) return m;
+    if (ctx.held) { run(m, false, ctx.spend, dt); return m; }
     const sin = Math.sin(i.yaw), cos = Math.cos(i.yaw);
     if (i.roll_dir !== 0 && m.rollT <= 0 && m.rollCd <= 0 && m.grounded && !ctx.downed && !ctx.reviving && !ctx.loaded) {
       const s = i.roll_dir * ROLL_SPEED * ctx.rollDistance;
@@ -143,13 +150,15 @@ export class Predictor {
     if (ctx.downed || rolling || i.crouch) m.height = CROUCH_HEIGHT;
     else if (low() && this.headroom(m)) m.height = STAND_HEIGHT;
 
+    const runs = run(m, i.sprint && i.move_z > 0 && !i.ads && !ctx.downed && !ctx.reviving && !rolling && !low(), ctx.spend, dt);
+
     if (rolling) {
       const frac = Math.min(1, m.rollT / dt);
       m.vx = m.rvx * frac; m.vz = m.rvz * frac; m.rollT = Math.max(0, m.rollT - dt);
     } else {
       let wx = -cos * i.move_x + sin * i.move_z, wz = sin * i.move_x + cos * i.move_z;
       const len = Math.hypot(wx, wz); if (len > 1) { wx /= len; wz /= len; }
-      let speed = ctx.downed ? DOWNED_SPEED : low() ? CROUCH_SPEED : i.sprint && i.move_z > 0 && !i.ads ? SPRINT_SPEED : WALK_SPEED;
+      let speed = ctx.downed ? DOWNED_SPEED : low() ? CROUCH_SPEED : runs ? SPRINT_SPEED : WALK_SPEED;
       if (i.ads && !ctx.downed) speed *= ADS_SPEED_MULT;
       speed *= ctx.speedMult;
       if (ctx.reviving) speed = 0;

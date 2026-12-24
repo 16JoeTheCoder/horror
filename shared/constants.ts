@@ -8,9 +8,9 @@ export const GRID_RES = 65;
 export const STAND_HEIGHT = 1.80;
 export const CROUCH_HEIGHT = 1.15;
 export const CAPSULE_RADIUS = 0.35;
-export const WALK_SPEED = 4.6;
-export const SPRINT_SPEED = 7.2;
-export const CROUCH_SPEED = 2.6;
+export const WALK_SPEED = 3.6;
+export const SPRINT_SPEED = 5.75;
+export const CROUCH_SPEED = 2.0;
 export const ADS_SPEED_MULT = 0.65;
 export const ROLL_DURATION = 0.55;
 export const ROLL_COOLDOWN = 0.95;
@@ -113,3 +113,19 @@ export const POLE_FIX_SEC = 3.0;
 /** What a hunter needs for a shut door. */
 export const BASH_SEC = 3.5;
 export const TELL_RADIUS = 15.0;
+// ---------- CS16 ----------
+/** Breath for running (CS16): a second of it costs 20, it waits 1.8 s and comes back in ten. Under PANT_BELOW everybody near hears it. */
+export const STAMINA_MAX = 100.0;
+export const STAMINA_DRAIN = 20.0;
+export const STAMINA_DELAY = 1.8;
+export const STAMINA_REGEN = 10.5;
+/** Whoever has run out needs this much before the next step. */
+export const STAMINA_START = 10.0;
+export const PANT_BELOW = 25.0;
+export const CHALK_RANGE = 3.0;
+export const WIRE_SPAN = 3.2;
+export const TAPE_MAX_SEC = 10.0;
+export const TAPE_PLAY_SEC = 20.0;
+/** Around the radio while it plays. */
+export const SAFE_RADIUS = 8.0;
+export const INJECT_SEC = 2.8;

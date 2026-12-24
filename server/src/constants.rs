@@ -17,9 +17,9 @@ constants! {
     STAND_HEIGHT: f32 = 1.80;
     CROUCH_HEIGHT: f32 = 1.15;
     CAPSULE_RADIUS: f32 = 0.35;
-    WALK_SPEED: f32 = 4.6;
-    SPRINT_SPEED: f32 = 7.2;
-    CROUCH_SPEED: f32 = 2.6;
+    WALK_SPEED: f32 = 3.6;
+    SPRINT_SPEED: f32 = 5.75;
+    CROUCH_SPEED: f32 = 2.0;
     ADS_SPEED_MULT: f32 = 0.65;
     ROLL_DURATION: f32 = 0.55;
     ROLL_COOLDOWN: f32 = 0.95;
@@ -120,6 +120,22 @@ constants! {
     BASH_SEC: f32 = 3.5;
     /// How far a haunter is heard by its own sound.
     TELL_RADIUS: f32 = 15.0;
+    // CS16
+    /// Breath for running (CS16): a second of it costs 20, it waits 1.8 s and comes back in ten. Under PANT_BELOW everybody near hears it.
+    STAMINA_MAX: f32 = 100.0;
+    STAMINA_DRAIN: f32 = 20.0;
+    STAMINA_DELAY: f32 = 1.8;
+    STAMINA_REGEN: f32 = 10.5;
+    /// Whoever has run out needs this much before the next step.
+    STAMINA_START: f32 = 10.0;
+    PANT_BELOW: f32 = 25.0;
+    CHALK_RANGE: f32 = 3.0;
+    WIRE_SPAN: f32 = 3.2;
+    TAPE_MAX_SEC: f32 = 10.0;
+    TAPE_PLAY_SEC: f32 = 20.0;
+    /// Around the radio while it plays.
+    SAFE_RADIUS: f32 = 8.0;
+    INJECT_SEC: f32 = 2.8;
 }
 
 pub const DT: f32 = 1.0 / TICK_HZ as f32;

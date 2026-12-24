@@ -111,7 +111,7 @@ export class FpsController {
   /** With every WorldInit, and with every snapshot before `snapshot`: the pools of the map and the height of the water in them. */
   pools: readonly Vec3[] = []; water = 0;
   private flood() { const p = this.pred; if (p) { p.pools = this.pools; p.water = this.water; } }
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? DRUM_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? DRUM_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown , spend: tuned.stamina}; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full

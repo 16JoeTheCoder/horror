@@ -27,6 +27,7 @@ pub mod metrics;
 pub mod nav;
 pub mod net;
 pub mod noise;
+pub mod pacing;
 pub mod perimeter;
 pub mod protocol;
 pub mod rails;

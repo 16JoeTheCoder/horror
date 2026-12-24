@@ -35,7 +35,7 @@ use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::story::{self, Story};
-use crate::{collapse, locker, rails, toys, trip, tune, vehicle};
+use crate::{collapse, locker, pacing, rails, toys, trip, tune, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -125,6 +125,11 @@ pub struct Room {
     pub opening: f32,
     film: u8,
     pub films: bool,
+    /// What the host has set up for a night in St. Jude.
+    pub setup: NightSetup,
+    setup_changed: bool,
+    /// What this many players are measured by.
+    pub scaling: ScalingProfile,
 }
 
 impl Room {
@@ -168,6 +173,9 @@ impl Room {
             opening: 0.0,
             film: 0,
             films: !dev_actions,
+            setup: NightSetup::default(),
+            setup_changed: false,
+            scaling: pacing::scaling(1),
         }
     }
 
@@ -393,6 +401,13 @@ impl Room {
                     self.perimeter.flood(&mut self.sim, cam);
                 }
             }
+            ClientMsg::NightSetup { custom, levels, quick } => {
+                if lobby && pid == self.host {
+                    self.setup = NightSetup { custom, levels: levels.map(|l| l.min(20)), quick };
+                    self.setup_changed = true;
+                }
+            }
+            ClientMsg::Excuse { .. } | ClientMsg::Overtime { .. } | ClientMsg::LensWipe | ClientMsg::Chalk { .. } | ClientMsg::Tripwire { .. } | ClientMsg::TapeRecord { .. } | ClientMsg::TapeThrow { .. } => {}
             ClientMsg::HostMod { id, block } => {
                 if pid == self.host && id != pid {
                     self.show_out(id, block);
@@ -659,7 +674,7 @@ impl Room {
         self.flush_events();
         let (totals, awards) = (self.tally.totals(), self.tally.awards());
         let elapsed = self.sim.tick as f32 * DT;
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals });
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &[], badge: 0, voice: VoiceBadge::None });
         self.phase = Phase::Lobby;
         self.opening = 0.0;
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
@@ -871,7 +886,7 @@ impl Room {
         self.sim.structures_changed = false;
         self.sim.used_changed = false;
         self.sim.traps_changed = false;
-        (self.beacons_changed, self.hides_changed) = (false, false);
+        (self.beacons_changed, self.hides_changed, self.setup_changed) = (false, false, false);
         true
     }
 
@@ -895,12 +910,14 @@ impl Room {
         self.hides = hides;
     }
 
-    fn match_snap(&self) -> MatchSnap {
+    fn match_snap(&self, whole: bool) -> MatchSnap {
         if self.phase != Phase::Playing {
-            return MatchSnap::default();
+            let setup = (self.setup_changed || self.clock.is_multiple_of(TICK_HZ as u64)).then_some(self.setup);
+            return MatchSnap { setup, ..Default::default() };
         }
         let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies) } else { self.story.snap() };
-        MatchSnap { elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || self.clock.is_multiple_of(TICK_HZ as u64)).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && self.clock.is_multiple_of(10)).then(|| self.perimeter.snap(&self.sim)), ..m }
+        let full = whole || self.clock.is_multiple_of(TICK_HZ as u64);
+        MatchSnap { scaling: full.then_some(self.scaling), setup: full.then_some(self.setup), elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || full).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && (whole || self.clock.is_multiple_of(10))).then(|| self.perimeter.snap(&self.sim)), ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {
@@ -916,7 +933,7 @@ impl Room {
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
             vehicles: vehicle::snaps(&self.sim),
             env: self.storm.snap(&self.sim, self.director.tension, self.director.blackout_t > 0.0),
-            match_: self.match_snap(),
+            match_: self.match_snap(all_props),
             structures: (all_props || self.sim.structures_changed).then(|| self.sim.structures.iter().map(|s| s.snap()).collect()),
             breakables: (all_props || self.sim.breakables_changed).then(|| self.sim.breakables.iter().map(|b| b.snap()).collect()),
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
@@ -926,6 +943,10 @@ impl Room {
             bashed: (!self.sim.bashed.is_empty() && self.clock.is_multiple_of(3)).then(|| self.sim.breakables.iter().filter(|b| self.sim.bashed.contains_key(&b.id)).map(|b| DoorSnap { id: b.id, bash: 1.0 - b.snap().hp }).collect()),
             thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
             trolleys: rails::snaps(&self.sim),
+            marks: all_props.then(Vec::new),
+            wires: all_props.then(Vec::new),
+            tapes: vec![],
+            radio: None,
             npcs: self.enemies.npcs.iter().filter(|n| n.t_shown()).map(|n| n.snap()).collect(),
         }
     }

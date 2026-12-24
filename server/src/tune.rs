@@ -61,6 +61,7 @@ knobs! {
     ReviveTime "player.revive_time" "Players" "Down and back up" "Time to revive" "×" 1.0, 0.1, 4.0, 0.05, NOW "Longer = the helper kneels longer.";
     Bleedout "player.bleedout" "Players" "Down and back up" "Time before a downed player dies" "s" BLEEDOUT_SEC, 5.0, 180.0, 1.0, NOW "Counted from the moment they fall.";
     MoveSpeed "player.speed" "Players" "Body and torch" "Movement speed" "×" 1.0, 0.5, 1.6, 0.05, NOW "Walking, sprinting and crouching alike.";
+    Stamina "player.stamina" "Players" "Body and torch" "Running tires you" "×" 1.0, 0.0, 5.0, 0.05, NOW "1 = five seconds from fresh to out of breath. 0 = nobody ever tires.";
     TorchLife "player.torch_life" "Players" "Body and torch" "Torch battery lasts" "s" 200.0, 20.0, 1800.0, 10.0, NOW "Seconds of light from a full charge.";
     TorchCrank "player.torch_crank" "Players" "Body and torch" "Cranking it full takes" "s" 4.0, 0.5, 20.0, 0.5, NOW "Holding T from empty to full.";
     Breath "player.breath" "Players" "Body and torch" "Holding your breath lasts" "s" 9.0, 2.0, 60.0, 1.0, NOW "Then comes a gasp that everything near hears.";
@@ -231,7 +232,7 @@ pub fn turn() -> u32 {
 }
 /// What a client has to know to move and shoot in step with the server.
 pub fn told() -> crate::protocol::ServerMsg<'static> {
-    crate::protocol::ServerMsg::Tuning { speed: get(T::MoveSpeed), bleedout: get(T::Bleedout), intervals: std::array::from_fn(|w| gun(w, G::Interval)) }
+    crate::protocol::ServerMsg::Tuning { speed: get(T::MoveSpeed), stamina: get(T::Stamina), bleedout: get(T::Bleedout), intervals: std::array::from_fn(|w| gun(w, G::Interval)) }
 }
 
 /// What differs from the design, by name.

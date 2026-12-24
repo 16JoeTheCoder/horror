@@ -74,7 +74,7 @@ export class Cctv {
   /** 1 to 16: this one is on the whole screen, and nothing else is drawn. 0 = the two on the desk. */
   full = 0;
   /** Called with true before and with false after each picture. */
-  lens: (feed: boolean) => void = () => {};
+  lens: (feed: boolean, cam: number) => void = () => {};
   /** The picture for the whole screen, how much snow is on it, whether there is power, and whether nothing will come. */
   readonly big = { picture: null as THREE.Texture | null, snow: 1, live: 1, dead: false };
   /** The order of the three switches in wing B, from left to right as they hang; '' while nobody needs it. */
@@ -184,7 +184,7 @@ export class Cctv {
   private shoot(s: Screen) {
     const R = this.renderer, S = this.scene, info = R.info.render; if (info.frame === this.mark) return; // nothing was drawn since the last picture: this is still the same frame
     const n = this.shown(s), ghost = n === GHOST.cam, v = this.views[n - 1], fog = S.fog as THREE.FogExp2 | null, thick = fog?.density ?? 0, target = R.getRenderTarget(), shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate, auto = S.matrixWorldAutoUpdate, wipe = R.autoClear, calls = info.calls, tris = info.triangles;
-    s.clock = Math.min(s.clock - (this.full ? FULL : PERIOD), PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.fov = ghost ? 36 : FOV; this.lens(true); this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld(true); const lights = Lights.now;
+    s.clock = Math.min(s.clock - (this.full ? FULL : PERIOD), PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.fov = ghost ? 36 : FOV; this.lens(true, n); this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld(true); const lights = Lights.now;
     try {
       this.you.visible = this.it.visible = ghost; for (const o of this.leave) if (o.visible && !(ghost && o === this.two[0].mesh)) { o.visible = false; this.hidden.push(o); } for (const o of this.walls) if (o.visible && !SEES[n - 1].includes(o.name) && !(o.name === 'jude_hub' && this.odd.has(n))) { o.visible = false; this.hidden.push(o); } for (const o of this.viewers) o.was.copy(o.at);
       lights?.borrow(_p.copy(v.to).sub(v.p).multiplyScalar(0.45).add(v.p)); if (fog) fog.density = Math.max(thick, FOG);
@@ -192,7 +192,7 @@ export class Cctv {
     } finally {
       this.you.visible = this.it.visible = false;
       R.setRenderTarget(target); R.autoClear = wipe; R.shadowMap.autoUpdate = shadows; R.shadowMap.needsUpdate = due; S.matrixWorldAutoUpdate = auto; if (fog) fog.density = thick; lights?.giveBack();
-      for (const o of this.viewers) o.at.copy(o.was); for (const o of this.hidden) o.visible = true; this.hidden.length = 0; this.lens(false);
+      for (const o of this.viewers) o.at.copy(o.was); for (const o of this.hidden) o.visible = true; this.hidden.length = 0; this.lens(false, n);
     }
     this.mark = info.frame; this.stats.passes++; this.stats.calls = info.calls - calls; this.stats.triangles = info.triangles - tris;
   }

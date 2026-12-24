@@ -31,7 +31,7 @@ export class SecurityDesk {
   private name = h('b'); private num = h('span', { class: 'num' }); private motion = h('em', { hidden: true }, 'MOTION'); private fault = h('strong', { hidden: true }); private keys = h('div', { class: 'legend' }); private row = h('div', { class: 'cams' }); private dots: HTMLElement[] = []; private lamp = h('div', { class: 'lamp', hidden: true });
 
   /** lens: called with true before and false after a security picture is drawn (Haunters.lens). */
-  constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, private input: Input, private jude: StJude, lens: (feed: boolean) => void) {
+  constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, private input: Input, private jude: StJude, lens: (feed: boolean, cam: number) => void) {
     this.pic = new Picture(scene); this.hill = new Poles(scene, this.pic.glass); this.feed = new HillFeed(scene, renderer, lens); jude.cctv.lens = lens; this.pic.uniforms.tRaw.value = this.feed.out.texture;
     this.root.append(h('div', { class: 'title' }, this.num, this.name, this.motion), this.fault, this.row, this.lamp, this.keys);
     // E is asked for here before it is a roll. One press is one key down: held keys never arrive, so the E that opens is not also a step to the next.

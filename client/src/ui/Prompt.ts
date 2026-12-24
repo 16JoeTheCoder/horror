@@ -9,6 +9,7 @@ import { FUSE, WINGS, jude } from './Watch';
 const USE: Record<InteractInit['kind'], string> = {
   note: 'Read the note', fuse: 'Take the fuse', fuse_slot: 'Put fuse in', switch: 'Flip the switch', gate: 'Open the gate', radio: 'Use the radio',
   flare_box: 'Take a flare', keycard: 'Take the keycard', terminal: 'Use the terminal', campfire: 'Tend the fire', pa: 'Hold to speak', locker: 'Hide inside', crank: 'Hold to crank', console: 'Open the cameras', pole: 'Hold to repair',
+  duck: 'Squeeze the duck', cushion: 'Sit on it', fish: 'Poke the fish', red_button: 'Press it', bed: 'Answer the call', lift_button: 'Send it down',
 };
 /** Things with a name of their own, by key. */
 const NAMED: Record<string, string> = { floodlights: 'Switch the floodlights', bell: 'Ring the bell', sluice: 'Turn the wheel', parish: 'Call Dispatch', core_a: 'Put core in', core_b: 'Put core in', core_lift: 'Put core in',
