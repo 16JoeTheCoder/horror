@@ -1,5 +1,5 @@
 // CS14: the desk of St. Jude, the job that is open, and whose fault it was. Hidden in every other mode.
-import type { MatchSnap, PlayerSnap, TaskSnap, WatchSnap, WorldInit } from '../../../shared/protocol';
+import type { MatchSnap, PlayerSnap, ScalingProfile, ShiftSnap, TaskSnap, WatchSnap, WorldInit } from '../../../shared/protocol';
 import { CUE, DRUM_ID } from '../../../shared/protocol';
 import type { Input } from '../fps/Input';
 import { cls, h, show, text } from './dom';
@@ -7,7 +7,7 @@ import { settings } from './Settings';
 
 /** What Hud, Prompt and StJudeSfx need to know of St. Jude without App passing it on. shut: blast doors by wing (bit 0 = A, 4 = vault, 5 = gate),
  *  filled in by StJudeSfx from the breakables; watch: the last WatchSnap. */
-export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0, /** Seconds of the shift still to go. */ left: 0, /** Names of the players who are dead right now; a new list whenever it changes. */ dead: [] as readonly string[], /** What this player has on the two screens of the desk, 0, 0 away from it. For replay/Tape.ts; nobody else knows. */ cams: [0, 0] as readonly [number, number] };
+export const jude = { here: false, shut: 0, watch: null as WatchSnap | null, /** `WorldInit.seed`: whatever is made up here is the same for everybody. */ seed: 0, /** Seconds of the shift still to go. */ left: 0, /** Names of the players who are dead right now; a new list whenever it changes. */ dead: [] as readonly string[], /** What the night does and what so many people are measured by, from cctv/events/clock.ts. */ shift: null as ShiftSnap | null, scaling: null as ScalingProfile | null, /** What this player has on the two screens of the desk, 0, 0 away from it. For replay/Tape.ts; nobody else knows. */ cams: [0, 0] as readonly [number, number] };
 /** watch.rs: DESK, the 2.2 m in `drain`, the floor of the core; FUSE. */
 const DESK = [0, 3.2], AT_DESK = 2.2, CORE_Y = 2;
 export const FUSE = 91;
@@ -18,6 +18,12 @@ export const WINGS = ['A', 'B', 'C', 'D'];
 /** Two or three words: they stand over the picture. */
 export const CAMS = ['', 'MORGUE ENTRY', 'COLD DRAWERS', 'CREMATORIUM', 'WING A DOOR', 'ISOLATION N', 'PADDED CELLS', 'LINEN JUNCTION', 'WING B DOOR',
   'WARD AISLE', 'HYDROTHERAPY', 'BREAKER CLOSET', 'BOILER PIT', 'VAULT', 'CATWALK', 'FREEZER STAIRS', 'SUB-MORGUE DRAIN'];
+/** What stands over a picture and in the legend of the map. Now and then two of them have changed places, and nothing ever says so. */
+export const camLabel = (n: number): string => { const [a, b] = jude.shift?.swapped ?? [0, 0]; return CAMS[a > 0 && b > 0 ? n === a ? b : n === b ? a : n : n]; };
+/** Seconds until the desk opens again, 0 = it is open. */
+export const lockedFor = (): number => Math.max(0, Math.ceil(jude.shift?.locked ?? 0));
+/** Alone: the lever holds by itself for a while, and two keys need not be turned at once. 0 = somebody has to help. */
+export const solo = () => { const s = jude.scaling; return s?.players === 1 ? { latch: s.bulkhead_latch, keys: s.dual_key_window } : { latch: 0, keys: 0 }; };
 const STAMP = ['LOCKED OUT BY BOOTH OPERATOR', 'DROPPED BULKHEAD ON PARTNER', 'IGNORED TWITCHING BODY BAG', 'AMBUSHED IN SECRET BASEMENT', 'CAMPED ON OWN CORPSE'];
 /** Seconds a stamp stays on the picture. */
 const STAMPED = 3.2;
@@ -69,6 +75,7 @@ export class WatchHud {
   /** True = the desk took the key: App and FpsController do nothing with it. */
   key(code: string): boolean {
     if (!this.at || !jude.here || this.input.view) return false;
+    if (lockedFor() && (code === 'KeyZ' || code === 'KeyC')) return true;
     const c = this.cams, step = (v: number, lo: number, d: number) => lo + (v - lo + d + 8) % 8;
     if (code === 'KeyZ') { c[0] = step(c[0], 1, 1); this.ear = c[0]; }
     else if (code === 'KeyC') { c[1] = step(c[1], 9, 1); this.ear = c[1]; }
@@ -90,12 +97,12 @@ export class WatchHud {
     const out = (s.flags & 1) !== 0, open = (s.flags & 4) !== 0, alone = (s.flags & 8) !== 0, lock = (s.flags & 16) !== 0, t = s.task;
     show(this.desk, at); show(this.field, true);
     if (at) {
-      const shut = [0, 1, 2, 3].filter(k => jude.shut >> k & 1).length, lit = [0, 1, 2, 3].filter(k => s.lights >> k & 1).length, d = out ? 0 : DRAIN + CCTV + DOOR * shut + LIGHT * lit;
+      const shut = [0, 1, 2, 3].filter(k => jude.shut >> k & 1).length, lit = [0, 1, 2, 3].filter(k => s.lights >> k & 1).length, d = out ? 0 : (DRAIN + CCTV + DOOR * shut + LIGHT * lit) * (jude.scaling?.power_drain_mult ?? 1);
       this.needle.style.setProperty('--p', String(Math.min(1, s.power / 100))); text(this.pct, out ? 'NO POWER' : `${Math.ceil(s.power)}%`);
       text(this.drain, out ? '' : `-${d.toFixed(2)}/s  ${clock(s.power / d)}`); cls(this.volt, 'low', out || s.power < 25);
       this.wings.forEach((e, k) => { const door = jude.shut >> k & 1, lamp = s.lights >> k & 1; text(e, `${WINGS[k]}${door ? ' shut' : ''}${lamp ? ' lit' : ''}`); cls(e, 'shut', (jude.shut >> k & 1) === 1); cls(e, 'lit', lamp === 1); });
       const keys = [settings.keyName('KeyZ'), settings.keyName('KeyC')];
-      this.screens.forEach((e, i) => { const n = this.cams[i]; text(e, `${keys[i]}  ${String(n).padStart(2, '0')} ${CAMS[n]}${s.cams >> (n - 1) & 1 || n > 14 ? ' NO SIGNAL' : ''}`); cls(e, 'ear', n === this.ear); });
+      this.screens.forEach((e, i) => { const n = this.cams[i]; text(e, `${keys[i]}  ${String(n).padStart(2, '0')} ${camLabel(n)}${s.cams >> (n - 1) & 1 || n > 14 ? ' NO SIGNAL' : ''}`); cls(e, 'ear', n === this.ear); });
       let dead = ''; for (let n = 1; n <= 14; n++) if (s.cams >> (n - 1) & 1) dead += ` ${n}`; text(this.dead, dead ? `NO SIGNAL:${dead}` : '');
       text(this.climb, s.breach === 1 ? 'IT CLIMBS THE DUMBWAITER' : s.breach === 2 ? 'IT IS IN THE VENT' : '');
     }
@@ -103,8 +110,8 @@ export class WatchHud {
     const say = ['', '', '', ''];
     if (!alive) { /* the dead have a text of their own up there */ }
     else if (open) say[0] = `${lock ? 'RUN' : 'REACH THE GATE'}: WING B, YARD  ${clock(m.timer)}`;
-    else if (t && !out) { say[0] = job(t, me.core); say[1] = `${t.due > 0 ? `POWER LOSS IN ${clock(t.due)}` : ''}${alone && (t.kind === 'keys' || t.kind === 'fuse') ? `${t.due > 0 ? '   ' : ''}HOLD IT ALONE. LOUD` : ''}`; }
-    text(this.when, open ? '' : lock ? `JOBS ${m.progress}/3` : `HOLD UNTIL DAWN  ${clock(m.timer)}`); show(this.when, !open); cls(this.when, 'soon', !lock && m.timer < 30);
+    else if (t && !out) { const by = solo(), help = t.kind === 'keys' ? by.keys ? `BOTH WITHIN ${by.keys} S` : alone ? 'HOLD IT ALONE. LOUD' : '' : t.kind === 'fuse' ? by.latch ? `LEVER HOLDS ${by.latch} S` : alone ? 'HOLD IT ALONE. LOUD' : '' : ''; say[0] = job(t, me.core); say[1] = `${t.due > 0 ? `POWER LOSS IN ${clock(t.due)}` : ''}${help ? `${t.due > 0 ? '   ' : ''}${help}` : ''}`; }
+    text(this.when, open ? '' : lock ? `JOBS ${m.progress}/3` : `${jude.shift?.overtime ? 'OVERTIME' : 'HOLD UNTIL DAWN'}  ${clock(m.timer)}`); show(this.when, !open); cls(this.when, 'soon', !lock && m.timer < 30);
     const topic = open ? 'open' : t ? `${t.kind}${t.pair}` : ''; if (topic !== this.said) { this.said = topic; this.news = topic ? NEWS : 0; cls(this.field, 'news', !!topic); }
     if (!alive) { /* nor can they crank anything */ } else if (out) say[2] = s.cool > 0 ? `NO POWER. GENERATOR IN ${s.cool} S` : 'CRANK GENERATOR: BASEMENT, WING A';
     else if (s.power < 25 && !at) say[2] = `POWER ${Math.ceil(s.power)}%`;

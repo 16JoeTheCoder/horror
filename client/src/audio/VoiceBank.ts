@@ -91,9 +91,15 @@ export class VoiceBank {
   /** Stops listening, for a reconnect. The phrases stay until `forget`, `wipe` or `clear`. */
   detach(id: number): void {
     const t = this.taps.get(id); if (!t) return;
-    if (t.node) { try { t.src?.disconnect(t.node); } catch { /* already gone */ } t.node.disconnect(); (t.node as AudioWorkletNode).port?.postMessage(0); if ('onaudioprocess' in t.node) (t.node as ScriptProcessorNode).onaudioprocess = null; }
+    if (t.node) this.release(t.src, t.node);
     t.src = t.node = null;
   }
+  /** Plain mono samples of `src` at half the rate of the context, block by block, until the returned function is called. Keeps nothing. */
+  tap(src: AudioNode, take: (x: Float32Array) => void): () => void {
+    let node: AudioNode | null = null, over = false; void this.load().then(worklet => { if (!over) node = this.pull(src, worklet, take); }).catch(() => undefined);
+    return () => { if (over) return; over = true; if (node) this.release(src, node); };
+  }
+  private release(src: AudioNode | null, n: AudioNode) { try { src?.disconnect(n); } catch { /* already gone */ } n.disconnect(); (n as AudioWorkletNode).port?.postMessage(0); if ('onaudioprocess' in n) (n as ScriptProcessorNode).onaudioprocess = null; }
   clear(): void { for (const id of [...this.taps.keys()]) this.forget(id); }
   seconds(id: number): number { return this.taps.get(id)?.ring.seconds ?? 0; }
   /** What the short ring holds of them: seconds of it, pieces, and all it has room for. */
@@ -143,12 +149,13 @@ export class VoiceBank {
     })();
   }
   private fill(t: Tap, x: Float32Array) { t.ring.push(x); if (t.alive) t.living!.push(x); }
-  private listen(t: Tap, src: AudioNode, worklet: boolean) {
-    if (worklet) { const n = new AudioWorkletNode(this.ctx, 'voice-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); n.port.onmessage = e => { const x = e.data as Float32Array<ArrayBuffer>; this.fill(t, x); n.port.postMessage(x, [x.buffer]); }; t.node = n; } // the block goes back to be filled again
+  private listen(t: Tap, src: AudioNode, worklet: boolean) { t.node = this.pull(src, worklet, x => this.fill(t, x)); }
+  private pull(src: AudioNode, worklet: boolean, take: (x: Float32Array) => void): AudioNode | null {
+    let node: AudioNode; if (worklet) { const n = new AudioWorkletNode(this.ctx, 'voice-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); n.port.onmessage = e => { const x = e.data as Float32Array<ArrayBuffer>; take(x); n.port.postMessage(x, [x.buffer]); }; node = n; } // the block goes back to be filled again
     else if (this.ctx.createScriptProcessor) {
       const n = this.ctx.createScriptProcessor(4096, 1, 1), half = new Float32Array(2048);
-      n.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0); for (let i = 0; i < 2048; i++) half[i] = (x[2 * i] + x[2 * i + 1]) / 2; this.fill(t, half); }; t.node = n;
-    } else return;
-    src.connect(t.node); t.node.connect(this.sink); // a node nobody pulls is never run
+      n.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0); for (let i = 0; i < 2048; i++) half[i] = (x[2 * i] + x[2 * i + 1]) / 2; take(half); }; node = n;
+    } else return null;
+    src.connect(node); node.connect(this.sink); return node; // a node nobody pulls is never run
   }
 }

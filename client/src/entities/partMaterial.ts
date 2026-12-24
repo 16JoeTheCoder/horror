@@ -210,7 +210,7 @@ export function partMaterial(fixture = false): THREE.MeshStandardMaterial {
     else s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
         float cutout = partFlash * smoothstep( 14.0, 28.0, vFogDepth );
         float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-        gl_FragColor.rgb = mix( gl_FragColor.rgb * ( 1.0 - 0.92 * cutout ), fogColor, fogFactor * ( 1.0 - 0.94 * cutout ) );
+        gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ) * ( 1.0 - 0.92 * cutout ), fogColor, fogFactor * ( 1.0 - 0.94 * cutout ) );
       #endif`);
   };
   m.customProgramCacheKey = () => m.name; return shared[+fixture] = m;

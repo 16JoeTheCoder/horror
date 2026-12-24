@@ -29,7 +29,7 @@ export interface ArchetypeModel {
 
 /** What a scare does to the lens. The driver resets it before every `at`. */
 export interface ScareView {
-  /** Vertical degrees of the overlay camera. The driver has already put its own punch (75 to 98) in; a script may change it. */
+  /** Vertical degrees of the overlay camera. The driver has already put its own punch (68 to 88) in; a script may change it. */
   fov: number;
   /** Radians, on top of where the player looks: they keep the mouse. */
   roll: number; pitch: number; yaw: number;

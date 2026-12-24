@@ -109,9 +109,9 @@
     "boards": { "name": "Door boards", "cost": 2, "hp": 180, "half": [0.6, 1.05, 0.08], "solid": true, "dps": 0 }
   },
   "survival": {
-    "day_sec": [60, 45], "night_sec": [150, 270], "max_nights": 12, "start_scrap": 12,
+    "day_sec": [50, 50], "night_sec": [195, 195], "max_nights": 6, "start_scrap": 12,
     "campfire_cost": [15, 30, 50], "campfire_heal": [0, 1.5, 3, 5],
-    "budget_base": 14, "budget_per_night": 7, "boss_every": 3, "bosses": ["brute", "matriarch", "abomination"],
+    "budget_base": 14, "budget_per_night": 13, "boss_every": 2, "bosses": ["brute", "matriarch", "abomination"],
     "unlock_night": { "crawler": 1, "shrieker": 1, "lurker": 2, "mimic": 3, "brute": 3 }
   },
   "vehicle": {

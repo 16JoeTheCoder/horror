@@ -7,6 +7,8 @@ import type { WorldInit } from '../../../shared/protocol';
 const W = 256, H = 144, HZ = 6, NEAR = 12, FAR = 34;
 /** Draw calls per picture besides monsters, people and the glass itself, and the first of the two layers. */
 const MOST = 11, LAYER = 6;
+/** FogExp2 of the picture: these see further than a man does. */
+const FOG = 0.036;
 /** Where they hang and what they look at. */
 const VIEWS = [
   { key: 'screen_hall', name: 'CAM 1  TURBINE HALL', from: [84.0, 5.3, 18.2], to: [93.5, 0.6, 30.5], fov: 72, gain: 11 },
@@ -61,11 +63,11 @@ export class Cctv {
   }
 
   private shoot(v: View, seconds: number) {
-    const R = this.renderer, S = this.scene, target = R.getRenderTarget(), shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate, auto = S.matrixWorldAutoUpdate, before = R.info.render.calls; let n = 0;
+    const R = this.renderer, S = this.scene, target = R.getRenderTarget(), shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate, auto = S.matrixWorldAutoUpdate, before = R.info.render.calls, fog = S.fog as THREE.FogExp2 | null, thick = fog?.density ?? 0; let n = 0;
     // Zones that are switched off because nobody is there are switched on for this one picture.
     for (const p of v.picked) for (const o of p.up) if (!o.visible) { this.hidden[n++] = o; o.visible = true; }
     for (const b of this.viewers) b.was.copy(b.at);
-    R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; S.matrixWorldAutoUpdate = false; R.setRenderTarget(this.raw); R.clear(); R.render(S, v.cam);
+    R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; S.matrixWorldAutoUpdate = false; R.setRenderTarget(this.raw); R.clear(); if (fog) fog.density = Math.min(thick, FOG); R.render(S, v.cam); if (fog) fog.density = thick;
     R.shadowMap.autoUpdate = shadows; R.shadowMap.needsUpdate = due; S.matrixWorldAutoUpdate = auto; for (const b of this.viewers) b.at.copy(b.was); for (let i = 0; i < n; i++) this.hidden[i].visible = false; this.hidden.length = 0;
     this.stamp(v, seconds); const u = this.mat.uniforms; u.tText.value = v.text; u.gain.value = v.gain; u.time.value = Math.floor(this.t * HZ * 2) % 977; u.calm.value = this.gentle ? 1 : 0; R.setRenderTarget(v.out); R.render(this.quad, this.flat); R.setRenderTarget(target); this.calls = R.info.render.calls - before;
   }

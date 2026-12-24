@@ -1,25 +1,10 @@
-// What every friend's voice goes through before it is put anywhere: lifted, evened out, trimmed by hand, and stopped a hair below full.
-// A whisper and a shout then arrive as the same friend, and nobody has to be asked to come closer to their microphone.
+// Where a friend's voice goes once normalizer.ts has made it as loud as everybody else's: from the air to the walkie, or, for the dead, into the ear.
 import { type Synth, bed, filter, shaper } from '../audio/Synth';
 
-export const LIFT_DB = 15, CEILING_DB = -1;
-/** The compressor of the browser turns itself up again by (1 / its gain at full scale) ^ 0.6: 9 dB with these numbers. A third of that is taken back. */
-const BACK_DB = -3;
 /** Metres over which a voice goes over from the air to the walkie. Never through silence: one comes up as the other goes. */
 export const AIR = 22, BAND = 28;
-export const db = (x: number) => 10 ** (x / 20);
 /** 0 = only the air, 1 = only the walkie. */
 export const cross = (d: number) => { const k = Math.min(1, Math.max(0, (d - AIR) / (BAND - AIR))); return k * k * (3 - 2 * k); };
-
-export interface Strip { into: AudioNode; trim: GainNode; out: AudioNode }
-/** gain -> compressor -> trim -> limiter. The last curve has a flat end, so whatever comes, nothing gets over the ceiling. */
-export function strip(c: BaseAudioContext): Strip {
-  const lift = c.createGain(), even = c.createDynamicsCompressor(), back = c.createGain(), trim = c.createGain(), stop = c.createDynamicsCompressor(), top = c.createWaveShaper(), max = db(CEILING_DB), knee = 0.7;
-  lift.gain.value = db(LIFT_DB); even.threshold.value = -18; even.knee.value = 0; even.ratio.value = 6; even.attack.value = 0.003; even.release.value = 0.08; back.gain.value = db(BACK_DB);
-  stop.threshold.value = -4; stop.knee.value = 0; stop.ratio.value = 20; stop.attack.value = 0.001; stop.release.value = 0.06;
-  const cv = new Float32Array(2049); for (let i = 0; i < cv.length; i++) { const x = i / 1024 - 1, a = Math.abs(x); cv[i] = Math.sign(x) * (a < knee ? a : knee + (max - knee) * Math.tanh((a - knee) / (max - knee))); } top.curve = cv;
-  lift.connect(even).connect(back).connect(trim).connect(stop).connect(top); return { into: lift, trim, out: top };
-}
 
 /** The dead in your ear: thinner than any walkie, nothing of the place they are in, and a breath of static under it. The returned gain is its volume. */
 export function earRadio(c: BaseAudioContext, from: AudioNode, to: AudioNode): GainNode {

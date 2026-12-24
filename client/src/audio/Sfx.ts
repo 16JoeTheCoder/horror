@@ -184,6 +184,8 @@ export class Sfx {
   private body: { heart: GainNode; osc: OscillatorNode; breath: GainNode; band: BiquadFilterNode } | null = null;
   private beatT = 0; private breathT = 0; private inhale = false; private effort = 0; private shock = 0; private hp = MAX_HP;
   private held = false; private swallow = 0;
+  /** 0..1, how far audio/events/panting.ts has taken the breath over. */
+  panting = 0;
   /** Heart and breath of `me`, moving at `speed` m/s: fear, running and wounds drive them. Every frame of a match. */
   pulse(me: Pick<PlayerSnap, 'fear' | 'hp' | 'downed' | 'dead' | 'bleedout'> & Partial<Pick<PlayerSnap, 'breath' | 'holding'>>, speed: number, dt: number) {
     const on = me.dead ? 0 : 1, run = me.downed ? 0 : speed > 5.5 ? 1 : speed > 3 ? 0.3 : 0, wound = Math.min(1, Math.max(0, 1 - me.hp / MAX_HP));
@@ -209,7 +211,7 @@ export class Sfx {
       if (on && b && x > 0.02) { const v = HEART * (0.35 + 0.65 * x) * Math.min(1, x * 5); this.thump(t, v); this.thump(t + Math.min(0.24, 60 / this.bpm * 0.32), v * 0.6); }
     }
     if ((this.breathT -= dt) <= 0) {
-      this.inhale = !this.inhale; const half = (this.inhale ? 0.85 : 1.15) * (1.75 - 1.15 * Math.min(1, air)); this.breathT = half; const v = Math.max(0, air - 0.12) * (this.inhale ? 0.11 : 0.15); if (!on || !b || v <= 0) return;
+      this.inhale = !this.inhale; const half = (this.inhale ? 0.85 : 1.15) * (1.75 - 1.15 * Math.min(1, air)); this.breathT = half; const v = Math.max(0, air - 0.12) * (1 - this.panting) * (this.inhale ? 0.11 : 0.15); if (!on || !b || v <= 0) return;
       const g = b.breath.gain, f = b.band.frequency; g.setTargetAtTime(v, t, half * 0.16); g.setTargetAtTime(0, t + half * 0.5, half * 0.13); f.setTargetAtTime(this.inhale ? 1500 + 500 * air : 620, t, half * 0.3);
     }
   }

@@ -253,6 +253,8 @@ pub enum Loot {
     Shotgun,
     /// A part for a gun, by its place in `arms::PARTS`.
     Part(u8),
+    /// The squad's one tape recorder.
+    Recorder,
 }
 
 impl Drop {
@@ -265,13 +267,14 @@ impl Drop {
             Loot::Torch => PickupKind::Torch,
             Loot::Shotgun => PickupKind::Shotgun,
             Loot::Part(k) => arms::PARTS[k as usize].1,
+            Loot::Recorder => PickupKind::Recorder,
         }
     }
     fn life(&self) -> f32 {
         match self.what {
             Loot::Ammo => 60.0,
             Loot::Torch => 90.0,
-            Loot::Scrap(_) | Loot::Core | Loot::Shotgun | Loot::Part(_) => f32::INFINITY,
+            Loot::Scrap(_) | Loot::Core | Loot::Shotgun | Loot::Part(_) | Loot::Recorder => f32::INFINITY,
             Loot::Mag { .. } => 30.0,
         }
     }
@@ -316,6 +319,7 @@ pub fn drops(sim: &mut Sim, dt: f32) {
                 Loot::Torch => p.torch = torch::Torch::new(),
                 Loot::Shotgun => p.take_gun(),
                 Loot::Part(k) => p.fit(k),
+                Loot::Recorder => p.tape = 1,
                 Loot::Core => {}
             }
             p.pid

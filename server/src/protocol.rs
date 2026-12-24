@@ -102,6 +102,22 @@ pub enum ClientMsg {
     Floodlight { cam: u8 },
     /// Host only.
     HostMod { id: u32, block: bool },
+    /// Host only, in the lobby: how fierce each of the six is on a custom night (0 = stays away, 20), and a shift of ten minutes instead of twenty.
+    NightSetup { custom: bool, levels: [u8; 6], quick: bool },
+    /// Which of the three excuses offered.
+    Excuse { pick: u8 },
+    /// At six in the morning: stay for three more minutes, or leave.
+    Overtime { stay: bool },
+    /// The hand over the glass (V).
+    LensWipe,
+    /// A mark on the wall in reach, `p` on its surface.
+    Chalk { p: [f32; 3], n: [f32; 3], glyph: ChalkGlyph },
+    /// Cans on a string across this doorway.
+    Tripwire { a: [f32; 3], b: [f32; 3] },
+    /// The tape recorder in the hand: it is recording. The sound itself goes from player to player.
+    TapeRecord { on: bool },
+    /// Away with it, with this much on the tape.
+    TapeThrow { ms: u16 },
     Build { kind: BuildKind, p: [f32; 3], yaw: f32 },
     Demolish { id: u32 },
     ClipCaptured { reason: ClipReason },
@@ -133,13 +149,28 @@ wire_enum! {
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
     NpcState { Wait, Follow, Odd, Flee, Held, Dead }
-    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole }
+    InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole, Duck, Cushion, Fish, RedButton, Bed, LiftButton }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
-    PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard }
+    PickupKind { Ammo, Mag, Core, Torch, Medkit, Scrap, Shotgun, Flare, Frag, AttSuppressor, AttExtmag, AttReddot, AttTorch, Fuse, Keycard, Recorder }
     ClipReason { Fear, Limb, Crash, Death }
+    /// CS16. The last three are only ever written by something else.
+    ChalkGlyph { Arrow, Cross, Safe, Behind, Empty, Back }
+    ComicKind { Duck, Cushion, Fish }
+    VoiceBadge { None, Helium, TapeSlow }
+    LiftLoad { Empty, Crate, Bag, Guest }
 }
 
+impl Default for VoiceBadge {
+    fn default() -> Self {
+        VoiceBadge::None
+    }
+}
+impl Default for LiftLoad {
+    fn default() -> Self {
+        LiftLoad::Empty
+    }
+}
 impl Default for TorchFault {
     fn default() -> Self {
         TorchFault::None
@@ -430,6 +461,26 @@ pub struct PlayerSnap {
     /// Seconds until a dead player can make a lamp flicker again.
     #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub ping_cd: f32,
+    /// How much of the breath for running is gone, 0..100, and seconds until it comes back. Prediction needs both.
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub tired: f32,
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub rest_t: f32,
+    /// Injectors that work without a friend. Alone only; `revive` is how far the needle is.
+    #[serde(skip_serializing_if = "zero")]
+    pub injector: u8,
+    #[serde(skip_serializing_if = "zero")]
+    pub chalk: u8,
+    #[serde(skip_serializing_if = "zero")]
+    pub wires: u8,
+    /// 0 none, 1 has the recorder, 2 is recording.
+    #[serde(skip_serializing_if = "zero")]
+    pub tape: u8,
+    #[serde(skip_serializing_if = "zero")]
+    pub badge: VoiceBadge,
+    /// Frost on the glass, 0..1, until it is wiped.
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    pub frost: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -584,6 +635,138 @@ pub struct MatchSnap {
     /// The six poles, three times a second, on Gallows Hill only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poles: Option<Vec<PoleSnap>>,
+    /// What this many players are measured by. In the first snapshot of a match, then every second.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scaling: Option<ScalingProfile>,
+    /// What the host has set up in the lobby. Same rhythm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<NightSetup>,
+    /// What St. Jude has in store tonight, with `watch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shift: Option<ShiftSnap>,
+}
+
+/// CS16. `server/src/pacing.rs` and `shared/pacing.ts` hold the same three.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ScalingProfile {
+    pub players: u8,
+    pub stagger_mult: f32,
+    pub power_drain_mult: f32,
+    pub dual_key_window: f32,
+    /// How long the lever of a wing keeps its door open by itself, 0 = somebody has to hold it.
+    pub bulkhead_latch: f32,
+    /// 0 = nobody is there to do it: the injector.
+    pub revive_time: f32,
+    /// How far the thing over a body goes, near and far.
+    pub linger: [f32; 2],
+    /// 0 = nobody has to be relieved.
+    pub handover_every: f32,
+    pub isolation_dist: f32,
+    pub crank_time: f32,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+pub struct NightSetup {
+    pub custom: bool,
+    /// In the order of ArchetypeId.
+    pub levels: [u8; 6],
+    pub quick: bool,
+}
+/// Times are seconds left; -1 = not now.
+#[derive(Debug, Clone, Serialize)]
+pub struct ShiftSnap {
+    /// Length of the whole shift, so that a client can tell the hour.
+    pub length: f32,
+    /// Until whoever sits at the desk has to be relieved, and until the desk opens again.
+    #[serde(serialize_with = "r3")]
+    pub handover: f32,
+    #[serde(serialize_with = "r3")]
+    pub locked: f32,
+    /// The night guard: the camera he stands before (0 = none), whether he looks into it, whether he is on his way to the booth.
+    pub guard_cam: u8,
+    pub guard_looks: bool,
+    pub guard_comes: bool,
+    #[serde(serialize_with = "r3a")]
+    pub guard_p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub guard_yaw: f32,
+    /// The bed that calls, 0 = none.
+    pub bed: u8,
+    #[serde(serialize_with = "r3")]
+    pub bed_t: f32,
+    /// Two cameras whose labels have changed places, 0 0 = none.
+    pub swapped: [u8; 2],
+    /// Which arrival of the lift (1 to 3, 0 = it is elsewhere), how far it has come up, how far its doors are open, and what is in it.
+    pub lift: u8,
+    #[serde(serialize_with = "r3")]
+    pub lift_way: f32,
+    #[serde(serialize_with = "r3")]
+    pub lift_door: f32,
+    pub lift_load: LiftLoad,
+    /// Whose face knocks at the gate, 0 = nobody.
+    pub visitor: u32,
+    /// Fire drill: until it begins, and until the doors may shut again.
+    #[serde(serialize_with = "r3")]
+    pub drill: f32,
+    #[serde(serialize_with = "r3")]
+    pub drill_open: f32,
+    /// The vote at six: time left, who stays, who leaves.
+    #[serde(serialize_with = "r3")]
+    pub vote: f32,
+    pub stay: Vec<u32>,
+    pub leave: Vec<u32>,
+    pub overtime: bool,
+    /// Alone: the order of the switches on your pager, for ten seconds.
+    pub pager: Option<[u8; 3]>,
+}
+impl Default for ShiftSnap {
+    fn default() -> Self {
+        ShiftSnap { length: 0.0, handover: -1.0, locked: -1.0, guard_cam: 0, guard_looks: false, guard_comes: false, guard_p: [0.0; 3], guard_yaw: 0.0, bed: 0, bed_t: -1.0, swapped: [0; 2], lift: 0, lift_way: 0.0, lift_door: 0.0, lift_load: LiftLoad::Empty, visitor: 0, drill: -1.0, drill_open: -1.0, vote: -1.0, stay: vec![], leave: vec![], overtime: false, pager: None }
+    }
+}
+/// Chalk on a wall. `by` 0 = none of you wrote this.
+#[derive(Debug, Clone, Serialize)]
+pub struct MarkSnap {
+    pub id: u32,
+    pub by: u32,
+    pub glyph: ChalkGlyph,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub n: [f32; 3],
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct WireSnap {
+    pub id: u32,
+    #[serde(serialize_with = "r3a")]
+    pub a: [f32; 3],
+    #[serde(serialize_with = "r3a")]
+    pub b: [f32; 3],
+}
+/// The recorder where somebody threw it. `left` = seconds it still talks.
+#[derive(Debug, Clone, Serialize)]
+pub struct TapeSnap {
+    pub id: u32,
+    pub owner: u32,
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r3")]
+    pub left: f32,
+}
+/// The one safe place, while it plays. `pitch` runs from 1 down to 0.45.
+#[derive(Debug, Clone, Serialize)]
+pub struct RadioSnap {
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    pub on: bool,
+    #[serde(serialize_with = "r3")]
+    pub pitch: f32,
+}
+/// One line of the bill, in whole dollars.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BillItem {
+    pub key: &'static str,
+    pub count: u32,
+    pub each: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -676,7 +859,7 @@ pub struct TaskSnap {
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None, scaling: None, setup: None, shift: None }
     }
 }
 
@@ -760,6 +943,12 @@ pub struct Snapshot {
     pub thrown: Vec<ThrownSnap>,
     pub npcs: Vec<NpcSnap>,
     pub trolleys: Vec<TrolleySnap>,
+    /// None = unchanged since the last list; the full list is resent every second.
+    pub marks: Option<Vec<MarkSnap>>,
+    pub wires: Option<Vec<WireSnap>>,
+    pub tapes: Vec<TapeSnap>,
+    /// None = this map has none.
+    pub radio: Option<RadioSnap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -845,6 +1034,79 @@ pub enum GameEvent {
     Pole {
         id: u8,
         what: &'static str,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// CS16. One wet step behind somebody who has just stopped.
+    ExtraFootstep {
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// Something holds this door. `cracked`: it gave a hand's breadth and was slammed again. `need` = how many have to push, 0 = it has let go.
+    DoorHold { door: u32, need: u8, cracked: bool },
+    /// A friend's gun in an empty room, as many rounds as `target` has left.
+    PhantomGunshots {
+        target: u32,
+        weapon: u8,
+        count: u8,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// Something breathes on this lens. `wiped`: the hand went over it; `face`: and there it is.
+    LensBreath { target: u32, wiped: bool, face: bool },
+    /// Something walks past this window with a dead friend in its arms.
+    WindowCarry {
+        target: u32,
+        #[serde(serialize_with = "r3a")]
+        from: [f32; 3],
+        #[serde(serialize_with = "r3a")]
+        to: [f32; 3],
+        #[serde(serialize_with = "r3")]
+        seconds: f32,
+    },
+    /// The company speaks. `line` = index into PA_LINES (shared/pacing.ts).
+    CorporatePa { line: u8 },
+    /// Only for the killer: three of EXCUSES (shared/pacing.ts).
+    ExcusePrompt { killer: u32, victim: u32, choices: [u8; 3] },
+    Excuse { killer: u32, victim: u32, excuse: u8 },
+    ComicProp {
+        id: u32,
+        prop: ComicKind,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// `real`: once a match it does something.
+    RedButton {
+        id: u32,
+        by: u32,
+        real: bool,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// Cans on a string: what = set, snap.
+    Wire {
+        id: u32,
+        what: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// What = record, throw, done.
+    Tape {
+        id: u32,
+        what: &'static str,
+        by: u32,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
+    /// Alone and down: what = start, saved.
+    Injector { target: u32, what: &'static str },
+    /// The night in St. Jude, for the ears: warn, buzzer, relieved, call, answered, ding, sent, knock, drill, doors, vote, overtime.
+    Shift {
+        what: &'static str,
+        n: u32,
         #[serde(serialize_with = "r3a")]
         p: [f32; 3],
     },
@@ -1126,10 +1388,10 @@ pub enum ServerMsg<'a> {
     Snapshot(&'a Snapshot),
     /// Everything that happened in one tick, in order.
     Events { list: &'a [GameEvent] },
-    MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals] },
+    MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals], bill: &'a [BillItem], badge: u32, voice: VoiceBadge },
     Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },
     /// What the owner has turned on `/admin`, as far as a client has to reckon with it. After the world, and at every change.
-    Tuning { speed: f32, bleedout: f32, intervals: [f32; 4] },
+    Tuning { speed: f32, stamina: f32, bleedout: f32, intervals: [f32; 4] },
     RtcSignal { from_id: u32, kind: &'a str, payload: &'a serde_json::Value },
     Error { code: &'a str, message: &'a str },
 }

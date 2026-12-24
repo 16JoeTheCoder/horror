@@ -15,6 +15,8 @@ pub struct Tally {
     of: BTreeMap<u32, (PlayerTotals, u32, u64)>,
     /// Monsters that have used somebody's voice.
     liars: BTreeSet<u32>,
+    /// They stayed after six: this one counts twice.
+    pub overtime: bool,
 }
 
 impl Tally {
@@ -103,7 +105,7 @@ impl Tally {
         let won = end.is_some_and(|e| e.0);
         let stats = Lifetime {
             matches: end.is_some() as u32,
-            wins: won as u32,
+            wins: won as u32 * if self.overtime { 2 } else { 1 },
             kills: t.kills,
             deaths: t.deaths,
             revives: t.revives,

@@ -29,7 +29,7 @@ const m = await p.evaluate(async () => {
   out.duckWas = await beside(oldMaster, s => oldRifle(s, s.gain(0.86))); out.duck = await beside(master, (s, bus) => recipe(s, 'rifle', v => s.gain(v, bus.loud)));
 
   // The heart at its worst, by the real code: stepped at 60 Hz while rendering.
-  const chest = (c, s, bus, on = true) => Object.assign(Object.create(Sfx.prototype, { running: { value: on } }), { ctx: c, synth: s, listener: { getInput: () => bus.mix, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, noise: g.sfx.noise, steps: 0, bpm: 62, beat: 0, beatT: 0, breathT: 0, inhale: false, effort: 0, shock: 0, hp: 100, body: null });
+  const chest = (c, s, bus, on = true) => Object.assign(Object.create(Sfx.prototype, { running: { value: on } }), { ctx: c, synth: s, listener: { getInput: () => bus.mix, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, noise: g.sfx.noise, steps: 0, bpm: 62, beat: 0, beatT: 0, breathT: 0, inhale: false, effort: 0, shock: 0, hp: 100, body: null, panting: 0 });
   const stepped = (c, sec, f) => { for (let t = 0.02; t < sec; t += 1 / 60) void c.suspend(t).then(() => { f(c.currentTime); return c.resume(); }); };
   const heart = await render(5, (c, s, bus) => { const h = chest(c, s, bus); out.bpm = []; stepped(c, 5, () => { h.pulse({ fear: 1, hp: 30, downed: false, dead: false, bleedout: 0 }, 7, 1 / 60); h.breathT = 9; out.bpm.push(h.bpm); }); });
   out.heart = { peak: db(peak(heart)), speech: db(rms(cut(heart, 350, true), 1, 5)), rms: db(rms(heart, 1, 5)), bpm: out.bpm.at(-1) };

@@ -61,6 +61,15 @@ knobs! {
     ReviveTime "player.revive_time" "Players" "Down and back up" "Time to revive" "×" 1.0, 0.1, 4.0, 0.05, NOW "Longer = the helper kneels longer.";
     Bleedout "player.bleedout" "Players" "Down and back up" "Time before a downed player dies" "s" BLEEDOUT_SEC, 5.0, 180.0, 1.0, NOW "Counted from the moment they fall.";
     MoveSpeed "player.speed" "Players" "Body and torch" "Movement speed" "×" 1.0, 0.5, 1.6, 0.05, NOW "Walking, sprinting and crouching alike.";
+    Stamina "player.stamina" "Players" "Body and torch" "Running tires you" "×" 1.0, 0.0, 5.0, 0.05, NOW "1 = five seconds from fresh to out of breath. 0 = nobody ever tires.";
+    InjectHp "player.inject_hp" "Players" "Alone" "Health after the injector" "HP" 55.0, 5.0, 100.0, 5.0, NOW "Only somebody who plays alone has one.";
+    InjectTime "player.inject_time" "Players" "Alone" "Time to use the injector" "s" 12.0, 3.0, 120.0, 1.0, NOW "Counted from the moment they fall.";
+    StepWalk "noise.walk" "Players" "How far they are heard" "Walking" "m" 4.5, 0.0, 60.0, 0.5, NOW "Crouching is never heard.";
+    StepRun "noise.run" "Players" "How far they are heard" "Running" "m" 22.0, 0.0, 60.0, 1.0, NOW "Every monster in this circle comes to look.";
+    StepPant "noise.pant" "Players" "How far they are heard" "Panting" "m" 9.0, 0.0, 60.0, 0.5, NOW "Out of breath, standing still or not.";
+    CanNoise "noise.cans" "Players" "How far they are heard" "Cans on a string" "m" 24.0, 0.0, 80.0, 1.0, NOW "Whoever walks into them, monsters too.";
+    TapeNoise "noise.tape" "Players" "How far they are heard" "Tape recorder" "m" 22.0, 0.0, 80.0, 1.0, NOW "Every second while it plays.";
+    ToyNoise "noise.toys" "Players" "How far they are heard" "Ducks, cushions and the fish" "m" 18.0, 0.0, 80.0, 1.0, NOW "Funny once.";
     TorchLife "player.torch_life" "Players" "Body and torch" "Torch battery lasts" "s" 200.0, 20.0, 1800.0, 10.0, NOW "Seconds of light from a full charge.";
     TorchCrank "player.torch_crank" "Players" "Body and torch" "Cranking it full takes" "s" 4.0, 0.5, 20.0, 0.5, NOW "Holding T from empty to full.";
     Breath "player.breath" "Players" "Body and torch" "Holding your breath lasts" "s" 9.0, 2.0, 60.0, 1.0, NOW "Then comes a gasp that everything near hears.";
@@ -98,6 +107,9 @@ knobs! {
     ScareMax "scare.max" "Scares" "Jump scares" "Longest peace between two" "s" 60.0, 3.0, 900.0, 1.0, NOW "The real pause lies somewhere between the two.";
     ScareChance "scare.chance" "Scares" "Jump scares" "Likelihood" "×" 1.0, 0.0, 4.0, 0.05, NOW "0 = no jump scares. Doors, screens, reloads and sudden turns can all bring one.";
     ScareQuiet "scare.quiet" "Scares" "Jump scares" "Also after this much quiet" "s" 12.0, 1.0, 300.0, 1.0, NOW "Without a shot, a wound or a chase.";
+    OddGap "scare.odd" "Scares" "Small things" "Time between them" "×" 1.0, 0.1, 10.0, 0.1, NOW "Extra footsteps, far shots, breath on the lens, held doors. Lower = more of it.";
+    PaGap "scare.pa" "Scares" "Small things" "The company speaks at most every" "s" 50.0, 5.0, 600.0, 5.0, NOW "Only while somebody is very afraid.";
+    RadioLong "scare.radio" "Scares" "Small things" "The old radio plays for" "s" 52.0, 5.0, 300.0, 1.0, NOW "Nothing comes nearer than 8 metres until it stops.";
     StormGap "scare.lightning" "Scares" "Weather and lamps" "Time between lightning" "×" 1.0, 0.1, 10.0, 0.1, NOW "Lower = more lightning.";
     PingCooldown "scare.ping" "Scares" "Weather and lamps" "The dead may flicker a lamp every" "s" LAMP_PING_CD, 1.0, 300.0, 1.0, NOW "Per dead player.";
 
@@ -106,15 +118,19 @@ knobs! {
     PacePeak "pace.peak" "Pacing" "Story: rhythm of a stage" "Peaks" "×" 1.0, 0.1, 5.0, 0.05, NOW "When everything comes at once.";
     PaceRelax "pace.relax" "Pacing" "Story: rhythm of a stage" "Breathers" "×" 1.0, 0.1, 5.0, 0.05, NOW "After a peak nothing new appears.";
     PaceBudget "pace.budget" "Pacing" "Story: rhythm of a stage" "Number of monsters" "×" 1.0, 0.0, 5.0, 0.05, NOW "Story chapters only.";
-    NightLength "night.length" "Pacing" "Gallows Hill" "Night length" "×" 1.0, 0.1, 4.0, 0.05, ROUND "1 = 150 seconds in the first night, 270 in the last.";
-    DayLength "night.day" "Pacing" "Gallows Hill" "Day length" "×" 1.0, 0.1, 6.0, 0.05, ROUND "1 = 60 seconds at first, 45 at the end.";
+    NightLength "night.length" "Pacing" "Gallows Hill" "Night length" "×" 1.0, 0.1, 4.0, 0.05, ROUND "1 = 195 seconds, every night.";
+    DayLength "night.day" "Pacing" "Gallows Hill" "Day length" "×" 1.0, 0.1, 6.0, 0.05, ROUND "1 = 50 seconds, every day.";
     NightBudget "night.budget" "Pacing" "Gallows Hill" "Monsters per night" "×" 1.0, 0.0, 5.0, 0.05, ROUND "Counts from the next dusk.";
     FireHeal "night.heal" "Pacing" "Gallows Hill" "Campfire healing" "×" 1.0, 0.0, 10.0, 0.1, NOW "Once the fire has been fed.";
     StartScrap "night.scrap" "Pacing" "Gallows Hill" "Scrap to begin with" "" DESIGN.survival.start_scrap as f32, 0.0, 99.0, 1.0, ROUND "Per player.";
-    ShiftLength "jude.shift" "Pacing" "St. Jude" "Shift length" "s" 360.0, 60.0, 1800.0, 10.0, ROUND "From midnight to six in the morning.";
+    ShiftLength "jude.shift" "Pacing" "St. Jude" "Shift length" "s" 1200.0, 60.0, 1800.0, 10.0, ROUND "From midnight to six in the morning. The quick shift takes half of it.";
     PowerDrain "jude.drain" "Pacing" "St. Jude" "Power use" "×" 1.0, 0.0, 5.0, 0.05, NOW "Doors, lights and screens. 0 = the power never runs out.";
     TaskGap "jude.tasks" "Pacing" "St. Jude" "Time between repairs" "×" 1.0, 0.2, 5.0, 0.05, NOW "Lower = something breaks more often.";
     JudeCrowd "jude.crowd" "Pacing" "St. Jude" "Number of monsters" "×" 1.0, 0.0, 5.0, 0.05, NOW "How fast they come out of the walls.";
+    Handover "jude.handover" "Pacing" "St. Jude: events" "Time at the desk before a swap" "×" 1.0, 0.1, 10.0, 0.1, NOW "1 = 150 seconds, 180 for two. Nobody alone has to.";
+    GuardGap "jude.guard" "Pacing" "St. Jude: events" "The night guard looks in every" "s" 90.0, 10.0, 900.0, 5.0, NOW "Then somebody has 8 seconds to find him on a screen.";
+    BedGap "jude.beds" "Pacing" "St. Jude: events" "Time between bed calls" "×" 1.0, 0.1, 10.0, 0.1, NOW "1 = 120 to 160 seconds.";
+    BedReal "jude.bed_real" "Pacing" "St. Jude: events" "Calls worth answering" "%" 33.0, 0.0, 100.0, 1.0, NOW "The others are traps.";
     PoleFlood "pole.flood" "Pacing" "Camera poles" "Floodlight burns for" "s" FLOOD_SEC, 1.0, 60.0, 1.0, NOW "On Gallows Hill, from the desk in the chapel.";
     PoleRest "pole.rest" "Pacing" "Camera poles" "Ready again after" "s" FLOOD_CD, 1.0, 120.0, 1.0, NOW "Counted from the moment it goes on.";
     PoleFix "pole.fix" "Pacing" "Camera poles" "Repair takes" "s" POLE_FIX_SEC, 0.5, 30.0, 0.5, NOW "Holding F at a broken pole.";
@@ -231,7 +247,7 @@ pub fn turn() -> u32 {
 }
 /// What a client has to know to move and shoot in step with the server.
 pub fn told() -> crate::protocol::ServerMsg<'static> {
-    crate::protocol::ServerMsg::Tuning { speed: get(T::MoveSpeed), bleedout: get(T::Bleedout), intervals: std::array::from_fn(|w| gun(w, G::Interval)) }
+    crate::protocol::ServerMsg::Tuning { speed: get(T::MoveSpeed), stamina: get(T::Stamina), bleedout: get(T::Bleedout), intervals: std::array::from_fn(|w| gun(w, G::Interval)) }
 }
 
 /// What differs from the design, by name.

@@ -72,7 +72,7 @@ fn a_match_has_two_or_three_of_them_and_never_two_that_stutter() {
     let mut sim = Sim::new(Arc::new(maps::build(MapId::Flat, 7)));
     let mut rare = 0;
     for _ in 0..400 {
-        let h = Haunts::choose(&mut sim);
+        let h = Haunts::choose(&mut sim, false);
         assert!((2..=3).contains(&h.pool.len()));
         let mut kinds = h.pool.clone();
         kinds.sort();
@@ -125,7 +125,7 @@ fn they_are_with_you_before_the_first_minute_is_over() {
     for seed in 0..3 {
         let mut w = World::new(MapId::Pinefall, &[[-92.0, 84.0], [-90.0, 84.0]]);
         w.sim.rng = horror_server::world::Rng::new(seed);
-        let mut h = Haunts::choose(&mut w.sim);
+        let mut h = Haunts::choose(&mut w.sim, false);
         let mut first = None;
         for t in 0..60 * TICK_HZ {
             w.run(DT, |_| idle());

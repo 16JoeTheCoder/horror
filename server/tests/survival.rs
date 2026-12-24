@@ -264,14 +264,14 @@ fn squads_of_two_and_five_build_and_see_the_second_day() {
     }
 }
 
-/// Twelve nights nobody can lose, to time the run.
+/// Six nights nobody can lose, to time the run. There is a seventh for whoever stays.
 #[test]
-fn a_whole_run_lasts_about_an_hour() {
+fn a_whole_run_lasts_about_25_minutes() {
     let mut g = Game::new(4, 5);
     g.room.storm.on = false;
     let (mut alive, mut spent, mut night) = (0, 0.0f32, 1);
     let mut ticks = 0;
-    while g.room.phase == Phase::Playing && ticks < 30 * 60 * 80 {
+    while !g.room.survival.won() && ticks < 30 * 60 * 40 {
         for p in &mut g.room.sim.players {
             (p.hp, p.downed, p.mag, p.reserve) = (MAX_HP, false, [24, 12, 0, 0], [96, 60, 0, 0]);
         }
@@ -286,8 +286,8 @@ fn a_whole_run_lasts_about_an_hour() {
     }
     let min = ticks as f32 * DT / 60.0;
     println!("{min:.1} min, most alive {alive}, night {night}, dearest moment {spent}");
-    assert!((45.0..=65.0).contains(&min), "{min} minutes");
-    assert!(night == DESIGN.survival.max_nights && alive <= MAX_ENEMIES);
+    assert!((18.0..=26.0).contains(&min), "{min} minutes");
+    assert!(night == DESIGN.survival.max_nights + 1 && g.room.phase == Phase::Playing && alive <= MAX_ENEMIES);
 }
 
 #[test]
@@ -425,7 +425,7 @@ fn the_hill_decays_and_the_real_ones_come() {
         wait(&mut g, 1.0, |_| Default::default());
         boss = boss.or(g.room.enemies.list.iter().find(|e| e.is_boss()).map(|e| e.kind));
     }
-    assert_eq!(boss, Some(EnemyKind::Matriarch));
+    assert_eq!(boss, Some(EnemyKind::Abomination));
     assert!((g.room.sim.water - FLOOD).abs() < 0.01 && !shut(&g, 0), "water {}, night five opens the crypts", g.room.sim.water);
     let w = &g.room.sim.data;
     let r = 65.0f32;

@@ -42,11 +42,12 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   /** The security desk: E looks through its cameras on the whole screen. St. Jude and the chapel of Gallows Hill. */
   | 'console'
   /** A camera pole (`pole_1`..`pole_6`): hold F to repair a smashed one. */
-  | 'pole';
+  | 'pole'
+  | 'duck' | 'cushion' | 'fish' | 'red_button' | 'bed' | 'lift_button';
 export type TorchFault = 'none' | 'dim' | 'flicker' | 'dead';
 export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
 /** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
-export type PickupKind = 'ammo' | 'mag' | 'core' | 'torch' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard';
+export type PickupKind = 'ammo' | 'mag' | 'core' | 'torch' | 'medkit' | 'scrap' | 'shotgun' | 'flare' | 'frag' | 'att_suppressor' | 'att_extmag' | 'att_reddot' | 'att_torch' | 'fuse' | 'keycard' | 'recorder';
 
 // ---------- client -> server ----------
 export interface InputFrame {
@@ -111,13 +112,34 @@ export type ClientMsg =
   | { type: 'Floodlight'; cam: number }
   /** Host only. */
   | { type: 'HostMod'; id: number; block: boolean }
+  /** Host only, in the lobby. levels in the order of ARCHETYPE_IDS, 0 (stays away) to 20; quick: ten minutes instead of twenty. */
+  | { type: 'NightSetup'; custom: boolean; levels: number[]; quick: boolean }
+  /** Index 0 to 2 into the `choices` of `excuse_prompt`. */
+  | { type: 'Excuse'; pick: number }
+  | { type: 'Overtime'; stay: boolean }
+  /** V over a frosted lens. */
+  | { type: 'LensWipe' }
+  /** Key 5. p on the wall, at most 3 m from the eye, n its normal. */
+  | { type: 'Chalk'; p: Vec3; n: Vec3; glyph: ChalkGlyph }
+  /** G in a doorway, with nobody to carry. Both ends at shin height, at most 3.2 m apart. */
+  | { type: 'Tripwire'; a: Vec3; b: Vec3 }
+  /** Key 6 held. The sound goes from player to player over WebRTC, never here. */
+  | { type: 'TapeRecord'; on: boolean }
+  /** Key 6 let go: thrown where you look. ms = how much is on it. */
+  | { type: 'TapeThrow'; ms: number }
   | { type: 'Build'; kind: BuildKind; p: Vec3; yaw: number }
   | { type: 'Demolish'; id: number }
   /** Telemetry only: a highlight was captured locally. No media ever leaves the client. */
   | { type: 'ClipCaptured'; reason: ClipReason }
   | { type: 'RtcSignal'; to_id: number; kind: string; payload: unknown }
   | { type: 'DevAction'; kind: DevKind };
+export type BillKey = 'bullets' | 'doors' | 'dropped' | 'friendly_fire' | 'props' | 'ambulance';
 export type ClipReason = 'fear' | 'limb' | 'crash' | 'death';
+/** The last three are only ever written by something else. */
+export type ChalkGlyph = 'arrow' | 'cross' | 'safe' | 'behind' | 'empty' | 'back';
+export type ComicKind = 'duck' | 'cushion' | 'fish';
+export type VoiceBadge = 'none' | 'helium' | 'tape_slow';
+export type LiftLoad = 'empty' | 'crate' | 'bag' | 'guest';
 
 // ---------- server -> client ----------
 export interface TreeInit { p: Vec3; r: number; h: number }
@@ -234,6 +256,18 @@ export interface PlayerSnap {
   breath: number; holding: boolean;
   /** Dead: seconds until a lamp can be touched again. */
   ping_cd: number;
+  /** Breath for running that is gone, 0..STAMINA_MAX, and seconds until it comes back. */
+  tired: number; rest_t: number;
+  /** Alone only: injectors left. Hold F while down; `revive` is how far the needle is. */
+  injector: number;
+  /** Pieces of chalk, strings of cans. */
+  chalk: number; wires: number;
+  /** 0 none, 1 has the recorder, 2 is recording. */
+  tape: 0 | 1 | 2;
+  /** What the last match has done to their voice. */
+  badge: VoiceBadge;
+  /** Frost on the glass 0..1, until it is wiped. */
+  frost: number;
 }
 /** weapon: 1..4 = WeaponSlot, 5 flare, 6 frag. */
 export interface ProjectileSnap { id: number; owner: number; weapon: number; p: Vec3; v: Vec3 }
@@ -301,7 +335,56 @@ export interface MatchSnap {
   beacons?: BeaconSnap[];
   /** Gallows Hill, a few times a second: keep the last list. */
   poles?: PoleSnap[];
+  /** In the first snapshot of a match and every second after it: keep the last one. The same for `setup`, also in the lobby. */
+  scaling?: ScalingProfile;
+  setup?: NightSetup;
+  /** St. Jude, together with `watch`: keep the last one. */
+  shift?: ShiftSnap;
 }
+/** What this many players are measured by, see shared/pacing.ts. Seconds and metres. */
+export interface ScalingProfile {
+  players: number; stagger_mult: number; power_drain_mult: number; dual_key_window: number;
+  /** How long the lever of a wing keeps its door open by itself, 0 = somebody has to hold it. */
+  bulkhead_latch: number;
+  /** 0 = nobody is there to do it: the injector. */
+  revive_time: number;
+  linger: [number, number];
+  /** 0 = nobody has to be relieved. */
+  handover_every: number;
+  isolation_dist: number; crank_time: number;
+}
+export interface NightSetup { custom: boolean; levels: number[]; quick: boolean }
+/** Times are seconds left, -1 = not now. */
+export interface ShiftSnap {
+  /** The whole shift: midnight to six. */
+  length: number;
+  /** Until whoever sits at the desk has to be relieved (shown from 15 on), and until a locked desk opens again. */
+  handover: number; locked: number;
+  /** The night guard: the camera he stands before (0 = none), whether he looks into it, whether he is on his way to the booth, and where he is. */
+  guard_cam: number; guard_looks: boolean; guard_comes: boolean; guard_p: Vec3; guard_yaw: number;
+  /** The bed that calls (1 to 12), 0 = none. Its interact is `bed_<n>`. */
+  bed: number; bed_t: number;
+  /** Two cameras whose LABELS have changed places. Never say so. */
+  swapped: [number, number];
+  /** Arrival 1 to 3, 0 = elsewhere; how far it has come up and how far its doors are open, 0..1. */
+  lift: number; lift_way: number; lift_door: number; lift_load: LiftLoad;
+  /** Player whose face knocks at the gate, 0 = nobody. */
+  visitor: number;
+  /** Fire drill: until it begins (60 at most), and until the doors may shut again. */
+  drill: number; drill_open: number;
+  vote: number; stay: number[]; leave: number[]; overtime: boolean;
+  /** Alone: the order of the switches, for ten seconds. */
+  pager: [number, number, number] | null;
+}
+/** Chalk on a wall. by 0 = none of you wrote this. */
+export interface MarkSnap { id: number; by: number; glyph: ChalkGlyph; p: Vec3; n: Vec3 }
+export interface WireSnap { id: number; a: Vec3; b: Vec3 }
+/** The recorder where somebody threw it; it talks for `left` more seconds. */
+export interface TapeSnap { id: number; owner: number; p: Vec3; left: number }
+/** While it plays, nothing comes within 8 m of it. pitch 1 down to 0.45. */
+export interface RadioSnap { p: Vec3; on: boolean; pitch: number }
+/** One line of the bill, in whole dollars. */
+export interface BillItem { key: BillKey; count: number; each: number }
 /** label: two to four words. */
 export interface BeaconSnap { id: number; p: Vec3; label: string }
 /** Times are seconds left. fix: 0..1 of a repair. */
@@ -371,6 +454,11 @@ export interface Snapshot {
   /** Cabinets that are not shut and empty, and doors under attack. Same null rule. */
   hides: HideSnap[] | null; bashed: DoorSnap[] | null;
   thrown: ThrownSnap[]; npcs: NpcSnap[]; trolleys: TrolleySnap[];
+  /** null = unchanged since the last list. */
+  marks: MarkSnap[] | null; wires: WireSnap[] | null;
+  tapes: TapeSnap[];
+  /** null = this map has none. */
+  radio: RadioSnap | null;
 }
 export type BlameStamp = 'act_of_god' | 'rang_bell' | 'own_trap' | 'sealed_in' | 'screamed' | 'shot_friend' | 'held_pipe' | 'reloaded_running' | 'own_grenade' | 'crashed_mule' | 'breaker_tripped' | 'fire_went_low' | 'camera_lied'
   | 'locked_out' | 'dropped_bulkhead' | 'ignored_bag' | 'secret_basement' | 'camped_corpse';
@@ -399,6 +487,28 @@ export type GameEvent =
   | { kind: 'dead_air'; target: number; monster: number }
   | { kind: 'pole'; id: number; what: 'motion' | 'smash' | 'fixed' | 'flood'; p: Vec3 }
   | { kind: 'scare'; target: number; what: 'twig' | 'breath' | 'knock' | 'whisper' | 'steps'; side: number }
+  /** CS16. One wet step behind somebody who has just stopped. */
+  | { kind: 'extra_footstep'; target: number; p: Vec3 }
+  /** Something holds this door from the far side. need: how many have to push together, 0 = it has let go. cracked: it gave a hand's breadth and was slammed. */
+  | { kind: 'door_hold'; door: number; need: number; cracked: boolean }
+  /** A friend's gun in an empty room: as many rounds as `target` has left in the magazine. */
+  | { kind: 'phantom_gunshots'; target: number; weapon: number; count: number; p: Vec3 }
+  /** Something breathes on this lens. wiped: the hand went over it. face: and there it is, for a blink. */
+  | { kind: 'lens_breath'; target: number; wiped: boolean; face: boolean }
+  /** Something walks past a window with a dead friend in its arms. `target` sees it. */
+  | { kind: 'window_carry'; target: number; from: Vec3; to: Vec3; seconds: number }
+  | { kind: 'corporate_pa'; line: number }
+  /** Only for the killer. Ten seconds. */
+  | { kind: 'excuse_prompt'; killer: number; victim: number; choices: [number, number, number] }
+  | { kind: 'excuse'; killer: number; victim: number; excuse: number }
+  | { kind: 'comic_prop'; id: number; prop: ComicKind; by: number; p: Vec3 }
+  /** real: once a match it does something. */
+  | { kind: 'red_button'; id: number; by: number; real: boolean; p: Vec3 }
+  | { kind: 'wire'; id: number; what: 'set' | 'snap'; by: number; p: Vec3 }
+  | { kind: 'tape'; id: number; what: 'record' | 'throw' | 'done'; by: number; p: Vec3 }
+  | { kind: 'injector'; target: number; what: 'start' | 'saved' }
+  /** St. Jude, for the ears. n: warn = seconds, call and answered = bed, ding = arrival, drill = seconds, knock = player whose face it has. */
+  | { kind: 'shift'; what: 'warn' | 'buzzer' | 'relieved' | 'call' | 'answered' | 'ding' | 'sent' | 'knock' | 'drill' | 'doors' | 'vote' | 'overtime'; n: number; p: Vec3 }
   /** Wind, rain and crickets fall silent for this player. A `scare` ends it; 0 seconds = something real did. */
   | { kind: 'silence'; target: number; seconds: number }
   /** Bark falls from p; the monster `id` follows about a second later. */
@@ -473,10 +583,10 @@ export type ServerMsg =
   /** Everything that happened in one tick, in order. Never empty. */
   | { type: 'Events'; list: GameEvent[] }
   /** Match over; a lobby WorldInit follows. */
-  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[] }
+  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[]; /** What the company wants for it. */ bill: BillItem[]; /** Who died most, 0 = nobody, and what that does to their voice in the next match. */ badge: number; voice: VoiceBadge }
   /** Private to its owner, after join and after each match. */
   | { type: 'Profile'; stats: Lifetime; badges: string[]; unlocked: number }
   /** What the owner has turned on `/admin`, as far as a client has to reckon with it. `intervals` by weapon slot - 1. */
-  | { type: 'Tuning'; speed: number; bleedout: number; intervals: number[] }
+  | { type: 'Tuning'; speed: number; stamina: number; bleedout: number; intervals: number[] }
   | { type: 'RtcSignal'; from_id: number; kind: string; payload: unknown }
   | { type: 'Error'; code: string; message: string };

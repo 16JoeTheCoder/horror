@@ -72,7 +72,7 @@ fn a_moves_screen_left_and_d_moves_screen_right() {
         let a = pos(&room, 0);
         run(&mut room, &mut c, 15, |_| InputFrame { move_x, ..Default::default() });
         let d = pos(&room, 0) - a;
-        assert!(d.x * sign > 1.8, "move_x {move_x} went {d:?}");
+        assert!(d.x * sign > WALK_SPEED * 0.39, "move_x {move_x} went {d:?}");
         assert!(d.z.abs() < 0.05);
         assert_eq!(room.sim.players[0].ack, c[0].seq);
     }

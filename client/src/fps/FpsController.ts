@@ -3,11 +3,12 @@ import { tuned } from '../net/tuned';
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
 import type { CharacterInit, GameEvent, InputFrame, InteractInit, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
-import { CARRY_SPEED_MULT, CUE, CORE_SPEED_MULT, DRUM_ID, DRUM_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
+import { CARRY_SPEED_MULT, CUE, CORE_SPEED_MULT, DRUM_ID, DRUM_SPEED_ALONE, DRUM_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, PANT_BELOW, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
 import type { CharacterAssets } from '../entities/Characters';
 import type { Physics } from '../physics/World';
 import { Input } from './Input';
 import { DT, Predictor, depthAt, type MoveCtx } from './Prediction';
+import { glass } from './Glass';
 import { Hands } from './Hands';
 import { GrabView } from './GrabView';
 import { LockerView } from './LockerView';
@@ -19,7 +20,8 @@ import { tap } from './Tap';
 import { SLAM_AFTER } from '../audio/StJude';
 import { atDesk, jude } from '../ui/Watch';
 
-const HIP_FOV = 75, ADS_FOV = 58, ROLL_DIP = 0.52, ROLL_BANK = 15 * Math.PI / 180;
+/** Vertical degrees. Aimed the world grows by the same 1.38 as it always did. */
+const HIP_FOV = 68, ADS_FOV = 52, ROLL_DIP = 0.52, ROLL_BANK = 15 * Math.PI / 180;
 /** Free aim: the muzzle may lead the camera by this many radians from the hip. */
 const DEADZONE = 3.8 * Math.PI / 180;
 const _d = new THREE.Vector3(), _was = new THREE.Vector3(), _iq = new THREE.Quaternion(), _seat = new THREE.Vector3();
@@ -57,7 +59,7 @@ export class FpsController {
   /** Muzzle direction in the world, and where it sits on screen in NDC before the lens curve. */
   readonly aimDir = new THREE.Vector3(0, 0, 1); readonly aim = new THREE.Vector2();
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
-  private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private rocking = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
+  private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private steps = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(); this.locker = new LockerView(this.vm); this.vm.onShell = last => { if (last) this.hooks.sound?.('pump'); else this.hooks.sound?.('shell'); }; }
   /** Reduced flashes or motion: no head wrenched round, no lean on the Mule, no fall that spins. */
@@ -75,7 +77,7 @@ export class FpsController {
       const at = mine ? null : this.where(b[0]); if (mine || at) this.hooks.sound?.(jam ? 'clatter' : 'lock', at);
     } else if (id === CUE.slam) { const c = this.camera.position; if (Math.hypot(c.x, c.z) < GLASS && c.y > CORE) this.slam = this.t + SLAM_AFTER; }
   }
-  private slam = 0; private prevR = false; private prevPull = false;
+  private run = 0; private pant = 0; private puff = 0; private slam = 0; private prevR = false; private prevPull = false;
   event(e: GameEvent): void {
     const m = this.me; if (!m) return;
     if (e.kind === 'torch') { if (e.target === m.id && e.what === 'smack') this.hands.smack(); }
@@ -104,14 +106,14 @@ export class FpsController {
 
   begin(phys: Physics, me: PlayerSnap) {
     this.pred = new Predictor(phys, me); this.me = me; this.flood(); this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true; this.input.lower(false);
-    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.slam = 0; tap.stop(); tap.after = 0; this.hoist.set(0, 0, 0); this.load = 0; this.knocks = 9; this.air = 1; this.reloads = false; this.input.slots = me.has_shotgun ? 4 : 3;
+    this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.slam = 0; tap.stop(); tap.after = 0; this.hoist.set(0, 0, 0); this.load = 0; this.knocks = 9; this.air = 1; this.run = this.pant = glass.spent = 0; this.reloads = false; this.input.slots = me.has_shotgun ? 4 : 3;
   }
-  end() { this.pred = null; this.input.enabled = false; this.input.release(); }
+  end() { glass.spent = 0; this.pred = null; this.input.enabled = false; this.input.release(); }
 
   /** With every WorldInit, and with every snapshot before `snapshot`: the pools of the map and the height of the water in them. */
   pools: readonly Vec3[] = []; water = 0;
   private flood() { const p = this.pred; if (p) { p.pools = this.pools; p.water = this.water; } }
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? DRUM_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? (tuned.alone ? DRUM_SPEED_ALONE : DRUM_SPEED_MULT) : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown , spend: tuned.stamina}; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full
@@ -156,13 +158,18 @@ export class FpsController {
     this.ads += (aim - this.ads) * (1 - Math.exp(-15 * dt)); if (Math.abs(aim - this.ads) < 0.002) this.ads = aim;
     I.punchX *= Math.exp(-7 * dt); I.punchY *= Math.exp(-7 * dt);
 
-    this.stride += m.grounded && !rolling && this.alive ? speed * dt : 0; if (this.stride > (low ? 1.5 : 2.1)) { this.stride = 0; this.hooks.step(); }
+    this.stride += m.grounded && !rolling && this.alive ? speed * dt : 0; if (this.stride > (low ? 1.5 : 2.1)) { this.stride = 0; this.steps ^= 1; this.hooks.step(); }
     this.load += ((me.carrying && this.alive ? 1 : 0) - this.load) * (1 - Math.exp(-6 * dt)); // somebody on the shoulder: deeper steps and a lean from foot to foot
-    const gait = m.grounded && this.alive ? Math.min(1, speed / 5) * (1 - this.ads * 0.8) : 0, bob = Math.sin(this.stride / 2.1 * Math.PI) * 0.028 * gait * (1 + 1.1 * this.load); this.rocking += speed * dt * (m.grounded ? 1 : 0);
-    const lean = this.load * (0.016 + 0.017 * gait * Math.sin(this.rocking / 2.1 * Math.PI));
+    const gait = m.grounded && this.alive ? Math.min(1, speed / 5) * (1 - this.ads * 0.8) : 0, run = gait > 0 ? THREE.MathUtils.smoothstep(speed, 4.1, 5.5) : 0; this.run += (run - this.run) * (1 - Math.exp(-5 * dt));
+    // The eye is lowest when a foot lands (`hooks.step`) and hangs over the foot that carries: a brisk walk is mostly the first, a sprint throws the whole chest from side to side.
+    const calm = this.calm ? 0 : 1, foot = (this.steps + Math.min(1, this.stride / (low ? 1.5 : 2.1))) * Math.PI, bob = Math.abs(Math.sin(foot)) * (0.020 + 0.022 * this.run) * gait * (1 + 1.1 * this.load) * (this.calm ? 0.35 : 1), rock = Math.cos(foot) * gait * calm, shift = rock * (0.007 + 0.024 * this.run);
+    const lean = this.load * (0.016 + 0.017 * gait * Math.sin(foot)) - rock * (0.0022 + 0.0105 * this.run), nod = Math.sin(foot * 2 + 0.6) * gait * calm * (0.0012 + 0.0052 * this.run);
     // On your back: down fast, the sky, and up again before the server lets the legs go.
     const flat = me.trip_t > GET_UP && this.alive ? 1 : 0; this.fall += (flat - this.fall) * (1 - Math.exp(-(flat ? DOWN : UP) * dt)); if (!flat && this.fall < 0.004) this.fall = 0;
     this.camera.position.set(this.feet.x, this.feet.y + this.eye + (FLOOR_EYE - this.eye) * this.fall - env * ROLL_DIP + bob - this.load * 0.05 - this.land * 0.07, this.feet.z);
+    this.camera.position.x -= Math.cos(I.yaw) * shift; this.camera.position.z += Math.sin(I.yaw) * shift;
+    // Out of breath: the edge of the picture closes with every gasp, and never quite opens.
+    const left = 100 - me.tired, gasp = this.alive && left < PANT_BELOW ? 1 - left / PANT_BELOW : 0; this.pant += ((gasp && !this.calm ? 0.25 + 0.75 * gasp : 0) - this.pant) * (1 - Math.exp(-3 * dt)); this.puff = (this.puff + dt * (1.35 + 0.5 * gasp)) % 1; glass.spent = this.pant < 0.004 ? 0 : this.pant * (0.55 + 0.45 * Math.sin(this.puff * 6.2832));
     this.grab.update(dt, gripped ? me.grabbed_by : 0, this.captor, this.jaw, this.camera.position, I); if (this.grab.lean > 1e-3) this.camera.position.lerp(this.grab.face, Math.min(0.5, this.grab.lean / Math.max(0.3, this.camera.position.distanceTo(this.grab.face))));
     // Free aim. Mouse movement goes to the muzzle first; the camera is dragged at the edge of the deadzone and
     // catches up once the hand rests. Recoil lifts the muzzle the same way.
@@ -184,7 +191,7 @@ export class FpsController {
     if (this.slam && t >= this.slam) { this.slam = 0; this.shock = Math.max(this.shock, 0.95); } // the pane takes it, the room shudders: nothing is hurt
     if (this.knocks < 3) { const was = this.knocks; this.knocks += dt; for (const k of KNOCKS) if (was <= k && this.knocks > k) this.shock = Math.max(this.shock, 0.22); }
     this.shock *= Math.exp(-SETTLE * dt); if (this.shock < 0.004) this.shock = 0; const hit = this.shock * (this.calm ? 0.2 : 1) * KICK, jx = hit * (Math.sin(t * 57) + 0.6 * Math.sin(t * 91 + 1)), jy = hit * (0.7 * this.shock + Math.sin(t * 63 + 2) + 0.5 * Math.sin(t * 103)), jz = hit * 0.8 * Math.sin(t * 49 + 3);
-    this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
+    this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy + nod, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
     const fov = this.hip + (ADS_FOV - this.hip) * this.ads + this.grab.wide; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld(true); this.locker.place(this.camera); this.hands.update(me, dt, this.camera, seated && me.seat === 0 ? this.cart!.getObjectByName('steering') ?? null : null, this.loud);
 
@@ -209,7 +216,7 @@ export class FpsController {
   private reloadFrame(f: InputFrame, weapons: WeaponInit[]) {
     const me = this.me!, w = weapons[me.weapon - 1], rose = f.reload && !this.prevR, pulled = f.fire && !this.prevPull; this.prevR = f.reload; this.prevPull = f.fire;
     if (tap.on) { if (f.tap) tap.tried = true; tap.frame(me.reload_t > 0); if (f.weapon_slot !== me.weapon || !this.alive) tap.stop(); return; }
-    const busy = !this.alive || this.held || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.core !== 0 || f.crank || me.mag_check || me.jammed || me.reload_t > 0;
+    const busy = !this.alive || this.held || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || f.crank || me.mag_check || me.jammed || me.reload_t > 0;
     if (!busy && w.mag > 0 && me.ammo[1] > 0 && f.weapon_slot === me.weapon && (rose || (pulled && me.ammo[0] === 0))) tap.start(me.fear);
   }
 
@@ -219,7 +226,7 @@ export class FpsController {
     // The server refuses to fire while the magazine is out. Hold back from the key press on, not only from its answer.
     this.checking = f.mag_check && !this.prevCheck && w.slot !== 3 ? 0.35 : Math.max(0, this.checking - DT); this.prevCheck = f.mag_check;
     const pull = f.fire && (w.auto || !this.prevFire); this.prevFire = f.fire;
-    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.core !== 0 || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
+    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
     const every = tuned.intervals[w.slot - 1] ?? w.interval;
     this.fireCd = w.slot === 3 ? every / c.melee_speed : every - 1e-3;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);

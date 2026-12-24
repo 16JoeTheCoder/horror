@@ -14,7 +14,7 @@ import { jude } from './Watch';
 const named = (s: string) => s.replace(/\{(\w+)\}/g, (_, c: string) => settings.keyName(c));
 const KEYS: [string, string][] = [
   ['{KeyW} {KeyA} {KeyS} {KeyD}', 'move'], ['{ShiftLeft}', 'sprint'], ['{Space}', 'jump'], ['{KeyC}', 'crouch'], ['{KeyQ} / {KeyE}', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['{Digit1} {Digit2} {Digit3} {Digit4}', 'weapons'], ['{KeyR}', 'reload'], ['Mash {KeyR}', 'clear a jam'], ['{KeyV}', 'check the magazine'], ['{KeyZ}', 'throw a flare'], ['{KeyX}', 'throw a grenade'], ['{KeyF}', 'use, or hold to revive'], ['{KeyG}', 'carry or put down'], ['Hold {KeyB}', 'hold your breath'], ['Hold right mouse', 'peek, while hiding'], ['{KeyE}', 'cameras, at the desk'], ['{KeyM}', 'map'], ['{KeyB}', 'build, in Camp Endless'], ['{KeyT}', 'flashlight, or hit it when it fails'], ['Hold {KeyT}', 'wind the flashlight'], ['{KeyN}', 'walkie on / off'], ['{Backslash}', 'mute'], ['{KeyP}', 'bodycam picture on / off'], ['{KeyH}', 'show or hide this list'],
+  ['{Digit1} {Digit2} {Digit3} {Digit4}', 'weapons'], ['{KeyR}', 'reload'], ['Mash {KeyR}', 'clear a jam'], ['{KeyV}', 'check the magazine, wipe a frosted lens'], ['{KeyZ}', 'throw a flare'], ['{KeyX}', 'throw a grenade'], ['{KeyF}', 'use, or hold to revive'], ['{KeyG}', 'carry or put down, string cans in a doorway'], ['{Digit5}', 'chalk, hold for the next sign'], ['Hold {Digit6}', 'record, let go to throw'], ['Hold {KeyB}', 'hold your breath'], ['Hold right mouse', 'peek, while hiding'], ['{KeyE}', 'cameras, at the desk'], ['{KeyM}', 'map'], ['{KeyB}', 'build, in Camp Endless'], ['{KeyT}', 'flashlight, or hit it when it fails'], ['Hold {KeyT}', 'wind the flashlight'], ['{KeyN}', 'walkie on / off'], ['{Backslash}', 'mute'], ['{KeyP}', 'bodycam picture on / off'], ['{KeyH}', 'show or hide this list'],
 ];
 /** Only while the server allows dev actions. App.ts owns the keys, so it can pass its own list. */
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match']];
@@ -28,6 +28,8 @@ const wanted = (): boolean | null => { try { const v = localStorage.getItem(KEEP
 const NAMES = ['Rust bucket AR', 'Silenced pistol', 'Lead pipe', 'Pump shotgun'];
 /** What lies in a tray in the woods, and what the log calls it. */
 const FOUND: Partial<Record<PickupKind, string>> = { flare: 'a flare', frag: 'a grenade', shotgun: 'a shotgun', att_suppressor: 'a suppressor', att_extmag: 'a longer magazine', att_reddot: 'a red dot sight', att_torch: 'a stronger gun light' };
+/** From here on V wipes the glass instead of looking at the magazine. */
+const FROST = 0.05;
 /** A teammate's health is worth a line below this. */
 const HURT = 60;
 /** The `stage` event, in the log's own words. */
@@ -53,7 +55,7 @@ export class Hud {
   readonly lies = new Lies(); private tally = h('div', { class: 'tally', 'data-qa': 'squad' });
   /** The recorder's own warning about the torch, there only while it needs winding or a blow. */
   private cell = h('div', { class: 'cell', 'data-qa': 'torch', hidden: true }, h('i'), h('span')); private cellText = this.cell.lastChild as HTMLElement;
-  private flares = h('span'); private frags = h('span');
+  private flares = h('span'); private frags = h('span'); private chalk = h('span'); private cans = h('span'); private tape = h('span');
   private roll = h('i'); private rollBox = h('div', { class: 'roll' }, h('span', {}, 'Roll'), h('div', { class: 'track' }, this.roll));
   private prompt = h('div', { class: 'prompt', role: 'status', hidden: true }); private promptText = h('span'); private promptBar = h('i');
   /** Active reload: the lit part of the bar is where Space belongs. */
@@ -65,6 +67,8 @@ export class Hud {
   private rod = h('div', { class: 'rod', hidden: true }, h('div', { class: 'call', role: 'alert' }, h('b', {}, 'DROP THE PIPE'), h('span', {}, this.keyOne, ' or ', this.keyTwo, ', lightning')));
   private rodOn = false; private rodT = 0; private rodLen = 1; private rodOut = 0; private dark = false;
   private downBox = h('div', { class: 'downed', hidden: true }); private downTitle = h('b'); private downSub = h('span'); private downBar = h('i'); private downWhen = h('span'); private downVoice = h('span', { class: 'air' });
+  /** Alone the time to find the needle is another one: the most it has been. */
+  private fuse = 1;
   private squad = h('div', { class: 'squad' }, this.tally);
   private squadRows = new Map<number, { el: HTMLElement; name: HTMLElement; bar: HTMLElement; st: HTMLElement; pip: HTMLElement; heard: number }>();
   private feed = h('div', { class: 'feed', role: 'log' });
@@ -77,7 +81,7 @@ export class Hud {
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
     this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.jam, this.downBox,
       h('div', { class: 'vitals' }, this.cell, this.pips, this.micBox, this.rollBox, this.vitals.root),
-      h('div', { class: 'arms' }, h('div', { class: 'kit nades', 'data-qa': 'nades' }, this.flares, this.frags), h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
+      h('div', { class: 'arms' }, h('div', { class: 'kit nades', 'data-qa': 'tools' }, this.chalk, this.cans, this.tape), h('div', { class: 'kit nades', 'data-qa': 'nades' }, this.flares, this.frags), h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
   }
   /** H. The choice holds until it is made again, in later matches too. */
   toggleHelp() { this.help.hidden = !this.help.hidden; for (const e of this.help.querySelectorAll<HTMLElement>('dt[data-key]')) text(e, named(e.dataset.key!)); try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
@@ -117,6 +121,7 @@ export class Hud {
     this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);
     const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.ammo, 'few', !melee && v.mag <= (me.weapon === 4 ? 2 : 5)); cls(this.ammo, 'out', !melee && v.mag === 0); text(this.wname, NAMES[me.weapon - 1]);
     const [flares, frags] = me.nades; show(this.flares, flares > 0); show(this.frags, frags > 0); if (flares !== this.had[0]) text(this.flares, `${settings.keyName('KeyZ')}  ${flares === 1 ? 'flare' : `${flares} flares`}`); if (frags !== this.had[1]) text(this.frags, `${settings.keyName('KeyX')}  ${frags === 1 ? 'grenade' : `${frags} grenades`}`); this.had[0] = flares; this.had[1] = frags;
+    show(this.chalk, me.chalk > 0); show(this.cans, me.wires > 0); show(this.tape, me.tape > 0); if (me.chalk > 0) text(this.chalk, `${settings.keyName('Digit5')}  chalk ${me.chalk}`); if (me.wires > 0) text(this.cans, `${settings.keyName('KeyG')}  cans ${me.wires}`); if (me.tape > 0) { text(this.tape, `${settings.keyName('Digit6')}  ${me.tape === 2 ? 'recording' : 'recorder'}`); cls(this.tape, 'rec', me.tape === 2); }
     const bad = me.fault !== 'none', weak = alive && !me.vehicle && !me.locker && (bad || me.charge < LOW_CELL); show(this.cell, weak); if (weak) { cls(this.cell, 'bad', bad); this.cell.style.setProperty('--p', String(me.charge)); text(this.cellText, bad ? settings.keyName('KeyT') : `Hold ${settings.keyName('KeyT')}`); }
     show(this.pips, !me.dead); const charge = this.lies.battery ? 0 : Math.ceil(me.charge * 20) * 5; if (charge !== this.cells) { this.cells = charge; text(this.batt, `Batt ${charge}%`); cls(this.batt, 'low', charge <= 20); } text(this.walkie, me.radio_off ? 'Walkie off' : 'Walkie'); cls(this.walkie, 'off', me.radio_off);
     this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1)); show(this.slots[3], me.has_shotgun);
@@ -142,6 +147,7 @@ export class Hud {
       else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
       else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
       else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')}: revive ${v.canRevive.name}`; p = v.canRevive.revive; }
+      else if (me.frost > FROST) msg = `${settings.keyName('KeyV')} to wipe the lens`;
       else if (!melee && v.mag === 0 && me.ammo[1] === 0) { msg = 'Out of ammo'; alarm = true; }
       else if (!melee && v.mag === 0) { msg = `${settings.keyName('KeyR')} to reload`; alarm = true; }
       else if (this.dark && !me.light) msg = `${settings.keyName('KeyT')} for torch`;
@@ -150,16 +156,17 @@ export class Hud {
     const stuck = alive && me.jammed; show(this.jam, stuck); if (stuck) { text(this.jamKey, settings.keyName('KeyR')); this.jamBar.style.setProperty('--p', String(me.clear_t)); if (me.clear_t > this.jamT + 0.02) { this.jam.classList.remove('hit'); void this.jam.offsetWidth; this.jam.classList.add('hit'); } } this.jamT = me.clear_t;
     this.reload(bar);
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
+    if (alive) this.fuse = 1;
     if (!alive) {
-      const back = me.dead && me.revive > 0; cls(this.downBox, 'back', back);
-      text(this.downTitle, back ? 'REVIVING YOU' : me.dead ? 'YOU DIED' : me.revive > 0 ? 'REVIVING YOU' : 'YOU ARE DOWN');
-      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click: next` : v.cams ? 'Your camera. Click: next' : 'Your camera') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s. ${v.cams ? 'Call for help' : 'Nobody is coming'}`);
+      const back = me.dead && me.revive > 0, needle = !me.dead && me.injector > 0; cls(this.downBox, 'back', back);
+      text(this.downTitle, back ? 'REVIVING YOU' : me.dead ? 'YOU DIED' : needle && me.revive > 0 ? 'INJECTING' : me.revive > 0 ? 'REVIVING YOU' : 'YOU ARE DOWN');
+      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click: next` : v.cams ? 'Your camera. Click: next' : 'Your camera') : needle ? me.revive > 0 ? 'Keep holding' : `Hold ${settings.keyName('KeyF')} for the injector. ${Math.ceil(me.bleedout)} s` : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s. ${v.cams ? 'Call for help' : 'Nobody is coming'}`);
       show(this.downWhen, me.dead); show(this.downVoice, me.dead);
       if (me.dead) {
         text(this.downWhen, jude.here ? 'A friend can revive you' : v.survival ? 'Back at dawn' : 'Back next stage');
         text(this.downVoice, v.mic !== 'on' ? 'Mic is off' : me.haunts ? 'You speak through a monster' : 'No monster near'); cls(this.downVoice, 'on', v.mic === 'on' && me.haunts > 0);
       }
-      this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / tuned.bleedout)));
+      this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / (needle ? this.fuse = Math.max(this.fuse, me.bleedout) : tuned.bleedout))));
     }
 
     // Who is with you, in one line; under it a name and the level of their microphone. More only when something is wrong with them.

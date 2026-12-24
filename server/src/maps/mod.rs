@@ -26,7 +26,101 @@ pub fn build(map: MapId, seed: u32) -> WorldData {
     if matches!(map, MapId::Camp | MapId::Endless | MapId::Pinefall) {
         w.perches.extend(perches(&w));
     }
+    if !matches!(map, MapId::Camp | MapId::Flat) {
+        w.nooks = nooks(&w);
+        toys(&mut w);
+    }
     w
+}
+
+/// Where scrap can lie, and in every room two places beside its middle with nothing on them.
+fn nooks(w: &WorldData) -> Vec<[f32; 3]> {
+    let mut out: Vec<[f32; 3]> = w.spots.iter().map(|p| [p[0], p[1] - 0.1, p[2]]).collect();
+    for r in &w.indoors {
+        let (s, c) = r.yaw.sin_cos();
+        for (a, b) in [(0.45f32, 0.5f32), (-0.5, -0.4)] {
+            let (lx, lz) = (r.half[0] * a, r.half[2] * b);
+            let (x, z) = (r.p[0] + lx * c + lz * s, r.p[2] - lx * s + lz * c);
+            let y = w.height_at(x, z);
+            let taken = |p: [f32; 3], half: [f32; 3]| (p[0] - x).hypot(p[2] - z) < half[0].hypot(half[2]) + 0.45;
+            let solid = w.solids.iter().any(|s| s.p[1] - s.half[1] < y + 1.4 && s.p[1] + s.half[1] > y + 0.05 && if s.half[0].max(s.half[2]) > 2.0 { near_box(s, x, z, 0.45) } else { taken(s.p, s.half) });
+            if !solid && (y - w.height_at(r.p[0], r.p[2])).abs() < 0.3 && !w.interacts.iter().any(|t| (t.p[0] - x).hypot(t.p[2] - z) < 0.7) && !w.breakables.iter().any(|b| taken(b.p, b.half)) {
+                out.push([q(x), q(y), q(z)]);
+            }
+        }
+    }
+    out
+}
+fn near_box(s: &SolidInit, x: f32, z: f32, by: f32) -> bool {
+    let (sn, cs) = (2.0 * s.q[1].atan2(s.q[3])).sin_cos();
+    let (dx, dz) = (x - s.p[0], z - s.p[2]);
+    (dx * cs - dz * sn).abs() < s.half[0] + by && (dx * sn + dz * cs).abs() < s.half[2] + by
+}
+
+/// Four to six things the company calls morale: ducks and cushions where people walk, a fish on a wall, and one red button.
+fn toys(w: &mut WorldData) {
+    let mut rng = Rng::new(w.seed ^ 0x7075);
+    let mut spots = w.nooks.clone();
+    let mut n = 0;
+    for kind in [InteractKind::Duck, InteractKind::Cushion, InteractKind::Duck, InteractKind::Cushion].into_iter().take(3 + (rng.f() < 0.5) as usize) {
+        if spots.is_empty() {
+            break;
+        }
+        let p = spots.swap_remove((rng.f() * spots.len() as f32) as usize % spots.len());
+        n += 1;
+        w.interact(kind, &format!("toy_{n}"), p, rng.range(0.0, std::f32::consts::TAU));
+    }
+    let mut walls: Vec<([f32; 3], f32)> = vec![];
+    for r in w.indoors.iter().filter(|r| r.half[0].max(r.half[2]) < 15.0) {
+        for k in 0..4 {
+            let yaw = r.yaw + k as f32 * std::f32::consts::FRAC_PI_2;
+            let reach = if k % 2 == 0 { r.half[2] } else { r.half[0] };
+            let floor = w.height_at(r.p[0], r.p[2]);
+            // Off the middle, where the doors are.
+            for off in [0.32f32, -0.41] {
+                let side = off * if k % 2 == 0 { r.half[0] } else { r.half[2] };
+                let from = [r.p[0] + yaw.cos() * side, floor + 1.5, r.p[2] - yaw.sin() * side];
+                if let Some(d) = face(w, from, yaw).filter(|d| *d > 0.8 && (*d - reach).abs() < 0.4) {
+                    let p = [from[0] + yaw.sin() * d, floor + 1.5, from[2] + yaw.cos() * d];
+                    if w.interacts.iter().all(|t| (t.p[0] - p[0]).hypot(t.p[2] - p[2]) > 1.4) && w.breakables.iter().all(|t| (t.p[0] - p[0]).hypot(t.p[2] - p[2]) > 1.3) {
+                        walls.push((p, yaw + std::f32::consts::PI));
+                    }
+                }
+            }
+        }
+    }
+    for (kind, key) in [(InteractKind::RedButton, "red_button".to_string()), (InteractKind::Fish, format!("toy_{}", n + 1))] {
+        if walls.is_empty() {
+            break;
+        }
+        let (p, yaw) = walls.swap_remove((rng.f() * walls.len() as f32) as usize % walls.len());
+        walls.retain(|o| (o.0[0] - p[0]).hypot(o.0[2] - p[2]) > 4.0);
+        w.interact(kind, &key, p, yaw);
+    }
+}
+
+/// How far it is to the nearest upright box, if one of its faces is met squarely.
+fn face(w: &WorldData, from: [f32; 3], yaw: f32) -> Option<f32> {
+    let (dx, dz) = (yaw.sin(), yaw.cos());
+    let hits = w.solids.iter().filter(|s| s.shape == "box" && s.q[0] == 0.0 && s.q[2] == 0.0 && (s.p[1] - from[1]).abs() < s.half[1] - 0.25).filter_map(|s| {
+        let a = 2.0 * s.q[1].atan2(s.q[3]);
+        let (sn, cs) = a.sin_cos();
+        let (ox, oz) = (from[0] - s.p[0], from[2] - s.p[2]);
+        let (o, d) = ([ox * cs - oz * sn, ox * sn + oz * cs], [dx * cs - dz * sn, dx * sn + dz * cs]);
+        let (mut near, mut far, mut square) = (f32::MIN, f32::MAX, 0.0f32);
+        for k in 0..2 {
+            let h = s.half[k * 2];
+            if d[k].abs() < 1e-4 {
+                if o[k].abs() > h { return None; }
+                continue;
+            }
+            let (a, b) = ((-h - o[k]) / d[k], (h - o[k]) / d[k]);
+            if a.min(b) > near { (near, square) = (a.min(b), d[k].abs()); }
+            far = far.min(a.max(b));
+        }
+        (near <= far && far > 0.0).then_some((near, square))
+    });
+    hits.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|h| h.1 > 0.98 && h.0 > 0.0).map(|h| h.0)
 }
 
 /// A gun or a part for one on the floor of a house.

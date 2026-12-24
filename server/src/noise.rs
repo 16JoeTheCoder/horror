@@ -19,6 +19,10 @@ pub enum NoiseKind {
     Jam,
     /// Crank or fist on a torch.
     Torch,
+    /// Shoes, and somebody out of breath (`steps.rs`). Nothing runs away from those.
+    Step,
+    /// Toys, cans, a tape: loud, and nobody in particular.
+    Clatter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

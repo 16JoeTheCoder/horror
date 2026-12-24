@@ -19,7 +19,9 @@ import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks,
 
 /** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
  *  dark side of a trunk: near trees stand out against the haze between the far ones, also where no sky shows. */
-const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0043, 0.0060, 0.0138), THICK = 0.040;
+const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0043, 0.0060, 0.0138);
+/** FogExp2 of the night: 60% of a trunk is left at 11 m, a sixth at 21 m, 4% at 28 m. A torch reads as far as that and no further. Zones.ts has the factors. */
+const THICK = 0.063;
 /** What the open sky has over the air, linear: just enough that trees and cliffs stand out against it with the torch off. */
 const GLOW = new THREE.Color(0.0026, 0.0036, 0.0080);
 /** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
@@ -45,7 +47,8 @@ THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('v
 THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z;
 	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
 THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist;');
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( gl_FragColor.rgb, fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
+// Colour goes before shape does: half of it is lost to the haze a little ahead of the rest. Here and not in the bodycam pass, which knows no distances.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ), fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
 for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) s.uniforms.fogMist = { value: mist };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere();
