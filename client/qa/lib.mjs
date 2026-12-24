@@ -1,8 +1,9 @@
 // Shared QA harness: boots the real Rust binary serving client/dist and opens GPU-backed pages.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,6 +51,7 @@ function fresh() {
   if (Math.max(newest(`${root}/client/src`), newest(`${root}/shared`)) > built) throw new Error('client/dist is older than its sources. Build it first: (cd client && npm run build)');
 }
 
+// A profile store of its own: neither the owner's profiles nor what they set on /admin belong in a check.
 /** seed pins the world, for checks that measure distances. Without it every room is random. */
 export async function boot({ seed } = {}) {
   const exe = process.platform === 'win32' ? '.exe' : '';
@@ -58,7 +60,7 @@ export async function boot({ seed } = {}) {
   fresh();
   const { browser, gpu } = await launch(); // first, so a refused GPU leaves no server behind
   const port = await freePort();
-  const srv = spawn(bin, { env: { STORY_MAP: 'camp', ...process.env, PORT: String(port), STATIC_DIR: process.env.STATIC_DIR ?? `${root}/client/dist`, RUST_LOG: 'warn', ...(seed === undefined ? {} : { ROOM_SEED: String(seed) }) }, stdio: 'inherit' });
+  const srv = spawn(bin, { env: { STORY_MAP: 'camp', DATA_DIR: mkdtempSync(`${tmpdir()}/horror-qa-`), ...process.env, PORT: String(port), STATIC_DIR: process.env.STATIC_DIR ?? `${root}/client/dist`, RUST_LOG: 'warn', ...(seed === undefined ? {} : { ROOM_SEED: String(seed) }) }, stdio: 'inherit' });
   process.once('exit', () => srv.kill()); // a check that throws must not leave the server running
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) { try { if ((await fetch(`${url}/health`)).ok) break; } catch { if (i > 50) throw new Error('server did not start'); } await new Promise(r => setTimeout(r, 100)); }

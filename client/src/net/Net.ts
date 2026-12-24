@@ -76,7 +76,7 @@ export class Net {
       case 'Tuning': tuned.speed = m.speed; tuned.bleedout = m.bleedout; tuned.intervals = m.intervals; break;
       case 'RtcSignal': this.h.rtc(m.from_id, m.kind, m.payload); break;
       case 'Error':
-        if (m.code === 'replaced' || (m.code === 'room_not_found' && this.room)) { this.stopped = true; this.room = null; }
+        if (m.code === 'replaced' || m.code === 'kicked' || (m.code === 'blocked' && this.room) || (m.code === 'room_not_found' && this.room)) { this.stopped = true; this.room = null; }
         this.h.error(m.code, m.message);
     }
   }

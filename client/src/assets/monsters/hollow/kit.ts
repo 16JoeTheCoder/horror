@@ -61,7 +61,8 @@ vec4 hills( vec3 x ) {
 vec3 surface() {
   vec3 c = vPaint.rgb * vPaint.rgb, p = vRest; int k = int( vFin.z * 255.0 + 0.5 ); bRough = vPaint.a; bMetal = vFin.x; bBump = vec3( 0.0 ); if ( k == 7 ) { bRough = 1.0; return vec3( 0.0 ); }
   vec4 a = hills( p * 7.0 ), b = hills( p * 41.0 ), f = hills( p * 190.0 ); float open = vFin.y;
-  if ( k == 0 ) { vec2 t = vec2( p.x + p.z, p.y ) * 1500.0; float px = max( length( dFdx( p ) ), length( dFdy( p ) ) ), weave = sin( t.x ) * sin( t.y ) * ( 1.0 - smoothstep( 0.0006, 0.0022, px ) ); c *= ( 0.55 + 0.6 * a.w ) * ( 0.75 + 0.45 * b.w ) * ( 1.0 + 0.3 * weave ); c += vec3( 0.012, 0.011, 0.010 ) * smoothstep( 0.55, 0.9, b.w * 0.5 + a.w * 0.5 ); bBump = a.xyz * 0.10 + b.xyz * 0.20 + f.xyz * 0.10; bRough = 0.95; }
+  if ( k == 0 ) { float px = max( length( dFdx( p ) ), length( dFdy( p ) ) ), nap = ( f.w - 0.5 ) * ( 1.0 - smoothstep( 0.0012, 0.0045, px ) ); c *= ( 0.55 + 0.6 * a.w ) * ( 0.75 + 0.45 * b.w ) * ( 1.0 + 0.35 * nap ); // no threads: anything regular turns into stripes on a screen
+    c += vec3( 0.012, 0.011, 0.010 ) * smoothstep( 0.55, 0.9, b.w * 0.5 + a.w * 0.5 ); bBump = a.xyz * 0.10 + b.xyz * 0.20 + f.xyz * 0.10; bRough = 0.95; }
   else if ( k == 1 ) { // canvas that has been wiped, never washed
     float run = hills( vec3( p.x * 16.0, p.y * 1.3, p.z * 16.0 ) ).w, old = smoothstep( 0.42, 0.62, a.w * 0.65 + run * 0.40 - 0.10 * abs( p.x ) ), wet = smoothstep( 0.60, 0.72, run * 0.55 + a.w * 0.42 + 0.10 * smoothstep( 1.7, 1.2, p.y ) );
     c *= ( 0.55 + 0.5 * b.w ) * mix( vec3( 1.0 ), vec3( 0.78, 0.66, 0.46 ), a.w ); c = mix( c, vec3( 0.085, 0.030, 0.017 ) * ( 0.6 + 0.7 * b.w ), old * 0.85 ); c = mix( c, vec3( 0.060, 0.006, 0.005 ), wet ); bBump = a.xyz * 0.12 + b.xyz * 0.13 * ( 1.0 - wet ) + f.xyz * 0.05; bRough = mix( 0.62 + 0.2 * b.w, 0.17, wet );

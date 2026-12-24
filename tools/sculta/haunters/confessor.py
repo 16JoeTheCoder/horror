@@ -116,4 +116,4 @@ def skin(x, y):
     col = mix(np.array([.74, .73, .69]), np.array([.47, .48, .49]), t[..., None]); col = mix(col, np.array([.30, .31, .37]), (.45 * vein)[..., None]); col = mix(col, np.array([.10, .08, .08]), (.8 * c + .22 * sm(.2, .8, -fold_))[..., None]); return col, -.0005 * c + .00030 * fold_ + .00025 * vein + .00006 * fbm(x * 900, y * 900, 0, 2, 8), .80 - .1 * t
 def cloth(x, y): w = np.sin(x * 2 * np.pi * 300) * .5 + .5; v = np.sin(y * 2 * np.pi * 300) * .5 + .5; k = np.where(np.sin(x * np.pi * 300) * np.sin(y * np.pi * 300) > 0, w, v); n = fbm(x * 30, y * 30, 0, 4, 11); return np.clip(np.stack([.80 + .12 * n + .10 * (k - .5)] * 3, -1), 0, 1), .00035 * k + .0009 * n, .96 - .03 * k
 def wet(x, y): n = fbm(x * 160, y * 160, 0, 4, 15); return np.clip(np.stack([.90 + .10 * n] * 3, -1), 0, 1), .00055 * n, .065 + .03 * np.abs(n)
-if __name__ == '__main__': maps('confessor', face.paint(), strips(skin, cloth, wet)); glb('confessor', face, dict(close=close, body=body), parts)
+if __name__ == '__main__': maps('confessor', face.paint(), strips(skin, cloth, wet), (66, 82, 74)); glb('confessor', face, dict(close=close, body=body), parts)

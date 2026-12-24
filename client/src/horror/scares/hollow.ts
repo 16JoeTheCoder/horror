@@ -12,7 +12,7 @@ export const scare: ScareScript = {
       dials.turn.value = turn; mouth(face, jaw * (0.93 + 0.07 * live * Math.sin(t * 60)) * (0.94 + 0.06 * dice(seed)));
       set.put(side * (mix(0.40, 0.02, come) * (1 - lunge) - 1.3 * gone * gone), mix(-0.005, 0.045, jaw) - 0.12 * gone, -(mix(mix(0.80, 0.55, come), 0.36, lunge) + 0.12 * gone), mix(1.35, 2.15, lunge));
       for (const [k, e] of [['l', 1], ['r', -1]] as const) { p.turn(`upperArm_${k}`, 0.10 - 0.25 * lunge, 0, e * (0.10 + 0.25 * lunge)); p.turn(`forearm_${k}`, -0.25); }
-      v.shake = 0.85 * howl; v.dark = (0.45 * come + 0.35 * lunge) * (1 - gone); v.roll = side * -0.08 * howl; Object.assign(v.chin, { color: turn > 0.5 ? 0xc4d6ff : 0xffdcae, intensity: mix(0.55, 0.85, turn) * (1 - gone), x: side * -0.10, y: -0.26, z: -0.40 });
+      v.shake = 0.85 * howl; v.dark = (0.45 * come + 0.35 * lunge) * (1 - gone); v.roll = side * -0.08 * howl; Object.assign(v.chin, { color: turn > 0.5 ? 0xdde2f4 : 0xffdcae, intensity: mix(0.55, 0.85, turn) * (1 - gone), x: side * -0.10, y: -0.26, z: -0.40 });
     } };
   },
 };

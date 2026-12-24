@@ -8,6 +8,8 @@ const WIND = 220;
 export interface Grab { key(code: string): boolean; button(button: number): boolean; wheel(dir: 1 | -1): boolean }
 
 export class Input {
+  /** From the settings: how far the view turns for the same hand, and whether up is down. */
+  speed = 1; invert = false;
   yaw = 0; pitch = 0; ads = false; light = true; weapon: WeaponSlot = 1;
   /** Extra aim offset from recoil; sent to the server so shots go where the crosshair is. */
   punchY = 0; punchX = 0;
@@ -57,8 +59,8 @@ export class Input {
       if (!this.enabled || !this.locked || this.view) return;
       // Some Chromium builds report one huge delta when the lock engages.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-      const k = 0.0021 * (this.ads ? 0.65 : 1);
-      this.yaw -= e.movementX * k; this.pitch = Math.min(1.45, Math.max(-1.45, this.pitch - e.movementY * k));
+      const k = 0.0021 * this.speed * (this.ads ? 0.65 : 1);
+      this.yaw -= e.movementX * k; this.pitch = Math.min(1.45, Math.max(-1.45, this.pitch - e.movementY * k * (this.invert ? -1 : 1)));
     });
     addEventListener('mousedown', e => {
       if (this.enabled && this.view) { e.preventDefault(); if (this.locked) this.view.button(e.button); else this.lock(); return; }

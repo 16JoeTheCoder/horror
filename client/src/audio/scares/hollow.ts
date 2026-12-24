@@ -26,8 +26,8 @@ export const voice: ArchetypeVoice = {
   },
   tell(s, dst, heat) {
     const o = s.gain(1.1, dst); if (heat > 0.8) { crack(s, o, 0, 0.9); const t = babble(s, o, 0.12, 3, 88, 0.9); return t + 0.5 + Math.random() * 0.7; }
-    const said = Math.random() < 0.65 ? friend.clip() : null; if (said) return call(s, o, said) + 3 + Math.random() * 4; if (Math.random() < 0.4) { s.burst(o, 'bandpass', 950, 1900, 0.5, 0.35, 1.5, { attack: 0.3 }); s.burst(o, 'bandpass', 1300, 600, 0.8, 0.3, 1.5, { delay: 0.62, attack: 0.1 }); return 3 + Math.random() * 3; } // breathing in time with you
-    return babble(s, o, 0, 2 + Math.floor(Math.random() * 3), 112, 0.55) + 2.5 + Math.random() * 3.5;
+    const said = Math.random() < 0.65 ? friend.clip() : null; if (said) return call(s, o, said) + 3 + Math.random() * 4; if (Math.random() < 0.4) { s.burst(o, 'bandpass', 950, 1900, 0.5, 0.9, 1.5, { attack: 0.3 }); s.burst(o, 'bandpass', 1300, 600, 0.8, 0.8, 1.5, { delay: 0.62, attack: 0.1 }); return 3 + Math.random() * 3; } // breathing in time with you
+    return babble(s, o, 0, 2 + Math.floor(Math.random() * 3), 112, 1.1) + 2.5 + Math.random() * 3.5;
   },
   pain(s, dst) {
     const c = s.ctx, rip = shaper(c, 0.7), g = s.gain(0.42, dst); rip.connect(filter(c, 'peaking', 1050, 1.2, 8)).connect(g); crack(s, g, 0, 1.3);

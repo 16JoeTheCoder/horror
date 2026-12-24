@@ -75,7 +75,7 @@ export class ScareDriver {
     const v = this.view, up = 1 - (1 - clamp((ms - 120) / 260, 0, 1)) ** 3, back = smoothstep(ms, 570, 800);
     v.fov = REST + (PUNCH - REST) * up * (1 - back); v.roll = v.pitch = v.yaw = v.shake = v.dark = 0; Object.assign(v.chin, { color: 0xcfe4ea, intensity: 0.6, x: 0, y: -0.24, z: -0.36 });
     this.scene.userData.aspect = aspect; r.act.at(ms, v, this.gentle, this.seed);
-    v.shake = Math.min(clamp(v.shake, 0, 1), this.gentle ? 0.3 : 1); v.fov = clamp(v.fov, 20, 120); if (this.gentle) { v.roll *= 0.4; v.pitch *= 0.4; v.yaw *= 0.4; } else v.roll = clamp(v.roll, -20 * DEG, 20 * DEG);
+    v.shake = Math.min(clamp(v.shake, 0, 1), this.gentle ? 0.3 : 1); v.fov = clamp(v.fov, 20, 120); if (this.gentle) { v.roll *= 0.4; v.pitch *= 0.4; v.yaw *= 0.4; } else v.roll = clamp(v.roll, -35 * DEG, 35 * DEG);
   }
   /** One face a frame while nobody is scared yet: programs, maps and geometry go to the card through a stamp of 4 by 4 pixels, so the first scare does not stutter. */
   private warm(renderer: THREE.WebGLRenderer, id: ArchetypeId) {

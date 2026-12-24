@@ -24,7 +24,7 @@ export function strip(c: BaseAudioContext): Strip {
 /** The dead in your ear: thinner than any walkie, nothing of the place they are in, and a breath of static under it. The returned gain is its volume. */
 export function earRadio(c: BaseAudioContext, from: AudioNode, to: AudioNode): GainNode {
   const out = c.createGain(); out.gain.value = 0;
-  from.connect(filter(c, 'highpass', 600, 0.54)).connect(filter(c, 'highpass', 600, 1.31)).connect(shaper(c, 0.05)).connect(filter(c, 'lowpass', 2600, 0.54)).connect(filter(c, 'lowpass', 2600, 1.31)).connect(out).connect(to); return out;
+  from.connect(filter(c, 'highpass', 600, 0.54)).connect(shaper(c, 0.05)).connect(filter(c, 'highpass', 600, 1.31)).connect(filter(c, 'lowpass', 2600, 0.54)).connect(filter(c, 'lowpass', 2600, 1.31)).connect(out).connect(to); return out;
 }
 /** Its static: one bed for all of them. */
 export function earStatic(c: BaseAudioContext): AudioNode { const g = c.createGain(); g.gain.value = 0.5; bed(c, 0.93).connect(filter(c, 'bandpass', 1400, 0.7)).connect(g); return g; }

@@ -27,7 +27,7 @@ export const scare: ScareScript = {
           for (let i = 0; i < 5; i++) { const tap = Math.max(0, Math.sin(ms / 34 - i * 1.1 + q)) * 0.10 * rage * live, lift = 0.75 * (1 - snap(from + 26 + i * 9, from + 70 + i * 12, ms)) + 0.6 * let_; for (let j = 0; j < 3; j++) b[`f${i}${FINGERS[j]}${s}`].rotation.set(lift * [0.6, 0.35, 0.2][j] - (1 - lift) * [0.02, 0.10, 0.22][j] - (j === 1 ? tap : 0), 0, j || !i ? 0 : -q * (i - 2.5) * 0.13 * hit); }
         }
         view.dark = Math.max(0.40 * snap(0, 60, ms), 0.88 * drop) * (1 - smooth(690, 815, ms)); view.shake = Math.max(0.75 * Math.exp(-ms / 45), ms > 38 ? 0.6 * Math.exp(-(ms - 38) / 45) : 0, ms > 256 ? Math.max(Math.exp(-(ms - 256) / 80), 0.55 * rage) : 0) * (1 - gone);
-        view.roll = side * (0.10 * crack - 0.05 * peak) * (1 - gone); view.pitch = (0.05 * drop - 0.03 * peak) * (1 - gone); Object.assign(view.chin, { color: 0xdcf5d2, intensity: 0.30 + 0.30 * drop * (1 - gone) + 0.10 * chatter - 0.1 * up, x: side * 0.17, y: lerp(-0.20, -0.09, drop), z: -0.345 });
+        view.roll = side * (0.10 * crack - 0.05 * peak) * (1 - gone); view.pitch = (0.05 * drop - 0.03 * peak) * (1 - gone); Object.assign(view.chin, { color: 0xdcf5d2, intensity: 0.30 + 0.30 * drop * (1 - gone) + (gentle ? 0 : 0.10 * chatter) - 0.1 * up, x: side * 0.17, y: lerp(-0.20, -0.09, drop), z: -0.345 });
       },
     };
   },
