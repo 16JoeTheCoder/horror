@@ -66,6 +66,7 @@ import { Lie } from './replay/Lie';
 import { Tape } from './replay/Tape';
 import { MODELS } from './assets/monsters/registry';
 import { auditScareAudio } from './audio/scares/master';
+import type { AoMode } from './fps/ContactShadows';
 import { SecurityDesk } from './cctv/SecurityDesk';
 import { Haunters } from './horror/Haunters';
 import { ScareDriver } from './horror/scares/driver';
@@ -139,7 +140,7 @@ renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.25
 renderer.info.autoReset = false; // counted over a whole frame: shadows, scene, viewmodel and post together
 const pass = new BodycamPass(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
-const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGraded(pass.enabled); pass.backdrop = scene;
+const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGraded(pass.enabled); pass.backdrop = scene; pass.contact.attach(scene);
 
 const NOTHING: readonly PickupSnap[] = [], PUMP_SEC = 90;
 const HOSTS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute'] as const;
@@ -167,7 +168,7 @@ async function boot() {
   // Camera faults are bursts of static, so reduced flashes rule them out as well.
   cold.onSting = seed => scares.play(ARCHETYPE_IDS[seed % ARCHETYPE_IDS.length], seed);
   const ping = new LampPing(scene); let features: Feature[] = [];
-  const comfort = (v: typeof settings) => { haunters.gentle = scares.gentle = beacons.gentle = desk.gentle = v.softFlash; cut.enabled = v.feedCut && !v.softFlash; blackwater.gentle = storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = monsters.gentle = v.softFlash; jude.gentle = judeSfx.gentle = shift.gentle = gear.gentle = cctv.gentle = flares.gentle = blast.gentle = torchMood.gentle = director.gentle = lie.gentle = v.softFlash; input.keys = v.keys; const q = QUALITY[v.quality]; maxRatio = Math.min(devicePixelRatio, q.ratio); sfx.volume = v.master; voice.follow(v); input.speed = v.sensitivity; input.invert = v.invertY; fps.hip = v.lens; ping.gentle = v.softFlash; ratio = maxRatio; renderer.setPixelRatio(ratio); forest.fireLight.castShadow = forest.flashlights[0].castShadow = q.shadows; };
+  const comfort = (v: typeof settings) => { haunters.gentle = scares.gentle = beacons.gentle = desk.gentle = v.softFlash; cut.enabled = v.feedCut && !v.softFlash; blackwater.gentle = storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = monsters.gentle = v.softFlash; jude.gentle = judeSfx.gentle = shift.gentle = gear.gentle = cctv.gentle = flares.gentle = blast.gentle = torchMood.gentle = director.gentle = lie.gentle = v.softFlash; input.keys = v.keys; pass.contact.set(v.ao); const q = QUALITY[v.quality]; maxRatio = Math.min(devicePixelRatio, q.ratio); sfx.volume = v.master; voice.follow(v); input.speed = v.sensitivity; input.invert = v.invertY; fps.hip = v.lens; ping.gentle = v.softFlash; ratio = maxRatio; renderer.setPixelRatio(ratio); forest.fireLight.castShadow = forest.flashlights[0].castShadow = q.shadows; };
   const haunters = new Haunters(scene, models, sfx), scares = new ScareDriver(models, sfx), map = new SquadMap(), beacons = new Beacons(scene), desk = new SecurityDesk(scene, renderer, input, jude, (on, cam) => { haunters.lens(on); for (const f of features) f.lens?.(on, cam); }), bar = new SpectatorBar(); let marks: readonly BeaconSnap[] = [];
   let hud = new Hud(false), nextHost = 0;
   const motes = new Motes(scene), flares = new Flares(scene, motes), blast = new Blast(fx, motes), cctv = new Cctv(renderer, scene), keypad = new Keypad();
@@ -570,7 +571,7 @@ async function boot() {
   // Warm the shaders while the title card is up, so START MATCH does not hitch.
   fps.vm.setCharacter(0); pass.warm(fps.vm.scene, fps.vm.camera); pass.warm(scene, camera);
 
-  if (qa) Object.assign(window, { __qaTriggerScare: (id: ArchetypeId, pauseAtMs?: number) => scares.play(id, 7, pauseAtMs), __qaAuditScareAudio: auditScareAudio, __qaAuditNormalizer: auditNormalizer, __qaSetJammed: (on: boolean) => net.send({ type: 'DevAction', kind: on ? 'jam' : 'unjam' }), __game: { features: kinds, stage, haunters, scares, map, beacons, desk, bar, models, jude, surplus, judeSfx, shift, watch: () => watch, cold, tape, director, shelf, lie, debrief, record, mods, crt, trophies, bossSfx, hillSfx, survivors, caption,
+  if (qa) Object.assign(window, { __qaAoMode: (m: AoMode) => pass.contact.show(m), __qaAoStats: () => pass.contact.stats(), __qaTriggerScare: (id: ArchetypeId, pauseAtMs?: number) => scares.play(id, 7, pauseAtMs), __qaAuditScareAudio: auditScareAudio, __qaAuditNormalizer: auditNormalizer, __qaSetJammed: (on: boolean) => net.send({ type: 'DevAction', kind: on ? 'jam' : 'unjam' }), __game: { features: kinds, stage, haunters, scares, map, beacons, desk, bar, models, jude, surplus, judeSfx, shift, watch: () => watch, cold, tape, director, shelf, lie, debrief, record, mods, crt, trophies, bossSfx, hillSfx, survivors, caption,
     get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, npcs, hoard, disguise, storm, sky, drops, bolt, stormSfx, score, fx, hud: () => hud, settings, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, get world() { return world; }, get used() { return used; }, get broken() { return broken; }, get debris() { return debris; }, get built() { return built; }, structures, endless, build, survivalHud, wouldBuild, landmarks, breakables, prompt, note, worldSfx, dread, perches, arcs, nape, carryView, net, zoneSfx, oak, engine, speakers, goal, radio, glass, mules, snares, finds, grabs, zones, water, oakhaven, dam, gear, flares, motes, blast, cctv, keypad, torchMood, blackwater, lockers, trolleys, rockfall, THREE,
   } });
 }
