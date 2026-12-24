@@ -4,6 +4,7 @@ use std::f32::consts::{PI, TAU};
 use axum::extract::ws::Utf8Bytes;
 use horror_server::auth::Identity;
 use horror_server::build::{self, Refusal};
+use horror_server::combat;
 use horror_server::constants::*;
 use horror_server::design::DESIGN;
 use horror_server::protocol::*;
@@ -176,11 +177,11 @@ fn a_gap_is_cheaper_than_a_wall() {
             g.room.enemies.hunt(&g.room.sim, id, pid, 5.0);
         }
         g.tick(|_, _| Default::default());
-        if g.room.sim.players[0].hp < MAX_HP {
+        if (g.room.enemies.get(id).unwrap().pos - g.room.sim.players[0].m.pos).length() < 2.5 {
             break;
         }
     }
-    assert!(g.room.sim.players[0].hp < MAX_HP, "never arrived");
+    assert!((g.room.enemies.get(id).unwrap().pos - g.room.sim.players[0].m.pos).length() < 2.5, "never arrived");
     assert!(g.room.sim.structures.iter().all(|s| s.hp == s.def().hp), "it chewed on a wall with a way round");
 }
 
@@ -204,7 +205,10 @@ fn soldier(room: &Room, i: usize, home: [f32; 2]) -> InputFrame {
         f.yaw = aim.x.atan2(aim.z) + (tick as f32 * 0.9).sin() * 0.03;
         f.pitch = aim.y.atan2(aim.x.hypot(aim.z));
         f.ads = d > 4.0;
-        f.fire = tick % 12 < 5;
+        // Not through a friend: it is worth more to a friend than it was.
+        let way = combat::aim_dir(f.yaw, f.pitch);
+        let clear = room.sim.players.iter().enumerate().all(|(j, q)| { let to = q.m.pos - p; j == i || !q.alive() || to.length() > d + 1.0 || to.dot(way) < 0.0 || (to - way * to.dot(way)).length() > 0.9 });
+        f.fire = tick % 2 == 0 && clear;
     }
     if let Some(q) = down {
         go(&mut f, [q.x, q.z]);

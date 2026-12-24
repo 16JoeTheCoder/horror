@@ -59,7 +59,10 @@ try {
   await a.mouse.move(320, 180); await a.mouse.down({ button: 'right' }); const ads = await until(() => a.evaluate(() => { const g = window.__game, m = g.snap.players.find(p => p.id === g.me); return m.aiming && g.camera.fov < 59 && g.camera.fov; })); check('RMB aims: server state and 58 degree FOV', ads, r2(ads ?? 0));
   const mag = (await me(a)).ammo[0]; await a.mouse.down(); const fired = await until(async () => { const m = await me(a); return (m.ammo[0] < mag || m.jammed) && m; }); await a.mouse.up(); await a.mouse.up({ button: 'right' });
   check('LMB fires and spends ammo', fired && fired.ammo[0] < mag, `${mag} to ${fired?.ammo[0]}`); check('teammate receives the shot', await until(() => bot.events.some(e => e.kind === 'shot_fx' && e.by !== bot.id)));
-  await k.down('KeyR'); check('R reloads (or clears a jam first)', await until(async () => { const m = await me(a); return !m.jammed && (m.reload_t > 0 || m.ammo[0] === 24); })); await k.up('KeyR');
+  await k.press('KeyR', { delay: 60 }); check('R reloads, and the rifle never jams', await until(async () => { const m = await me(a); return !m.jammed && (m.reload_t > 0 || m.ammo[0] === 24); }));
+  await k.press('Digit2', { delay: 60 }); await until(async () => (await me(a)).weapon === 2); await a.evaluate(() => window.__game.net.send({ type: 'DevAction', kind: 'jam' }));
+  check('the pistol jams', await until(async () => (await me(a)).jammed)); await k.down('KeyR'); await sleep(1200); check('  holding R does not clear it', (await me(a)).jammed); await k.up('KeyR');
+  const j0 = Date.now(); let taps = 0; while ((await me(a)).jammed && taps < 40) { await k.press('KeyR', { delay: 40 }); await sleep(60); taps++; } check('  hammering R does', taps >= 9 && taps <= 24, `${taps} presses, ${r2((Date.now() - j0) / 1000)} s`);
   await k.press('Digit3', { delay: 60 }); check('3 draws the pipe', await until(async () => (await me(a)).weapon === 3)); await k.press('Digit1', { delay: 60 }); await until(async () => (await me(a)).weapon === 1);
   await k.down('KeyV'); check('V mag-check reaches the server', await until(async () => (await me(a)).mag_check)); await k.up('KeyV');
   await k.press('KeyJ', { delay: 60 }); check('dev ragdoll spawns', await until(() => a.evaluate(() => window.__game.active.size > 0)));

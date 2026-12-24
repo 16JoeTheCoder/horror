@@ -706,7 +706,7 @@ impl Watch {
         let turn = |a: f32| Vector::new(away.x * a.cos() + away.z * a.sin(), 0.0, away.z * a.cos() - away.x * a.sin());
         let spot = [0.0f32, 0.8, -0.8, 1.6, -1.6].into_iter().filter_map(|a| enemies.floor(sim, { let p = b.p + turn(a) * 1.2; [p.x, p.z] })).find(|p| sim.players.iter().all(|q| !q.connected || dist2(q.m.pos, *p) >= 2.0));
         let Some(at) = spot else { return };
-        let kind = if b.id.is_multiple_of(2) { EnemyKind::Lurker } else { EnemyKind::Crawler };
+        let kind = if b.id.is_multiple_of(8) { EnemyKind::Crawler } else { EnemyKind::Lurker };
         let Some(id) = enemies.rise(sim, kind, at, pid, 1.3) else { return };
         self.risers.push(id);
         self.bodies[k].what = Lies::Gone;
@@ -773,7 +773,7 @@ impl Watch {
         self.breach_t = sim.rng.range(BREACH_EVERY[0], BREACH_EVERY[1]);
         let [x, z] = SHAFTS[hole][1];
         let from = Vector::new(x, sim.data.height_at(x, z), z);
-        let kind = enemies.slip(sim, from, 30.0).unwrap_or(EnemyKind::Crawler);
+        let kind = enemies.slip(sim, from, 30.0).unwrap_or(EnemyKind::Lurker);
         self.breach = Some((TELEGRAPH, hole, kind));
         cue::send(sim, cue::BOOTH_BREACH_TELEGRAPH, &[hole as u8]);
     }
@@ -1030,7 +1030,10 @@ impl Watch {
         let kinds: &[EnemyKind] = if k < 0.25 { &[EnemyKind::Crawler, EnemyKind::Lurker] } else if k < 0.6 { &[EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic] } else { &[EnemyKind::Crawler, EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic, EnemyKind::Brute] };
         let mut kind = kinds[(sim.tick / 7 % kinds.len() as u64) as usize];
         if kind == EnemyKind::Brute && enemies.list.iter().any(|e| e.kind == kind && e.hp > 0.0) {
-            kind = EnemyKind::Crawler;
+            kind = EnemyKind::Lurker;
+        }
+        if kind == EnemyKind::Crawler && !(sim.tick / 7 / kinds.len() as u64).is_multiple_of(4) {
+            kind = EnemyKind::Lurker;
         }
         let cost = DESIGN.enemies[&kind].cost;
         if self.credit < cost {
@@ -1086,6 +1089,30 @@ impl Watch {
         let all = up.peek().is_some() && up.all(out);
         let late = self.left <= 0.0 && if self.escape { sim.players.iter().any(|p| p.connected && p.alive() && out(p)) } else { sim.players.iter().any(|p| p.connected && p.alive()) };
         (all || late).then_some(Turn::Won)
+    }
+
+    /// What needs hands right now, and where.
+    pub fn goals(&self, sim: &Sim) -> crate::beacons::Goals {
+        if self.open {
+            return vec![(Vector::new(GATE[0], 0.0, GATE[1]), "REACH THE GATE")];
+        }
+        if self.out {
+            return vec![(place(sim, "generator"), "START THE GENERATOR")];
+        }
+        let Some(t) = &self.task else { return vec![] };
+        match t.kind {
+            TaskKind::Keys => vec![(place(sim, &format!("key_{}_0", t.pair)), "TURN FIRST KEY"), (place(sim, &format!("key_{}_1", t.pair)), "TURN SECOND KEY")],
+            TaskKind::Code => vec![(place(sim, "code_0"), "ENTER THE CODE")],
+            TaskKind::Fuse | TaskKind::Drum => {
+                let fuse = t.kind == TaskKind::Fuse;
+                let id = if fuse { FUSE } else { DRUM_ID };
+                if let Some(d) = sim.drops.iter().find(|d| d.id == id) {
+                    vec![(d.pos, if fuse { "FETCH THE FUSE" } else { "FETCH THE DRUM" })]
+                } else {
+                    vec![(mark(sim, if fuse { "fuse_socket" } else { "drum_socket" }), if fuse { "FUSE SOCKET" } else { "FUEL INLET" })]
+                }
+            }
+        }
     }
 
     pub fn snap(&self, sim: &Sim, enemies: &EnemySystem) -> MatchSnap {

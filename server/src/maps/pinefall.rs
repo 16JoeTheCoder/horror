@@ -145,12 +145,20 @@ fn put(w: &mut WorldData, h: &House, kind: InteractKind, key: &str, p: [f32; 3],
     w.interact(kind, key, at, h.yaw() + turn);
 }
 
+/// A locker against a wall.
+fn locker(w: &mut WorldData, h: &House, x: f32, z: f32, turn: f32) {
+    let (p, yaw) = (h.inside(w, x, 1.0, z), h.yaw() + turn);
+    w.interact(I::Locker, "locker", p, yaw);
+    w.solid_box(p, [0.38, 1.0, 0.34], yaw);
+}
+
 fn camp(w: &mut WorldData, cx: f32, cz: f32) {
     let cabin = House { x: cx + 1.0, z: cz - 9.0, turn: 0, half: [2.6, 1.3, 2.0] };
     cabin.raise(w, &[door(0, 1.5), window(0, -1.0), window(1, 0.0), window(3, 0.4)]);
     put(w, &cabin, I::Note, "rules", [0.6, 1.5, 1.95], 0.0);
     put(w, &cabin, I::Note, "ranger1", [-1.6, 0.9, -1.4], 0.6);
     put(w, &cabin, I::Radio, "cabin", [0.4, 0.95, -1.6], 0.0);
+    locker(w, &cabin, 1.9, -1.6, 0.0);
     put(w, &cabin, I::Fuse, "generator", [-2.0, 0.8, 1.2], 0.0);
 }
 
@@ -158,10 +166,12 @@ fn camp(w: &mut WorldData, cx: f32, cz: f32) {
 fn village(w: &mut WorldData) {
     let butcher = House { x: -54.0, z: 72.0, turn: 0, half: [2.6, 1.3, 3.0] };
     butcher.raise(w, &[door(2, 0.5), window(1, 0.6), window(3, -0.6)]);
+    locker(w, &butcher, -1.4, 2.6, std::f32::consts::PI);
     put(w, &butcher, I::Note, "butcher", [1.6, 0.9, 2.2], 0.0);
     let clinic = House { x: -40.0, z: 78.0, turn: 0, half: [3.6, 1.35, 2.6] };
     clinic.raise(w, &[door(2, 1.5), window(2, -1.4), window(1, 0.0)]);
     put(w, &clinic, I::Note, "waiver", [-3.0, 0.9, 1.8], 0.4);
+    locker(w, &clinic, 1.0, 2.2, std::f32::consts::PI);
     arm(w, &clinic, Loot::Part(3), -2.4, -1.4);
     let shack = House { x: -27.0, z: 74.0, turn: 0, half: [2.0, 1.25, 2.0] };
     shack.raise(w, &[door(2, 0.5), window(3, 0.4)]);
@@ -179,6 +189,7 @@ fn village(w: &mut WorldData) {
     let parson = House { x: -26.0, z: 60.0, turn: 0, half: [3.0, 1.35, 2.6] };
     parson.raise(w, &[door(3, -0.5), door(1, 0.5), window(0, 0.6)]);
     put(w, &parson, I::Note, "parson", [-1.8, 0.9, -2.0], 0.0);
+    locker(w, &parson, 0.0, -2.2, 0.0);
     arm(w, &parson, Loot::Part(0), 1.8, -1.4);
     let boat = House { x: -14.0, z: 36.0, turn: 0, half: [3.6, 1.6, 4.6] };
     boat.raise(w, &[gate(3, 0.5), door(0, 1.5), window(1, -1.5)]);
@@ -213,6 +224,7 @@ fn works(w: &mut WorldData, [px, pz, _]: [f32; 3], [sx, sz, _]: [f32; 3]) {
     hall.raise(w, &[gate(0, 0.5), door(1, 0.5), door(2, -2.5), window(3, 1.0), window(0, -3.0), window(0, 3.6)]);
     put(w, &hall, I::FuseSlot, "core_a", [-4.7, 1.2, -1.6], std::f32::consts::FRAC_PI_2);
     put(w, &hall, I::FuseSlot, "core_b", [-4.7, 1.2, 1.6], std::f32::consts::FRAC_PI_2);
+    locker(w, &hall, 4.6, -2.4, -std::f32::consts::FRAC_PI_2);
     let p = hall.inside(w, 0.0, 0.8, 0.0);
     w.solid_box(p, [1.6, 0.8, 0.9], 0.0);
     w.landmarks.push(LandmarkInit { key: "pump".into(), p: [p[0], 0.0, p[2]], yaw: 0.0 });

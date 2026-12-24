@@ -16,3 +16,12 @@ Contracts are frozen in `shared/` and `server/src/protocol.rs`. Client seams are
 - [ ] Lane 3
 - [ ] Integration, GPU gate, audits, CHECKSTONE_15
 Included backlog: S1 S2 S4 S6 M9 M10 M14 M21. Deferred: S3 S5 S7 M1-M8 M11-M13 M15-M20.
+
+Next after CS15 is green and committed: `CS16_PLAN.md` (approved by the owner on 2026-12-24, start without asking).
+
+CS16 lanes go to the same three subagents that built CS15 (by message, never new spawns; owner's order, keeps their context):
+- CS16 lane 1 (voice, audio, tape recorder) -> the CS15 lane 2 agent
+- CS16 lane 2 (player, fog, universal scares, props) -> the CS15 lane 1 agent
+- CS16 lane 3 (St. Jude events, custom night, screens) -> the CS15 lane 3 agent
+
+Verifier and playing agents: Haiku 5.5, effort medium, with very short, targeted checks (owner, 2026-12-24).

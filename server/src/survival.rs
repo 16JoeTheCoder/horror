@@ -247,7 +247,7 @@ impl Survival {
             return;
         }
         let kind = *self.next.get_or_insert_with(|| {
-            let open: Vec<(EnemyKind, f32)> = DESIGN.survival.unlock_night.iter().filter(|u| *u.1 <= self.night).map(|u| (*u.0, 1.0 / DESIGN.enemies[u.0].cost)).collect();
+            let open: Vec<(EnemyKind, f32)> = DESIGN.survival.unlock_night.iter().filter(|u| *u.1 <= self.night).map(|u| (*u.0, if *u.0 == EnemyKind::Crawler { crate::director::CRAWLERS } else { 1.0 } / DESIGN.enemies[u.0].cost)).collect();
             let mut at = sim.rng.f() * open.iter().map(|o| o.1).sum::<f32>();
             open.iter().find(|o| { at -= o.1; at <= 0.0 }).unwrap_or(&open[0]).0
         });

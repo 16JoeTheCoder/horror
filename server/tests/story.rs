@@ -411,7 +411,7 @@ impl Game {
                     }
                     let (sin, cos) = yaw.sin_cos();
                     let hold = if revive { 0.0 } else { 1.0 };
-                    InputFrame { yaw, pitch, move_x: (-cos * go.x + sin * go.z) * hold, move_z: (sin * go.x + cos * go.z) * hold, fire: trigger && !revive && (b.3 || b.2 & 14 != if kind == EnemyKind::Abomination { 14 } else { 6 }), revive, jump, reload: p.mag[0] == 0 && now % 2 == 0, clear_jam: p.jammed, weapon_slot: 1, ..Default::default() }
+                    InputFrame { yaw, pitch, move_x: (-cos * go.x + sin * go.z) * hold, move_z: (sin * go.x + cos * go.z) * hold, fire: trigger && now % 2 == 0 && !revive && (b.3 || b.2 & 14 != if kind == EnemyKind::Abomination { 14 } else { 6 }), revive, jump, reload: p.mag[0] == 0 && now % 2 == 0, clear_jam: p.jammed, weapon_slot: 1, ..Default::default() }
                 })
                 .collect();
             self.tick(|i| f[i].clone());

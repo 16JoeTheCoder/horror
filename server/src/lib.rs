@@ -1,5 +1,6 @@
 pub mod arms;
 pub mod auth;
+pub mod beacons;
 pub mod blame;
 pub mod breakables;
 pub mod build;
@@ -25,9 +26,11 @@ pub mod metrics;
 pub mod nav;
 pub mod net;
 pub mod noise;
+pub mod perimeter;
 pub mod protocol;
 pub mod rails;
 pub mod room;
+pub mod scare;
 pub mod sim;
 pub mod store;
 pub mod storm;

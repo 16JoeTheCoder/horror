@@ -1,6 +1,6 @@
 //! Authoritative simulation: player motion, crouch, rolls, props. Weapons live in `combat.rs`.
 //! `step_motion` is mirrored line for line by `client/src/fps/Prediction.ts`.
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
@@ -309,6 +309,14 @@ pub struct Sim {
     pub noise: NoiseEventBus,
     /// Seconds of thunder left that swallow noise.
     pub mask_t: f32,
+    /// How hard monsters hit: half at the start of a match, all of it later (`haunt.rs`).
+    pub mercy: f32,
+    /// Doors something is beating on, and seconds until it is forgotten.
+    pub bashed: HashMap<u32, f32>,
+    /// Lamps on poles that burn right now: where, and which way.
+    pub glare: Vec<(Vector, Vector)>,
+    /// Lockers with somebody in them, or torn open a moment ago (seconds left).
+    pub forced: HashMap<u32, f32>,
     /// Seconds a lightning flash keeps scaring people outside.
     pub flash_t: f32,
     pub drops: Vec<Drop>,
@@ -387,7 +395,7 @@ impl Sim {
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
         let sea = data.sea;
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, mercy: 1.0, bashed: HashMap::new(), glare: vec![], forced: HashMap::new(), flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -585,6 +593,15 @@ impl Sim {
         self.tick += 1;
         self.noise.expire(self.tick);
         self.mask_t = (self.mask_t - dt).max(0.0);
+        for map in [&mut self.bashed, &mut self.forced] {
+            map.retain(|_, t| {
+                *t -= dt;
+                *t > 0.0
+            });
+        }
+        for p in &mut self.players {
+            p.ping_cd = (p.ping_cd - dt).max(0.0);
+        }
         self.noise.mask = if self.mask_t > 0.0 { DESIGN.storm.thunder_mask } else { 0.0 };
         voices::step(self, dt);
         for i in 0..self.players.len() {

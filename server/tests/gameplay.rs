@@ -213,10 +213,10 @@ fn ads_tightens_spread_by_seventy_percent() {
     let measure = |ads: bool| {
         let (mut room, mut c) = playing(1);
         let mut worst = 0.0f32;
-        for _ in 0..150 {
+        for n in 0..1200 {
             let p = &mut room.sim.players[0];
             p.refill();
-            run(&mut room, &mut c, 1, |_| InputFrame { fire: true, ads, pitch: 0.6, ..Default::default() });
+            run(&mut room, &mut c, 1, |_| InputFrame { fire: n % 2 == 0, ads, pitch: 0.6, ..Default::default() });
             for m in c[0].msgs() {
                 if m["kind"] == "shot_fx" {
                     let d: Vec<f32> = m["dir"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
@@ -275,12 +275,16 @@ fn a_jam_is_hammered_free_and_never_held_free() {
 #[test]
 fn the_rifle_is_one_shot_a_pull_and_only_the_pistol_jams() {
     let (mut room, mut c) = playing(1);
+    // Ten minutes at the range, and nobody comes.
+    (room.director.on, room.storm.on) = (false, false);
     room.sim.players[0].refill();
     let mag = room.sim.players[0].mag[0];
     run(&mut room, &mut c, 60, |_| InputFrame { pitch: 1.2, fire: true, ..Default::default() });
     assert_eq!(room.sim.players[0].mag[0], mag - 1, "held trigger");
     let from = room.clock;
-    run(&mut room, &mut c, 120, |t| InputFrame { pitch: 1.2, fire: t % 2 == 0, ..Default::default() });
+    for t in 0..120 {
+        run(&mut room, &mut c, 1, |_| InputFrame { pitch: 1.2, fire: t % 2 == 1, ..Default::default() });
+    }
     let shots = mag - 1 - room.sim.players[0].mag[0];
     assert!((6..=7).contains(&shots), "{shots} shots in {} ticks", room.clock - from);
     assert!(!room.sim.players[0].jammed);
@@ -289,8 +293,10 @@ fn the_rifle_is_one_shot_a_pull_and_only_the_pistol_jams() {
         for _ in 0..1200 {
             let p = &mut room.sim.players[0];
             (p.jammed, p.mag[1], p.reload_t) = (false, 12, 0.0);
-            run(&mut room, &mut c, every, |t| InputFrame { pitch: 1.2, weapon_slot: 2, fire: t == 0, ..Default::default() });
+            run(&mut room, &mut c, 1, |_| InputFrame { pitch: 1.2, weapon_slot: 2, fire: true, ..Default::default() });
+            run(&mut room, &mut c, every - 1, |_| InputFrame { pitch: 1.2, weapon_slot: 2, ..Default::default() });
             shots += 1;
+            c[0].msgs();
             jams += room.sim.players[0].jammed as u32;
         }
         jams as f32 / shots as f32
@@ -307,9 +313,9 @@ fn swept_projectiles_do_not_tunnel_through_a_thin_wall() {
     room.sim.teleport(1, ([0.0, 0.0, 12.0], 0.0));
     // 2 cm sheet; an AR round covers 3.2 m per tick.
     room.sim.phys.insert_collider(ColliderBuilder::cuboid(3.0, 3.0, 0.01).translation(Vector::new(0.0, 1.5, 8.0)), None);
-    for _ in 0..60 {
+    for n in 0..300 {
         room.sim.players[0].refill();
-        run(&mut room, &mut c, 1, |i| InputFrame { fire: i == 0, ads: true, ..Default::default() });
+        run(&mut room, &mut c, 1, |i| InputFrame { fire: i == 0 && n % 2 == 0, ads: true, ..Default::default() });
     }
     assert_eq!(room.sim.players[1].hp, MAX_HP);
     let m = c[0].msgs();
@@ -322,9 +328,10 @@ fn friendly_fire_knockback_down_revive_loop() {
     let (mut room, mut c) = playing(2);
     room.sim.teleport(0, ([0.0, 0.0, 3.0], 0.0));
     room.sim.teleport(1, ([0.0, 0.0, 9.0], 0.0));
-    let shoot = |i: usize| InputFrame { fire: i == 0, ads: true, ..Default::default() };
+    let mut n = 0;
     while room.sim.players[1].hp == MAX_HP {
-        run(&mut room, &mut c, 1, shoot);
+        n += 1;
+        run(&mut room, &mut c, 1, |i| InputFrame { fire: i == 0 && n % 2 == 0, ads: true, ..Default::default() });
         assert!(room.clock < 100, "never hit");
     }
     let hp = room.sim.players[1].hp;
@@ -336,7 +343,8 @@ fn friendly_fire_knockback_down_revive_loop() {
         assert!(guard < 200, "never downed");
         room.sim.players[0].refill();
         room.sim.players[1].m.pos = Vector::new(0.0, 0.02, 9.0);
-        run(&mut room, &mut c, 1, shoot);
+        n += 1;
+        run(&mut room, &mut c, 1, |i| InputFrame { fire: i == 0 && n % 2 == 0, ads: true, ..Default::default() });
     }
     let seen = c[1].msgs();
     let kinds: Vec<&str> = seen.iter().filter_map(|m| m["kind"].as_str()).collect();
@@ -387,7 +395,7 @@ fn melee_launches_teammates_and_props_inside_the_cone_only() {
     run(&mut room, &mut c, 20, |_| InputFrame { weapon_slot: 3, ..Default::default() });
     let before = room.sim.phys.bodies[b].translation();
     run(&mut room, &mut c, 1, |i| InputFrame { weapon_slot: 3, fire: i == 0, ..Default::default() });
-    assert!((MAX_HP - room.sim.players[1].hp - 18.0 * 0.25).abs() < 1e-3);
+    assert!((MAX_HP - room.sim.players[1].hp - 18.0 * FRIENDLY_FIRE_SCALE).abs() < 1e-3);
     assert_eq!(room.sim.players[2].hp, MAX_HP, "hit someone beside the cone");
     run(&mut room, &mut c, 20, |_| InputFrame { weapon_slot: 3, ..Default::default() });
     assert!(pos(&room, 1).z > 7.5, "launch only reached {}", pos(&room, 1).z);
@@ -443,8 +451,8 @@ fn rtc_signals_reach_only_their_target_in_both_phases() {
 }
 
 #[test]
-fn reconnect_rebinds_and_never_exceeds_five() {
-    let (mut room, mut c) = playing(5);
+fn reconnect_rebinds_and_never_exceeds_six() {
+    let (mut room, mut c) = playing(MAX_PLAYERS);
     assert_eq!(join(&mut room, "auth-new", 50).err(), Some(JoinError::Full));
     run(&mut room, &mut c, 20, |_| InputFrame { move_z: 1.0, weapon_slot: 2, ..Default::default() });
     room.sim.players[2].hp = 61.0;
@@ -722,7 +730,8 @@ fn a_mag_check_blocks_the_trigger_for_its_whole_length() {
         assert!(ticks < 60, "never ended");
     }
     assert!((ticks as f32 * DT - MAG_CHECK_SEC).abs() <= 2.0 * DT, "{ticks} ticks");
-    run(&mut room, &mut c, 3, |_| InputFrame { mag_check: true, fire: true, ..Default::default() });
+    run(&mut room, &mut c, 1, |_| InputFrame { mag_check: true, ..Default::default() });
+    run(&mut room, &mut c, 1, |_| InputFrame { mag_check: true, fire: true, ..Default::default() });
     assert!(room.sim.players[0].mag[0] < mag, "trigger still dead afterwards");
     // A roll drops the magazine back in.
     run(&mut room, &mut c, 40, |_| InputFrame::default());

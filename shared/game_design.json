@@ -158,24 +158,24 @@
   },
   "stages": {
     "story1": [
-      { "key": "arrive", "zone": "camp", "objective": "Find out where everybody went. Read the ranger's log in the cabin", "goal": 1, "timer": -1, "intensity": 0.15 },
+      { "key": "arrive", "zone": "camp", "objective": "Read the ranger's log in the cabin", "goal": 1, "timer": -1, "intensity": 0.15 },
       { "key": "radio", "zone": "village", "objective": "Find the parish radio in the PA shack", "goal": 1, "timer": -1, "intensity": 0.35 },
-      { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pump house. One lies under the chapel, one in the boathouse", "goal": 2, "timer": -1, "intensity": 0.6 },
-      { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house while the pumps warm up", "goal": 1, "timer": 90, "intensity": 0.9 },
+      { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pumps", "goal": 2, "timer": -1, "intensity": 0.6 },
+      { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house", "goal": 1, "timer": 90, "intensity": 0.9 },
       { "key": "sluice", "zone": "sluice", "objective": "Turn the sluice wheel", "goal": 1, "timer": -1, "intensity": 0.5 },
-      { "key": "matriarch", "zone": "landing", "objective": "She was the camp director. Take her arms, then the throat", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "matriarch", "zone": "landing", "objective": "Shoot her arms, then the throat", "goal": 1, "timer": -1, "intensity": 0.2 },
       { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 0.7 }
     ],
     "story2": [
       { "key": "town", "zone": "town", "objective": "Find the keycard in the foreman's house", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "code", "zone": "morgue", "objective": "Open the morgue and read the last shift log. It has the code for the dam", "goal": 1, "timer": -1, "intensity": 0.4 },
+      { "key": "code", "zone": "morgue", "objective": "Read the shift log in the morgue", "goal": 1, "timer": -1, "intensity": 0.4 },
       { "key": "crest", "zone": "yard", "objective": "Cross the dam", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall. Somebody should watch the screens", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "mine", "zone": "hall", "objective": "Bring the fuel core through the mine to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
-      { "key": "lift", "zone": "spill", "objective": "Everybody into the cage. Then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
-      { "key": "array", "zone": "spill", "objective": "Site-09 is awake. Take its arms, then the core while it vents", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "blast", "zone": "spill", "objective": "Open the blast door from the spillway shed", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "drive", "zone": "exit", "objective": "Drive. Everybody through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
+      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "mine", "zone": "hall", "objective": "Bring the fuel core to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
+      { "key": "lift", "zone": "spill", "objective": "All into the cage, then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
+      { "key": "array", "zone": "spill", "objective": "Shoot its arms, then the core", "goal": 1, "timer": -1, "intensity": 0.2 },
+      { "key": "blast", "zone": "spill", "objective": "Open the blast door from the shed", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "drive", "zone": "exit", "objective": "Drive out through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
     ]
   },
   "notes": {

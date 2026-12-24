@@ -1,8 +1,11 @@
 //! What a voice gives away: at the mouth, at the PA, and out of every walkie somebody else carries. And holding your breath.
 use crate::blame::{self, Stamp};
 use crate::constants::*;
+use crate::enemies::dist2;
 use crate::noise::{NoiseEvent, NoiseKind};
+use crate::protocol::{BreakableKind, GameEvent};
 use crate::sim::{PlayerState, Sim};
+use rapier3d::prelude::Vector;
 use crate::toys;
 
 /// Nearer than this one hears the voice itself, further away the walkie. Mirrors the client's blend.
@@ -73,3 +76,21 @@ pub fn speak(sim: &mut Sim, i: usize) {
         }
     }
 }
+
+/// The dead have one thing left: the lamp nearest to somebody who still lives. It makes no sound, and nothing that hunts looks up.
+pub fn lamp_ping(sim: &mut Sim, i: usize, target: u32) -> bool {
+    let p = &sim.players[i];
+    if !p.dead || !p.connected || p.ping_cd > 0.0 {
+        return false;
+    }
+    let Some(at) = sim.players.iter().find(|q| q.pid == target && q.connected && q.alive()).map(|q| q.m.pos) else { return false };
+    // The lamps in the ceilings are the client's: it takes the one nearest to this. Poles and floodlights are ours.
+    let ours = sim.data.cameras.iter().map(|c| Vector::from(c.p)).chain(sim.breakables.iter().zip(&sim.data.breakables).filter(|(b, _)| b.kind == BreakableKind::Floodlight && b.on && b.hp > 0.0).map(|(_, d)| Vector::from(d.p) + Vector::Y * 3.0));
+    let lamp = ours.filter(|l| dist2(*l, at) < LAMP_REACH).min_by(|a, b| dist2(*a, at).total_cmp(&dist2(*b, at))).unwrap_or(at + Vector::Y * 2.2);
+    let source = p.pid;
+    sim.players[i].ping_cd = LAMP_PING_CD;
+    sim.events.push(GameEvent::LampFlicker { source, target, p: lamp.into(), seconds: LAMP_PING_SEC });
+    true
+}
+/// A lamp further than this from them would mean nothing.
+const LAMP_REACH: f32 = 10.0;

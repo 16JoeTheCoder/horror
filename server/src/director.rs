@@ -158,6 +158,10 @@ impl Director {
             _ => &[Crawler, Crawler, Crawler, Shrieker, Shrieker, Lurker, Mimic, Brute],
         };
         let kind = cast[(sim.rng.next_u64() % cast.len() as u64) as usize];
+        // The small ones are weather, not enemies: one in four of them still comes.
+        if kind == Crawler && sim.rng.f() > CRAWLERS {
+            return;
+        }
         let spent = enemies.spent();
         // One is always allowed, so a small squad's budget still buys the expensive ones. Never a Brute.
         if spent + DESIGN.enemies[&kind].cost > budget && (spent > 0.0 || kind == Brute) {
@@ -219,6 +223,9 @@ impl Director {
         }
     }
 }
+
+/// How many crawlers are left of those there used to be.
+pub const CRAWLERS: f32 = 0.25;
 
 /// Something to walk over: rounds left by a dead host while the squad is nearly dry, a pile of scrap, or the magazine
 /// somebody threw away at a run.

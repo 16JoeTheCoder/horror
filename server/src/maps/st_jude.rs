@@ -104,6 +104,10 @@ pub fn build(seed: u32) -> WorldData {
     boilers(&mut w);
     basement(&mut w);
     cameras(&mut w);
+    // Wheelchairs along the walls: nobody walks through them, and a bullet stops in them (`world/jude/Props.ts` draws them there).
+    for (x, z, yaw) in [(8.3, -24.0, -FRAC_PI_2), (-8.4, -28.4, FRAC_PI_2), (-8.35, -44.9, 0.7), (8.2, -44.8, -0.8), (62.7, -8.4, 0.6), (67.3, 8.3, 3.6), (-16.2, -15.9, 0.8), (15.9, 16.0, 3.9), (-7.3, 45.0, 2.4)] {
+        w.solid_box([x, 0.48, z], [0.34, 0.48, 0.36], yaw);
+    }
     // Dead trees in the yards, where the moon throws them on the windows.
     for (x, z, h) in [(26.0, 26.0, 9.0), (38.0, 17.0, 7.5), (22.0, 44.0, 10.5), (30.0, -24.0, 8.2), (44.0, -18.0, 11.0), (24.0, -47.0, 9.6), (-26.0, -24.0, 8.8), (-40.0, -20.0, 10.2), (-23.0, -46.0, 7.4), (74.0, 12.0, 9.9), (75.0, -13.0, 8.3)] {
         w.trees.push(TreeInit { p: [x, 0.0, z], r: 0.26, h });
@@ -171,6 +175,7 @@ fn hub(w: &mut WorldData) {
     mark(w, "phone", [x - 1.55, y + 0.9, z + 0.85], PI);
     w.interact(I::Switch, "phone", [x - 1.55, y + 1.0, z + 0.8], PI);
     w.interact(I::Pa, "panopticon", [x, y + 1.0, z + 0.85], PI);
+    w.interact(I::Console, "console", [x, y + 1.05, z + 0.7], PI);
     mark(w, "dumbwaiter", [-k(4.75), CORE, k(4.75)], -FRAC_PI_4 + PI);
     mark(w, "vent", [-4.6, CORE + 3.7, 0.5], 0.0);
     for (x, z) in [(12.5, -12.5), (-12.5, 12.5)] {

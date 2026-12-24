@@ -20,8 +20,9 @@ pub struct Guard {
 impl EnemySystem {
     /// Somebody died here.
     pub fn guard(&mut self, sim: &mut Sim, pid: u32, at: Vector) {
-        let mut near: Vec<usize> = (0..self.list.len()).filter(|&k| { let e = &self.list[k]; e.state != S::Dead && !e.is_boss() && !e.disguised && !e.perched() && dist2(e.pos, at) < CALLED }).collect();
-        near.sort_by(|a, b| dist2(self.list[*a].pos, at).total_cmp(&dist2(self.list[*b].pos, at)));
+        let mut near: Vec<usize> = (0..self.list.len()).filter(|&k| { let e = &self.list[k]; e.state != S::Dead && !e.is_boss() && !e.disguised && !e.perched() && e.state != S::Recoil && !e.haunt.masked && dist2(e.pos, at) < if e.kind == EnemyKind::Warden { 90.0 } else { CALLED } }).collect();
+        // The Warden always comes, and first.
+        near.sort_by(|a, b| { let far = |k: usize| if self.list[k].kind == EnemyKind::Warden { -1.0 } else { dist2(self.list[k].pos, at) }; far(*a).total_cmp(&far(*b)) });
         for k in near.into_iter().take(GUARDS) {
             let left = sim.rng.range(GUARD_SEC[0], GUARD_SEC[1]);
             let e = &mut self.list[k];
