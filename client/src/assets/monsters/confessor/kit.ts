@@ -98,11 +98,28 @@ function paint(w: number, h: number, f: (x: number, y: number) => [number, numbe
   const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
 }
 /** Smooth noise that repeats after n cells. */
-function lumps(n: number, s: number) { const v = Array.from({ length: n * n }, (_, i) => luck(i + s * 131)); return (x: number, y: number) => { x = (x % 1 + 1) % 1 * n; y = (y % 1 + 1) % 1 * n; const i = Math.floor(x), j = Math.floor(y), a = smooth(0, 1, x - i), b = smooth(0, 1, y - j), g = (p: number, q: number) => v[(q % n) * n + p % n]; return (g(i, j) * (1 - a) + g(i + 1, j) * a) * (1 - b) + (g(i, j + 1) * (1 - a) + g(i + 1, j + 1) * a) * b; }; }
+function lumps(n: number, s: number) { const v = Float64Array.from({ length: n * n }, (_, i) => luck(i + s * 131)); return (x: number, y: number) => { x = (x % 1 + 1) % 1 * n; y = (y % 1 + 1) % 1 * n; const i = Math.floor(x), j = Math.floor(y), a = smooth(0, 1, x - i), b = smooth(0, 1, y - j), p = (j % n) * n, q = ((j + 1) % n) * n, l = i % n, r = (i + 1) % n; return (v[p + l] * (1 - a) + v[p + r] * a) * (1 - b) + (v[q + l] * (1 - a) + v[q + r] * a) * b; }; }
+/** Painted on the first call, then the same one for everybody. */
+const once = <T>(make: () => T) => { let made: T | undefined; return () => made ??= make(); };
 /** Old gauze: threads both ways, moth holes, and rags towards v = 1. */
-export function gauze(): THREE.DataTexture { const a = lumps(7, 1), b = lumps(23, 2), c = lumps(61, 3); return paint(256, 256, (x, y) => { const u = x / 256, v = y / 256, thread = 0.62 + 0.2 * Math.sin(x * 1.57 + 3 * a(u, v)) + 0.2 * Math.sin(y * 1.57), n = a(u, v) * 0.5 + b(u, v) * 0.35 + c(u, v) * 0.15, hole = smooth(0.30, 0.36, n), rag = smooth(0, 0.05, 1 - v - 0.30 * a(u * 1.0, 0.3) - 0.10 * b(u, 0.7)); return [0.55 + 0.45 * n, thread * (0.45 + 0.75 * n) * hole * rag]; }); }
+export const gauze = once(() => {
+  const a = lumps(7, 1), b = lumps(23, 2), c = lumps(61, 3), long = Float64Array.from({ length: 256 }, (_, x) => 0.30 * a(x / 256, 0.3)), short = Float64Array.from({ length: 256 }, (_, x) => 0.10 * b(x / 256, 0.7)); // the hem depends on the column alone
+  return paint(256, 256, (x, y) => { const u = x / 256, v = y / 256, m = a(u, v), thread = 0.62 + 0.2 * Math.sin(x * 1.57 + 3 * m) + 0.2 * Math.sin(y * 1.57), n = m * 0.5 + b(u, v) * 0.35 + c(u, v) * 0.15, hole = smooth(0.30, 0.36, n), rag = smooth(0, 0.05, 1 - v - long[x] - short[x]); return [0.55 + 0.45 * n, thread * (0.45 + 0.75 * n) * hole * rag]; });
+});
 /** Hair stuck together, thinner and thinner towards v = 1. */
-export function hair(): THREE.DataTexture { const n = 46, s = Array.from({ length: n }, (_, i) => [luck(i), 0.006 + 0.016 * luck(i + 50), 0.35 + 0.75 * luck(i + 99), luck(i + 150) * 6, luck(i + 200)]); return paint(128, 256, (x, y) => { const u = x / 128, v = y / 256; let a = 0, k = 0; for (const [at, w, len, p, tone] of s) { const f = 1 - v / len; if (f <= 0) continue; const d = Math.abs(((u - at - 0.035 * Math.sin(v * 7 + p) - 0.012 * Math.sin(v * 23 + p) + 1.5) % 1) - 0.5) / (w * (0.35 + 0.65 * f)); if (d < 1) { a = Math.max(a, 1 - d * d * 0.6); k = Math.max(k, (1 - d) * (0.4 + 0.6 * tone)); } } return [0.25 + 0.75 * k, a]; }); }
+export const hair = once(() => {
+  const W = 128, H = 256, s = Array.from({ length: 46 }, (_, i) => [luck(i), 0.006 + 0.016 * luck(i + 50), 0.35 + 0.75 * luck(i + 99), luck(i + 150) * 6, luck(i + 200)]), A = new Float64Array(W), K = new Float64Array(W); let row = -1;
+  return paint(W, H, (x, y) => {
+    // A row at a time, and of each strand only the few pixels it is wide: every strand asked at every pixel held up the start.
+    if (y !== row) {
+      row = y; A.fill(0); K.fill(0); const v = y / H; for (const [at, w, len, p, tone] of s) {
+        const f = 1 - v / len; if (f <= 0) continue; const bend = 0.035 * Math.sin(v * 7 + p), curl = 0.012 * Math.sin(v * 23 + p), half = w * (0.35 + 0.65 * f), mid = (at + bend + curl) * W;
+        for (let i = Math.floor(mid - half * W) - 1, to = Math.ceil(mid + half * W) + 1; i <= to; i++) { const j = (i % W + W) % W, d = Math.abs(((j / W - at - bend - curl + 1.5) % 1) - 0.5) / half; if (d < 1) { A[j] = Math.max(A[j], 1 - d * d * 0.6); K[j] = Math.max(K[j], (1 - d) * (0.4 + 0.6 * tone)); } }
+      }
+    }
+    return [0.25 + 0.75 * K[x], A[x]];
+  });
+});
 export const veilOf = (color: number, map: THREE.Texture, opacity = 1) => new THREE.MeshStandardMaterial({ color, map, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: 0.95, metalness: 0, vertexColors: true });
 export const hairOf = (color: number, map: THREE.Texture, roughness = 0.35) => new THREE.MeshStandardMaterial({ color, map, alphaTest: 0.42, side: THREE.DoubleSide, roughness, metalness: 0, vertexColors: true });
 

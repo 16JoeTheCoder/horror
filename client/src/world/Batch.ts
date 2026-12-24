@@ -15,15 +15,20 @@ export function shortened(c: THREE.Camera, far: number): THREE.Camera {
 
 export class Batch {
   readonly mesh: THREE.BatchedMesh; readonly ids: number[] = []; far: number;
+  private static farScale = 1;
+  /** Factor on every finite `far`, of standing batches too (QualitySpec.farScale). Shadow passes are not shortened. */
+  static setFarScale(scale: number) { Batch.farScale = scale; }
   /** Shared shapes first, then the pieces: a piece names its shape by index or brings its own, which is freed here. */
   constructor(material: THREE.Material, shapes: readonly THREE.BufferGeometry[], pieces: readonly Piece[], o: BatchOptions) {
     const own = pieces.map(p => p.g).filter(g => typeof g !== 'number'), all = [...shapes, ...own], count = (g: THREE.BufferGeometry) => g.attributes.position.count;
     const m = this.mesh = new THREE.BatchedMesh(Math.max(1, pieces.length), Math.max(3, all.reduce((n, g) => n + count(g), 0)), 0, material);
     m.name = o.name; m.sortObjects = false; m.frustumCulled = false; m.matrixAutoUpdate = false; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; this.far = o.far ?? Infinity;
+    // The BatchedMesh takes over a sphere that is there, stale or not, and culls by it: make each one afresh.
+    for (const g of all) { g.computeBoundingBox(); g.computeBoundingSphere(); }
     const known = shapes.map(g => m.addGeometry(g));
     for (const p of pieces) { const id = m.addInstance(typeof p.g === 'number' ? known[p.g] : m.addGeometry(p.g)); this.ids.push(id); m.setMatrixAt(id, p.at ?? _one); if (o.tint) this.paint(id, p.tint ?? _white, p.open ?? 1); }
     for (const g of own) g.dispose();
-    const cull = m.onBeforeRender; m.onBeforeRender = (r, s, c, g, mat, group) => cull.call(m, r, s, s && this.far < Infinity ? shortened(c, this.far) as THREE.PerspectiveCamera : c, g, mat, group);
+    const cull = m.onBeforeRender; m.onBeforeRender = (r, s, c, g, mat, group) => cull.call(m, r, s, s && this.far < Infinity ? shortened(c, this.far * Batch.farScale) as THREE.PerspectiveCamera : c, g, mat, group);
     if (o.cast) { m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.customDistanceMaterial = new THREE.MeshDistanceMaterial(); }
   }
   paint(id: number, c: THREE.Color, open: number) { this.mesh.setColorAt(id, c); const t = (this.mesh as unknown as Internals)._colorsTexture; t.image.data[id * 4 + 3] = open; t.needsUpdate = true; }

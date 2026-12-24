@@ -9,6 +9,14 @@ fn r3<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
     let v = if v.is_finite() { *v as f64 } else { 0.0 };
     s.serialize_f64((v * 1000.0).round() / 1000.0)
 }
+/// Two decimals, for what is only shown. Nothing a client predicts from goes through here.
+fn r2<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
+    let v = if v.is_finite() { *v as f64 } else { 0.0 };
+    s.serialize_f64((v * 100.0).round() / 100.0)
+}
+fn r2a<S: serde::Serializer, const N: usize>(v: &[f32; N], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(v.map(|x| if x.is_finite() { (x as f64 * 100.0).round() / 100.0 } else { 0.0 }))
+}
 /// Left off the wire: the client fills it in again, see shared/whole.ts.
 fn zero<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
@@ -134,6 +142,10 @@ macro_rules! wire_enum {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
         pub enum $name { $($v),* }
+        impl $name {
+            /// In order: `as` of a variant is its place here.
+            pub const ALL: &'static [$name] = &[$($name::$v),*];
+        }
     )*};
 }
 wire_enum! {
@@ -369,15 +381,15 @@ pub struct PlayerSnap {
     pub roll_v: [f32; 2],
     #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub stagger: f32,
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub hp: f32,
     #[serde(skip_serializing_if = "zero")]
     pub downed: bool,
     #[serde(skip_serializing_if = "zero")]
     pub dead: bool,
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub bleedout: f32,
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub revive: f32,
     #[serde(skip_serializing_if = "zero")]
     pub reviving: bool,
@@ -395,9 +407,9 @@ pub struct PlayerSnap {
     #[serde(skip_serializing_if = "zero")]
     pub light: bool,
     /// Light that really comes out of the torch, 0..1, its charge, and what is wrong with it.
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub beam: f32,
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub charge: f32,
     #[serde(skip_serializing_if = "zero")]
     pub fault: TorchFault,
@@ -409,9 +421,9 @@ pub struct PlayerSnap {
     pub mic: bool,
     #[serde(skip_serializing_if = "zero")]
     pub limbs: u16,
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub fear: f32,
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub lens: f32,
     #[serde(skip_serializing_if = "zero")]
     pub mag_check: bool,
@@ -460,12 +472,12 @@ pub struct PlayerSnap {
     #[serde(skip_serializing_if = "zero")]
     pub radio_off: bool,
     /// 0 fresh .. 1 out of air.
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub breath: f32,
     #[serde(skip_serializing_if = "zero")]
     pub holding: bool,
     /// Seconds until a dead player can make a lamp flicker again.
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub ping_cd: f32,
     /// How much of the breath for running is gone, 0..100, and seconds until it comes back. Prediction needs both.
     #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
@@ -485,7 +497,7 @@ pub struct PlayerSnap {
     #[serde(skip_serializing_if = "zero")]
     pub badge: VoiceBadge,
     /// Frost on the glass, 0..1, until it is wiped.
-    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
+    #[serde(serialize_with = "r2", skip_serializing_if = "zero")]
     pub frost: f32,
 }
 
@@ -588,16 +600,16 @@ pub struct VehicleSnap {
 /// See `shared/protocol.ts` for units.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct EnvSnap {
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r2")]
     pub storm: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r2")]
     pub rain: f32,
-    #[serde(serialize_with = "r3a")]
+    #[serde(serialize_with = "r2a")]
     pub wind: [f32; 2],
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r2")]
     pub daylight: f32,
     pub blackout: bool,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r2")]
     pub tension: f32,
     pub masked: bool,
     /// Height of the water in every pool of the map.
@@ -822,58 +834,69 @@ pub struct RedlineSnap {
 /// How long they have sat in one place, 0..100. Tremor from 65, overrun from 95 until it is down to 35.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct PressureSnap {
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub pressure: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub tremor: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub overrun: bool,
 }
 /// The gun of an outpost. It stands at the interact `mg_<zone>`.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct MgSnap {
+    #[serde(skip_serializing_if = "zero")]
     pub zone: u8,
     /// Player at the grips, 0 = nobody.
+    #[serde(skip_serializing_if = "zero")]
     pub operator: u32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub yaw: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub pitch: f32,
     /// 0..100, and seconds of steam once it has been there.
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub heat: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub steam: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub firing: bool,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct OutpostSnap {
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub flood: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub flood_cd: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub armed: bool,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub clay_cd: f32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub med_cd: f32,
 }
 /// What only this mode knows of a player.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SoldierSnap {
+    #[serde(skip_serializing_if = "zero")]
     pub id: u32,
     /// Seconds until they turn, 0 = clean.
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub infected: f32,
     /// Zombie that has its teeth in them, 0 = none, and how far they have pushed it off, 0..1.
+    #[serde(skip_serializing_if = "zero")]
     pub biter: u32,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub shove: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub syringe: bool,
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub ammo_cd: f32,
     /// 0..1 of whatever they hold F for: med station, ammo crate, a friend's cure.
-    #[serde(serialize_with = "r3")]
+    #[serde(serialize_with = "r3", skip_serializing_if = "zero")]
     pub hold: f32,
+    #[serde(skip_serializing_if = "zero")]
     pub burst: bool,
+    #[serde(skip_serializing_if = "zero")]
     pub laser: bool,
 }
 /// The debrief of Sector-9.
@@ -1024,6 +1047,44 @@ pub struct TrapSnap {
     pub set: bool,
 }
 
+// ---------- the packed horde: most of what a snapshot weighs ----------
+// shared/whole.ts undoes it; the order of the tuples and of the enum names is its contract.
+
+/// Hundredths as a whole number: cm for places.
+fn whole(v: f32, per: f32) -> i32 {
+    if v.is_finite() { (v * per).round() as i32 } else { 0 }
+}
+/// 256ths of a turn from -PI.
+fn turn(yaw: f32) -> u8 {
+    use std::f32::consts::{PI, TAU};
+    if yaw.is_finite() { (((yaw + PI).rem_euclid(TAU) / TAU * 256.0).round() as u32 & 255) as u8 } else { 128 }
+}
+fn pack_enemies<S: serde::Serializer>(v: &Option<Vec<EnemySnap>>, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(v.iter().flatten().map(|e| {
+        let [x, y, z] = e.p.map(|v| whole(v, 100.0));
+        (e.id, e.kind as u8, x, y, z, turn(e.yaw), e.state as u8, whole(e.state_t, 100.0), whole(e.hp, 1000.0), e.limbs, e.target, e.phase)
+    }))
+}
+struct Packed<'a>(&'a ZombieSnap);
+impl Serialize for Packed<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let z = self.0;
+        let [x, y, z_] = z.p.map(|v| whole(v, 100.0));
+        let mut q = s.serialize_seq(None)?;
+        for n in [z.id as i64, z.variant as i64, z.state as i64, x as i64, y as i64, z_ as i64, turn(z.yaw) as i64, z.legs as i64] {
+            q.serialize_element(&n)?;
+        }
+        if z.of != 0 {
+            q.serialize_element(&z.of)?;
+        }
+        q.end()
+    }
+}
+fn pack_zombies<S: serde::Serializer>(v: &Option<Vec<ZombieSnap>>, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(v.iter().flatten().map(Packed))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub tick: u64,
@@ -1031,36 +1092,56 @@ pub struct Snapshot {
     pub host_id: u32,
     pub mode: Mode,
     pub modifiers: u8,
+    /// To everybody only what is new of each, see told.rs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub players: Vec<PlayerSnap>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub projectiles: Vec<ProjectileSnap>,
-    /// Only props that moved; the full set is resent every second.
+    /// Only props that are awake, or just fell asleep; the full set on joining and with every new world.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<PropSnap>,
-    /// 15 Hz. None on odd ticks.
+    /// 15 Hz. None on odd ticks. Packed, see `EnemyTuple` in shared/whole.ts.
+    #[serde(rename = "en", serialize_with = "pack_enemies", skip_serializing_if = "Option::is_none")]
     pub enemies: Option<Vec<EnemySnap>>,
     /// CS17, 15 Hz like the monsters. None on odd ticks and everywhere but in Sector-9.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "zb", serialize_with = "pack_zombies", skip_serializing_if = "Option::is_none")]
     pub zombies: Option<Vec<ZombieSnap>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub vehicles: Vec<VehicleSnap>,
     pub env: EnvSnap,
     #[serde(rename = "match")]
     pub match_: MatchSnap,
-    /// None = unchanged since the last list; the full list is resent every second.
+    /// None (left out) = unchanged since the last list; the full list only on joining and with every new world.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub structures: Option<Vec<StructureSnap>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub breakables: Option<Vec<BreakableSnap>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pickups: Option<Vec<PickupSnap>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub used: Option<Vec<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub traps: Option<Vec<TrapSnap>>,
     /// Only cabinets that are not shut and empty, and only doors under attack.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hides: Option<Vec<HideSnap>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bashed: Option<Vec<DoorSnap>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thrown: Vec<ThrownSnap>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub npcs: Vec<NpcSnap>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trolleys: Vec<TrolleySnap>,
-    /// None = unchanged since the last list; the full list is resent every second.
+    /// None = unchanged since the last list.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub marks: Option<Vec<MarkSnap>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub wires: Option<Vec<WireSnap>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tapes: Vec<TapeSnap>,
     /// None = this map has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub radio: Option<RadioSnap>,
 }
 
@@ -1577,5 +1658,36 @@ mod tests {
     fn events_carry_type_and_kind() {
         let s = ServerMsg::Events { list: &[GameEvent::JamClick { by: 2 }] }.json();
         assert_eq!(s, r#"{"type":"Events","list":[{"kind":"jam_click","by":2}]}"#);
+    }
+
+    /// The quoted names of one table in shared/whole.ts.
+    fn table(name: &str) -> Vec<String> {
+        let ts = include_str!("../../shared/whole.ts");
+        let at = ts.find(&format!("export const {name} = [")).unwrap();
+        let list = &ts[at..];
+        list[list.find('[').unwrap() + 1..list.find(']').unwrap()].split(',').map(|n| n.trim().trim_matches('\'').to_owned()).collect()
+    }
+    fn names<T: Serialize>(all: &[T]) -> Vec<String> {
+        all.iter().map(|v| serde_json::to_value(v).unwrap().as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn the_tables_of_the_client_are_the_enums_in_order() {
+        assert_eq!(table("ENEMY_KINDS"), names(EnemyKind::ALL));
+        assert_eq!(table("ENEMY_STATES"), names(EnemyState::ALL));
+        assert_eq!(table("ZOMBIE_VARIANTS"), names(ZombieVariant::ALL));
+        assert_eq!(table("ZOMBIE_STATES"), names(ZombieState::ALL));
+    }
+
+    #[test]
+    fn the_horde_travels_packed_and_empty_things_not_at_all() {
+        let e = EnemySnap { id: 7, kind: EnemyKind::Lurker, p: [1.234, -0.5, f32::NAN], yaw: 0.0, state: EnemyState::Chase, state_t: -0.25, hp: 0.5, limbs: 3, target: 2, phase: 0 };
+        let z = ZombieSnap { id: 9, variant: ZombieVariant::CaveSpelunker, state: ZombieState::LungeBite, p: [2.0, 0.0, -3.456], yaw: std::f32::consts::PI, legs: true, of: 0 };
+        let mut s = crate::room::Room::new("AAAAA".into(), 1, false).snapshot(true);
+        (s.enemies, s.zombies) = (Some(vec![e]), Some(vec![z.clone(), ZombieSnap { of: 4, legs: false, ..z }]));
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(text.contains(r#""en":[[7,1,123,-50,0,128,2,-25,500,3,2,0]]"#), "{text}");
+        assert!(text.contains(r#""zb":[[9,1,3,200,0,-346,0,1],[9,1,3,200,0,-346,0,0,4]]"#), "{text}");
+        assert!(!text.contains(r#""enemies""#) && !text.contains(r#""projectiles""#) && !text.contains(r#""hides":null"#), "{text}");
     }
 }

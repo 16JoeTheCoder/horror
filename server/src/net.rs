@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::http::{Extensions, HeaderMap, StatusCode};
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -47,7 +48,35 @@ pub fn router(app: App, static_dir: PathBuf) -> Router {
         .layer(CorsLayer::permissive())
         // After the layer on purpose: no other page may call it.
         .merge(crate::admin::routes().with_state(app))
-        .fallback_service(ServeDir::new(static_dir).precompressed_gzip().fallback(ServeFile::new(index)))
+        .fallback_service(files(static_dir, index))
+}
+
+/// The built client, compressed ahead of time, and how long a browser may keep each file.
+fn files(dir: PathBuf, index: PathBuf) -> Router {
+    let serve = ServeDir::new(dir).precompressed_br().precompressed_gzip().fallback(ServeFile::new(index));
+    Router::new().fallback_service(serve).layer(middleware::from_fn(cached))
+}
+
+async fn cached(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_owned();
+    let mut res = next.run(req).await;
+    let kind = res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if let Some(rule) = cache_control(&path, res.status(), kind) {
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(rule));
+    }
+    res
+}
+
+/// For ever only what carries the hash of its content in its name, as Vite writes it: `/assets/<name>-<8>.<ext>`. Everything else may
+/// change with a deploy and is asked about again. The page that answers for a missing file is never kept, and "not modified" says
+/// nothing, so what the browser was told about the file stands.
+fn cache_control(path: &str, status: StatusCode, kind: &str) -> Option<&'static str> {
+    if status == StatusCode::NOT_MODIFIED {
+        return None;
+    }
+    let stem = path.strip_prefix("/assets/").filter(|f| !f.contains('/')).and_then(|f| f.rsplit_once('.')).map(|f| f.0.as_bytes());
+    let hashed = stem.is_some_and(|s| s.len() > 9 && s[s.len() - 9] == b'-' && s[s.len() - 8..].iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-'));
+    Some(if hashed && status.is_success() && !kind.starts_with("text/html") { "public, max-age=31536000, immutable" } else { "no-cache" })
 }
 
 async fn health(State(app): State<App>) -> impl IntoResponse {
@@ -209,5 +238,19 @@ mod tests {
         assert_eq!(address(&h, ip("172.18.0.1")), ip("203.0.113.7"));
         assert_eq!(address(&h, ip("198.51.100.4")), ip("198.51.100.4"), "from outside, the header means nothing");
         assert_eq!(address(&head(&[]), ip("127.0.0.1")), None);
+    }
+
+    #[test]
+    fn only_a_hashed_file_is_kept_for_ever() {
+        let (keep, ask) = (Some("public, max-age=31536000, immutable"), Some("no-cache"));
+        let ok = StatusCode::OK;
+        assert_eq!(cache_control("/assets/index-BgYH2_b-.js", ok, "text/javascript"), keep);
+        assert_eq!(cache_control("/assets/barlow-condensed-latin-500-normal-HIEiP5Ov.woff", ok, "font/woff"), keep);
+        assert_eq!(cache_control("/assets/index-x1234567.js", ok, "text/html"), ask, "the page answering for a file that is gone");
+        assert_eq!(cache_control("/assets/index-BgYH2mbd.js", StatusCode::NOT_FOUND, ""), ask);
+        assert_eq!(cache_control("/assets/index-BgYH2mbd.js", StatusCode::NOT_MODIFIED, ""), None);
+        for path in ["/", "/index.html", "/assets/world/door.glb", "/assets/characters/nurse-BgYH2mbd.glb", "/assets/logo.png", "/other-BgYH2mbd.js"] {
+            assert_eq!(cache_control(path, ok, "application/octet-stream"), ask, "{path}");
+        }
     }
 }

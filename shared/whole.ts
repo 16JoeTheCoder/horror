@@ -32,12 +32,12 @@ const POST: OutpostSnap = { flood: 0, flood_cd: 0, armed: false, clay_cd: 0, med
 const sector = (r: RedlineSnap): RedlineSnap => ({ ...r, zones: r.zones.map(z => ({ ...ZONE, ...z })), mgs: r.mgs.map(m => ({ ...MG, ...m })), gear: r.gear.map(g => ({ ...POST, ...g })), squad: r.squad.map(q => ({ ...SOLDIER, ...q })) });
 
 /** What one connection has to remember between snapshots. A new one with every WorldInit. */
-export class WireMemory { readonly names = new Map<number, string>(); redline: RedlineSnap | null = null; }
+export class WireMemory { readonly players = new Map<number, Record<string, unknown>>(); redline: RedlineSnap | null = null; }
 
 /**
  * Turns what the server sent into a whole Snapshot, in place:
  * `zb` and `en` become `zombies` and `enemies` (missing `en` = null, missing `zb` = undefined: keep the last list), lists left out because they
- * are empty come back as [], a name left out is the one last heard, and `match.redline` is there in every snapshot of a match in Sector-9.
+ * are empty come back as [], a player's fields left out are the ones last heard (null = back to nothing, `w` = forget what came before), and `match.redline` is there in every snapshot of a match in Sector-9.
  */
 export function unpackSnapshot(raw: any, mem: WireMemory): Snapshot {
   raw.enemies = raw.en ? raw.en.map(enemy) : null; delete raw.en;
@@ -45,7 +45,11 @@ export function unpackSnapshot(raw: any, mem: WireMemory): Snapshot {
   for (const k of ['projectiles', 'props', 'vehicles', 'thrown', 'npcs', 'trolleys', 'tapes']) raw[k] ??= [];
   // Left out while they have not changed.
   for (const k of ['structures', 'breakables', 'pickups', 'used', 'traps', 'hides', 'bashed', 'marks', 'wires', 'radio']) raw[k] ??= null;
-  raw.players = raw.players.map((p: PlayerSnap) => { if (p.name) mem.names.set(p.id, p.name); else p.name = mem.names.get(p.id) ?? ''; return whole(p); });
+  raw.players = (raw.players ?? []).map(({ w, ...news }: Record<string, unknown> & { id: number; w?: 1 }) => {
+    const p: Record<string, unknown> = w ? news : { ...mem.players.get(news.id), ...news };
+    for (const k in news) if (news[k] === null) delete p[k];
+    mem.players.set(news.id, p); return whole(p as unknown as PlayerSnap);
+  });
   const m = raw.match;
   if (raw.phase !== 'playing' || raw.mode !== 'zombies_redline') mem.redline = null;
   else if (m.redline) mem.redline = m.redline = sector(m.redline);

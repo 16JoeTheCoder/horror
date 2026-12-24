@@ -39,12 +39,20 @@ const LIMB: Record<string, string> = { arm_l: 'upperArm_l', arm_r: 'upperArm_r',
 const jointOf = (limb: string) => LIMB[limb] ?? limb;
 
 export class MonsterAssets {
-  /** `close` = what fills the lens of whoever it holds (GrabFace.ts). */
-  private constructor(readonly rigs: Record<HostKind, Rig>, readonly close: Record<HostKind, Rig>) {}
+  /** What fills the lens of whoever it holds (GrabFace.ts). Empty until `closeReady`: a grab before that has no close-up. */
+  readonly close = {} as Record<HostKind, Rig>;
+  /** Resolves once `close` is filled, or has failed to load. */
+  readonly closeReady: Promise<void>;
+  private constructor(readonly rigs: Record<HostKind, Rig>, l: GLTFLoader) { this.closeReady = this.loadClose(l).catch(e => console.error('Monsters: close-ups did not load', e)); }
   static async load(): Promise<MonsterAssets> {
-    const l = new GLTFLoader(), get = (pre: string) => Promise.all(HOSTS.map(k => l.loadAsync(`/assets/monsters/${pre}${k}.glb`))), [whole, close] = await Promise.all([get(''), get('grab_')]);
-    const all = (list: typeof whole, root: string) => Object.fromEntries(HOSTS.map((k, i) => [k, rig(k, list[i].scene, root)])) as Record<HostKind, Rig>;
-    return new MonsterAssets(all(whole, 'hips'), all(close, 'grab'));
+    const l = new GLTFLoader(), whole = await Promise.all(HOSTS.map(k => l.loadAsync(`/assets/monsters/${k}.glb`)));
+    return new MonsterAssets(Object.fromEntries(HOSTS.map((k, i) => [k, rig(k, whole[i].scene, 'hips')])) as Record<HostKind, Rig>, l);
+  }
+  /** Behind the start: nobody is held in the first seconds. One rig at a time, so the title screen never stands still for all of them; `close` gets them all at once. */
+  private async loadClose(l: GLTFLoader) {
+    const files = await Promise.all(HOSTS.map(k => l.loadAsync(`/assets/monsters/grab_${k}.glb`))), rigs: Partial<Record<HostKind, Rig>> = {};
+    for (let i = 0; i < HOSTS.length; i++) { await new Promise(done => setTimeout(done)); rigs[HOSTS[i]] = rig(HOSTS[i], files[i].scene, 'grab'); }
+    Object.assign(this.close, rigs);
   }
   dispose() { for (const r of [...Object.values(this.rigs), ...Object.values(this.close)]) for (const j of r.joints) j.geometry.dispose(); }
 }
@@ -112,7 +120,7 @@ export class MonsterView {
   /** Detached ids, until the server stops sending them. */
   private taken = new Map<number, number>();
   /** What the local player sees while one of them lifts him: `face.show(kind, k, camera)` every frame, `face.clear()` when it is over. */
-  readonly face: GrabFace;
+  face: GrabFace; private disposed = false;
   /** What the ground does before a boss hits, and what it throws. */
   readonly omens: Omens; private shots: BossShots; private shine: Eyeshine;
   /** Every torch there is (Forest.flashlights): whoever stands in one gives the light back. */
@@ -129,9 +137,13 @@ export class MonsterView {
   constructor(private scene: THREE.Object3D, readonly assets: MonsterAssets) {
     this.batch.name = 'monsters'; this.batch.shadowRange = 26; this.batch.coarseFrom = 20; this.batch.grain = 0.05; scene.add(this.batch);
     // Uploaded now, not when the first host walks out of the trees.
-    for (const set of [assets.rigs, assets.close]) for (const k of HOSTS) for (const j of set[k].joints) this.batch.geometryId(j.geometry);
+    this.upload(assets.rigs); this.upload(assets.close);
     this.face = new GrabFace(this); this.omens = new Omens(scene); this.shine = new Eyeshine(scene); this.shots = new BossShots(this.batch, (id, at) => { const u = this.units.get(id), k = u && (!this.isLost(u, 'upperArm_r') ? 'hand_r' : !this.isLost(u, 'upperArm_l') ? 'hand_l' : ''); if (!u || !k) return false; u.joints[u.rig.index[k]].getWorldPosition(at); return true; });
+    if (!assets.close[HOSTS[0]]) void assets.closeReady.then(() => this.closeUp());
   }
+  private upload(set: Record<HostKind, Rig>) { for (const k of HOSTS) for (const j of set[k]?.joints ?? []) this.batch.geometryId(j.geometry); }
+  /** The close-ups have arrived. They are more parts of the same batch and material, so nothing compiles when one is first shown. */
+  private closeUp() { if (this.disposed) return; this.upload(this.assets.close); const gentle = this.face.gentle; this.face.dispose(); this.face = new GrabFace(this); this.face.gentle = gentle; }
 
   /** On every WorldInit: the ground that cracks. */
   build(w: WorldInit) { this.omens.build(w); }
@@ -231,7 +243,7 @@ export class MonsterView {
   release(root: THREE.Object3D) { const parts = this.loose.get(root); if (!parts) return; for (const p of parts) this.batch.drop(p); this.loose.delete(root); root.removeFromParent(); this.batch.dirty = true; }
   clear() { this.face.clear(); for (const u of [...this.units.values()]) this.remove(u); for (const r of [...this.loose.keys()]) this.release(r); this.taken.clear(); this.omens.clear(); this.shots.clear(); this.shine.clear(); }
   /** Frees the GPU side of this view. The assets stay usable for the next one. */
-  dispose() { this.clear(); this.face.dispose(); this.shots.dispose(); this.omens.dispose(); this.shine.dispose(); this.batch.dispose(); }
+  dispose() { this.disposed = true; this.clear(); this.face.dispose(); this.shots.dispose(); this.omens.dispose(); this.shine.dispose(); this.batch.dispose(); }
 
   private spawn(id: number, kind: HostKind): Unit {
     const r = this.assets.rigs[kind], holder = new THREE.Group(), shade = 0.86 + 0.28 * ((id * 0.618) % 1), warm = 0.05 * (((id * 0.377) % 1) - 0.5); _c.setRGB(shade * (1 + warm), shade, shade * (1 - warm));

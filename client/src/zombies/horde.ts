@@ -20,7 +20,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 
 export class Horde {
   readonly bodies: Bodies; readonly all = new Map<number, Zed>(); private free = Array.from({ length: SLOTS }, (_, i) => SLOTS - 1 - i);
-  private lists: { tick: number; list: ZombieSnap[] }[] = []; private offset = NaN; private dead = new Set<number>(); private beams: THREE.InstancedMesh;
+  private lists: { tick: number; list: ZombieSnap[] }[] = []; private offset = NaN; private dead = new Set<number>(); private prev = new Map<number, ZombieSnap>(); private live = new Set<number>(); private beams: THREE.InstancedMesh;
   /** A crawler has dragged itself this far again. */
   onDrag: (z: Zed) => void = () => {};
   constructor(private kit: Kit) {
@@ -59,15 +59,17 @@ export class Horde {
     if (L.length) {
       const t = (now - this.offset - DELAY) * TICK_HZ; let b = 0; while (b < L.length - 1 && L[b].tick < t) b++;
       const B = L[b], A = L[Math.max(0, b - 1)], span = B.tick - A.tick, k = span > 0 ? Math.min(1, Math.max(0, (t - A.tick) / span)) : 1, newest = L[L.length - 1].list;
+      // Looked up by id: the lists are searched for every one of them, every frame.
+      const prev = this.prev, live = this.live; prev.clear(); live.clear(); for (const o of A.list) prev.set(o.id, o); for (const s of newest) live.add(s.id); for (const s of B.list) live.add(s.id);
       for (const s of B.list) {
         if (this.dead.has(s.id)) continue; const z = this.all.get(s.id) ?? this.add(s); if (!z) continue;
-        let a = s; for (const o of A.list) if (o.id === s.id) { a = o; break; }
+        const a = prev.get(s.id) ?? s;
         z.snap = s; z.absent = 0; _p.set(a.p[0] + (s.p[0] - a.p[0]) * k, a.p[1] + (s.p[1] - a.p[1]) * k, a.p[2] + (s.p[2] - a.p[2]) * k);
         const moved = Math.hypot(_p.x - z.p.x, _p.z - z.p.z), v = z.fresh || moved > 2 ? 0 : moved / Math.max(dt, 1e-3); z.speed += (v - z.speed) * Math.min(1, dt * 10); z.p.copy(_p); z.fresh = false;
         const yaw = lerpAngle(a.yaw, s.yaw, k), turn = Math.atan2(Math.sin(yaw - z.yaw), Math.cos(yaw - z.yaw)); z.yaw = yaw;
         z.bank += (THREE.MathUtils.clamp(-turn / Math.max(dt, 1e-3) * z.speed * 0.012, -0.22, 0.22) - z.bank) * Math.min(1, dt * 6);
       }
-      for (const z of this.all.values()) if (z.id >= 0 && !newest.some(s => s.id === z.id) && !B.list.some(s => s.id === z.id) && (z.absent += dt) > 0.4) this.drop(z);
+      for (const z of this.all.values()) if (z.id >= 0 && !live.has(z.id) && (z.absent += dt) > 0.4) this.drop(z);
     }
     let beams = 0;
     for (const z of this.all.values()) {

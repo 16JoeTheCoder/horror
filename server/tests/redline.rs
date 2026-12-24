@@ -138,7 +138,7 @@ fn the_first_snapshot_is_whole() {
         let (m, r) = (&s["match"], &s["match"]["redline"]);
         assert_eq!((s["mode"].as_str(), m["scaling"]["players"].as_u64(), m["opening"].as_f64()), (Some("zombies_redline"), Some(n as u64), Some(0.0)));
         assert_eq!([&r["zones"], &r["mgs"], &r["gear"], &r["squad"], &m["poles"]].map(|a| a.as_array().map_or(0, |a| a.len())), [5, 4, 5, n, 12]);
-        assert!(s["zombies"].is_array() && r["squad"][0]["syringe"] == true && r["squad"][0]["laser"] == true);
+        assert!(s["zb"].is_array() && r["squad"][0]["syringe"] == true && r["squad"][0]["laser"] == true);
         let p = &s["players"][0];
         assert_eq!((p["ammo"][0].as_u64(), p["ammo"][1].as_u64()), (Some(30), Some(180)));
     }

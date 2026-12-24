@@ -49,7 +49,7 @@ export class Breakables {
   private crack = new THREE.InstancedBufferAttribute(new Float32Array(PANES * 4), 4);
   private assets: Record<Look, Model> | null = null; private shape: WorldShape | null = null;
   private units = new Map<number, Unit>(); private list: Unit[] = []; private glazed: Unit[] = [];
-  private t = 0;
+  private t = 0; private said: readonly BreakableSnap[] = [];
 
   constructor(scene: THREE.Object3D) {
     this.fix = Fixtures.of(scene); this.batch = this.fix.batch;
@@ -57,11 +57,12 @@ export class Breakables {
     this.panes.name = 'panes'; this.panes.count = 0; this.panes.frustumCulled = false; this.panes.renderOrder = 2; this.panes.matrixAutoUpdate = false; scene.add(this.panes);
     this.ready = (models ??= loadModels()).then(a => {
       this.assets = a; for (const k of Object.values(a)) for (const g of [...k.body, ...k.lamp]) this.batch.geometryId(g); // uploaded now, not at the first door
-      if (this.shape) this.build(this.shape);
+      if (this.shape) { const said = this.said; this.build(this.shape); this.sync(said); } // the list came once and will not come again
     });
   }
 
   build(w: WorldShape): void {
+    this.said = [];
     for (const u of this.list) { this.batch.drop(u.body); if (u.lamp >= 0) this.batch.drop(u.lamp); if (u.light) this.fix.unhang(u.light); }
     this.units.clear(); this.list.length = this.glazed.length = 0; this.fix.changed(); this.shape = w;
     if (this.assets) for (const b of w.breakables) {
@@ -79,6 +80,7 @@ export class Breakables {
 
   /** The full list, whenever the server sends one. `on` = powered, and for a door = open. */
   sync(list: readonly BreakableSnap[]): void {
+    this.said = list;
     for (const s of list) {
       const u = this.units.get(s.id); if (!u) continue; const fresh = !u.known; u.known = true; if (u.hp === s.hp && u.on === s.on) continue;
       const was = u.hp > 0, whole = s.hp > 0, turned = u.on !== s.on; u.on = s.on; if (turned && u.b.kind === 'rockfall') { this.batch.show(u.body, !s.on); u.swing = s.on || !fresh ? 1 : 0; this.hang(u, u.swing); this.fix.changed(); continue; }

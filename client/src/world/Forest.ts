@@ -150,6 +150,8 @@ export class Forest {
     m.position.set(x, Math.max(30, Math.hypot(x, z) * 0.62), z); m.color.lerpColors(this.key.color, BOLT, light); m.intensity = this.key.power + BOLT_POWER * light * zoneAir.moon; this.haze(light);
   }
 
+  /** Any daylight: the haze is thin then and hides nothing that is left out at a distance. */
+  get bright() { return this.day > 0; }
   /** 0 = night, 1 = dawn. Call it with the same value as often as you like: the light takes four seconds to get there. */
   setDay(k: number) { this.dayWant = THREE.MathUtils.clamp(k, 0, 1); }
   /** Writes the light of the current hour. At 0 every number is the night's own, bit for bit. */
@@ -283,6 +285,9 @@ export class Forest {
     stems.m.name = 'trunks'; tops.m.name = 'crowns';
   }
   private isFire(c: THREE.Camera) { return c === this.fireLight.shadow.camera; }
+  private fireEvery = 3;
+  /** The fire's shadows are drawn every nth frame; 0 = it throws none (QualitySpec.fireShadowInterval). */
+  setFireShadowInterval(n: number) { this.fireEvery = n; this.fireLight.castShadow = n > 0; }
 
   private buildRocks(w: WorldShape) {
     // Stones and logs never move, so each kind is baked into one mesh. Logs keep their own space for the bark grain.
@@ -429,8 +434,8 @@ export class Forest {
 
   update(dt: number, cam: THREE.Vector3) {
     this.t += dt; const t = this.t;
-    // Six shadow faces are the priciest pass in the frame: refresh them every third one, near the fire only.
-    this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.frame++ % 3 === 0 && this.burning && cam.distanceToSquared(this.hearth) < 34 * 34;
+    // Six shadow faces are the priciest pass in the frame: refresh them every third one (fireEvery), near the fire only.
+    this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.fireEvery > 0 && this.frame++ % this.fireEvery === 0 && this.burning && cam.distanceToSquared(this.hearth) < 34 * 34;
     this.sky.position.copy(cam); this.flashlights[0].intensity *= this.failing(dt); // App has just set it
     if (this.turf && unrest.open !== this.opened) { this.opened = unrest.open; for (const i of this.turf.open) this.turf.b.mesh.setVisibleAt(i, this.opened); for (const i of this.turf.shut) this.turf.b.mesh.setVisibleAt(i, !this.opened); }
     this.moveProps(dt); if (this.grass.length > 40) for (const o of this.grass) o.m.visible = Math.max(Math.abs(o.x - cam.x), Math.abs(o.z - cam.z)) < 33;
