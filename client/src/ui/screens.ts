@@ -6,6 +6,5 @@ import { make as excuseModal } from './excuse_modal';
 import { make as overtime } from './overtime';
 import { make as stamina } from './stamina';
 import { make as pager } from './pager';
-import { make as corporate } from './corporate';
 
-export const SCREENS: Record<string, Make> = { customNight, postMatchBill, excuseModal, overtime, stamina, pager, corporate };
+export const SCREENS: Record<string, Make> = { customNight, postMatchBill, excuseModal, overtime, stamina, pager };

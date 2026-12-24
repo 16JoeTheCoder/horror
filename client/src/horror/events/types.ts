@@ -49,5 +49,10 @@ export interface Feature {
   key?(code: string): boolean;
   /** Before (true) and after (false) a security camera draws, with its number. */
   lens?(feed: boolean, cam: number): void;
+  /** CS17. Around the picture of the game only: change the camera (its angle, say) and put it back. */
+  bend?(camera: THREE.PerspectiveCamera): void;
+  unbend?(camera: THREE.PerspectiveCamera): void;
+  /** CS17. After the world and the hands, before the lens: draw what must be in front of everything (clear the depth yourself). */
+  over?(renderer: THREE.WebGLRenderer): void;
 }
 export type Make = (s: Stage) => Feature;

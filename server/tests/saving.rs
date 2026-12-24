@@ -104,22 +104,17 @@ fn awards_go_to_the_right_one_and_nobody_gets_one_for_nothing() {
 }
 
 #[test]
-fn only_what_the_host_has_earned_can_be_switched_on() {
+fn every_modifier_is_open_to_everybody() {
     let (mut room, _rx) = squad(2);
-    room.handle(1, 1, ClientMsg::LobbySetModifiers { mask: 15 });
-    assert_eq!(room.modifiers, 0);
-    let stats = Lifetime { jams: 25, deaths: 10, ..Default::default() };
-    let mut p = Profile::default();
-    p.add(&Profile { stats, badges: 0 });
-    assert_eq!(p.unlocked(), MOD_JAMS | MOD_RUDE);
-    room.set_profile(1, p);
     room.handle(2, 2, ClientMsg::LobbySetModifiers { mask: 15 });
-    assert_eq!(room.modifiers, 0, "only the host");
-    room.handle(1, 1, ClientMsg::LobbySetModifiers { mask: 15 });
-    assert_eq!(room.modifiers, MOD_JAMS | MOD_RUDE);
-    // The host leaves, and with them what they had earned.
+    assert_eq!(room.modifiers, 15);
+    // The host leaves, the night stays as it was set.
     room.disconnect(1, 1);
-    assert_eq!((room.host, room.modifiers), (2, 0));
+    assert_eq!((room.host, room.modifiers), (2, 15));
+    // What a profile has earned is still counted.
+    let mut p = Profile::default();
+    p.add(&Profile { stats: Lifetime { jams: 25, deaths: 10, ..Default::default() }, badges: 0 });
+    assert_eq!(p.unlocked(), MOD_JAMS | MOD_RUDE);
 }
 
 #[test]

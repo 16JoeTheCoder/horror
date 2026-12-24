@@ -13,7 +13,7 @@ const crowd = async () => {
   const q = await boot({ seed: 7 }), a = await q.page('Paul'), b = await q.page('Ringo'); try {
     const lvl = await a.evaluate(() => window.__qaAuditNormalizer()); check('quiet and loud friends come out alike', Math.abs(lvl.quiet + 18) <= 2.5 && Math.abs(lvl.loud + 18) <= 2.5, JSON.stringify(lvl)); check('  and an empty room is not turned up', lvl.floorGain <= 0.5);
     await join(b, await create(a)); await a.click('[data-qa=mode-watch]'); await until(() => seen(a, 'custom-night'), 3000); await a.click('[data-qa=night-custom]'); await a.click('[data-qa=preset-stealth]'); await sleep(400); await shot(a, 'custom');
-    check('the night to order is in the room', await stage(b, 's => s.setup && s.setup.custom && s.setup.levels.join() === "0,12,0,12,12,0"'), JSON.stringify(await stage(b, 's => s.setup'))); check('  only the host turns it', await seen(b, 'night-quick') === 0 && await seen(b, 'custom-night') === 1);
+    check('the night to order is in the room', await stage(b, 's => s.setup && s.setup.custom && s.setup.levels.join() === "0,12,0,12,12,0"'), JSON.stringify(await stage(b, 's => s.setup'))); check('  everybody can turn it', await seen(b, 'night-quick') === 1 && await seen(b, 'custom-night') === 1);
     await a.click('[data-qa=night-usual]'); await start([a, b]); await awake(a); await awake(b); for (const k of ['calm', 'clear_enemies', 'wall']) await dev(a, k); await a.mouse.click(640, 360); await b.mouse.click(640, 360); await sleep(500);
     check('two play by the rules for two', await stage(a, 's => s.scaling && s.scaling.players') === 2); check('fov 68', Math.abs(await a.evaluate(() => window.__game.camera.fov) - 68) < 1);
     await look(a, Math.PI, 0); await sleep(300); await a.keyboard.press('Digit5', { delay: 60 }); check('chalk on the wall', await until(() => snap(a, 's => s.marks && s.marks.length === 1'), 2000)); await sleep(300); await shot(a, 'chalk'); await draw(a);
@@ -38,7 +38,7 @@ const alone = async () => {
 // E11: the server as strangers get it. The page has no hooks either: everything is read off the screen.
 const strangers = async () => {
   process.env.DEV_ACTIONS = '0'; const q = await boot({ seed: 7 }); delete process.env.DEV_ACTIONS; const a = await q.page('John', { hooks: false }); try {
-    const start = performance.now(); await a.click('[data-qa=create]'); await a.waitForSelector('[data-qa=roomcode]:visible'); await a.click('[data-qa=mode-watch]'); await a.click('[data-qa=nomic]'); await a.click('[data-qa=ready]').catch(() => {}); await a.click('[data-qa=start]'); await sleep(3500); await shot(a, 'public_cold'); const cold = await a.locator('#ui.film').count();
+    const start = performance.now(); await a.click('[data-qa=create]'); await a.waitForSelector('[data-qa=roomcode]:visible'); await a.click('[data-qa=mode-watch]'); await a.click('[data-qa=start]'); await sleep(3500); await shot(a, 'public_cold'); const cold = await a.locator('#ui.film').count();
     check('without cheats the cold open plays', cold > 0, `${cold} after ${Math.round(performance.now() - start)} ms`); check('  no test hooks on the page', await a.evaluate(() => !('__game' in window)));
   } catch (e) { check('no exception (public)', false, e.stack ?? e.message); } check('zero console errors (public)', q.errors.length === 0, q.errors.slice(0, 4).join(' | ')); await q.close();
 };

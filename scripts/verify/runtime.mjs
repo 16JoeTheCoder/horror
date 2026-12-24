@@ -47,7 +47,7 @@ try {
   check('teammate joins, picks a character and readies up', await until(() => a.evaluate(() => window.__game.snap.players.some(p => p.id !== window.__game.me && p.char_id === 3 && p.ready))));
   await a.evaluate(() => window.__game.net.send({ type: 'LobbySetMode', mode: 'survival' }));
   check('host picks the mode, everyone sees it', await until(() => bot.snap?.mode === 'survival'));
-  bot.send({ type: 'LobbySetMode', mode: 'story2' }); await sleep(300); check('guests cannot change the mode', bot.snap.mode === 'survival');
+  bot.send({ type: 'LobbySetMode', mode: 'story2' }); await sleep(300); check('anybody can change the mode', bot.snap.mode === 'story2'); bot.send({ type: 'LobbySetMode', mode: 'survival' }); await until(() => bot.snap.mode === 'survival');
   await a.setViewportSize({ width: 1280, height: 720 }); await sleep(1500); await frame(a, 'lobby'); await a.setViewportSize({ width: 640, height: 360 });
   await a.evaluate(() => window.__game.voice.enableMic()); check('live microphone is reported', await until(() => bot.snap.players.some(p => p.id !== bot.id && p.mic)));
   // --- match ---

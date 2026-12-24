@@ -13,7 +13,7 @@ use horror_server::world::{Rng, groups};
 use rapier3d::prelude::*;
 use tokio::sync::mpsc;
 
-const MAPS: [MapId; 6] = [MapId::Camp, MapId::Pinefall, MapId::Site09, MapId::Endless, MapId::Flat, MapId::StJude];
+const MAPS: [MapId; 7] = [MapId::Camp, MapId::Pinefall, MapId::Site09, MapId::Endless, MapId::Flat, MapId::StJude, MapId::RedlineSector9];
 const KINDS: [EnemyKind; 5] = [EnemyKind::Crawler, EnemyKind::Lurker, EnemyKind::Shrieker, EnemyKind::Mimic, EnemyKind::Brute];
 /// How far a body may press into something before it counts as inside.
 const SKIN: f32 = 0.06;

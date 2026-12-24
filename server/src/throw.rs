@@ -34,6 +34,8 @@ pub struct Thrown {
     pub pos: Vector,
     vel: Vector,
     pub fuse: f32,
+    /// Has only just left the hand.
+    pub fresh: bool,
 }
 
 impl Thrown {
@@ -65,7 +67,7 @@ pub fn throw(sim: &mut Sim, i: usize) {
     // Starts at the eye and never beyond a wall the hand is pressed against.
     let free = sim.phys.query_pipeline_with_filter(walls()).cast_ray(&Ray::new(eye, dir), 0.45, true).map_or(0.45, |h| (h.1 - 0.1).max(0.0));
     sim.next_thrown += 1;
-    sim.thrown.push(Thrown { id: sim.next_thrown, kind, owner, pos: eye + dir * free, vel: dir * def.speed + run * 0.5, fuse: def.fuse });
+    sim.thrown.push(Thrown { id: sim.next_thrown, kind, owner, pos: eye + dir * free, vel: dir * def.speed + run * 0.5, fuse: def.fuse, fresh: true });
     if kind == ThrowKind::Flare {
         sim.memory.flares += 1;
     }

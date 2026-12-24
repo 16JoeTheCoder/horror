@@ -6,7 +6,7 @@ const names = ['Paul', 'Kyle', 'Toby', 'Marco', 'Chad', 'Dee'], pages = []; let 
 for (const n of names) {
   const p = await q.page(n, { hooks: false, w: n === 'Paul' ? 1280 : 480, h: n === 'Paul' ? 720 : 360 }); pages.push(p);
   if (!code) { await p.click('[data-qa=create]'); await p.waitForSelector('[data-qa=roomcode]:not(:empty)', { state: 'visible' }); code = await p.textContent('[data-qa=roomcode]'); }
-  else { await p.fill('[data-qa=code]', code); await p.click('[data-qa=join]'); await p.waitForSelector('[data-qa=ready]', { state: 'visible' }); if (n !== 'Marco') await p.click('[data-qa=ready]'); }
+  else { await p.fill('[data-qa=code]', code); await p.click('[data-qa=join]'); await p.waitForSelector('[data-qa=start]', { state: 'visible' }); }
 }
 const [a] = pages; await sleep(3000); await a.screenshot({ path: `${out}/lobby_full.png` });
 check('every character is taken', await a.evaluate(() => [...document.querySelectorAll('.pick button')].filter(b => b.disabled).length === 5));

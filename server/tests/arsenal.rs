@@ -189,12 +189,8 @@ fn a_shout_far_away_comes_out_of_your_pocket() {
 }
 
 #[test]
-fn nobody_gets_ready_without_a_microphone_or_saying_so() {
+fn a_microphone_is_nobodys_duty() {
     let mut g = Game::lobby(2);
-    g.room.mic_gate = true;
-    g.say(0, ClientMsg::LobbyToggleReady);
-    g.say(0, ClientMsg::LobbyStartMatch);
-    assert!(!g.room.sim.players[0].ready && g.room.phase == Phase::Lobby);
     g.say(0, ClientMsg::MicState { on: true });
     g.say(0, ClientMsg::LobbyToggleReady);
     g.say(1, ClientMsg::NoMic { on: true });
@@ -203,8 +199,8 @@ fn nobody_gets_ready_without_a_microphone_or_saying_so() {
     let snap = g.room.snapshot(true);
     assert_eq!((snap.players[0].no_mic, snap.players[1].no_mic), (false, true));
     g.say(1, ClientMsg::NoMic { on: false });
-    assert!(!g.room.sim.players[1].ready, "and it is not a trick to get past it");
-    g.say(0, ClientMsg::LobbyStartMatch);
+    assert!(g.room.sim.players[1].ready);
+    g.say(1, ClientMsg::LobbyStartMatch);
     assert_eq!(g.room.phase, Phase::Playing);
     assert!(g.room.sim.players[0].mic);
 }

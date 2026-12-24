@@ -1,5 +1,6 @@
 // Client composition root: owns the renderer, the frame loop and the wiring between net, world, FPS,
 // physics, audio and UI. MAIN owns this file; features live in their own folders.
+import { disposeRedlineClient, initRedlineClient, updateRedlineClient } from './zombies/entry';
 import * as THREE from 'three';
 import type { BuildKind, StructureSnap, BreakableSnap, GameEvent, PickupSnap, PlayerSnap, Snapshot, TrapSnap, Vec3, WatchSnap, WorldInit } from '../../shared/protocol';
 import { ARRIVAL_SEC, CARRY_LIFT, MAX_PLAYERS, REVIVE_RANGE } from '../../shared/protocol';
@@ -90,6 +91,7 @@ import { Interp, type Pose } from './net/Interp';
 import type { MonsterPose } from './net/MonsterPose';
 import { Net, authId } from './net/Net';
 import { tuned } from './net/tuned';
+import { REDLINE } from '../../shared/redline';
 import { auditNormalizer } from './voice/normalizer';
 import { RagdollSystem, type Ragdoll } from './physics/RagdollSystem';
 import { Debris } from './physics/Debris';
@@ -133,7 +135,7 @@ const loading = h('div', { class: 'load', role: 'status' }, 'Lighting the campfi
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 let maxRatio = Math.min(devicePixelRatio, 1.75); let ratio = maxRatio; renderer.setPixelRatio(ratio); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.25; renderer.autoClear = false;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.25; renderer.autoClear = false;
 renderer.info.autoReset = false; // counted over a whole frame: shadows, scene, viewmodel and post together
 const pass = new BodycamPass(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
@@ -174,16 +176,17 @@ async function boot() {
   const crt = new LobbyCrt(scene, parts), trophies = new LobbyProps(scene, parts), tape = new Tape(), director = new Director(renderer, assets, hosts), lie = new Lie(renderer, [blackwater.screens.hall, blackwater.screens.mine]), debrief = new Debrief(), record = new Profile(), mods = new Modifiers(mask => net.send({ type: 'LobbySetModifiers', mask })), shelf = new Shelf(renderer, director, m => net.send(m));
   director.onStamp = () => sfx.play('dirt', crt.screen.getWorldPosition(new THREE.Vector3()));
   const zoneSfx = new ZoneSfx(sfx), oak = new OakhavenSfx(sfx), dam = new DamSfx(sfx, zoneSfx), gear = new Gear(sfx, zoneSfx), judeSfx = new StJudeSfx(sfx, zoneSfx), engine = new EngineSfx(sfx), goal = new Objective(), radio = new Radio(), glass = new LensWeather(); const lastCall = new LastCall(sfx, debrief, radio);
-  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me); }, profile: p => { record.set(p); mods.unlocked(p.unlocked); trophies.set(p.badges); }, link: up => show(banner, !up) });
+  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me); }, profile: p => { record.set(p); trophies.set(p.badges); }, link: up => show(banner, !up) });
   const voice = new VoiceChat(sfx, m => net.send(m)), speakers = new Speakers(sfx, id => voice.source(id)); radio.onLine = () => sfx.play('signal'); judeSfx.bank = voice.bank; keypad.onKey = last => gear.key(last); flares.onThrow = (k, p) => gear.thrown(k, p); flares.onBounce = (k, p, v) => gear.bounce(k, p, v);
   const banner = h('div', { class: 'banner', role: 'alert', hidden: true }, 'Connection lost. Reconnecting');
   const crew = { volume: (id: number) => voice.trimOf(id), setVolume: (id: number, k: number) => voice.trim(id, k), mod: (id: number, block: boolean) => net.send({ type: 'HostMod', id, block }), level: (id: number) => voice.levels().find(l => l.id === id) ?? null };
   settings.squad.act = crew; voice.onTrouble = t => settings.trouble(t); scares.clip = () => voice.clip(Math.floor(Math.random() * 1e9));
   const lobby = new LobbyView({
     squad: crew,
-    create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), noMic: on => net.send({ type: 'NoMic', on }), gesture: () => sfx.unlock(),
-    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), ready: () => net.send({ type: 'LobbyToggleReady' }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }),
+    create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), gesture: () => sfx.unlock(),
+    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }),
   });
+  debrief.onRetry = () => { sfx.unlock(); net.send({ type: 'LobbyStartMatch' }); };
   voice.onScream = () => gear.deafen(0.6);
   voice.onMic = s => { lobby.setMic(s); sendMic(); };
   /** Muted players are easier prey, so the server needs to know; repeated after every join. */
@@ -201,7 +204,7 @@ async function boot() {
     get scaling() { return last16.scaling; }, get setup() { return last16.setup; }, get shift() { return last16.shift; }, get gentle() { return settings.softFlash; },
     where: id => id === me ? fps.feet : avatars.get(id)?.holder.position ?? null, name: id => nameOf(id), send: m => net.send(m),
   };
-  const kinds: Record<string, Feature> = Object.fromEntries(Object.entries({ ...PROPS, ...EVENTS, ...SHIFT, ...SCREENS, tapeRecorder, ...Object.fromEntries(Object.entries(SOUNDS).map(([k, m]) => [`${k}Sound`, m])) }).map(([k, m]) => [k, m(stage)])); features = Object.values(kinds);
+  const kinds: Record<string, Feature> = Object.fromEntries(Object.entries({ ...PROPS, ...EVENTS, ...SHIFT, ...SCREENS, tapeRecorder, ...Object.fromEntries(Object.entries(SOUNDS).map(([k, m]) => [`${k}Sound`, m])) }).map(([k, m]) => [k, m(stage)])); features = [...Object.values(kinds), { ...initRedlineClient(stage), update: updateRedlineClient, clear: disposeRedlineClient }];
   fps.hands.give(toys.core()); const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
   shift.onCams = desk.onCams = (a, b) => net.send({ type: 'Cctv', a, b }); desk.onFlood = cam => net.send({ type: 'Floodlight', cam }); desk.onOpen = () => map.close(); desk.onPing = () => { if (!sfx.running) return; const g = sfx.synth.gain(0.16); sfx.synth.tone(g, 'sine', 1180, 1170, 0.22, 1); setTimeout(() => g.disconnect(), 600); };
   map.onClose = () => net.send({ type: 'MapClosed' }); bar.onPing = target => net.send({ type: 'LampPing', target });
@@ -267,20 +270,28 @@ async function boot() {
     if (s.phase === 'playing') {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); if (s.match.opening > ARRIVAL_SEC) cold.start(s.match.film); }
       else fps.snapshot(mine, world.characters);
-    } else { if (document.pointerLockElement) document.exitPointerLock(); lobby.update(s, me); mods.update(s, me); }
+    } else { if (document.pointerLockElement) document.exitPointerLock(); lobby.update(s, me); mods.update(s); }
     if (s.hides) lockers.hides(s.hides); if (s.bashed) breakables.bashed(s.bashed);
     if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
     if (s.match.watch) { watch = s.match.watch; jude.sync(watch, broken); judeSfx.sync(watch, broken); }
-    if (s.match.scaling) { last16.scaling = s.match.scaling; tuned.alone = s.match.scaling.players === 1; } if (s.match.setup) last16.setup = s.match.setup; if (s.match.shift) last16.shift = s.match.shift; for (const f of features) f.snapshot?.(s);
+    if (s.match.scaling) { last16.scaling = s.match.scaling; tuned.alone = s.match.scaling.players === 1; }
+    { const r = s.match.redline, q = r?.squad.find(q => q.id === me), gun = r?.mgs.find(m => m.operator === me), S = tuned.sector; S.on = !!r; S.burst = !!q?.burst; S.pinned = !!q?.biter || !!gun; S.arc = gun ? REDLINE.zones[gun.zone].yaw : null; }
+    if (s.match.setup) last16.setup = s.match.setup; if (s.match.shift) last16.shift = s.match.shift; for (const f of features) f.snapshot?.(s);
     voice.sync(me, s.players.filter(p => p.connected).map(p => p.id));
     const ids = new Set(s.players.map(p => p.id));
     for (const id of [...avatars.keys()]) if (!ids.has(id)) dropAvatar(id);
     for (const p of s.players) { const a = avatars.get(p.id) ?? addAvatar(p.id, p.char_id); if (a.charId !== p.char_id) a.setCharacter(p.char_id); }
   }
 
+  /** The bitten friend my syringe would reach, by name (CS17). */
+  function bitten(s: Snapshot): string {
+    const r = s.match.redline; if (!r || tuned.sector.pinned || !fps.alive || !r.squad.find(q => q.id === me)?.syringe) return ''; let best = REVIVE_RANGE, who = 0;
+    for (const q of r.squad) { if (q.id === me || q.infected <= 0) continue; const p = s.players.find(p => p.id === q.id); if (!p || p.dead) continue; const d = Math.hypot(p.p[0] - fps.feet.x, p.p[1] - fps.feet.y, p.p[2] - fps.feet.z); if (d <= best) { best = d; who = q.id; } }
+    return who ? nameOf(who) : '';
+  }
   /** For the checks: what the ghost of player `id` would say to this wish. */
   function wouldBuild(kind: BuildKind, p: Vec3, yaw: number, id: number) {
-    const s = interp.latest!, m = s.players.find(p => p.id === id)!; return plan(kind, p, yaw, { world: world!, phys: phys!, me: m, feet: { x: m.p[0], y: m.p[1], z: m.p[2] }, scrap: m.scrap, structures: built, players: s.players, enemies: s.enemies ?? [] }).no;
+    const s = interp.latest!, m = s.players.find(p => p.id === id)!; return plan(kind, p, yaw, { world: world!, phys: phys!, me: m, feet: { x: m.p[0], y: m.p[1], z: m.p[2] }, scrap: m.scrap, structures: built, players: s.players, enemies: interp.enemies }).no;
   }
   const nameOf = (id: number) => interp.latest?.players.find(p => p.id === id)?.name ?? 'Someone';
   function startDoll(id: number, impulse: Vec3, sec: number, steer: boolean) {
@@ -345,7 +356,9 @@ async function boot() {
       }
       case 'player_downed': if (e.target === me) cut.stop(); startDoll(e.target, e.impulse, 1.5, true); sfx.play('down', e.target === me ? null : avatars.get(e.target)?.holder.position.clone() ?? null); hud.say(e.by === e.target || !e.by ? `${nameOf(e.target)} went down` : `${nameOf(e.by)} dropped ${nameOf(e.target)}`); break;
       case 'player_revived': endDoll(e.target); sfx.play('revive', e.target === me ? null : avatars.get(e.target)?.holder.position.clone() ?? null); hud.say(`${nameOf(e.by)} revived ${nameOf(e.target)}`); break;
-      case 'player_died': startDoll(e.target, [0, 1.5, 0], Infinity, false); hud.say(`${nameOf(e.target)} bled out`); break;
+      // The one who gets up is the body: no second one stays on the floor. My own camera lies on mine.
+      case 'turned': { hud.say(e.target === me ? 'You are one of them now' : `${nameOf(e.target)} is one of them now`); const r = active.get(e.target), v = avatars.get(e.target); if (r && e.target !== me) { dolls.remove(r.d); active.delete(e.target); if (v) { v.hidden = true; v.root.visible = false; } } break; }
+      case 'player_died': startDoll(e.target, [0, 1.5, 0], Infinity, false); hud.say(`${nameOf(e.target)} ${tuned.sector.on ? 'is dead' : 'bled out'}`); break;
       case 'lens_crack': if (e.target === me) sfx.play('glass'); break;
       case 'player_respawned': if (e.target === me) spectate.reset(); endDoll(e.target); break;
       case 'stage': hud.stage(e.what); break;
@@ -414,7 +427,7 @@ async function boot() {
       if (fps.me!.dead) spectate.update(dt, camera, phys, active.get(me)?.d.root ?? null, mates); else orbitSelf(dt);
       own.copy(camera.position); nape.position.set(0, 0, 0.6).applyQuaternion(camera.quaternion).add(own);
       const foreign = cut.apply(camera, cut.active && monsters.eye(cut.source, eye.pos, eye.dir, fps.feet) ? eye : null, dt) || cold.apart;
-      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found, trolleys: s.trolleys }); prompt.set(can, nameOf, s.match, fps.me); note.near(fps.feet);
+      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found, trolleys: s.trolleys }); prompt.cure = bitten(s); prompt.set(tuned.sector.pinned ? [] : can, nameOf, s.match, fps.me); note.near(fps.feet);
       for (const r of can) if (r.act === 'revive') revive = s.players.find(p => p.id === r.id) ?? null;
       for (const p of s.players) {
         const a = avatars.get(p.id); if (!a) continue;
@@ -465,7 +478,7 @@ async function boot() {
     if (mode === 'playing' && s && jude.here) jude.update(dt, { camera, feet: fps.feet, blackout: env.blackout || !!watch && (watch.flags & 1) > 0, players: s.players, bodies });
     parts.update(); if (mode === 'playing' && jude.here) jude.feeds(dt, shift.cams);
     if (mode === 'playing') desk.feeds(dt); scares.update(dt, camera.aspect); if (mode === 'playing' && fps.me?.dead) haunters.lens(true);
-    scares.bend(camera); pass.render(draw, cine, dt); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
+    scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
   }
   /** Monsters, The Extra and the voices that come out of them. After the ragdolls, before the camera is final. */
   function hosted(s: Snapshot, now: number, dt: number) {
@@ -496,7 +509,7 @@ async function boot() {
   const draw = () => {
     renderer.clear(); renderer.render(scene, camera);
     if (mode === 'playing' && fps.alive && !active.has(me) && !qaCam && !cut.active && !cold.active) { renderer.clearDepth(); fps.vm.camera.updateProjectionMatrix(); renderer.render(fps.vm.scene, fps.vm.camera); }
-    scares.draw(renderer);
+    scares.draw(renderer); for (const f of features) f.over?.(renderer);
   };
   let lastW = 0, lastH = 0;
   // QA only (?qa): a forced fear, and the current frame drawn again with other bodycam inputs, as RGBA pixels.

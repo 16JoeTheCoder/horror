@@ -66,7 +66,8 @@ impl Perimeter {
         self.poles.iter().enumerate().filter(|p| p.1.sabotaged).map(|p| p.0)
     }
 
-    pub fn tick(&mut self, sim: &mut Sim, enemies: &EnemySystem, dt: f32) {
+    /// `horde`: where the zombies of Sector-9 are.
+    pub fn tick(&mut self, sim: &mut Sim, enemies: &EnemySystem, horde: &[crate::redline::Zombie], dt: f32) {
         if self.poles.is_empty() {
             return;
         }
@@ -111,10 +112,10 @@ impl Perimeter {
             let (at, c) = (foot(sim, k), &sim.data.cameras[k]);
             let (id, lens, ahead) = (c.id, c.p, aim_dir(c.yaw, 0.0));
             let there = |e: &&crate::enemies::Enemy| e.solid_here();
-            let seen = enemies.list.iter().filter(there).any(|e| {
-                let to = Vector::new(e.pos.x - at.x, 0.0, e.pos.z - at.z);
+            let seen = enemies.list.iter().filter(there).map(|e| e.pos).chain(horde.iter().map(|z| z.pos)).any(|pos| {
+                let to = Vector::new(pos.x - at.x, 0.0, pos.z - at.z);
                 let d = to.length();
-                d < SEES && (e.pos.y - at.y).abs() < 4.0 && (d < 2.0 || to.dot(ahead) / d > CONE)
+                d < SEES && (pos.y - at.y).abs() < 4.0 && (d < 2.0 || to.dot(ahead) / d > CONE)
             });
             if seen {
                 if self.poles[k].alert <= 0.0 {

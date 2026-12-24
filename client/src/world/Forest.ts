@@ -42,13 +42,17 @@ export const blaze = { want: 1 };
 export const FIRE = 46;
 /** A blackout leaves this much of the fire, in this colour. */
 const EMBER = 0.045, FIRE_HOT = new THREE.Color(0xffa662), FIRE_LOW = new THREE.Color(0xff4a1c), DARK_SEC = 0.3, RELIGHT_SEC = 1;
+/** Density by the height of what is seen: a quarter more near the ground and in trenches, all of it gone at 1.8 m, a little cleaner above.
+ *  Deeper than six metres nothing changes: Blackwater lies at -18 as a whole. In the
+ *  shared chunk and not material by material: half of them have a hook of their own, and a body must not fade otherwise than the wall behind it. */
+const LOW_FOG = /* glsl */`float fogLow() { return fogDensity * mix( 1.0, mix( 1.25, 0.95, smoothstep( 0.6, 1.8, vFogY ) ), smoothstep( -6.0, -4.5, vFogY ) ); }`;
 // The same haze with a floor of fog under it: each ray counts how much of it runs through the low, thick part, and that part is paler.
-THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist; uniform vec2 fogMist;');
+THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; uniform vec2 fogMist;');
 THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z;
-	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
-THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist;');
+	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vFogY = fogY; vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
+THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY;').replace('uniform float fogDensity;', `uniform float fogDensity;\n${LOW_FOG}`);
 // Colour goes before shape does: half of it is lost to the haze a little ahead of the rest. Here and not in the bodycam pass, which knows no distances.
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ), fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogLow() * fogLow() * vFogDepth * vFogDepth )').replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ), fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
 for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) s.uniforms.fogMist = { value: mist };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere();

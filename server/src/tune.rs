@@ -126,6 +126,67 @@ knobs! {
     ShiftLength "jude.shift" "Pacing" "St. Jude" "Shift length" "s" 1200.0, 60.0, 1800.0, 10.0, ROUND "From midnight to six in the morning. The quick shift takes half of it.";
     PowerDrain "jude.drain" "Pacing" "St. Jude" "Power use" "×" 1.0, 0.0, 5.0, 0.05, NOW "Doors, lights and screens. 0 = the power never runs out.";
     TaskGap "jude.tasks" "Pacing" "St. Jude" "Time between repairs" "×" 1.0, 0.2, 5.0, 0.05, NOW "Lower = something breaks more often.";
+    RlRifleTorso "redline.rifle_torso" "Sector-9" "Rifle and pistol" "Rifle, body" "HP" 28.0, 0.0, 500.0, 1.0, NOW "An ordinary one has 90 HP.";
+    RlRifleHead "redline.rifle_head" "Sector-9" "Rifle and pistol" "Rifle, head" "HP" 90.0, 0.0, 500.0, 1.0, NOW "90 = the first shot takes it off.";
+    RlRifleLeg "redline.rifle_leg" "Sector-9" "Rifle and pistol" "Rifle, leg" "HP" 24.0, 0.0, 500.0, 1.0, NOW "45 % of its health and the leg comes off.";
+    RlRifleInterval "redline.rifle_interval" "Sector-9" "Rifle and pistol" "Rifle, time between shots" "s" 0.095, 0.04, 1.0, 0.005, NOW "Full automatic and inside a burst.";
+    RlBurstRest "redline.burst_rest" "Sector-9" "Rifle and pistol" "Rifle, rest after a burst" "s" 0.28, 0.0, 2.0, 0.01, NOW "Three rounds, then this.";
+    RlRifleMag "redline.rifle_mag" "Sector-9" "Rifle and pistol" "Rifle, magazine" "rounds" 30.0, 1.0, 200.0, 1.0, REFILL "Rounds in a full magazine.";
+    RlRifleReserve "redline.rifle_reserve" "Sector-9" "Rifle and pistol" "Rifle, spare ammo" "rounds" 180.0, 0.0, 900.0, 5.0, REFILL "What a crate fills up to.";
+    RlRifleReload "redline.rifle_reload" "Sector-9" "Rifle and pistol" "Rifle, reload" "s" 2.1, 0.3, 6.0, 0.1, NOW "From the key to the first shot.";
+    RlPistolTorso "redline.pistol_torso" "Sector-9" "Rifle and pistol" "Pistol, body" "HP" 16.0, 0.0, 500.0, 1.0, NOW "It still jams.";
+    RlPistolHead "redline.pistol_head" "Sector-9" "Rifle and pistol" "Pistol, head" "HP" 45.0, 0.0, 500.0, 1.0, NOW "45 = two shots.";
+    RlPistolLeg "redline.pistol_leg" "Sector-9" "Rifle and pistol" "Pistol, leg" "HP" 14.0, 0.0, 500.0, 1.0, NOW "Three shots take a leg.";
+    RlPistolMag "redline.pistol_mag" "Sector-9" "Rifle and pistol" "Pistol, magazine" "rounds" 15.0, 1.0, 100.0, 1.0, REFILL "Rounds in a full magazine.";
+    RlPistolReserve "redline.pistol_reserve" "Sector-9" "Rifle and pistol" "Pistol, spare ammo" "rounds" 120.0, 0.0, 900.0, 5.0, REFILL "What a crate fills up to.";
+    RlFriendly "redline.friendly" "Sector-9" "Rifle and pistol" "Friendly fire" "×" 0.4, 0.0, 2.0, 0.05, NOW "Share a teammate takes, from claymores and mounted guns too.";
+    RlMgTorso "redline.mg_torso" "Sector-9" "Outposts" "Mounted gun, body" "HP" 45.0, 0.0, 500.0, 1.0, NOW "Goes through one body into the next.";
+    RlMgHead "redline.mg_head" "Sector-9" "Outposts" "Mounted gun, head" "HP" 100.0, 0.0, 500.0, 1.0, NOW "Per round.";
+    RlMgInterval "redline.mg_interval" "Sector-9" "Outposts" "Mounted gun, time between rounds" "s" 0.07, 0.03, 1.0, 0.005, NOW "Lower = faster, and hotter sooner.";
+    RlMgHeat "redline.mg_heat" "Sector-9" "Outposts" "Mounted gun, heat per round" "" 3.2, 0.0, 50.0, 0.1, NOW "At 100 it steams.";
+    RlMgCool "redline.mg_cool" "Sector-9" "Outposts" "Mounted gun, cooling" "per s" 18.0, 0.0, 200.0, 1.0, NOW "While nobody pulls the trigger.";
+    RlMgSteam "redline.mg_steam" "Sector-9" "Outposts" "Mounted gun, too hot for" "s" 4.5, 0.0, 30.0, 0.5, NOW "Nobody shoots while it steams.";
+    RlClayDamage "redline.clay_damage" "Sector-9" "Outposts" "Claymore damage" "HP" 180.0, 0.0, 1000.0, 10.0, NOW "Up to eight at once.";
+    RlClayRange "redline.clay_range" "Sector-9" "Outposts" "Claymore reach" "m" 6.5, 1.0, 20.0, 0.5, NOW "A quarter circle towards the trench.";
+    RlClayRest "redline.clay_rest" "Sector-9" "Outposts" "Claymore, until the next" "s" 45.0, 0.0, 300.0, 5.0, NOW "Counted from the blast.";
+    RlFlood "redline.flood" "Sector-9" "Outposts" "Floodlight burns" "s" 45.0, 0.0, 600.0, 5.0, NOW "From the switch on.";
+    RlFloodRest "redline.flood_rest" "Sector-9" "Outposts" "Floodlight rests" "s" 60.0, 0.0, 600.0, 5.0, NOW "After it has gone out.";
+    RlMedRest "redline.med_rest" "Sector-9" "Outposts" "Med station, until the next" "s" 30.0, 0.0, 300.0, 5.0, NOW "For each station.";
+    RlAmmoRest "redline.ammo_rest" "Sector-9" "Outposts" "Ammo crate, until the next" "s" 45.0, 0.0, 300.0, 5.0, NOW "For each player.";
+    RlAmmoTime "redline.ammo_time" "Sector-9" "Outposts" "Ammo crate, holding" "s" 2.0, 0.1, 10.0, 0.1, NOW "F has to be held this long.";
+    RlHealth "redline.health" "Sector-9" "The horde" "Health" "HP" 90.0, 1.0, 3000.0, 5.0, NEXT "Of an ordinary one.";
+    RlSpeed "redline.speed" "Sector-9" "The horde" "Running speed" "m/s" 4.3, 0.5, 12.0, 0.1, NOW "A player sprints at about 6 m/s.";
+    RlRageSpeed "redline.rage_speed" "Sector-9" "The horde" "Speed when enraged" "m/s" 5.4, 0.5, 12.0, 0.1, NOW "By noise, or through a breach.";
+    RlCrawlSpeed "redline.crawl_speed" "Sector-9" "The horde" "Speed without legs" "m/s" 2.4, 0.1, 12.0, 0.1, NOW "Low and easy to miss.";
+    RlSwipe "redline.swipe" "Sector-9" "The horde" "Damage of a blow" "HP" 12.0, 0.0, 100.0, 1.0, NOW "From those around the one that bites.";
+    RlStart "redline.start" "Sector-9" "The horde" "How many at the beginning" "" 10.0, 0.0, 35.0, 1.0, NOW "For three and more. Alone it is about half.";
+    RlGrowth "redline.growth" "Sector-9" "The horde" "How many more each minute" "" 1.5, 0.0, 20.0, 0.5, NOW "Until the most is reached.";
+    RlCap "redline.cap" "Sector-9" "The horde" "The most at once" "" 35.0, 1.0, 35.0, 1.0, NOW "Never more than 35.";
+    RlEvery "redline.every" "Sector-9" "The horde" "Time between two of them" "s" 1.2, 0.1, 30.0, 0.1, NOW "While there are fewer than there should be.";
+    RlRush "redline.rush" "Sector-9" "The horde" "Faster during an overrun" "×" 2.2, 0.1, 10.0, 0.1, NOW "They come through the ground, close by.";
+    RlDoor "redline.door" "Sector-9" "The horde" "A blast door holds" "s" 6.0, 0.5, 120.0, 0.5, NOW "Whoever and however many hit it.";
+    RlBite "redline.bite" "Sector-9" "Bite and fever" "Damage of a bite" "HP" 30.0, 0.0, 100.0, 1.0, NOW "When the teeth go in.";
+    RlTear "redline.tear" "Sector-9" "Bite and fever" "Damage if nobody gets it off" "HP" 25.0, 0.0, 100.0, 1.0, NOW "On top of the bite.";
+    RlBiteTime "redline.bite_time" "Sector-9" "Bite and fever" "Time to shove it off" "s" 2.2, 0.3, 10.0, 0.1, NOW "Three presses of F alone, four in a squad.";
+    RlBiteRest "redline.bite_rest" "Sector-9" "Bite and fever" "Until the same one bites again" "s" 3.5, 0.0, 60.0, 0.5, NOW "Others may be quicker.";
+    RlMinute "redline.minute" "Sector-9" "Bite and fever" "Time until somebody turns" "s" 60.0, 3.0, 600.0, 5.0, NOW "From the first bite.";
+    RlBiteCut "redline.bite_cut" "Sector-9" "Bite and fever" "Every further bite takes" "s" 20.0, 0.0, 120.0, 1.0, NOW "Never below three seconds.";
+    RlCureHp "redline.cure_hp" "Sector-9" "Bite and fever" "Health from a cure" "HP" 20.0, 0.0, 100.0, 5.0, NOW "Med station and syringe.";
+    RlSyringeTime "redline.syringe_time" "Sector-9" "Bite and fever" "Syringe, holding" "s" 3.0, 0.1, 15.0, 0.1, NOW "Both may walk meanwhile.";
+    RlBleedout "redline.bleedout" "Sector-9" "Bite and fever" "Time before a downed player dies" "s" 25.0, 5.0, 180.0, 1.0, NOW "Whoever is infected gets up as something else.";
+    RlTurnedHealth "redline.turned_health" "Sector-9" "Bite and fever" "Health of a turned teammate" "HP" 225.0, 1.0, 3000.0, 5.0, NEXT "In their clothes, with their lamp.";
+    RlTurnedSpeed "redline.turned_speed" "Sector-9" "Bite and fever" "Speed of a turned teammate" "m/s" 5.6, 0.5, 12.0, 0.1, NOW "Straight at the nearest friend.";
+    RlHeatOn "redline.heat_on" "Sector-9" "Noise and ground" "Noise that enrages them" "" 65.0, 1.0, 100.0, 1.0, NOW "Of 100.";
+    RlHeatOff "redline.heat_off" "Sector-9" "Noise and ground" "Noise that lets them calm down" "" 45.0, 0.0, 100.0, 1.0, NOW "Has to be lower than the one above.";
+    RlHeatRifle "redline.heat_rifle" "Sector-9" "Noise and ground" "Noise of a rifle shot" "" 2.2, 0.0, 50.0, 0.1, NOW "Bursts keep it low.";
+    RlHeatPistol "redline.heat_pistol" "Sector-9" "Noise and ground" "Noise of a pistol shot" "" 3.5, 0.0, 50.0, 0.1, NOW "Here it has no suppressor.";
+    RlHeatMg "redline.heat_mg" "Sector-9" "Noise and ground" "Noise of a mounted round" "" 3.8, 0.0, 50.0, 0.1, NOW "Two seconds of it and all of them know.";
+    RlHeatClay "redline.heat_clay" "Sector-9" "Noise and ground" "Noise of a claymore" "" 40.0, 0.0, 100.0, 1.0, NOW "Once per blast.";
+    RlHeatFlare "redline.heat_flare" "Sector-9" "Noise and ground" "Noise of a flare" "" 8.0, 0.0, 100.0, 1.0, NOW "Draws them to where it was thrown.";
+    RlHeatCool "redline.heat_cool" "Sector-9" "Noise and ground" "Noise fades" "per s" 4.5, 0.0, 100.0, 0.5, NOW "A third of it while there is still shooting.";
+    RlPressHub "redline.press_hub" "Sector-9" "Noise and ground" "Unrest in the bunker" "per s" 1.6, 0.0, 50.0, 0.1, NOW "At 95 they come through the vents.";
+    RlPressPost "redline.press_post" "Sector-9" "Noise and ground" "Unrest in an outpost" "per s" 1.25, 0.0, 50.0, 0.05, NOW "At 95 they come out of the ground.";
+    RlEase "redline.ease" "Sector-9" "Noise and ground" "Unrest settles" "per s" 1.8, 0.0, 50.0, 0.1, NOW "While nobody is there. It ends at 35.";
     JudeCrowd "jude.crowd" "Pacing" "St. Jude" "Number of monsters" "×" 1.0, 0.0, 5.0, 0.05, NOW "How fast they come out of the walls.";
     Handover "jude.handover" "Pacing" "St. Jude: events" "Time at the desk before a swap" "×" 1.0, 0.1, 10.0, 0.1, NOW "1 = 150 seconds, 180 for two. Nobody alone has to.";
     GuardGap "jude.guard" "Pacing" "St. Jude: events" "The night guard looks in every" "s" 90.0, 10.0, 900.0, 5.0, NOW "Then somebody has 8 seconds to find him on a screen.";
@@ -245,9 +306,16 @@ pub fn between(rng: &mut crate::world::Rng, a: T, b: T) -> f32 {
 pub fn turn() -> u32 {
     TURN.load(Relaxed)
 }
-/// What a client has to know to move and shoot in step with the server.
-pub fn told() -> crate::protocol::ServerMsg<'static> {
-    crate::protocol::ServerMsg::Tuning { speed: get(T::MoveSpeed), stamina: get(T::Stamina), bleedout: get(T::Bleedout), intervals: std::array::from_fn(|w| gun(w, G::Interval)) }
+/// What a client has to know to move and shoot in step with the server. sector: as it is in Sector-9.
+pub fn told(sector: bool) -> crate::protocol::ServerMsg<'static> {
+    crate::protocol::ServerMsg::Tuning {
+        speed: get(T::MoveSpeed),
+        stamina: get(T::Stamina),
+        bleedout: get(if sector { T::RlBleedout } else { T::Bleedout }),
+        intervals: std::array::from_fn(|w| if sector && w == 0 { get(T::RlRifleInterval) } else { gun(w, G::Interval) }),
+        burst_rest: get(T::RlBurstRest),
+        reload: get(T::RlRifleReload),
+    }
 }
 
 /// What differs from the design, by name.

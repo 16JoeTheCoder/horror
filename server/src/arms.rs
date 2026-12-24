@@ -5,6 +5,7 @@ use crate::design::{AttachmentDef, DESIGN};
 use crate::director::{Loot, leave};
 use crate::protocol::PickupKind;
 use crate::sim::{PlayerState, Sim};
+use crate::tune::{self, T};
 
 /// Index in `WEAPONS`.
 pub const SHOTGUN: usize = 3;
@@ -23,7 +24,12 @@ fn fits(part: u8, weapon: usize) -> bool {
 impl PlayerState {
     /// Rounds in a full magazine of this gun, as it is now.
     pub fn cap(&self, w: usize) -> u16 {
-        (WEAPONS[w].mag as f32 * mult(self.atts[w], |a| a.mag)).round() as u16
+        let mag = match w {
+            0 if self.sector => tune::get(T::RlRifleMag),
+            1 if self.sector => tune::get(T::RlPistolMag),
+            _ => WEAPONS[w].mag as f32,
+        };
+        (mag * mult(self.atts[w], |a| a.mag)).round() as u16
     }
     pub fn owns(&self, w: usize) -> bool {
         w != SHOTGUN || self.has_shotgun

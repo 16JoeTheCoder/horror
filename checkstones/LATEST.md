@@ -1,7 +1,7 @@
-# LATEST: CS16 built
+# LATEST: CS17 built, CS17.5 active
 
-1. Read `CHECKSTONE_16.md` (rules, numbers, gaps). Gate: `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS16`.
-2. Active: nothing. Next comes from the owner, or from the backlog in `MASTER_PLAN.md` section 5.
+1. Read `CHECKSTONE_17.md` (rules, numbers, gaps). Gate: `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS17`.
+2. Active: CS17.5 contact shadows (N8AO at half resolution), client only.
 3. Work in `~/Documents/horror` itself, never in a worktree under /tmp. Save with a commit and a push at every milestone.
 4. Going live is done by the owner's deployment agent, with `DEPLOYMENT.md` as its prompt.
 
@@ -21,6 +21,7 @@
 - [x] CS14 Night Watch: St. Jude Morgue and Panopticon Asylum
 - [x] CS15 Six haunters, comms, combat, the full-screen desk, `/admin`
 - [x] CS16 Pacing, solo and duo, stamina, St. Jude events, comedy, field tools
+- [x] CS17 Redline Sector-9, fewer words, the picture
 
 Additions 1 to 5 and owner amendments 2026-12-22/23 are approved and in the plan. Later ideas live in the section 5 backlog. The owner settled the death rule: no timer, see `CHECKSTONE_03.md`.
-Gate: `scripts/verify_checkstone.sh CS16` must exit 0. Workers: `worker-a`, `worker-b`, `playtester`.
+Gate: `scripts/verify_checkstone.sh CS17` must exit 0. Workers: `worker-a`, `worker-b`, `playtester`.

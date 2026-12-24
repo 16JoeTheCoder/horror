@@ -42,6 +42,11 @@ input[type=range] { width: 100%; margin: 0; accent-color: #87918a; height: 28px;
 .num input::-webkit-inner-spin-button { display: none; }
 .back { padding: 4px 0; width: 32px; visibility: hidden; }
 .on .back { visibility: visible; }
+#levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 22px 0 6px; }
+#levels button { padding: 14px 8px; font-weight: 600; font-size: 16px; } #levels button[aria-pressed=true] { background: var(--lamp); border-color: var(--lamp); color: #1c1303; }
+nav details { margin-top: 10px; } summary { cursor: pointer; color: var(--dim); padding: 6px 10px; }
+header details { position: relative; } header details > div { position: absolute; right: 0; top: 100%; display: grid; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; width: 200px; }
+.dial .row label { font-size: 17px; } .num input::placeholder { color: var(--dim); font-size: 13px; }
 .none { color: var(--dim); margin-top: 40px; }
 dialog { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 24px; width: min(420px, 92vw); }
 dialog::backdrop { background: #000a; }
@@ -62,17 +67,15 @@ dialog .err:empty { display: none; }
 </head>
 <body>
 <div id="app">
-  <nav aria-label="Groups"><h1>Horror tuning</h1><div id="groups"></div><div id="state" role="status"><b>Loading</b></div></nav>
+  <nav aria-label="Groups"><h1>Horror tuning</h1><div id="home"></div><details id="fine"><summary>Fine tuning</summary><div id="groups"></div></details><div id="state" role="status"><b>Loading</b></div></nav>
   <div>
     <header>
       <input id="find" type="search" placeholder="Search, for example rifle or revive" aria-label="Search all settings">
-      <select id="preset" aria-label="Presets"></select>
-      <button id="keep">Save as preset</button>
       <button id="undo" disabled>Undo</button>
       <button id="reset" disabled>Reset all</button>
-      <button id="out">Export</button><button id="in">Import</button><input id="file" type="file" accept="application/json,.json" hidden>
+      <details id="more"><summary>More</summary><div><select id="preset" aria-label="Presets"></select><button id="keep">Save as preset</button><button id="out">Export</button><button id="in">Import</button></div></details><input id="file" type="file" accept="application/json,.json" hidden>
     </header>
-    <main><p id="intro">Changes reach running matches as you make them and are kept after a restart. The small mark on each slider is the original value.</p><div id="list"></div></main>
+    <main><div id="list"></div></main>
   </div>
 </div>
 <dialog id="login"><form><h2>Admin key</h2><p>The value of ADMIN_KEY on the server.</p><p class="err" role="alert"></p><input type="password" autocomplete="current-password" aria-label="Admin key"><button class="go">Open</button></form></dialog>
@@ -80,23 +83,55 @@ dialog .err:empty { display: none; }
 <script>
 'use strict';
 const $ = s => document.querySelector(s), el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
-const ORDER = ['Players', 'Guns', 'Monsters', 'Bosses', 'Haunters', 'Scares', 'Pacing'];
-/** Only what differs from the design. */
-const PRESETS = {
-  'Gentle': { 'player.hurt_all': .6, 'player.bleedout': 60, 'player.revive_time': .6, 'player.revive_hp': 70, 'player.friendly_fire': 0, 'mob.health': .75, 'mob.rest': 1.4, 'haunt.hits': .7, 'haunt.away': 1.6, 'haunt.many': 2, 'pace.budget': .7, 'night.budget': .7, 'jude.drain': .75, 'jude.crowd': .7, 'gun.jam_calm': 2, 'gun.jam_rush': 7 },
-  'Nightmare': { 'player.hurt_all': 1.5, 'player.mercy': 1, 'player.bleedout': 22, 'player.revive_time': 1.4, 'player.revive_hp': 25, 'player.torch_life': 130, 'mob.speed': 1.1, 'mob.hearing': 1.3, 'mob.rest': .75, 'haunt.few': 3, 'haunt.many': 5, 'haunt.first': 10, 'haunt.hits': 1.4, 'haunt.away': .7, 'haunt.hunt': 50, 'scare.min': 20, 'scare.max': 45, 'scare.chance': 1.5, 'pace.budget': 1.35, 'night.budget': 1.35, 'jude.drain': 1.2, 'jude.crowd': 1.3 },
-  'Action': { 'gun.rifle.interval': .25, 'gun.rifle.reserve': 160, 'gun.pistol.reserve': 120, 'gun.shotgun.reserve': 60, 'gun.headshot': 1.5, 'gun.jam_calm': 0, 'gun.jam_rush': 3, 'gun.frag': 300, 'player.speed': 1.1, 'mob.rest': .8, 'pace.budget': 1.8, 'night.budget': 1.8, 'jude.crowd': 1.6, 'pace.calm': .5 },
-  'Only scares': { 'player.hurt_all': 0, 'scare.min': 12, 'scare.max': 30, 'scare.chance': 2, 'haunt.few': 5, 'haunt.many': 6, 'haunt.first': 5, 'haunt.away': .6, 'pace.budget': .5, 'night.budget': .5, 'jude.crowd': .5, 'jude.drain': .5 },
+const ORDER = ['Players', 'Guns', 'Monsters', 'Bosses', 'Haunters', 'Scares', 'Pacing', 'Sector-9'], HOME = 'Quick';
+/** One turn moves everything that belongs together: 100 % is the design. -1 = the other way round. Every setting stands in one dial at most. */
+const GUNS = ['rifle', 'pistol', 'pipe', 'shotgun'], up = (...k) => k.map(x => [x, 1]), down = (...k) => k.map(x => [x, -1]);
+const DIALS = [
+  ['hurt', 'Damage to players', 'From every monster. 0 = nobody can be hurt.', 0, 300, up('player.hurt_all')],
+  ['guns', 'Gun damage', 'All guns, grenade, mounted guns and claymores.', 0, 300, up(...GUNS.map(g => `gun.${g}.damage`), 'gun.frag', ...['rifle_torso', 'rifle_head', 'rifle_leg', 'pistol_torso', 'pistol_head', 'pistol_leg', 'mg_torso', 'mg_head', 'clay_damage'].map(k => 'redline.' + k))],
+  ['ammo', 'Ammo', 'Spare rounds for everything, and how soon a crate gives more.', 25, 300, [...up(...GUNS.map(g => `gun.${g}.reserve`), 'redline.rifle_reserve', 'redline.pistol_reserve'), ...down('redline.ammo_rest')]],
+  ['health', 'Monster health', 'Monsters, bosses, zombies, and hits to drive a haunter off.', 10, 300, up('mob.health', 'haunt.hits', 'redline.health', 'redline.turned_health')],
+  ['speed', 'Monster speed', 'Everything that chases you.', 40, 200, up('mob.speed', 'redline.speed', 'redline.rage_speed', 'redline.crawl_speed', 'redline.turned_speed')],
+  ['count', 'Number of monsters', 'Every mode. The server stops at 35 at once.', 0, 300, [...up('pace.budget', 'night.budget', 'jude.crowd', 'redline.start', 'redline.growth', 'redline.cap'), ...down('redline.every')]],
+  ['senses', 'How well they notice you', 'Sight, hearing, and how fast shots enrage zombies.', 0, 300, up('mob.sight', 'mob.hearing', 'redline.heat_rifle', 'redline.heat_pistol', 'redline.heat_mg')],
+  ['haunters', 'Haunters', 'How many, how soon, how long they chase, how often they return.', 0, 300, [...up('haunt.few', 'haunt.many', 'haunt.hunt'), ...down('haunt.first', 'haunt.away')]],
+  ['scares', 'Scares', 'Jump scares, odd sounds and lightning.', 0, 300, [...up('scare.chance'), ...down('scare.min', 'scare.max', 'scare.quiet', 'scare.odd', 'scare.lightning')]],
+  ['rest', 'Breathing room', 'Gentle start, calm stretches, pauses between attacks.', 20, 300, up('player.mercy_until', 'player.mercy_ramp', 'pace.calm', 'pace.relax', 'mob.rest', 'jude.tasks')],
+  ['rescue', 'Second chances', 'Time to be revived or cured, and health afterwards.', 20, 300, [...up('player.bleedout', 'player.revive_hp', 'player.inject_hp', 'player.inject_time', 'redline.bleedout', 'redline.minute', 'redline.cure_hp'), ...down('player.revive_time', 'redline.syringe_time')]],
+  ['body', 'Player stamina', 'Running, breath and torch battery.', 25, 300, [...up('player.breath', 'player.torch_life'), ...down('player.stamina')]],
+  ['friendly', 'Friendly fire', '0 = off.', 0, 300, up('player.friendly_fire', 'redline.friendly'), 25],
+  ['length', 'Match length', 'Nights, days and the shift. From the next round.', 25, 150, up('night.length', 'night.day', 'jude.shift')],
+].map(([id, label, help, min, max, parts, step = 5]) => ({ key: 'dial.' + id, label, help, min, max, parts, default: 100, step, unit: '%', live: 'right away' }));
+/** The four nights, in dials: what the page shows afterwards is what was chosen. */
+const LEVELS = {
+  Normal: {},
+  Gentle: { hurt: 60, health: 75, count: 70, haunters: 70, rest: 150, rescue: 160, friendly: 0 },
+  Nightmare: { hurt: 150, health: 125, speed: 110, count: 135, senses: 130, haunters: 150, scares: 150, rest: 60, rescue: 65, body: 70 },
+  Action: { guns: 130, ammo: 200, count: 180, rest: 70, scares: 70 },
+  'Only scares': { hurt: 0, count: 50, haunters: 200, scares: 250 },
 };
-let knobs = [], by = {}, val = {}, group = 'Players', rows = new Map(), past = [], dirty = {}, timer = 0, busy = false, key = sessionStorage.getItem('horror.admin') ?? '';
+let knobs = [], by = {}, val = {}, group = HOME, rows = new Map(), past = [], dirty = {}, timer = 0, busy = false, key = sessionStorage.getItem('horror.admin') ?? '';
 const mine = () => { try { return JSON.parse(localStorage.getItem('horror.presets')) ?? {}; } catch { return {}; } };
 const near = (a, b) => Math.abs(a - b) < 1e-4 * Math.max(1, Math.abs(b));
-const on = k => !near(val[k.key], k.default);
+const on = k => val[k.key] === null || !near(val[k.key], k.default);
 const show = v => String(+v.toFixed(3));
 /** Sliders that reach far spend most of their way where the numbers matter: the original sits near the middle. */
 const bend = k => { const p = (k.default - k.min) / (k.max - k.min); return p <= 0 ? 2 : p >= 1 ? 1 : Math.min(5, Math.max(1, Math.log(p) / Math.log(.42))); };
 const toPos = (k, v) => 1000 * ((v - k.min) / (k.max - k.min)) ** (1 / k.bend);
 const snap = (k, v) => Math.min(k.max, Math.max(k.min, near(v, k.default) ? k.default : +(Math.round(v / k.step) * k.step).toFixed(4)));
+
+/** What a dial at `pct` makes of each setting under it. */
+const turned = (d, pct) => Object.fromEntries(d.parts.map(([id, way]) => [id, snap(by[id], by[id].default * (way > 0 ? pct / 100 : 100 / Math.max(pct, 1)))]));
+const stands = (d, pct) => Object.entries(turned(d, pct)).every(([id, v]) => near(val[id], v));
+/** Where a dial stands is read from the settings, so it is right after a restart and in every window. null = they were set one by one. */
+function read(d) { if (val[d.key] != null && stands(d, val[d.key])) return val[d.key]; if (stands(d, 100)) return 100; for (let p = d.min; p <= d.max; p += d.step) if (stands(d, p)) return p; return null; }
+/** all: also the one somebody is typing in. */
+function dials(all = true) { for (const d of DIALS) { val[d.key] = read(d); if (all || !rows.get(d.key)?.box.contains(document.activeElement)) paint(d); } levels(); }
+const level = set => Object.assign({}, ...DIALS.map(d => turned(d, set[d.key.slice(5)] ?? 100)));
+function levels() {
+  const box = $('#levels'); if (!box) return;
+  for (const b of box.children) { const want = level(LEVELS[b.textContent]); b.setAttribute('aria-pressed', String(knobs.every(k => near(val[k.key], want[k.key] ?? k.default)))); }
+}
 
 async function api(path, body) {
   const r = await fetch('/admin/api/' + path, { method: body ? 'POST' : 'GET', headers: { ...(key && { 'x-admin-key': key }), ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
@@ -114,20 +149,21 @@ async function load() {
   try {
     const m = await api('knobs');
     if (busy || Object.keys(dirty).length) return true;
-    if (!knobs.length) { knobs = m.knobs; for (const k of knobs) { by[k.key] = k; k.bend = bend(k); } val = Object.fromEntries(knobs.map(k => [k.key, m.changed[k.key] ?? k.default])); draw(); }
+    if (!knobs.length) { knobs = m.knobs; for (const k of knobs) { by[k.key] = k; k.bend = bend(k); } for (const d of DIALS) d.bend = bend(d); val = Object.fromEntries(knobs.map(k => [k.key, m.changed[k.key] ?? k.default])); dials(); draw(); }
     // Somebody else may be turning them too.
     else for (const k of knobs) { const v = m.changed[k.key] ?? k.default; if (!near(v, val[k.key]) && !rows.get(k.key)?.box.contains(document.activeElement)) { val[k.key] = v; paint(k); } }
-    tally(); state(true, 'All changes saved', `${m.players} playing in ${m.rooms} ${m.rooms === 1 ? 'room' : 'rooms'}`); return true;
+    dials(false); tally(); state(true, 'All changes saved', `${m.players} playing in ${m.rooms} ${m.rooms === 1 ? 'room' : 'rooms'}`); return true;
   } catch (e) { if (e) state(false, knobs.length ? 'Server not reached' : 'Not available', e.message); return false; }
 }
 function put(changes, undo = true) {
-  const old = {};
+  const old = {}, tag = Object.keys(changes).join(); // one drag of one dial is one gesture
+  for (const d of DIALS) if (Number.isFinite(changes[d.key])) { const p = snap(d, changes[d.key]); val[d.key] = p; Object.assign(changes, turned(d, p)); }
   for (const [id, v] of Object.entries(changes)) { const k = by[id]; if (!k || !Number.isFinite(v)) continue; const n = snap(k, v); if (n === val[id]) continue; old[id] = val[id]; dirty[id] = val[id] = n; paint(k); }
-  if (!Object.keys(old).length) return;
+  dials(); if (!Object.keys(old).length) return;
   if (undo) {
     // One drag is one step back, however many values it passed.
-    const last = past.at(-1), ids = Object.keys(old);
-    if (last && ids.length === 1 && last.ids.length === 1 && last.ids[0] === ids[0] && Date.now() - last.t < 900) last.t = Date.now(); else past.push({ ids, old, t: Date.now() });
+    const last = past.at(-1);
+    if (last && last.tag === tag && Date.now() - last.t < 900) { last.t = Date.now(); last.old = { ...old, ...last.old }; } else past.push({ tag, old, t: Date.now() });
     if (past.length > 200) past.shift();
   }
   tally(); clearTimeout(timer); timer = setTimeout(send, 120);
@@ -144,7 +180,7 @@ function row(k) {
   const id = 'k-' + k.key, range = el('input', { type: 'range', min: 0, max: 1000, step: 'any' }), num = el('input', { id, type: 'number', min: k.min, max: k.max, step: k.step });
   range.setAttribute('aria-label', k.label + ', slider');
   range.oninput = () => { put({ [k.key]: k.min + (k.max - k.min) * (range.value / 1000) ** k.bend }); };
-  range.onkeydown = e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); put({ [k.key]: val[k.key] + d * k.step }); } };
+  range.onkeydown = e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); put({ [k.key]: (val[k.key] ?? k.default) + d * k.step }); } };
   range.onchange = () => paint(k);
   num.onchange = () => { if (num.value !== '') put({ [k.key]: +num.value }); paint(k); };
   const back = el('button', { className: 'back', textContent: '↺', title: 'Back to ' + show(k.default), onclick: () => put({ [k.key]: k.default }) });
@@ -155,14 +191,19 @@ function row(k) {
 }
 function paint(k) {
   const r = rows.get(k.key); if (!r) return;
-  r.box.classList.toggle('on', on(k)); r.num.value = show(val[k.key]); r.range.value = toPos(k, val[k.key]); r.range.setAttribute('aria-valuetext', `${show(val[k.key])} ${k.unit}`);
+  r.box.classList.toggle('on', on(k)); const v = val[k.key], own = v === null; r.num.value = own ? '' : show(v); r.num.placeholder = own ? 'custom' : ''; r.range.value = toPos(k, v ?? k.default); r.range.setAttribute('aria-valuetext', own ? 'custom' : `${show(v)} ${k.unit}`);
 }
+function tab(g, c) { const b = el('button', { onclick: () => { group = g; $('#find').value = ''; draw(); scrollTo(0, 0); } }, g, el('span', { textContent: c || '' })); b.setAttribute('aria-current', String(g === group && !$('#find').value)); return b; }
 function tally() {
   const n = knobs.filter(on).length; $('#reset').disabled = !n; $('#reset').textContent = n ? `Reset all (${n})` : 'Reset all'; $('#undo').disabled = !past.length;
-  $('#groups').replaceChildren(...[...ORDER, 'Changed'].map(g => { const c = g === 'Changed' ? n : knobs.filter(k => k.group === g && on(k)).length; const b = el('button', { onclick: () => { group = g; $('#find').value = ''; draw(); scrollTo(0, 0); } }, g, el('span', { textContent: c || '' })); b.setAttribute('aria-current', String(g === group && !$('#find').value)); return b; }));
+  $('#home').replaceChildren(tab(HOME)); $('#groups').replaceChildren(...[...ORDER, 'Changed'].map(g => tab(g, g === 'Changed' ? n : knobs.filter(k => k.group === g && on(k)).length)));
 }
 function draw() {
   const q = $('#find').value.toLowerCase().split(/\s+/).filter(Boolean); rows = new Map();
+  if (!q.length && group === HOME) {
+    $('#list').replaceChildren(el('div', { id: 'levels' }, ...Object.keys(LEVELS).map(n => el('button', { textContent: n, onclick: () => whole(level(LEVELS[n])) }))), el('section', { className: 'dial' }, ...DIALS.map(row)));
+    levels(); tally(); return;
+  }
   const list = knobs.filter(k => q.length ? q.every(w => `${k.group} ${k.card} ${k.label} ${k.help}`.toLowerCase().includes(w)) : group === 'Changed' ? on(k) : k.group === group);
   const cards = new Map(); for (const k of list) { const id = k.group + '/' + k.card; if (!cards.has(id)) cards.set(id, []); cards.get(id).push(k); }
   // What rules them all stands first, then the single ones.
@@ -172,14 +213,14 @@ function draw() {
   tally();
 }
 function presets() {
-  const s = $('#preset'), own = Object.keys(mine()); s.replaceChildren(el('option', { value: '', textContent: 'Load a preset' }), el('option', { value: 'd:', textContent: 'As designed' }), ...Object.keys(PRESETS).map(n => el('option', { value: 'p:' + n, textContent: n })));
+  const s = $('#preset'), own = Object.keys(mine()); s.replaceChildren(el('option', { value: '', textContent: 'Load a preset' }),);
   if (own.length) s.append(el('optgroup', { label: 'Yours' }, ...own.map(n => el('option', { value: 'm:' + n, textContent: n }))), el('optgroup', { label: 'Delete' }, ...own.map(n => el('option', { value: 'x:' + n, textContent: 'Delete ' + n }))));
 }
 const whole = set => put(Object.fromEntries(knobs.map(k => [k.key, typeof set[k.key] === 'number' ? set[k.key] : k.default])));
 const current = () => Object.fromEntries(knobs.filter(on).map(k => [k.key, val[k.key]]));
 $('#preset').onchange = e => {
   const v = e.target.value, n = v.slice(2), m = mine(); e.target.value = '';
-  if (v[0] === 'd') whole({}); if (v[0] === 'p') whole(PRESETS[n]); if (v[0] === 'm') whole(m[n]);
+  if (v[0] === 'm') whole(m[n]);
   if (v[0] === 'x' && confirm(`Delete the preset "${n}"?`)) { delete m[n]; localStorage.setItem('horror.presets', JSON.stringify(m)); presets(); return; }
   if (group === 'Changed') draw();
 };

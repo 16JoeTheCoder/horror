@@ -244,7 +244,7 @@ pub struct EnemySystem {
     pub list: Vec<Enemy>,
     /// Haunters gone up in smoke, on their way round (`haunt.rs`).
     pub away: Vec<Enemy>,
-    nav: Nav,
+    pub(crate) nav: Nav,
     /// Seconds each dead player has the ear of the squad, or a monster has their voice (negative).
     hijack: HashMap<u32, f32>,
     trails: Trails,

@@ -14,7 +14,7 @@ process.once('exit', () => srv.kill());
 const health = () => fetch(`http://127.0.0.1:${port}/health`).then(r => r.json());
 for (let i = 0; ; i++) { try { await health(); break; } catch { if (i > 50) throw new Error('server did not start'); await sleep(100); } }
 
-const modes = ['watch', 'survival', 'story2', 'survival'], bots = [], url = `ws://127.0.0.1:${port}/ws`;
+const modes = ['watch', 'survival', 'story2', 'zombies_redline'], bots = [], url = `ws://127.0.0.1:${port}/ws`;
 for (let r = 0; r < ROOMS; r++) {
   let code; for (let i = 0; i < 6; i++) { const b = new Bot(url, `L${i}`); b.drive = chaos(i); code = await b.join(code); bots.push(b); }
   const host = bots[r * 6]; host.send({ type: 'LobbySetMode', mode: modes[r % 4] }); host.send({ type: 'LobbyStartMatch' });
@@ -28,11 +28,11 @@ for (const b of hosts) b.send({ type: 'DevAction', kind: 'calm' });
 feed(); await sleep(1500);
 for (const b of bots) b.bytes = b.snaps = 0;
 const t0 = performance.now(); let rss = 0, early = 0; const crowd = [], forts = [];
-while (performance.now() - t0 < SECONDS * 1000) { feed(); if (ends && crowd.length && (crowd.length / ROOMS) % ends === 0) for (const b of hosts) b.send({ type: 'DevAction', kind: 'end' }); await sleep(1000); for (const b of hosts) { crowd.push(b.snap.enemies.length); if (b.world.mode === 'survival') forts.push(b.snap.structures.length); } const now = (await health()).rss_mb; rss = Math.max(rss, now); if (performance.now() - t0 < SECONDS * 100) early = rss; }
+while (performance.now() - t0 < SECONDS * 1000) { feed(); if (ends && crowd.length && (crowd.length / ROOMS) % ends === 0) for (const b of hosts) b.send({ type: 'DevAction', kind: 'end' }); await sleep(1000); for (const b of hosts) { crowd.push(b.snap.enemies.length + (b.snap.zombies?.length ?? 0)); if (b.world.mode === 'survival') forts.push(b.snap.structures.length); } const now = (await health()).rss_mb; rss = Math.max(rss, now); if (performance.now() - t0 < SECONDS * 100) early = rss; }
 const sum = k => bots.reduce((a, b) => a + b[k], 0), snaps = sum('snaps'), bytes = sum('bytes'), bad = sum('bad'), maxSnap = Math.max(...bots.map(b => b.maxSnap));
 const s = (performance.now() - t0) / 1000, h = await health(), rate = snaps / s / ROOMS / 6, monsters = crowd.reduce((a, b) => a + b, 0) / crowd.length, kb = bytes / s / ROOMS / 6 / 1024;
 const built = forts.reduce((a, b) => a + b, 0) / Math.max(1, forts.length), report = { tag, rooms: ROOMS, players: ROOMS * 6, monsters_per_room: +monsters.toFixed(1), seconds: +s.toFixed(1), rss_mb: rss, tick_p50_ms: h.tick_p50_ms, tick_p99_ms: h.tick_p99_ms, tick_max_ms: h.tick_max_ms, snapshots_per_sec: +rate.toFixed(1), kb_per_sec_per_player: +kb.toFixed(0), structures_per_fort: +built.toFixed(0), max_snapshot_kb: +(maxSnap / 1024).toFixed(1), bad_frames: bad, matches_begun_again: matches };
 writeFileSync(`${root}/qa/${tag}_budget.json`, JSON.stringify(report, null, 2) + '\n');
 const ok = rss > 0 && rss < 256 && h.ticks > SECONDS * 20 * ROOMS && h.tick_p99_ms < +(process.env.P99 ?? 8) && (SECONDS < 120 || rss - early < 10) && kb < 300 && monsters > 30 && built > 60 && rate > 27 && bad === 0;
-console.log(`BUDGET ${ROOMS} rooms x6 with ${monsters.toFixed(1)} monsters, two of them forts of ${built.toFixed(0)}: RSS ${rss} MB (${early} early), tick p50 ${h.tick_p50_ms} p99 ${h.tick_p99_ms} max ${h.tick_max_ms} ms, ${rate.toFixed(1)} snaps/s, ${report.kb_per_sec_per_player} KB/s per player, ${bad} non-finite, ${matches} matches begun again`);
+console.log(`BUDGET ${ROOMS} rooms x6 with ${monsters.toFixed(1)} monsters, one of them Sector-9, one a fort of ${built.toFixed(0)}: RSS ${rss} MB (${early} early), tick p50 ${h.tick_p50_ms} p99 ${h.tick_p99_ms} max ${h.tick_max_ms} ms, ${rate.toFixed(1)} snaps/s, ${report.kb_per_sec_per_player} KB/s per player, ${bad} non-finite, ${matches} matches begun again`);
 for (const b of bots) b.close(); srv.kill(); process.exit(ok ? 0 : 1);

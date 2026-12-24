@@ -6,12 +6,15 @@ export * from './constants';
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 export type Phase = 'lobby' | 'playing';
-export type Mode = 'story1' | 'story2' | 'survival' | 'watch' | 'lockdown';
+export type Mode = 'story1' | 'story2' | 'survival' | 'watch' | 'lockdown' | 'zombies_redline';
 /** What has been broken this time in St. Jude (CS14). */
 export type TaskKind = 'keys' | 'fuse' | 'drum' | 'code';
 /** camp = the v0.1 clearing: lobby backdrop, and the map of every mode until its own map ships. */
 /** `flat` is the proving ground, dev only. */
-export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless' | 'flat' | 'st_jude';
+export type MapId = 'camp' | 'pinefall' | 'site09' | 'endless' | 'flat' | 'st_jude' | 'redline_sector9';
+export type ZombieVariant = 'trench_corpse' | 'cave_spelunker' | 'barbed_strangler' | 'gas_mask_soldier' | 'turned_teammate';
+export type ZombieState = 'prowling' | 'sound_converging' | 'enraged_sprint' | 'lunge_bite' | 'legless_crawl' | 'ragdoll_dead';
+export type HitZone = 'head' | 'torso' | 'leg';
 /** 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Slot 4 is empty until a shotgun is picked up. */
 export type WeaponSlot = 1 | 2 | 3 | 4;
 /** Bits of PlayerSnap.atts and of every *_mods mask on a weapon. */
@@ -43,7 +46,7 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   | 'console'
   /** A camera pole (`pole_1`..`pole_6`): hold F to repair a smashed one. */
   | 'pole'
-  | 'duck' | 'cushion' | 'fish' | 'red_button' | 'bed' | 'lift_button';
+  | 'duck' | 'cushion' | 'fish' | 'red_button' | 'bed' | 'lift_button' | 'mg' | 'med' | 'ammo_crate' | 'flood_switch' | 'claymore_switch';
 export type TorchFault = 'none' | 'dim' | 'flicker' | 'dead';
 export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
 /** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
@@ -92,7 +95,7 @@ export type ClientMsg =
   | { type: 'LobbyStartMatch' }
   /** Host only. */
   | { type: 'LobbySetMode'; mode: Mode }
-  /** Host only. Bits the host has not unlocked are dropped. */
+  /** Anybody in the lobby. Bits that mean nothing are dropped. */
   | { type: 'LobbySetModifiers'; mask: number }
   | ({ type: 'InputFrame' } & InputFrame)
   | { type: 'VoiceLevel'; level: number }
@@ -127,6 +130,8 @@ export type ClientMsg =
   | { type: 'TapeRecord'; on: boolean }
   /** Key 6 let go: thrown where you look. ms = how much is on it. */
   | { type: 'TapeThrow'; ms: number }
+  /** Sector-9 (CS17): bursts of three instead of full automatic (B), and the own laser (L). */
+  | { type: 'RedlineRifle'; burst: boolean; laser: boolean }
   | { type: 'Build'; kind: BuildKind; p: Vec3; yaw: number }
   | { type: 'Demolish'; id: number }
   /** Telemetry only: a highlight was captured locally. No media ever leaves the client. */
@@ -340,6 +345,8 @@ export interface MatchSnap {
   setup?: NightSetup;
   /** St. Jude, together with `watch`: keep the last one. */
   shift?: ShiftSnap;
+  /** Sector-9, in every snapshot there. */
+  redline?: RedlineSnap;
 }
 /** What this many players are measured by, see shared/pacing.ts. Seconds and metres. */
 export interface ScalingProfile {
@@ -376,6 +383,23 @@ export interface ShiftSnap {
   /** Alone: the order of the switches, for ten seconds. */
   pager: [number, number, number] | null;
 }
+/** CS17. One of the horde. Dead ones are not in the list any more: `gore` with `dead` was the last anybody heard of them. of: whose body this was, 0 = nobody's. */
+export interface ZombieSnap { id: number; variant: ZombieVariant; state: ZombieState; p: Vec3; yaw: number; legs: boolean; of: number }
+/** All of Sector-9. Times are seconds left; `zones` and `gear` go by zone: 0 bunker, 1 north, 2 east, 3 south, 4 west. */
+export interface RedlineSnap {
+  /** 0..100, and where it is loudest. */
+  heat: number; hottest: Vec3; enraged: boolean;
+  zones: PressureSnap[]; mgs: MgSnap[]; gear: OutpostSnap[]; squad: SoldierSnap[];
+  kills: number; rotated: number; cured: number; turned: number;
+}
+/** How long they have sat in one place, 0..100. Tremor from 65, overrun from 95 until it is down to 35. */
+export interface PressureSnap { pressure: number; tremor: boolean; overrun: boolean }
+/** The gun of an outpost, standing at the interact `mg_<zone>`. operator 0 = nobody. heat 0..100, steam = seconds of overheat left. */
+export interface MgSnap { zone: number; operator: number; yaw: number; pitch: number; heat: number; steam: number; firing: boolean }
+export interface OutpostSnap { flood: number; flood_cd: number; armed: boolean; clay_cd: number; med_cd: number }
+/** What only this mode knows of a player. infected: seconds until they turn, 0 = clean. biter: zombie with its teeth in them, shove 0..1. hold: 0..1 of whatever they hold F for. */
+export interface SoldierSnap { id: number; infected: number; biter: number; shove: number; syringe: boolean; ammo_cd: number; hold: number; burst: boolean; laser: boolean }
+export interface RedlineEnd { survived: number; kills: number; rotated: number; cured: number; turned: number }
 /** Chalk on a wall. by 0 = none of you wrote this. */
 export interface MarkSnap { id: number; by: number; glyph: ChalkGlyph; p: Vec3; n: Vec3 }
 export interface WireSnap { id: number; a: Vec3; b: Vec3 }
@@ -443,6 +467,8 @@ export interface Snapshot {
   props: PropSnap[];
   /** 15 Hz: null on odd ticks = keep the last list. */
   enemies: EnemySnap[] | null;
+  /** CS17, 15 Hz like the monsters. Missing on odd ticks and everywhere but in Sector-9. */
+  zombies?: ZombieSnap[];
   vehicles: VehicleSnap[];
   env: EnvSnap; match: MatchSnap;
   /** Full lists, sent only when something changed and once a second. null = keep the last one. */
@@ -505,6 +531,18 @@ export type GameEvent =
   /** real: once a match it does something. */
   | { kind: 'red_button'; id: number; by: number; real: boolean; p: Vec3 }
   | { kind: 'wire'; id: number; what: 'set' | 'snap'; by: number; p: Vec3 }
+  /** CS17. A zombie was hit. off: the head burst or the leg came off; dead: this was the last of it, let it fall along `dir`. */
+  | { kind: 'gore'; id: number; variant: ZombieVariant; zone: HitZone; p: Vec3; dir: Vec3; off: boolean; dead: boolean }
+  /** shove: got it off, or a friend did. tear: nobody did. */
+  | { kind: 'bite'; target: number; id: number; variant: ZombieVariant; what: 'grab' | 'shove' | 'tear' }
+  | { kind: 'cured'; target: number; by: number }
+  /** The minute is over: `target` is dead, and `id` gets up. */
+  | { kind: 'turned'; target: number; id: number }
+  /** One round of a mounted gun, and where it ended. */
+  | { kind: 'mg_shot'; zone: number; by: number; p: Vec3; to: Vec3 }
+  | { kind: 'claymore'; zone: number; p: Vec3; yaw: number }
+  /** rotation: a new outpost held, syringes are full again. */
+  | { kind: 'redline'; what: 'tremor' | 'overrun' | 'clear' | 'enraged' | 'calm' | 'rotation'; zone: number; p: Vec3 }
   | { kind: 'tape'; id: number; what: 'record' | 'throw' | 'done'; by: number; p: Vec3 }
   | { kind: 'injector'; target: number; what: 'start' | 'saved' }
   /** St. Jude, for the ears. n: warn = seconds, call and answered = bed, ding = arrival, drill = seconds, knock = player whose face it has. */
@@ -583,10 +621,10 @@ export type ServerMsg =
   /** Everything that happened in one tick, in order. Never empty. */
   | { type: 'Events'; list: GameEvent[] }
   /** Match over; a lobby WorldInit follows. */
-  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[]; /** What the company wants for it. */ bill: BillItem[]; /** Who died most, 0 = nobody, and what that does to their voice in the next match. */ badge: number; voice: VoiceBadge }
+  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[]; /** What the company wants for it. */ bill: BillItem[]; /** Who died most, 0 = nobody, and what that does to their voice in the next match. */ badge: number; voice: VoiceBadge; /** Sector-9 only. */ redline: RedlineEnd | null }
   /** Private to its owner, after join and after each match. */
   | { type: 'Profile'; stats: Lifetime; badges: string[]; unlocked: number }
   /** What the owner has turned on `/admin`, as far as a client has to reckon with it. `intervals` by weapon slot - 1. */
-  | { type: 'Tuning'; speed: number; stamina: number; bleedout: number; intervals: number[] }
+  | { type: 'Tuning'; speed: number; stamina: number; bleedout: number; intervals: number[]; /** Both of the rifle in Sector-9. */ burst_rest: number; reload: number }
   | { type: 'RtcSignal'; from_id: number; kind: string; payload: unknown }
   | { type: 'Error'; code: string; message: string };

@@ -1,0 +1,34 @@
+{
+  "radius": 18,
+  "zones": [
+    { "key": "bunker", "label": "CENTRAL BUNKER", "p": [0, 0], "yaw": 0 },
+    { "key": "north", "label": "NORTH MORTAR PIT", "p": [0, -72], "yaw": 3.14159265 },
+    { "key": "east", "label": "EAST TIMBER CAVE", "p": [72, 0], "yaw": 1.57079633 },
+    { "key": "south", "label": "SOUTH SUNKEN TRENCH", "p": [0, 72], "yaw": 0 },
+    { "key": "west", "label": "WEST RADIO PILLBOX", "p": [-72, 0], "yaw": -1.57079633 }
+  ],
+  "trench": { "half": 2.0, "depth": 2.0, "line": [[12, 0], [19, 0], [28, 5], [38, -5], [48, 5], [54, 0], [61, 0]] },
+  "cave": { "half": 2.1, "depth": 3.0, "roof": 2.6, "radius": 80, "from": 11, "ramp": 9, "steps": 7 },
+  "bunker": { "half": 8, "height": 1.7, "door": 1.0, "top": 2.4, "console": [0, 0], "med": [-5, 2], "ammo": [5, 2], "vents": [[-4.5, -4.5], [4.5, 4.5]] },
+  "outpost": { "mg": [0, 8], "parapet": 9.2, "med": [6, 1], "ammo": [-6, 1], "flood": [2.6, 6.2], "clay_switch": [-2.6, 6.2], "claymore": [0, -7.5], "monitor": [-3.5, -2.5], "lamp": [5, 7.5] },
+  "cameras": [
+    { "label": "NORTH MORTAR PIT", "zone": 1, "at": [-7, -4], "to": [0, 6] },
+    { "label": "EAST TIMBER CAVE", "zone": 2, "at": [-7, -4], "to": [0, 6] },
+    { "label": "SOUTH SUNKEN TRENCH", "zone": 3, "at": [-7, -4], "to": [0, 6] },
+    { "label": "WEST RADIO PILLBOX", "zone": 4, "at": [-7, -4], "to": [0, 6] },
+    { "label": "NORTH TRENCH", "trench": 1 },
+    { "label": "EAST TRENCH", "trench": 2 },
+    { "label": "SOUTH TRENCH", "trench": 3 },
+    { "label": "WEST TRENCH", "trench": 4 },
+    { "label": "CAVE NORTH-EAST", "cave": 1 },
+    { "label": "CAVE SOUTH-EAST", "cave": 2 },
+    { "label": "CAVE SOUTH-WEST", "cave": 3 },
+    { "label": "CAVE NORTH-WEST", "cave": 4 }
+  ],
+  "monitors": [[], [1, 9, 12], [2, 9, 10], [3, 10, 11], [4, 11, 12]],
+  "scaling": [
+    { "cap": 0.55, "taps": 3, "med": 1.5, "revive": 0 },
+    { "cap": 0.75, "taps": 4, "med": 2.0, "revive": 2.5 },
+    { "cap": 1.0, "taps": 4, "med": 2.5, "revive": 3.0 }
+  ]
+}
