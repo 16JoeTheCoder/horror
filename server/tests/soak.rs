@@ -73,7 +73,7 @@ impl Squad {
                 self.say(p, ClientMsg::InputFrame(f));
             }
             self.room.tick();
-            most = most.max(self.room.enemies.list.len());
+            most = most.max(self.room.enemies.list.len() + self.room.redline.list.len());
             for rx in &mut self.rx {
                 while let Ok(m) = rx.try_recv() { bytes += m.len() }
             }

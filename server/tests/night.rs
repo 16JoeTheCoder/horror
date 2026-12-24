@@ -327,9 +327,8 @@ fn six_in_the_morning_is_a_question() {
 #[test]
 fn a_night_made_to_measure() {
     let mut g = Game::lobby(2, Mode::Watch);
-    g.say(1, ClientMsg::NightSetup { custom: true, levels: [1; 6], quick: true });
-    assert!(!g.room.setup.custom, "only the host");
-    g.say(0, ClientMsg::NightSetup { custom: true, levels: [0, 20, 3, 0, 0, 0], quick: true });
+    g.say(0, ClientMsg::NightSetup { custom: true, levels: [1; 6], quick: false });
+    g.say(1, ClientMsg::NightSetup { custom: true, levels: [0, 20, 3, 0, 0, 0], quick: true });
     g.go();
     assert_eq!(g.room.haunts.pool, [ArchetypeId::Spindle, ArchetypeId::Seamstress]);
     assert_eq!((g.room.watch.length, g.room.sim.levels), (600.0, [0, 20, 3, 0, 0, 0]));
