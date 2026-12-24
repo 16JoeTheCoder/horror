@@ -95,6 +95,16 @@ pub fn aim_dir(yaw: f32, pitch: f32) -> Vector {
     Vector::new(sy * cp, sp, cy * cp)
 }
 
+/// A number of this gun, as this player has it: in Sector-9 the rifle and the pistol are others.
+fn gun(p: &PlayerState, w: usize, what: G) -> f32 {
+    match (p.sector, w, what) {
+        (true, 0, G::Damage) => tune::get(T::RlRifleTorso),
+        (true, 1, G::Damage) => tune::get(T::RlPistolTorso),
+        (true, 0, G::Interval) => tune::get(T::RlRifleInterval),
+        _ => tune::gun(w, what),
+    }
+}
+
 pub fn spread_deg(weapon: usize, ads: bool) -> f32 {
     tune::gun(weapon, G::Spread) * if !ads { 1.0 } else if WEAPONS[weapon].pellets > 1 { SHOT_ADS } else { ADS_SPREAD_MULT }
 }
@@ -111,8 +121,10 @@ fn scatter(dir: Vector, half_deg: f32, u: f32, v: f32) -> Vector {
 pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFrame, dt: f32) {
     let solo = sim.scaling.players == 1;
     let p = &mut sim.players[i];
-    p.fire_cd = (p.fire_cd - dt).max(0.0);
-    if !p.alive() {
+    // The rest of a tick counts for the next shot, or a gun could only fire every whole tick.
+    p.fire_cd = (p.fire_cd - dt).max(if p.sector { -dt } else { 0.0 });
+    if !p.alive() || p.pinned {
+        p.burst_left = 0;
         return;
     }
     // One hand holds the teammate, the other the pistol.
@@ -126,6 +138,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     }
     let w = p.weapon;
     let def = &WEAPONS[w];
+    let reload = if p.sector && w == 0 { tune::get(T::RlRifleReload) } else { RELOAD_SEC };
     let perks = characters::def(p.char_id);
     let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0 || p.core != 0 && !(p.core == DRUM_ID && solo) || input.crank;
 
@@ -170,7 +183,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         if input.tap && !prev.tap && !p.tapped {
             // One try each time. In the window the magazine is home at once, beside it everybody hears.
             p.tapped = true;
-            let off = (1.0 - p.reload_t / RELOAD_SEC - TAP_AT).abs();
+            let off = (1.0 - p.reload_t / reload - TAP_AT).abs();
             let good = off <= (TAP_CALM + (TAP_FEAR - TAP_CALM) * p.fear.clamp(0.0, 1.0)) * 0.5;
             p.reload_t = if good { dt } else { p.reload_t + TAP_JAM_SEC };
             let (by, at) = (p.pid, p.m.pos);
@@ -192,7 +205,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     // The last blows on a jam are not the first press of a reload.
     let wants_reload = (input.reload && !prev.reload && p.tap_t > 0.35) || (input.fire && !prev.fire && p.mag[w] == 0);
     if def.mag > 0 && wants_reload && p.mag[w] < p.cap(w) && p.reserve[w] > 0 && !busy {
-        (p.reload_t, p.tapped) = (RELOAD_SEC, false);
+        (p.reload_t, p.tapped) = (reload, false);
         // At a run nobody puts the old magazine away: what is left in it falls to the ground.
         let running = input.sprint && input.move_z > 0.0 && p.m.vel.x.hypot(p.m.vel.z) > WALK_SPEED + 0.5;
         let rounds = if running { std::mem::take(&mut p.mag[w]) } else { 0 };
@@ -207,7 +220,13 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
 
     // Two hands on the wheel.
     let busy = busy || (p.vehicle != 0 && p.seat == 0);
-    let trigger = input.fire && (def.auto || !prev.fire);
+    let mut trigger = input.fire && (def.auto || p.sector && w == 0 || !prev.fire);
+    if p.sector && w == 0 && p.burst {
+        if input.fire && !prev.fire && p.burst_left == 0 && p.fire_cd <= 0.0 {
+            p.burst_left = 3;
+        }
+        trigger = p.burst_left > 0;
+    }
     if !trigger || busy || p.fire_cd > 0.0 {
         return;
     }
@@ -217,9 +236,16 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
     if p.mag[w] == 0 {
+        p.burst_left = 0;
         return;
     }
-    p.fire_cd = tune::gun(w, G::Interval) - 1e-3;
+    p.fire_cd = p.fire_cd.min(0.0) + gun(p, w, G::Interval) - 1e-3;
+    if p.burst_left > 0 {
+        p.burst_left -= 1;
+        if p.burst_left == 0 {
+            p.fire_cd = tune::get(T::RlBurstRest);
+        }
+    }
     // Panic jams it: steady fire 5 %, hammering the trigger 15 %.
     let rush = ((JAM_CALM_SEC - p.last_shot) / (JAM_CALM_SEC - JAM_RUSH_SEC)).clamp(0.0, 1.0);
     let odds = if def.jam > 0.0 { let [calm, rushed] = [T::JamCalm, T::JamRush].map(|t| tune::get(t) / 100.0); calm + (rushed - calm) * rush } else { 0.0 };
@@ -236,7 +262,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let (pid, eye) = (p.pid, p.eye());
     let (aim, atts) = (aim_dir(p.m.yaw, p.m.pitch), p.atts[w]);
     let spread = spread_deg(w, input.ads) * arms::mult(atts, |a| a.spread) * if input.ads { arms::mult(atts, |a| a.ads_spread) } else { 1.0 };
-    let power = arms::mult(atts, |a| a.dmg);
+    let power = arms::mult(atts, |a| a.dmg) * gun(p, w, G::Damage) / tune::gun(w, G::Damage).max(1e-3);
     let mut dir = aim;
     for _ in 0..def.pellets {
         dir = scatter(aim, spread, sim.rng.f(), sim.rng.f());
@@ -405,7 +431,7 @@ pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector
     if p.dead {
         return;
     }
-    let dmg = if p.downed { 0.0 } else { raw * tune::get(if friendly { T::FriendlyFire } else { T::HurtAll }) * if sim.truce && !friendly { 0.0 } else { 1.0 } };
+    let dmg = if p.downed { 0.0 } else { raw * tune::get(if friendly && p.sector { T::RlFriendly } else if friendly { T::FriendlyFire } else { T::HurtAll }) * if sim.truce && !friendly { 0.0 } else { 1.0 } };
     let impulse = Vector::new(dir.x, 0.0, dir.z).normalize_or_zero() * knock + Vector::Y * lift;
     p.m.vel += impulse;
     // A crowd hits as hard as it likes, but nobody flies over the cliff.
@@ -435,7 +461,7 @@ pub fn down(sim: &mut Sim, t: usize, by: u32, impulse: Vector) {
     p.reviving = false;
     p.reload_t = 0.0;
     p.mag_t = 0.0;
-    p.bleedout = tune::get(T::Bleedout) * characters::def(p.char_id).bleedout_mult;
+    p.bleedout = tune::get(if p.sector { T::RlBleedout } else { T::Bleedout }) * characters::def(p.char_id).bleedout_mult;
     sim.events.push(GameEvent::PlayerDowned { target: p.pid, by, impulse: impulse.into() });
     crate::solo::fell(sim, t);
 }
@@ -474,7 +500,7 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
         if p.alive() && p.connected && p.input.revive && p.m.roll_t <= 0.0 && p.carried_by == 0 && p.grabbed_by == 0 && p.carrying == 0 {
             let dist = |t: usize| (sim.players[t].m.pos - p.m.pos).length();
             target = (0..n)
-                .filter(|&t| t != r && fallen(sim, t) && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)
+                .filter(|&t| t != r && fallen(sim, t) && !sim.players[t].tainted && sim.players[t].carried_by == 0 && sim.players[t].vehicle == p.vehicle && dist(t) <= REVIVE_RANGE)
                 .min_by(|&a, &b| dist(a).total_cmp(&dist(b)));
         }
         if let Some(t) = target {

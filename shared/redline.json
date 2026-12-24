@@ -9,7 +9,7 @@
   ],
   "trench": { "half": 2.0, "depth": 2.0, "line": [[12, 0], [19, 0], [28, 5], [38, -5], [48, 5], [54, 0], [61, 0]] },
   "cave": { "half": 2.1, "depth": 3.0, "roof": 2.6, "radius": 80, "from": 11, "ramp": 9, "steps": 7 },
-  "bunker": { "half": 8, "height": 1.7, "door": 0.9, "top": 2.4, "console": [0, 0], "med": [-5, 2], "ammo": [5, 2], "vents": [[-4.5, -4.5], [4.5, 4.5]] },
+  "bunker": { "half": 8, "height": 1.7, "door": 1.0, "top": 2.4, "console": [0, 0], "med": [-5, 2], "ammo": [5, 2], "vents": [[-4.5, -4.5], [4.5, 4.5]] },
   "outpost": { "mg": [0, 8], "parapet": 9.2, "med": [6, 1], "ammo": [-6, 1], "flood": [2.6, 6.2], "clay_switch": [-2.6, 6.2], "claymore": [0, -7.5], "monitor": [-3.5, -2.5], "lamp": [5, 7.5] },
   "cameras": [
     { "label": "NORTH MORTAR PIT", "zone": 1, "at": [-7, -4], "to": [0, 6] },

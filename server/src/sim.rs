@@ -196,6 +196,14 @@ pub struct PlayerState {
     pub badge: VoiceBadge,
     /// Frost on the glass, 0..1.
     pub frost: f32,
+    /// CS17. The loadout of Sector-9; rounds left of a burst; held by a bite or behind a mounted gun; bitten; and how often F went down
+    /// since `redline.rs` last looked.
+    pub sector: bool,
+    pub burst: bool,
+    pub burst_left: u8,
+    pub pinned: bool,
+    pub tainted: bool,
+    pub taps: u8,
 
     pub body: RigidBodyHandle,
     pub collider: ColliderHandle,
@@ -239,7 +247,12 @@ impl PlayerState {
         for (i, w) in WEAPONS.iter().enumerate() {
             let full = self.owns(i);
             self.mag[i] = if full { self.cap(i) } else { 0 };
-            self.reserve[i] = if full && w.mag > 0 { tune::reserve(i) } else { 0 };
+            self.reserve[i] = match i {
+                0 if self.sector => tune::get(T::RlRifleReserve) as u16,
+                1 if self.sector => tune::get(T::RlPistolReserve) as u16,
+                _ if full && w.mag > 0 => tune::reserve(i),
+                _ => 0,
+            };
         }
         self.jammed = false;
         self.shots = 0;
@@ -547,6 +560,12 @@ impl Sim {
             tape: 0,
             badge: VoiceBadge::None,
             frost: 0.0,
+            sector: false,
+            burst: false,
+            burst_left: 0,
+            pinned: false,
+            tainted: false,
+            taps: 0,
             scrap: 0,
             body,
             collider,
@@ -745,13 +764,14 @@ impl Sim {
         }
         p.light = input.flashlight;
         p.use_press |= input.revive && !prev.revive;
+        p.taps = p.taps.saturating_add((input.revive && !prev.revive) as u8);
         p.carry_press |= input.carry && !prev.carry;
         if input.throw_kind != 0 && prev.throw_kind == 0 {
             p.throw_press = input.throw_kind;
         }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { if self.scaling.players == 1 { DRUM_SPEED_ALONE } else { DRUM_SPEED_MULT } } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * tune::get(T::MoveSpeed) * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown, spend: tune::get(T::Stamina) };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0 || p.pinned, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { if self.scaling.players == 1 { DRUM_SPEED_ALONE } else { DRUM_SPEED_MULT } } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * tune::get(T::MoveSpeed) * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown, spend: tune::get(T::Stamina) };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

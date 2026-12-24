@@ -31,6 +31,7 @@ use crate::director::{self, Director};
 use crate::enemies::EnemySystem;
 use crate::maps;
 use crate::protocol::*;
+use crate::redline::Redline;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
@@ -97,6 +98,7 @@ pub struct Room {
     pub storm: Storm,
     pub survival: Survival,
     pub watch: Watch,
+    pub redline: Redline,
     pub story: Story,
     /// Where a story match starts.
     pub story_map: MapId,
@@ -147,6 +149,7 @@ impl Room {
             storm: Storm::default(),
             survival: Survival::default(),
             watch: Watch::default(),
+            redline: Redline::default(),
             story: Story::default(),
             story_map: MapId::Camp,
             sim: Sim::new(data),
@@ -381,7 +384,11 @@ impl Room {
                     self.modifiers = mask & self.unlocked;
                 }
             }
-            ClientMsg::RedlineRifle { .. } => {}
+            ClientMsg::RedlineRifle { burst, laser } => {
+                if !lobby {
+                    self.redline.rifle(&mut self.sim, i, burst, laser);
+                }
+            }
             ClientMsg::MicState { on } => {
                 let p = &mut self.sim.players[i];
                 p.mic = on;
@@ -607,6 +614,11 @@ impl Room {
                 self.mode = Mode::Survival;
                 self.start_on(MapId::Endless);
             }
+            "map_redline" => {
+                self.mode = Mode::ZombiesRedline;
+                self.start_on(MapId::RedlineSector9);
+            }
+            _ if kind.starts_with("rl_") => self.redline.dev(&mut self.sim, i, &kind[3..]),
             "map_watch" | "map_lockdown" => {
                 self.mode = if kind == "map_watch" { Mode::Watch } else { Mode::Lockdown };
                 self.start_on(MapId::StJude);
@@ -718,7 +730,7 @@ impl Room {
         let elapsed = self.sim.tick as f32 * DT;
         let bill = self.comedy.bill();
         self.badge = self.comedy.badge(&mut self.sim);
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1, redline: None });
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1, redline: self.sector().then(|| self.redline.end()) });
         self.phase = Phase::Lobby;
         self.opening = 0.0;
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
@@ -758,7 +770,7 @@ impl Room {
     pub fn start_match(&mut self) {
         self.tally = Tally::default();
         // Before `start_on`: it sends the first snapshot of the match, and the client chooses film or no film by that one.
-        if self.films {
+        if self.films && !self.sector() {
             (self.opening, self.film) = (OPENING_SEC, (self.sim.rng.next_u64() % FILMS) as u8);
         }
         self.start_on(if self.night_shift() { MapId::StJude } else if self.mode == Mode::ZombiesRedline { MapId::RedlineSector9 } else if self.mode == Mode::Survival { MapId::Endless } else if self.mode == Mode::Story2 { MapId::Site09 } else { self.story_map });
@@ -766,6 +778,10 @@ impl Room {
 
     fn night_shift(&self) -> bool {
         matches!(self.mode, Mode::Watch | Mode::Lockdown)
+    }
+
+    fn sector(&self) -> bool {
+        self.mode == Mode::ZombiesRedline
     }
 
     /// Everyone fresh at the spawn points of this map. Also how a running match changes maps.
@@ -797,6 +813,8 @@ impl Room {
         self.uncanny = Uncanny::start(&mut self.sim);
         if self.mode == Mode::Survival {
             self.survival.start(&mut self.sim);
+        } else if self.sector() {
+            self.redline.start(&mut self.sim);
         } else if self.night_shift() {
             self.watch.start(&mut self.sim, self.mode == Mode::Lockdown, self.setup.quick);
         } else {
@@ -812,6 +830,11 @@ impl Room {
     /// What depends on how many they are, wherever they are.
     fn measured(&mut self) {
         let base = if self.night_shift() { crate::watch::DEFIB } else { REVIVE_HOLD_SEC };
+        if self.sector() {
+            let hold = crate::redline::scale(self.sim.scaling.players as usize).revive;
+            self.sim.revive_sec = if hold > 0.0 { hold } else { REVIVE_HOLD_SEC };
+            return;
+        }
         let quick = self.sim.scaling.revive_time;
         self.sim.revive_sec = if quick > 0.0 { base.min(quick) } else { base };
     }
@@ -857,7 +880,7 @@ impl Room {
         if self.down_t < WIPE_SEC {
             return;
         }
-        if self.mode == Mode::Survival || self.night_shift() {
+        if self.mode == Mode::Survival || self.sector() || self.night_shift() {
             return self.end_match(self.mode == Mode::Survival && self.survival.won());
         }
         self.fresh();
@@ -898,7 +921,13 @@ impl Room {
                 self.measured();
             }
             self.sim.step(DT);
+            if self.sector() {
+                self.redline.hits(&mut self.sim);
+            }
             self.enemies.tick(&mut self.sim, DT);
+            if self.sector() {
+                self.redline.tick(&mut self.sim, &mut self.enemies.nav, DT);
+            }
             crate::throw::choke(&mut self.sim, &self.enemies, DT);
             toys::step(&mut self.sim, &mut self.enemies, DT);
             rails::step(&mut self.sim, &self.enemies, DT);
@@ -911,6 +940,8 @@ impl Room {
                     Some(Turn::Dawn) => self.dawn(),
                     _ => {}
                 }
+            } else if self.sector() {
+                // Its own rhythm: nothing else comes here.
             } else if self.night_shift() {
                 self.director.score(&mut self.sim, &self.enemies, self.watch.mood(), true, DT);
                 if self.watch.tick(&mut self.sim, &mut self.enemies, DT).is_some() {
@@ -932,14 +963,15 @@ impl Room {
                     None => {}
                 }
             }
-            if self.director.on {
+            if self.director.on && !self.sector() {
                 let dark = self.mode != Mode::Survival || self.survival.dark;
                 self.haunts.tick(&mut self.sim, &mut self.enemies, dark, DT);
                 // In a night made to measure the scares go by its average.
                 let keen = self.sim.levels.iter().map(|l| *l as f32).sum::<f32>() / 60.0;
                 self.scares.tick(&mut self.sim, &self.enemies, &self.haunts.pool, keen, DT);
             }
-            self.uncanny.tick(&mut self.sim, &mut self.enemies, self.director.on, DT);
+            let haunted = self.director.on && !self.sector();
+            self.uncanny.tick(&mut self.sim, &mut self.enemies, haunted, DT);
             tools::watch(&mut self.sim, &self.enemies, DT);
             self.perimeter.tick(&mut self.sim, &self.enemies, DT);
             self.point();
@@ -973,6 +1005,8 @@ impl Room {
             let goals = if self.mode == Mode::Survival {
                 let broken: Vec<usize> = self.perimeter.broken().collect();
                 beacons::hill(&self.sim, self.survival.dark, crate::design::DESIGN.survival.campfire_cost.get(self.sim.fire_tier).is_some() || self.survival.dark, &broken)
+            } else if self.sector() {
+                vec![]
             } else if self.night_shift() {
                 self.watch.goals(&self.sim)
             } else {
@@ -992,7 +1026,7 @@ impl Room {
             let setup = (self.setup_changed || self.clock.is_multiple_of(TICK_HZ as u64)).then_some(self.setup);
             return MatchSnap { setup, ..Default::default() };
         }
-        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies, whole) } else { self.story.snap() };
+        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.sector() { MatchSnap { stage: "redline".into(), redline: Some(self.redline.snap(&self.sim)), ..Default::default() } } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies, whole) } else { self.story.snap() };
         let full = whole || self.clock.is_multiple_of(TICK_HZ as u64);
         MatchSnap { scaling: full.then_some(self.sim.scaling), setup: full.then_some(self.setup), elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || full).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && (whole || self.clock.is_multiple_of(10))).then(|| self.perimeter.snap(&self.sim)), ..m }
     }
@@ -1008,7 +1042,7 @@ impl Room {
             projectiles: self.sim.projectiles.iter().map(|p| p.snap()).collect(),
             props: self.sim.prop_snaps(all_props),
             enemies: self.clock.is_multiple_of(2).then(|| self.enemies.snaps()),
-            zombies: None,
+            zombies: (self.sector() && self.phase == Phase::Playing && (all_props || self.clock.is_multiple_of(2))).then(|| self.redline.zombies()),
             vehicles: vehicle::snaps(&self.sim),
             env: self.storm.snap(&self.sim, self.director.tension, self.director.blackout_t > 0.0),
             match_: self.match_snap(all_props),

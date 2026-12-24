@@ -32,6 +32,7 @@ pub mod pacing;
 pub mod perimeter;
 pub mod protocol;
 pub mod rails;
+pub mod redline;
 pub mod room;
 pub mod scare;
 pub mod sim;
