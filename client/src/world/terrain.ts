@@ -64,6 +64,8 @@ export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'
  *  they stand: any box solid of exactly this size is drawn as that thing instead of a timber wall. The numbers are odd
  *  enough that no wall ever has them. */
 export const BIG = { wreck: [0.86, 0.66, 2.05], digger: [1.3, 1.45, 1.95], block: [0.9, 0.5, 0.6], tyres: [0.36, 0.42, 0.35], woodpile: [1.1, 0.56, 0.41] } as const;
+/** Sandbags of Sector-9, drawn by redline/dressing.ts. */
+export const isParapet = (s: SolidInit) => s.shape === 'box' && s.half[0] === 2 && s.half[1] === 0.5 && s.half[2] === 0.35;
 export type BigKind = keyof typeof BIG;
 /** Blackwater Dam (server/src/maps/site09.rs). */
 export const isDam = (w: { map_id?: MapId }) => w.map_id === 'site09';

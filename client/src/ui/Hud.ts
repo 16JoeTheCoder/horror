@@ -144,7 +144,7 @@ export class Hud {
     if (alive) {
       if (me.jammed) { /* it has a bar of its own */ }
       else if (bar) msg = tap.res === 1 ? 'Locked in' : tap.res === 2 ? 'Fumbled' : this.learnt < TEACH && !tap.tried ? `${settings.keyName('Space')} in the light` : 'Reloading';
-      else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
+      else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / (tuned.sector.on && me.weapon === 1 ? tuned.sector.reload : RELOAD_SEC); }
       else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
       else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')}: revive ${v.canRevive.name}`; p = v.canRevive.revive; }
       else if (me.frost > FROST) msg = `${settings.keyName('KeyV')} to wipe the lens`;

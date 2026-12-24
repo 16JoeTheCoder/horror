@@ -306,9 +306,16 @@ pub fn between(rng: &mut crate::world::Rng, a: T, b: T) -> f32 {
 pub fn turn() -> u32 {
     TURN.load(Relaxed)
 }
-/// What a client has to know to move and shoot in step with the server.
-pub fn told() -> crate::protocol::ServerMsg<'static> {
-    crate::protocol::ServerMsg::Tuning { speed: get(T::MoveSpeed), stamina: get(T::Stamina), bleedout: get(T::Bleedout), intervals: std::array::from_fn(|w| gun(w, G::Interval)) }
+/// What a client has to know to move and shoot in step with the server. sector: as it is in Sector-9.
+pub fn told(sector: bool) -> crate::protocol::ServerMsg<'static> {
+    crate::protocol::ServerMsg::Tuning {
+        speed: get(T::MoveSpeed),
+        stamina: get(T::Stamina),
+        bleedout: get(if sector { T::RlBleedout } else { T::Bleedout }),
+        intervals: std::array::from_fn(|w| if sector && w == 0 { get(T::RlRifleInterval) } else { gun(w, G::Interval) }),
+        burst_rest: get(T::RlBurstRest),
+        reload: get(T::RlRifleReload),
+    }
 }
 
 /// What differs from the design, by name.

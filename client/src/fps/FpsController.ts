@@ -39,6 +39,8 @@ const KNOCKS = [0, 0.92, 1.90];
 const GLASS = 7, CORE = 2.4;
 export interface FpsHooks { send(f: InputFrame): void; shot(slot: number): void; step(): void; roll(): void; /** What the hands do to the gun: a magazine, one shell, the pump after the last; an active reload that locked or fumbled, at = whose (null = own). */ sound?(kind: 'reload' | 'shell' | 'pump' | 'lock' | 'clatter', at?: THREE.Vector3 | null): void }
 
+/** How far a mounted gun turns to either side, down and up: `redline.rs`. */
+const MG_YAW = Math.PI / 3, MG_PITCH = [-25 * Math.PI / 180, 35 * Math.PI / 180] as const;
 export class FpsController {
   readonly vm: Viewmodel;
   pred: Predictor | null = null;
@@ -96,7 +98,7 @@ export class FpsController {
   private quake(p: Vec3, [hard, far]: readonly number[]) { const k = Math.max(0, 1 - this.off(p) / far); this.shock = Math.max(this.shock, k * k * hard); }
   /** Something heavy put a foot down. k 0..1 = how near. */
   jolt(k: number): void { this.shock = Math.max(this.shock, k * FOOT); }
-  private stepped = -9;
+  private stepped = -9; private burst = 0;
   /** Seconds since something knocked. The door touches your forehead three times. */
   private air = 1; private knocks = 9; private reloads = false;
   /** Something else decides where this body is. */
@@ -113,7 +115,7 @@ export class FpsController {
   /** With every WorldInit, and with every snapshot before `snapshot`: the pools of the map and the height of the water in them. */
   pools: readonly Vec3[] = []; water = 0;
   private flood() { const p = this.pred; if (p) { p.pools = this.pools; p.water = this.water; } }
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? (tuned.alone ? DRUM_SPEED_ALONE : DRUM_SPEED_MULT) : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown , spend: tuned.stamina}; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0 || tuned.sector.pinned, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? (tuned.alone ? DRUM_SPEED_ALONE : DRUM_SPEED_MULT) : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown , spend: tuned.stamina}; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full
@@ -132,6 +134,7 @@ export class FpsController {
     const p = this.pred, me = this.me; if (!p || !me) return;
     const c = chars[me.char_id], ctx = this.ctx(c), I = this.input; this.t += dt;
     I.winds = this.alive && !this.held && !me.reviving && !me.core && !me.carrying && p.cur.rollT <= 0 && me.trip_t <= 0; I.failing = me.light && me.fault !== 'none'; this.throwCd -= dt;
+    if (tuned.sector.arc !== null) { const off = Math.atan2(Math.sin(I.yaw - tuned.sector.arc), Math.cos(I.yaw - tuned.sector.arc)); if (Math.abs(off) > MG_YAW) I.yaw += Math.sign(off) * MG_YAW - off; I.pitch = Math.min(MG_PITCH[1], Math.max(MG_PITCH[0], I.pitch)); }
     this.acc = Math.min(this.acc + dt, DT * 5);
     while (this.acc >= DT) {
       this.acc -= DT; I.reloading = tap.on; I.armed = tap.on && !tap.tried;
@@ -216,22 +219,24 @@ export class FpsController {
   private reloadFrame(f: InputFrame, weapons: WeaponInit[]) {
     const me = this.me!, w = weapons[me.weapon - 1], rose = f.reload && !this.prevR, pulled = f.fire && !this.prevPull; this.prevR = f.reload; this.prevPull = f.fire;
     if (tap.on) { if (f.tap) tap.tried = true; tap.frame(me.reload_t > 0); if (f.weapon_slot !== me.weapon || !this.alive) tap.stop(); return; }
-    const busy = !this.alive || this.held || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || f.crank || me.mag_check || me.jammed || me.reload_t > 0;
-    if (!busy && w.mag > 0 && me.ammo[1] > 0 && f.weapon_slot === me.weapon && (rose || (pulled && me.ammo[0] === 0))) tap.start(me.fear);
+    const busy = !this.alive || this.held || tuned.sector.pinned || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || f.crank || me.mag_check || me.jammed || me.reload_t > 0;
+    if (!busy && w.mag > 0 && me.ammo[1] > 0 && f.weapon_slot === me.weapon && (rose || (pulled && me.ammo[0] === 0))) tap.start(me.fear, tuned.sector.on && w.slot === 1 ? tuned.sector.reload : undefined);
   }
 
   /** Immediate muzzle feedback; ammo, hits and jams stay with the server. */
   private tryFire(f: InputFrame, weapons: WeaponInit[], c: CharacterInit) {
-    const me = this.me!, w = weapons[me.weapon - 1]; this.fireCd = Math.max(0, this.fireCd - DT);
+    const me = this.me!, w = weapons[me.weapon - 1], S = tuned.sector, rifle = S.on && w.slot === 1; this.fireCd = Math.max(S.on ? -DT : 0, this.fireCd - DT);
     // The server refuses to fire while the magazine is out. Hold back from the key press on, not only from its answer.
     this.checking = f.mag_check && !this.prevCheck && w.slot !== 3 ? 0.35 : Math.max(0, this.checking - DT); this.prevCheck = f.mag_check;
-    const pull = f.fire && (w.auto || !this.prevFire); this.prevFire = f.fire;
-    if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
+    let pull = f.fire && (w.auto || rifle || !this.prevFire);
+    if (rifle && S.burst) { if (f.fire && !this.prevFire && this.burst === 0 && this.fireCd <= 0) this.burst = 3; pull = this.burst > 0; } else this.burst = 0;
+    this.prevFire = f.fire; if (S.pinned || (w.mag > 0 && me.ammo[0] === 0)) this.burst = 0;
+    if (!pull || S.pinned || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
     const every = tuned.intervals[w.slot - 1] ?? w.interval;
-    this.fireCd = w.slot === 3 ? every / c.melee_speed : every - 1e-3;
+    this.fireCd = w.slot === 3 ? every / c.melee_speed : Math.min(0, this.fireCd) + every - 1e-3; if (this.burst > 0 && --this.burst === 0) this.fireCd = S.rest;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);
     if (w.slot === 3) return;
-    const kick = (w.slot === 4 ? 0.040 : w.slot === 1 ? 0.034 : 0.009) * (CHARACTERS[SQUAD_ORDER[me.char_id]].perks.recoilKick ?? 1) * (1 - this.ads * 0.35);
+    const kick = (w.slot === 4 ? 0.040 : rifle ? 0.0085 : w.slot === 1 ? 0.034 : 0.009) * (CHARACTERS[SQUAD_ORDER[me.char_id]].perks.recoilKick ?? 1) * (1 - this.ads * 0.35);
     this.input.punchX += kick; this.input.punchY += (Math.random() - 0.5) * kick * 0.8;
   }
 }

@@ -91,6 +91,7 @@ import { Interp, type Pose } from './net/Interp';
 import type { MonsterPose } from './net/MonsterPose';
 import { Net, authId } from './net/Net';
 import { tuned } from './net/tuned';
+import { REDLINE } from '../../shared/redline';
 import { auditNormalizer } from './voice/normalizer';
 import { RagdollSystem, type Ragdoll } from './physics/RagdollSystem';
 import { Debris } from './physics/Debris';
@@ -175,7 +176,7 @@ async function boot() {
   const crt = new LobbyCrt(scene, parts), trophies = new LobbyProps(scene, parts), tape = new Tape(), director = new Director(renderer, assets, hosts), lie = new Lie(renderer, [blackwater.screens.hall, blackwater.screens.mine]), debrief = new Debrief(), record = new Profile(), mods = new Modifiers(mask => net.send({ type: 'LobbySetModifiers', mask })), shelf = new Shelf(renderer, director, m => net.send(m));
   director.onStamp = () => sfx.play('dirt', crt.screen.getWorldPosition(new THREE.Vector3()));
   const zoneSfx = new ZoneSfx(sfx), oak = new OakhavenSfx(sfx), dam = new DamSfx(sfx, zoneSfx), gear = new Gear(sfx, zoneSfx), judeSfx = new StJudeSfx(sfx, zoneSfx), engine = new EngineSfx(sfx), goal = new Objective(), radio = new Radio(), glass = new LensWeather(); const lastCall = new LastCall(sfx, debrief, radio);
-  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me); }, profile: p => { record.set(p); mods.unlocked(p.unlocked); trophies.set(p.badges); }, link: up => show(banner, !up) });
+  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me, interp.latest?.host_id === me); }, profile: p => { record.set(p); mods.unlocked(p.unlocked); trophies.set(p.badges); }, link: up => show(banner, !up) });
   const voice = new VoiceChat(sfx, m => net.send(m)), speakers = new Speakers(sfx, id => voice.source(id)); radio.onLine = () => sfx.play('signal'); judeSfx.bank = voice.bank; keypad.onKey = last => gear.key(last); flares.onThrow = (k, p) => gear.thrown(k, p); flares.onBounce = (k, p, v) => gear.bounce(k, p, v);
   const banner = h('div', { class: 'banner', role: 'alert', hidden: true }, 'Connection lost. Reconnecting');
   const crew = { volume: (id: number) => voice.trimOf(id), setVolume: (id: number, k: number) => voice.trim(id, k), mod: (id: number, block: boolean) => net.send({ type: 'HostMod', id, block }), level: (id: number) => voice.levels().find(l => l.id === id) ?? null };
@@ -185,6 +186,7 @@ async function boot() {
     create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), noMic: on => net.send({ type: 'NoMic', on }), gesture: () => sfx.unlock(),
     pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), ready: () => net.send({ type: 'LobbyToggleReady' }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }),
   });
+  debrief.onRetry = () => { sfx.unlock(); net.send({ type: 'LobbyStartMatch' }); };
   voice.onScream = () => gear.deafen(0.6);
   voice.onMic = s => { lobby.setMic(s); sendMic(); };
   /** Muted players are easier prey, so the server needs to know; repeated after every join. */
@@ -272,13 +274,21 @@ async function boot() {
     if (s.hides) lockers.hides(s.hides); if (s.bashed) breakables.bashed(s.bashed);
     if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
     if (s.match.watch) { watch = s.match.watch; jude.sync(watch, broken); judeSfx.sync(watch, broken); }
-    if (s.match.scaling) { last16.scaling = s.match.scaling; tuned.alone = s.match.scaling.players === 1; } if (s.match.setup) last16.setup = s.match.setup; if (s.match.shift) last16.shift = s.match.shift; for (const f of features) f.snapshot?.(s);
+    if (s.match.scaling) { last16.scaling = s.match.scaling; tuned.alone = s.match.scaling.players === 1; }
+    { const r = s.match.redline, q = r?.squad.find(q => q.id === me), gun = r?.mgs.find(m => m.operator === me), S = tuned.sector; S.on = !!r; S.burst = !!q?.burst; S.pinned = !!q?.biter || !!gun; S.arc = gun ? REDLINE.zones[gun.zone].yaw : null; }
+    if (s.match.setup) last16.setup = s.match.setup; if (s.match.shift) last16.shift = s.match.shift; for (const f of features) f.snapshot?.(s);
     voice.sync(me, s.players.filter(p => p.connected).map(p => p.id));
     const ids = new Set(s.players.map(p => p.id));
     for (const id of [...avatars.keys()]) if (!ids.has(id)) dropAvatar(id);
     for (const p of s.players) { const a = avatars.get(p.id) ?? addAvatar(p.id, p.char_id); if (a.charId !== p.char_id) a.setCharacter(p.char_id); }
   }
 
+  /** The bitten friend my syringe would reach, by name (CS17). */
+  function bitten(s: Snapshot): string {
+    const r = s.match.redline; if (!r || tuned.sector.pinned || !fps.alive || !r.squad.find(q => q.id === me)?.syringe) return ''; let best = REVIVE_RANGE, who = 0;
+    for (const q of r.squad) { if (q.id === me || q.infected <= 0) continue; const p = s.players.find(p => p.id === q.id); if (!p || p.dead) continue; const d = Math.hypot(p.p[0] - fps.feet.x, p.p[1] - fps.feet.y, p.p[2] - fps.feet.z); if (d <= best) { best = d; who = q.id; } }
+    return who ? nameOf(who) : '';
+  }
   /** For the checks: what the ghost of player `id` would say to this wish. */
   function wouldBuild(kind: BuildKind, p: Vec3, yaw: number, id: number) {
     const s = interp.latest!, m = s.players.find(p => p.id === id)!; return plan(kind, p, yaw, { world: world!, phys: phys!, me: m, feet: { x: m.p[0], y: m.p[1], z: m.p[2] }, scrap: m.scrap, structures: built, players: s.players, enemies: s.enemies ?? [] }).no;
@@ -415,7 +425,7 @@ async function boot() {
       if (fps.me!.dead) spectate.update(dt, camera, phys, active.get(me)?.d.root ?? null, mates); else orbitSelf(dt);
       own.copy(camera.position); nape.position.set(0, 0, 0.6).applyQuaternion(camera.quaternion).add(own);
       const foreign = cut.apply(camera, cut.active && monsters.eye(cut.source, eye.pos, eye.dir, fps.feet) ? eye : null, dt) || cold.apart;
-      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found, trolleys: s.trolleys }); prompt.set(can, nameOf, s.match, fps.me); note.near(fps.feet);
+      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found, trolleys: s.trolleys }); prompt.cure = bitten(s); prompt.set(tuned.sector.pinned ? [] : can, nameOf, s.match, fps.me); note.near(fps.feet);
       for (const r of can) if (r.act === 'revive') revive = s.players.find(p => p.id === r.id) ?? null;
       for (const p of s.players) {
         const a = avatars.get(p.id); if (!a) continue;

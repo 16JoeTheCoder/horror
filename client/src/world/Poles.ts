@@ -37,9 +37,9 @@ export class Poles {
   }
 
   build(w: WorldInit): void {
-    this.clear(); if (!isHill(w)) return; const pieces: Piece[] = [], lamps = placesOf(w).lamps, tint = new THREE.Color(1, 1, 1);
-    for (const c of w.cameras ?? []) { const p = this.raise(w, c); pieces.push({ g: p, tint, open: 1 }); }
-    const t = this.console = w.interacts.find(t => t.kind === 'console') ?? null; if (t) {
+    this.clear(); const nine = w.map_id === 'redline_sector9'; if (!isHill(w) && !nine) return; const pieces: Piece[] = [], lamps = nine ? [] : placesOf(w).lamps, tint = new THREE.Color(1, 1, 1);
+    for (const c of w.cameras ?? []) { const p = this.raise(w, c, nine); pieces.push({ g: p, tint, open: 1 }); }
+    const t = this.console = nine ? null : w.interacts.find(t => t.kind === 'console') ?? null; if (t) { // Sector-9 has desks of its own: redline/dressing.ts
       const room = w.indoors.findIndex(r => outside(r, t.p[0], t.p[2]) < 0.1), floor = room < 0 ? heightAt(w, t.p[0], t.p[2]) : w.indoors[room].p[1] - w.indoors[room].half[1], base = at(t.p[0], floor, t.p[2], t.yaw), m = new Mold(); desk(m, base);
       const b = V(); pieces.push({ g: m.finish((p, n, o) => { o.open = room < 0 ? 1 : 0; o.k = 0.55 + 0.45 * Math.min(1, (p.y - floor) / 0.7); b.copy(p).addScaledVector(n, 0.05); lampLight(lamps, b, n, room, o.lamp); }), tint, open: room < 0 ? 1 : 0 });
       this.screen.matrix.copy(base).multiply(at(0, SCREEN.y, SCREEN.z + 0.004, 0, SCREEN.tilt)); this.screen.matrixWorldNeedsUpdate = true; this.screen.visible = true;
@@ -77,19 +77,21 @@ export class Poles {
   }
 
   /** Pole, junction box where it is mended, camera, flood below it, number. The pole itself is as thick as its collider. */
-  private raise(w: WorldInit, c: CameraInit): THREE.BufferGeometry {
+  /** bare: a camera on a thin rod, without a box to mend it at. */
+  private raise(w: WorldInit, c: CameraInit, bare = false): THREE.BufferGeometry {
     const [x, y, z] = c.p, ground = heightAt(w, x, z), cp = Math.cos(c.pitch), dir = V(Math.sin(c.yaw) * cp, Math.sin(c.pitch), Math.cos(c.yaw) * cp), top = V(x, y, z), eye = top.clone().addScaledVector(dir, AHEAD).setY(y + RISE + dir.y * AHEAD);
     const down = Math.min(c.pitch, -0.2) - 0.04, beam = V(Math.sin(c.yaw) * Math.cos(down), Math.sin(down), Math.cos(c.yaw) * Math.cos(down)), lamp = V(x + Math.sin(c.yaw) * 0.34, y - 0.30, z + Math.cos(c.yaw) * 0.34);
     this.list.push({ id: c.id, label: c.label, eye, look: eye.clone().addScaledVector(dir, 10), dir, lamp, beam, lit: 0, snap: { id: c.id, sabotaged: false, flood: 0, flood_cd: 0, alert: 0, fix: 0 } });
     const m = new Mold(), steel = L('metal', 0.34, 0.33, 0.30), rust = L('metal', 0.36, 0.22, 0.14), H = y - ground, foot = at(x, ground, z, c.yaw), head = at(x, y + RISE, z, c.yaw, -c.pitch), glass = at(lamp.x, lamp.y, lamp.z, c.yaw, -down);
-    lathe(m, foot, [[0.12, -0.5], [0.12, H * 0.5], [0.10, H * 0.5 + 0.02], [0.10, H], [0, H + 0.01]], 9, v => v < 0.3 ? rust : steel); m.box(at(x, ground + 0.03, z, c.yaw), 0.24, 0.10, 0.24, L('concrete', 0.5, 0.5, 0.48), { cut: 0.3 });
+    if (bare) lathe(m, foot, [[0.022, -0.2], [0.022, H]], 6, () => steel); else { lathe(m, foot, [[0.12, -0.5], [0.12, H * 0.5], [0.10, H * 0.5 + 0.02], [0.10, H], [0, H + 0.01]], 9, v => v < 0.3 ? rust : steel); m.box(at(x, ground + 0.03, z, c.yaw), 0.24, 0.10, 0.24, L('concrete', 0.5, 0.5, 0.48), { cut: 0.3 }); }
     m.box(head.clone().multiply(at(0, 0, 0.16)), 0.075, 0.07, 0.19, L('metal', 0.62, 0.62, 0.58)); m.box(head.clone().multiply(at(0, 0.082, 0.20)), 0.09, 0.008, 0.25, DARK_STEEL); lathe(m, head.clone().multiply(at(0, 0, 0.35, 0, Math.PI / 2)), [[0.045, 0], [0.045, 0.03], [0.036, 0.032], [0, 0.02]], 10, BLACK, { smooth: false }); m.box(at(x, y + 0.05, z, c.yaw), 0.04, 0.08, 0.04, DARK_STEEL);
     m.box(at(x, y - 0.30, z, c.yaw).multiply(at(0, 0, 0.17)), 0.03, 0.03, 0.14, DARK_STEEL); m.box(glass.clone().multiply(at(0, 0, -0.06)), 0.19, 0.125, 0.05, times(steel, 0.8)); m.box(glass.clone().multiply(at(0, 0, -0.005)), 0.17, 0.105, 0.004, L('plaster', 0.72, 0.78, 0.82, 0.8)); for (const e of [-1, 1]) m.box(glass.clone().multiply(at(e * 0.2, -0.02, -0.04)), 0.012, 0.15, 0.02, DARK_STEEL);
+    const done = () => m.finish((p, _n, o) => { o.k = 0.7 + 0.3 * Math.min(1, Math.max(0, (p.y - ground) / 0.8)); }); if (bare) return done();
     const t = w.interacts.find(t => t.kind === 'pole' && t.key === `pole_${c.id}`), box = t ? Math.atan2(t.p[0] - x, t.p[2] - z) : c.yaw, off = t && Math.hypot(t.p[0] - x, t.p[2] - z) > 0.05 ? box : t?.yaw ?? c.yaw, by = THREE.MathUtils.clamp(t?.p[1] ?? ground + 1.2, ground + 0.9, ground + 1.6), B = (a: number, b: number, d: number) => at(x, by, z, off).multiply(at(a, b, d));
     m.box(B(0, 0, 0.17), 0.13, 0.19, 0.06, L('metal', 0.42, 0.44, 0.38)); m.box(B(0, 0, 0.235), 0.115, 0.17, 0.006, L('metal', 0.55, 0.56, 0.48)); m.box(B(0.09, 0, 0.25), 0.012, 0.03, 0.012, CHROME); m.box(B(0, 0.10, 0.243), 0.06, 0.035, 0.002, L('caution', 0.95, 0.85, 0.45));
     for (const [a, b, sx, sy] of strokes(String(c.id))) m.box(at(x, by + 0.50, z, off).multiply(at(a * 0.2, b * 0.2, 0.146)), sx * 0.1, sy * 0.1, 0.002, BLACK); m.box(at(x, by + 0.50, z, off).multiply(at(0, 0, 0.135)), 0.12, 0.15, 0.007, WHITE);
     const side = V(Math.cos(off), 0, -Math.sin(off)).multiplyScalar(0.125), P = (h: number) => V(x, h, z).add(side); pipe(m, [P(by - 0.15), P(y - 0.35)], 0.014, BLACK, { sides: 5, collar: false, step: 3 });
-    return m.finish((p, _n, o) => { o.k = 0.7 + 0.3 * Math.min(1, Math.max(0, (p.y - ground) / 0.8)); });
+    return done();
   }
 }
 

@@ -625,6 +625,6 @@ export type ServerMsg =
   /** Private to its owner, after join and after each match. */
   | { type: 'Profile'; stats: Lifetime; badges: string[]; unlocked: number }
   /** What the owner has turned on `/admin`, as far as a client has to reckon with it. `intervals` by weapon slot - 1. */
-  | { type: 'Tuning'; speed: number; stamina: number; bleedout: number; intervals: number[] }
+  | { type: 'Tuning'; speed: number; stamina: number; bleedout: number; intervals: number[]; /** Both of the rifle in Sector-9. */ burst_rest: number; reload: number }
   | { type: 'RtcSignal'; from_id: number; kind: string; payload: unknown }
   | { type: 'Error'; code: string; message: string };

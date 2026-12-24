@@ -24,7 +24,7 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
-const MODES: [Mode; 5] = [Mode::Watch, Mode::Survival, Mode::Story2, Mode::Lockdown, Mode::Story1];
+const MODES: [Mode; 6] = [Mode::ZombiesRedline, Mode::Watch, Mode::Survival, Mode::Story2, Mode::Lockdown, Mode::Story1];
 
 struct Squad {
     room: Room,

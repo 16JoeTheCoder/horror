@@ -7,6 +7,7 @@ import type { StJude } from '../world/StJude';
 import { cls, h, show, text } from '../ui/dom';
 import { settings } from '../ui/Settings';
 import { CAMS, camLabel, jude as shift, lockedFor } from '../ui/Watch';
+import { REDLINE } from '../../../shared/redline';
 import { Poles } from '../world/Poles';
 import { HillFeed } from './HillFeed';
 import { Picture } from './Picture';
@@ -27,7 +28,7 @@ export class SecurityDesk {
   onPing: () => void = () => {};
   /** What is on the screen, 1 to 16 or 1 to 6. */ cam = 1;
   readonly hill: Poles; readonly feed: HillFeed; private pic: Picture;
-  private place: InteractInit | null = null; private count = 0; private at = false; private hp = 0; private t = 0; private snow = 1; private view: DeskView | null = null; private live = false; private left = 0; private feet = new THREE.Vector3();
+  private place: InteractInit | null = null; /** Every console of the map, and the cameras this one shows; null = all. */ private places: InteractInit[] = []; private only: readonly number[] | null = null; private count = 0; private at = false; private hp = 0; private t = 0; private snow = 1; private view: DeskView | null = null; private live = false; private left = 0; private feet = new THREE.Vector3();
   private name = h('b'); private num = h('span', { class: 'num' }); private motion = h('em', { hidden: true }, 'MOTION'); private fault = h('strong', { hidden: true }); private keys = h('div', { class: 'legend' }); private row = h('div', { class: 'cams' }); private dots: HTMLElement[] = []; private lamp = h('div', { class: 'lamp', hidden: true });
 
   /** lens: called with true before and false after a security picture is drawn (Haunters.lens). */
@@ -43,7 +44,7 @@ export class SecurityDesk {
   }
 
   build(w: WorldInit): void {
-    this.clear(); this.hill.clear(); this.hill.build(w); this.place = w.interacts.find(t => t.kind === 'console') ?? null; this.count = w.map_id === 'st_jude' ? CAMS.length - 1 : this.hill.list.length; this.cam = 1; this.snow = 1;
+    this.clear(); this.hill.clear(); this.hill.build(w); this.places = w.interacts.filter(t => t.kind === 'console'); this.place = this.places[0] ?? null; this.only = null; this.count = w.map_id === 'st_jude' ? CAMS.length - 1 : this.hill.list.length; this.cam = 1; this.snow = 1;
     this.dots = Array.from({ length: this.count }, (_, i) => h('i', {}, String(i + 1))); this.row.replaceChildren(...this.dots); this.compile();
   }
   /** Now, and not when somebody first presses E: both sides of the picture, in the target the game draws into. */
@@ -56,7 +57,7 @@ export class SecurityDesk {
   }
   /** Every frame of a match. */
   update(dt: number, v: DeskView): void {
-    this.view = v; this.t += dt; this.feet.copy(v.feet); this.hill.gentle = this.gentle; const t = this.place, d = t ? Math.hypot(v.feet.x - t.p[0], v.feet.z - t.p[2]) : Infinity, high = t ? Math.abs(v.feet.y + 1 - t.p[1]) < 2 : false; this.at = d < NEAR && high; this.live = !!t && d < LIVE && high && this.hill.list.length > 0;
+    this.view = v; this.t += dt; this.feet.copy(v.feet); this.hill.gentle = this.gentle; if (!this.open && this.places.length > 1) this.pick(v.feet); const t = this.place, d = t ? Math.hypot(v.feet.x - t.p[0], v.feet.z - t.p[2]) : Infinity, high = t ? Math.abs(v.feet.y + 1 - t.p[1]) < 2 : false; this.at = d < NEAR && high; this.live = !!t && d < LIVE && high && this.hill.list.length > 0;
     // What hurts you gets your eyes back.
     if (this.open && (!v.alive || d > AWAY || v.me.grabbed_by !== 0 || v.me.carried_by !== 0 || v.me.hp < this.hp - 0.5)) this.leave(false); this.hp = v.me.hp;
     const see = this.open || this.live ? this.cam : 0; this.hill.update(dt, v.camera.position, this.jude.here ? 0 : see); if (!see) return;
@@ -71,6 +72,11 @@ export class SecurityDesk {
   /** Whenever the game changes its mode, also right after `build`: what belongs to the world stays. */
   clear(): void { if (this.open) this.shut(); this.feed.clear(); this.view = null; this.live = this.at = false; this.hushUntil = 0; this.cam = 1; this.snow = 1; }
 
+  /** The nearest of several consoles. Those of the outposts of Sector-9 show three cameras. */
+  private pick(at: THREE.Vector3) {
+    let best = Infinity; for (const t of this.places) { const d = (t.p[0] - at.x) ** 2 + (t.p[2] - at.z) ** 2; if (d < best) { best = d; this.place = t; } }
+    const m = /^monitor_(\d)$/.exec(this.place!.key); this.only = m ? REDLINE.monitors[Number(m[1])] : null; if (this.only && !this.only.includes(this.cam)) this.cam = this.only[0];
+  }
   /** Stands before the console and looks at it, roughly. */
   private reached(): boolean {
     const v = this.view, t = this.place; if (this.open || !v || !t || !this.count || !this.at || !v.alive || v.me.locker || v.me.vehicle || v.me.grabbed_by || v.me.carried_by || v.me.core) return false;
@@ -86,7 +92,7 @@ export class SecurityDesk {
     if (c === 'Escape') this.leave(true); else if (c === 'KeyE') this.step(1); else if (c === 'KeyQ') this.step(-1); else if (c === 'Backslash') return false; // the microphone is always yours
     else if (c === 'Space' && !this.jude.here) { const s = this.hill.list[this.cam - 1]?.snap; if (s && !s.sabotaged && s.flood <= 0 && s.flood_cd <= 0) this.onFlood(this.cam); } return true;
   }
-  private step(by: number) { if (!by || lockedFor()) return; this.cam = (this.cam - 1 + by + this.count) % this.count + 1; this.turn(); }
+  private step(by: number) { if (!by || lockedFor()) return; const l = this.only; this.cam = l ? l[(l.indexOf(this.cam) + by + l.length) % l.length] : (this.cam - 1 + by + this.count) % this.count + 1; this.turn(); }
   private turn() { this.snow = this.gentle ? this.snow : 1; this.onCams(this.cam, 0); if (this.jude.here) { this.jude.cctv.full = this.cam; this.pic.uniforms.tRaw.value = this.jude.cctv.big.picture; } else this.pic.uniforms.tRaw.value = this.feed.out.texture; }
   /** Straight back into the game. asked: with Escape, and that has taken the mouse or is about to: no menu until the player clicks. */
   private leave(asked: boolean) { this.shut(); this.left = performance.now(); this.onCams(shift.cams[0], shift.cams[1]); if (asked) this.hushUntil = this.input.locked ? performance.now() + HUSH : Infinity; }
@@ -96,7 +102,7 @@ export class SecurityDesk {
     text(this.num, `CAM ${String(this.cam).padStart(2, '0')}`); text(this.name, this.jude.here ? camLabel(this.cam) : this.hill.list[this.cam - 1]?.label ?? ''); const moves = !!s && s.alert > 0 && !off; show(this.motion, moves); cls(this.root, 'moves', moves); cls(this.root, 'calm', this.gentle);
     // The one thing only a screen can tell: in what order the three switches of wing B go, as they hang there.
     const order = this.jude.here && !off.startsWith('NO P') ? this.jude.cctv.order : ''; const shut = this.jude.here ? lockedFor() : 0; cls(this.root, 'shut', shut > 0); text(this.fault, shut ? `DESK LOCKED  ${shut}` : order ? `SWITCHES  ${order}` : off); show(this.fault, !!(shut || order || off));
-    this.dots.forEach((e, i) => { const p = this.hill.list[i]?.snap, dead = this.jude.here ? !!w && (w.cams >> i & 1) === 1 || i >= 14 : !!p?.sabotaged; cls(e, 'on', i + 1 === this.cam); cls(e, 'dead', dead); cls(e, 'hot', !!p && p.alert > 0 && !dead); });
+    this.dots.forEach((e, i) => { show(e, !this.only || this.only.includes(i + 1)); const p = this.hill.list[i]?.snap, dead = this.jude.here ? !!w && (w.cams >> i & 1) === 1 || i >= 14 : !!p?.sabotaged; cls(e, 'on', i + 1 === this.cam); cls(e, 'dead', dead); cls(e, 'hot', !!p && p.alert > 0 && !dead); });
     const lit = s ? s.flood > 0 ? `LIGHT ${Math.ceil(s.flood)}` : s.flood_cd > 0 ? `LIGHT IN ${Math.ceil(s.flood_cd)}` : '' : ''; text(this.lamp, lit); show(this.lamp, !!lit && !off);
   }
 }

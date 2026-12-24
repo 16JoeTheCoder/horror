@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use rapier3d::prelude::*;
 
 use crate::breakables;
-use crate::combat::{self, aim_dir, make_noise, ray_target};
+use crate::combat::{self, WEAPONS, WeaponDef, aim_dir, make_noise, ray_target};
 use crate::constants::*;
 use crate::enemies::{Hit, Target, Threat, huntable};
 use crate::maps::redline::{PLAN, Scale};
@@ -171,6 +171,13 @@ fn sees(sim: &Sim, from: Vector, to: Vector) -> bool {
 }
 pub fn scale(players: usize) -> Scale {
     PLAN.scaling[players.clamp(1, 3) - 1]
+}
+/// What stands in the hands here, for the client.
+pub fn arsenal() -> [WeaponDef; 4] {
+    let mut all = WEAPONS;
+    all[0] = WeaponDef { mag: tune::get(T::RlRifleMag) as u16, reserve: tune::get(T::RlRifleReserve) as u16, dmg: tune::get(T::RlRifleTorso), interval: tune::get(T::RlRifleInterval), auto: true, ..all[0] };
+    all[1] = WeaponDef { mag: tune::get(T::RlPistolMag) as u16, reserve: tune::get(T::RlPistolReserve) as u16, dmg: tune::get(T::RlPistolTorso), ..all[1] };
+    all
 }
 /// Points a hit takes: rifle and pistol by where it lands, everything else what it brings.
 fn worth(weapon: u8, zone: HitZone, raw: f32) -> f32 {

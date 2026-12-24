@@ -1,5 +1,5 @@
 // What F and G would do right now, one line per key. Reviving stays where it always was, in Hud.
-import type { GameEvent, InteractInit, MatchSnap, PlayerSnap, PoleSnap } from '../../../shared/protocol';
+import type { GameEvent, InteractInit, MatchSnap, PlayerSnap, PoleSnap, RedlineSnap } from '../../../shared/protocol';
 import type { Reach } from '../fps/Reach';
 import { DRUM_ID } from '../../../shared/protocol';
 import { cls, h, show, text } from './dom';
@@ -47,6 +47,20 @@ const CAGE = 35;
 interface Line { el: HTMLElement; key: HTMLElement; say: HTMLElement }
 const line = (k: string): Line => { const key = h('kbd', {}, k), say = h('span'); return { el: h('div', { hidden: true }, key, say), key, say }; };
 
+/** What F does at the hardware of Sector-9 (CS17), and why not. hold -1 = one press. */
+function sector(t: InteractInit, r: RedlineSnap, me?: PlayerSnap | null): { say: string; idle: boolean; hold: number } | null {
+  const zone = Number(t.key.split('_')[1]), g = r.gear[zone], q = r.squad.find(s => s.id === me?.id); if (!g || !q || !me) return null;
+  const say = (say: string, idle = false, hold = -1) => ({ say, idle, hold }), wait = (what: string, sec: number) => say(`${what} in ${Math.ceil(sec)} s`, true);
+  switch (t.kind) {
+    case 'mg': { const m = r.mgs.find(m => m.zone === zone); return m?.operator ? say('Somebody has the gun', true) : say('Man the gun'); }
+    case 'med': return g.med_cd > 0 ? wait('Med station', g.med_cd) : q.infected > 0 ? say('Hold: burn the bite out', false, q.hold) : me.hp < 100 ? say('Hold: patch up', false, q.hold) : say('You are clean', true);
+    case 'ammo_crate': return q.ammo_cd > 0 ? wait('Ammunition', q.ammo_cd) : say('Hold: take ammunition', false, q.hold);
+    case 'flood_switch': return g.flood > 0 ? say(`Floodlight ${Math.ceil(g.flood)} s`, true) : g.flood_cd > 0 ? wait('Floodlight', g.flood_cd) : say('Floodlight');
+    case 'claymore_switch': return g.armed ? say('Claymore is armed', true) : g.clay_cd > 0 ? wait('Claymore', g.clay_cd) : say('Arm the claymore');
+    default: return null;
+  }
+}
+
 export class Prompt {
   private f = line('F'); private g = line('G'); private b = line('B');
   readonly root = h('div', { class: 'reach', role: 'status' }, this.f.el, this.g.el, this.b.el);
@@ -62,16 +76,19 @@ export class Prompt {
   /** How far it is, 0..1: it runs on between two groans and is back at nothing when they stop. */
   private get heaved() { if (this.turns < 0) return 0; const d = performance.now() / 1000 - this.turned; if (d > SLIPS) { this.turns = -1; return 0; } return Math.min(1, (this.turns + Math.min(1, d)) / HEAVE); }
 
+  /** CS17: a bitten friend in reach of the own syringe, by name. */
+  cure = '';
   /** Every frame, with the answer of `reach`. An empty list hides it. match and me: what F would give to the campfire. */
   set(r: readonly Reach[], name: (id: number) => string, match?: MatchSnap, me?: PlayerSnap | null): void {
     let f = '', g = '', key = 'KeyF', idle = false, stay = false, rest = false, pull = false, hold = -1;
-    if (match?.poles) this.poles = match.poles; let at: typeof now | null; for (let i = 0; i < r.length; i++) {
+    if (match?.poles) this.poles = match.poles; let at: typeof now | null, at9: ReturnType<typeof sector>; if (this.cure) { f = `Hold: syringe for ${this.cure}`; hold = match?.redline?.squad.find(q => q.id === me?.id)?.hold ?? 0; } for (let i = 0; i < r.length; i++) {
       const a = r[i];
       if (a.act === 'use' && a.at.kind === 'campfire' && match && me) {
         const need = match.goal - match.progress, give = Math.min(me.scrap, need); idle = give <= 0;
         f = need <= 0 ? 'Fire is full' : give > 0 ? `Feed fire: ${give} scrap` : `Needs ${need} scrap`;
       } else if (a.act === 'use' && a.at.key === 'lift' && match && (match.stage !== 'lift' || (match.timer >= 0 && match.timer < CAGE))) continue; // not yet, on its way, or been
       else if (a.act === 'use' && a.at.kind === 'console') { const s = lockedFor(); idle = s > 0; f = s ? `Desk is locked. ${s} s` : USE.console; key = 'KeyE'; } // the desk is not the server's
+      else if (a.act === 'use' && match?.redline && (at9 = sector(a.at, match.redline, me))) { f = at9.say; idle = at9.idle; hold = at9.hold; }
       else if (a.act === 'use' && a.at.kind === 'pole') { const p = this.poles.find(o => a.at.key === `pole_${o.id}`); if (p?.sabotaged) { f = USE.pole; hold = p.fix; } }
       else if (a.act === 'use' && a.at.kind === 'bed') { const s = jude.shift; if (s && s.bed > 0 && a.at.key === `bed_${s.bed}`) f = `Answer bed ${s.bed}`; }
       else if (a.act === 'use' && a.at.kind === 'lift_button') { const s = jude.shift; if (s && s.lift > 0 && s.lift_door > 0 && s.lift_load !== 'empty') f = USE.lift_button; }

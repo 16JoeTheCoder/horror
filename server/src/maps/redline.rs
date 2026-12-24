@@ -169,6 +169,7 @@ pub fn build(seed: u32) -> WorldData {
         for k in -2i32..=2 {
             let a = k as f32 * 0.42;
             let [x, zz] = p.spot(z, [a.sin() * o.parapet, a.cos() * o.parapet]);
+            // The client knows them by this size: `isParapet` in terrain.ts.
             w.solid_box([x, 0.5, zz], [2.0, 0.5, 0.35], yaw + a);
         }
         put(&mut w, z, InteractKind::Mg, &format!("mg_{z}"), o.mg, 1.1, None);

@@ -239,6 +239,7 @@ impl Room {
     fn send_world(&mut self, pid: u32) {
         let Some(i) = self.sim.index(pid) else { return };
         let auth_id = self.sim.players[i].auth_id.clone();
+        let arsenal = if self.sector() { crate::redline::arsenal() } else { WEAPONS };
         let init = ServerMsg::WorldInit(WorldInit {
             room_code: &self.code,
             auth_id: &auth_id,
@@ -261,7 +262,7 @@ impl Room {
             pools: &self.sim.data.pools,
             rails: &self.sim.data.rails,
             cameras: &self.sim.data.cameras,
-            weapons: &WEAPONS,
+            weapons: &arsenal,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
         });
@@ -269,7 +270,7 @@ impl Room {
         if self.conns.get(&pid).is_some_and(|c| c.tx.try_send(text.into()).is_err()) {
             self.drop_conn(pid);
         }
-        self.send_to(pid, &tune::told());
+        self.send_to(pid, &tune::told(self.sector()));
     }
 
     /// Ignores sockets that were already replaced by a newer connection.
@@ -524,6 +525,7 @@ impl Room {
 
     fn dev_action(&mut self, i: usize, kind: &str) {
         use rapier3d::prelude::Vector;
+        let sector = self.sector();
         let p = &mut self.sim.players[i];
         let pid = p.pid;
         let back = combat::aim_dir(p.m.yaw, 0.0) * -5.0 + Vector::Y * 4.0;
@@ -554,8 +556,12 @@ impl Room {
                 self.stage_clear();
             }
             "dawn" => self.dawn(),
-            "calm" => (self.director.on, self.storm.on) = (false, false),
-            "clear_enemies" => self.enemies.clear(),
+            "calm" => (self.director.on, self.storm.on, self.redline.calm) = (false, false, true),
+            "clear_enemies" => {
+                self.enemies.clear();
+                self.redline.list.clear();
+            }
+            "horde" if sector => self.redline.dev(&mut self.sim, i, "full"),
             "jam" | "unjam" => {
                 let p = &mut self.sim.players[i];
                 (p.weapon, p.jammed, p.clear_t) = (1, kind == "jam", 0.0);
@@ -897,7 +903,7 @@ impl Room {
         let now = self.clock;
         if self.tuned != tune::turn() {
             self.tuned = tune::turn();
-            self.broadcast(&tune::told());
+            self.broadcast(&tune::told(self.sector()));
         }
         let expired: Vec<u32> =
             self.sim.players.iter().filter(|p| !p.connected && now - p.disconnected_tick > RETAIN_TICKS).map(|p| p.pid).collect();
@@ -973,7 +979,7 @@ impl Room {
             let haunted = self.director.on && !self.sector();
             self.uncanny.tick(&mut self.sim, &mut self.enemies, haunted, DT);
             tools::watch(&mut self.sim, &self.enemies, DT);
-            self.perimeter.tick(&mut self.sim, &self.enemies, DT);
+            self.perimeter.tick(&mut self.sim, &self.enemies, &self.redline.list, DT);
             self.point();
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
             director::drops(&mut self.sim, DT);
