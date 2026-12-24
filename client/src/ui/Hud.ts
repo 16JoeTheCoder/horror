@@ -111,7 +111,7 @@ export class Hud {
     /** Survival brings the dead back at dawn, story when the stage is clear. */ survival?: boolean;
     /** Sfx.bpm and Sfx.beat. Without them the monitor makes up a pulse from fear. */ bpm?: number; beat?: number;
     /** For what the recorder gets wrong: the monsters as drawn, the match clock, and what the own torch gives, 0..1. Without monsters it never lies. */ monsters?: readonly { kind: string; phase: number; x: number; y: number; z: number }[]; elapsed?: number; light?: number }) {
-    const alive = !me.downed && !me.dead;
+    const alive = !me.downed && !me.dead; cls(this.root, 'gone', me.dead);
     if (!this.told) { this.told = true; if (wanted() === null) this.say(`${settings.keyName('KeyH')} shows the keys`); }
     if (v.monsters) this.lies.update(dt, me, others, v.monsters, v.elapsed ?? 0, v.light ?? 0);
     this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);

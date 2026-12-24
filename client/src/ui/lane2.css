@@ -1,0 +1,27 @@
+/* The dead: a strip along the lower edge, and the others at the right. */
+.spectator { position: absolute; inset: 0; text-shadow: 0 0 2px rgb(0 0 0 / .95), 0 0 7px rgb(0 0 0 / .8); font-size: clamp(14px, 1.95vh, 22px); line-height: 1.15; }
+.spectator .strip { position: absolute; left: 24px; right: 24px; bottom: 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; }
+.spectator .whose { display: flex; align-items: center; gap: 12px; } .spectator .whose b { font-size: 1.5em; line-height: 1; }
+.spectator .torch, .spectator .hint { color: var(--dim); }
+.spectator .mic { width: 10px; height: 10px; border-radius: 50%; background: var(--go); opacity: .12; } .spectator .mic.on { opacity: 1; box-shadow: 0 0 8px var(--go); }
+.pips { display: inline-flex; gap: 3px; } .pips i { width: 5px; height: 14px; background: rgb(190 205 255 / .2); } .pips i.full { background: var(--go); } .pips.low i.full { background: var(--bad); }
+.spectator kbd { font: inherit; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: rgb(190 205 255 / .18); } .spectator .ping span kbd { margin-right: 8px; }
+.spectator .ping { display: grid; gap: 5px; min-width: 9.5em; font-weight: 700; } .spectator .ping .track { height: 3px; border-radius: 0; color: var(--ember); } .spectator .ping.wait { color: var(--dim); } .spectator .ping.sent { color: var(--ember); }
+.spectator .others { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); display: grid; gap: 7px; justify-items: end; opacity: .85; }
+.spectator .others > div { display: flex; align-items: center; gap: 8px; padding-right: 8px; border-right: 3px solid transparent; } .spectator .others .seen { border-color: var(--text); } .spectator .others .dead { opacity: .6; } .spectator .others .talks b { text-decoration: underline 2px var(--go); text-underline-offset: 3px; }
+.spectator .others span:last-child { color: var(--dim); } .spectator .others span:empty { display: none; } .spectator .others .pips i { width: 3px; height: 10px; }
+
+/* Players: volume and, for the host, the door. */
+.crew { display: grid; gap: 8px; text-align: left; } .crew p { margin: 0; color: var(--dim); }
+.crew > div { display: grid; grid-template-columns: 10px minmax(4em, 1fr) auto minmax(60px, 130px) 2.8em auto auto; align-items: center; gap: 8px; }
+.crew .dot { width: 10px; height: 10px; border-radius: 50%; } .crew .dot.talks { outline: 2px solid var(--go); outline-offset: 2px; } .crew b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crew span, .crew output { color: var(--dim); font-variant-numeric: tabular-nums; }
+.crew input[type=range] { width: 100%; min-height: 32px; accent-color: var(--ember); cursor: pointer; } .crew button { padding: 4px 10px; min-height: 36px; min-width: 4.4em; } .crew button.sure, .crew button.sure:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: #2a0502; }
+.roomcode + .crew { position: absolute; left: clamp(16px, 2vw, 40px); top: 20px; width: min(500px, calc(50vw - 130px)); padding: 12px 14px; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 1100px) { .roomcode + .crew { top: 96px; width: min(500px, calc(100vw - 32px)); } }
+@media (max-width: 520px) { .crew > div { grid-template-columns: 10px 1fr auto auto; } .crew input[type=range] { grid-column: 1 / 4; } }
+
+/* Settings: sound, mouse. */
+.settings h3 { margin: 24px 0 6px; font-size: 19px; color: var(--ember); } .settings .crew { margin-top: 10px; } .settings .crew input { grid-column: auto; grid-row: auto; width: 100%; }
+.settings select { grid-column: 2; grid-row: 1 / span 2; width: 230px; min-height: 44px; padding: 6px 10px; font: inherit; color: var(--text); background: #0b1028; border: 1px solid var(--line); border-radius: 6px; } .settings select:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.settings .num { display: flex; align-items: center; gap: 10px; grid-column: 2; grid-row: 1 / span 2; } .settings .num output { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.settings [data-qa=set-trouble]:empty { display: none; } .settings [data-qa=set-trouble] { color: var(--ember); }

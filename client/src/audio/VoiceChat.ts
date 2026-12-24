@@ -21,7 +21,7 @@ interface Peer { pc: RTCPeerConnection | null; sid: string; ice: RTCIceCandidate
 interface Throat { gain: GainNode; level: Dial; spot: Spot; at: THREE.Object3D | null; /** Seconds until a faded-out voice moves to `at`. */ hop: number; /** When it last fell silent, ms. */ left: number }
 /** So loud and so near that it hurts, 0..255 and metres. */
 const SCREAM = 215, IN_THE_EAR = 1.4;
-const BODY = 1.0, HAUNT = 1.25, HOP = 0.07;
+const BODY = 1.0, HAUNT = 0.75, HOP = 0.07;
 /** In the lobby and among the dead; the ear radio; the static under it. Against a voice beside you. */
 const CENTRE = 0.62, EAR = 0.95, EAR_HISS = 0.010, TALKS = 12, HANG = 0.5;
 /** The key that is held to talk, as the settings name it, and how long the microphone stays open after it: the last word has an end. */
@@ -64,7 +64,7 @@ export class VoiceChat {
   private loud = 1; private band: AudioNode | null = null; private off = false;
   constructor(private sfx: Sfx, private send: Signal) { this.bank = new VoiceBank(sfx.ctx); this.breaths = new Breaths(sfx); addEventListener('pagehide', () => this.bank.wipe()); friend.clip = () => this.clip(Math.floor(Math.random() * 1e9));
     const talk = (on: boolean) => (e: KeyboardEvent) => { if ((this.keys[e.code] ?? e.code) !== TALK_KEY || e.repeat || (on && e.target instanceof HTMLInputElement && e.target.type === 'text')) return; this.hold(on); };
-    addEventListener('keydown', talk(true)); addEventListener('keyup', talk(false)); addEventListener('blur', () => this.hold(false)); }
+    addEventListener('keydown', talk(true), true); addEventListener('keyup', talk(false), true); addEventListener('blur', () => this.hold(false)); }
 
   /** After every change in the settings, and once at the start. */
   follow(v: VoiceWishes): void {
@@ -158,7 +158,7 @@ export class VoiceChat {
     const c = this.sfx.ctx, gain = c.createGain(), spot = new Spot(c, this.sfx.listener.getInput(), 7, 1.05, 110), high = c.createBiquadFilter(), chest = c.createBiquadFilter(), rough = shaper(c, 0.3), flutter = c.createGain(), lfo = c.createOscillator(), depth = c.createGain(), late = c.createDelay(0.05), back = c.createGain(), drift = c.createOscillator(), wide = c.createGain();
     gain.gain.value = 0; high.type = 'highpass'; high.frequency.value = 130; chest.type = 'peaking'; chest.frequency.value = 330; chest.Q.value = 1.1; chest.gain.value = 7;
     flutter.gain.value = 0.8; lfo.frequency.value = 27; depth.gain.value = 0.2; lfo.connect(depth).connect(flutter.gain); late.delayTime.value = 0.017; back.gain.value = 0.55; drift.frequency.value = 0.7; wide.gain.value = 0.004; drift.connect(wide).connect(late.delayTime);
-    bus.connect(high).connect(chest).connect(rough).connect(flutter).connect(gain); rough.connect(late).connect(back).connect(gain); gain.connect(spot.panner); lfo.start(); drift.start();
+    const still = c.createBiquadFilter(); still.type = 'highpass'; still.frequency.value = 40; bus.connect(high).connect(chest).connect(rough).connect(still).connect(flutter).connect(gain); still.connect(late).connect(back).connect(gain); gain.connect(spot.panner); lfo.start(); drift.start();
     return { gain, level: new Dial(c, gain.gain, 0.03, 0.01), spot, at: null, hop: 0, left: -1e9 };
   }
 

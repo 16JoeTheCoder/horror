@@ -174,7 +174,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .settings input[type=checkbox] { appearance: none; width: 52px; height: 28px; margin: 0; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 13px 50%, var(--dim) 9px, transparent 10px) rgb(4 7 22 / .6); cursor: pointer; }
 .settings input[type=checkbox]:checked { background: radial-gradient(circle at 37px 50%, #04210f 9px, transparent 10px) var(--go); border-color: var(--go); }
 .settings input[type=range] { width: 168px; accent-color: var(--ember); cursor: pointer; }
-.settings > button, .settings details > button { margin-top: 20px; width: 100%; } .settings > button { position: sticky; bottom: 0; box-shadow: 0 0 0 8px rgb(11 16 40), 0 -14px 18px 4px rgb(11 16 40 / .9); } .settings .seg button { padding: 8px 12px; }
+.settings > button, .settings details > button { margin-top: 20px; width: 100%; } .settings > button { position: sticky; bottom: 0; box-shadow: 0 0 0 8px rgb(11 16 40), 0 18px 0 8px rgb(11 16 40), 0 -14px 18px 4px rgb(11 16 40 / .9); } .settings .seg button { padding: 8px 12px; }
 .settings summary { font-size: 21px; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; } .settings summary::before { content: ''; border: 6px solid transparent; border-left-color: var(--dim); margin-right: -4px; } .settings [open] summary::before { transform: rotate(90deg) translate(2px, 2px); } .settings summary:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .settings .caps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; } .settings .caps button { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; font-weight: 500; text-align: left; }
 .settings kbd { font: inherit; font-weight: 700; min-width: 30px; padding: 3px 8px; border-radius: 5px; text-align: center; background: rgb(190 205 255 / .16); white-space: nowrap; } .settings .on kbd { background: rgb(4 33 15 / .2); } .settings [role=status] { min-height: 1.3em; margin: 12px 0 0; color: var(--dim); }
@@ -281,3 +281,5 @@ body:has(#ui.atdesk) #labels { visibility: hidden; } #ui.atdesk > :not(.fulldesk
 /* somebody calls in the lobby: over the buttons, not on them */
 .radio.lobby { bottom: 41vh; }
 @media (prefers-reduced-motion: reduce) { .fulldesk.moves::after, .jam.hit b { animation: none; } }
+/* The dead have no health and no gun: the strip of the one they watch stands there. */
+.gone > .vitals, .gone > .arms { visibility: hidden; }

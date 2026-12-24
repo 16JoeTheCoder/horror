@@ -46,6 +46,8 @@ export class FpsController {
   /** What holds this player, as drawn this frame. App sets all of it before `update`: the cart they sit on (its root), the monster that
    *  has them and its head, and how loud their own voice is, 0..1. Anything left null falls back to the last snapshot. */
   cart: THREE.Object3D | null = null; captor: MonsterPose | null = null; jaw: THREE.Object3D | null = null; loud = 0;
+  /** From the settings: vertical view in degrees from the hip. */
+  hip = HIP_FOV;
   readonly hands: Hands; readonly grab: GrabView; readonly seat = new VehicleView(); readonly locker: LockerView; private fall = 0; private shock = 0; private throwCd = 0;
   ads = 0; me: PlayerSnap | null = null;
   /** Current camera sway amplitude, radians. */
@@ -183,7 +185,7 @@ export class FpsController {
     if (this.knocks < 3) { const was = this.knocks; this.knocks += dt; for (const k of KNOCKS) if (was <= k && this.knocks > k) this.shock = Math.max(this.shock, 0.22); }
     this.shock *= Math.exp(-SETTLE * dt); if (this.shock < 0.004) this.shock = 0; const hit = this.shock * (this.calm ? 0.2 : 1) * KICK, jx = hit * (Math.sin(t * 57) + 0.6 * Math.sin(t * 91 + 1)), jy = hit * (0.7 * this.shock + Math.sin(t * 63 + 2) + 0.5 * Math.sin(t * 103)), jz = hit * 0.8 * Math.sin(t * 49 + 3);
     this.camera.rotation.set(THREE.MathUtils.clamp(camPitch + jy, -1.55, 1.55), camYaw + Math.PI + jx, jz + this.bank + lean + this.grab.roll + this.seat.roll + this.fall * 0.09, 'YXZ');
-    const fov = HIP_FOV + (ADS_FOV - HIP_FOV) * this.ads + this.grab.wide; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    const fov = this.hip + (ADS_FOV - this.hip) * this.ads + this.grab.wide; if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld(true); this.locker.place(this.camera); this.hands.update(me, dt, this.camera, seated && me.seat === 0 ? this.cart!.getObjectByName('steering') ?? null : null, this.loud);
 
     // The weapon and the crosshair both follow the muzzle direction, whatever the camera does.
