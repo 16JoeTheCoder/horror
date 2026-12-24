@@ -14,7 +14,7 @@ const MIC_TEXT: Record<MicState, string> = { off: 'Check your mic before you joi
 
 /** What stands beside the buttons. Camp Endless writes its own. */
 const ABOUT: Record<Exclude<Mode, 'survival'>, readonly [name: string, say: string]> = { story1: ['Pinefall', 'Chapter one. Go where the notes send you.'], story2: ['Blackwater', 'Chapter two. Somebody left the turbines running.'],
-  watch: ['Night Watch', 'St. Jude. One of you at the cameras, the others in the dark. Six minutes until morning.'], lockdown: ['Lockdown', 'St. Jude. Three repairs open the main gate. Then run.'] };
+  watch: ['Night Watch', 'St. Jude. One of you at the cameras, the others in the dark. Hold out from midnight to six.'], lockdown: ['Lockdown', 'St. Jude. Three repairs open the main gate. Then run.'] };
 
 export class LobbyView {
   readonly root = h('div');

@@ -86,6 +86,7 @@ export const CORE_SPEED_MULT = 0.75;
 /** A full drum (CS14) goes by this id, and is heavier than a core. */
 export const DRUM_ID = 90;
 export const DRUM_SPEED_MULT = 0.72;
+export const DRUM_SPEED_ALONE = 0.85;
 /** The passenger's feet hang this high above the carrier's. */
 export const CARRY_LIFT = 0.8;
 export const INTERACT_RANGE = 2.6;

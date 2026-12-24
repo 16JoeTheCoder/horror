@@ -13,7 +13,7 @@ export function bestNight(): number {
   return best;
 }
 function reached(night: number) { if (night <= bestNight()) return; best = night; try { localStorage.setItem(KEY, String(night)); } catch { /* storage blocked: it holds until the page closes */ } }
-/** What stands under the number of a night that brings one of them: the third, sixth, ninth and twelfth. */
+/** What stands under the number of a night that brings one of them: every second one. */
 const THEM = ['IT WALKS THROUGH WALLS', 'DOT IS BACK', 'NINE PEOPLE, ONE BODY', 'BOTH OF THEM'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -43,7 +43,7 @@ export class SurvivalHud {
 
   /** The `wave` event. By day `night` is the one that is coming. */
   wave(night: number, day: boolean): void {
-    text(this.title, day ? 'DAWN' : `NIGHT ${night} OF ${NIGHTS}`);
+    text(this.title, day ? 'DAWN' : night > NIGHTS ? `NIGHT ${night}. YOU COULD HAVE LEFT` : `NIGHT ${night} OF ${NIGHTS}`);
     text(this.body, day ? 'REPAIR AND FIND SCRAP' : night % BOSS === 0 ? THEM[Math.min(THEM.length, night / BOSS) - 1] : 'HOLD UNTIL DAWN');
     this.shuts = -1; this.stand(STAND);
   }

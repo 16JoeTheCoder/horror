@@ -3,7 +3,6 @@
 use super::*;
 
 pub const GUARD_SEC: [f32; 2] = [25.0, 45.0];
-const RING: [f32; 2] = [8.0, 14.0];
 /// Who hears it happen.
 const CALLED: f32 = 32.0;
 /// Lured this far, it does not come back.
@@ -39,6 +38,8 @@ impl EnemySystem {
     }
 
     pub fn linger(&mut self, sim: &mut Sim, dt: f32) {
+        // Fewer people get more room to come back for each other.
+        let ring = sim.scaling.linger;
         for k in 0..self.list.len() {
             let g = self.list[k].guard;
             if g.pid == 0 {
@@ -46,7 +47,7 @@ impl EnemySystem {
             }
             let body = sim.players.iter().find(|p| p.pid == g.pid && p.dead).map(|p| p.m.pos);
             let (at, idle) = (self.list[k].pos, self.list[k].state == S::Idle);
-            let Some(body) = body.filter(|b| g.left > dt && (idle && g.next == 0.0 || dist2(*b, at) < LURED.max(RING[1] + 1.0))) else {
+            let Some(body) = body.filter(|b| g.left > dt && (idle && g.next == 0.0 || dist2(*b, at) < LURED.max(ring[1] + 1.0))) else {
                 self.list[k].guard = Guard::default();
                 continue;
             };
@@ -58,7 +59,7 @@ impl EnemySystem {
             // The next place on the ring, round to one side, never through the middle.
             let out = (at.x - body.x).atan2(at.z - body.z);
             for _ in 0..6 {
-                let (a, r) = (out + sim.rng.range(0.3, 1.5), sim.rng.range(RING[0], RING[1]));
+                let (a, r) = (out + sim.rng.range(0.3, 1.5), sim.rng.range(ring[0], ring[1]));
                 let to = [body.x + a.sin() * r, body.z + a.cos() * r];
                 if self.nav.walkable(to, Nav::size_of(self.list[k].def.radius)) {
                     let e = &mut self.list[k];

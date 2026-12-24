@@ -64,7 +64,7 @@ impl Scares {
     }
 
     /// Before the events of this tick go out: it reads the doors in them.
-    pub fn tick(&mut self, sim: &mut Sim, enemies: &EnemySystem, pool: &[A], dt: f32) {
+    pub fn tick(&mut self, sim: &mut Sim, enemies: &EnemySystem, pool: &[A], keen: f32, dt: f32) {
         if pool.is_empty() {
             return;
         }
@@ -135,7 +135,7 @@ impl Scares {
             } else {
                 continue;
             };
-            if sim.rng.f() < chance * tune::get(T::ScareChance) {
+            if sim.rng.f() < chance * keen * tune::get(T::ScareChance) {
                 g.due = Some((window, sim.rng.range(0.05, within)));
             }
         }

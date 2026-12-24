@@ -2,6 +2,7 @@
 // three.js skips tone mapping, sRGB and MSAA when it draws to a target, so this file does all three.
 import * as THREE from 'three';
 import { FlashGate } from '../fx/Effects';
+import { glass } from './Glass';
 
 /** Barrel strength. The corners stay put and the centre magnifies by 1 + CURVE, so no black edge ever shows. */
 const CURVE = 0.11;
@@ -59,7 +60,7 @@ void main() {
 const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
 uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
-uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut;
+uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut, frost, shape, wipe, wetness, spent, flood;
 varying vec2 vUv; varying float vDark;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
@@ -87,6 +88,22 @@ vec3 wet(vec2 p, float n, float seed) {
   vec2 d = f - (vec2(hash(c + e * 91.0), b) - 0.5) * vec2(0.5, 0.3); d.y += run; if (d.y > 0.0) d.y *= mix(0.82, 0.30, run * 1.8);
   return vec3(d / R, 1.0) * (1.0 - smoothstep(R * 0.80, R, length(d)));
 }
+float lump(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y); }
+float rod(vec2 p, vec2 a, vec2 b, float r) { vec2 u = p - a, v = b - a; return length(u - v * clamp(dot(u, v) / dot(v, v), 0.0, 1.0)) - r; }
+/** Frost on the glass. x = how much of it is here, y = the bare part the hand has made, z = the hand itself. */
+vec3 rime(vec2 c, float r2) {
+  vec2 p = c * vec2(aspect, 1.0); float n = lump(p * 3.1) * 0.55 + lump(p * 9.0 + 7.0) * 0.30 + lump(p * 31.0) * 0.15, needle = lump(vec2(atan(p.y, p.x) * 26.0, length(p) * 3.0 + n * 2.0));
+  float at = mix(1.16, -0.52, frost), ice = smoothstep(at, at + 0.42, sqrt(r2) + (n - 0.5) * 0.26 + (needle - 0.5) * 0.10) * (0.80 + 0.20 * n) * smoothstep(0.0, 0.06, frost), bare = 0.0, palm = 0.0;
+  if (wipe >= 0.0) {
+    // One stroke in a flat arc, from the upper left to the lower right; the heel of the hand leaves nothing, the fingers leave lines.
+    float x = mix(-1.35, 1.45, wipe) * aspect; vec2 h = vec2(x, 0.34 - 0.52 * wipe - 0.30 * sin(wipe * 3.1416)); float gone = h.x - 0.10 * aspect + 0.10 * sin(p.y * 5.0) - 0.22 * p.y * p.y;
+    bare = (1.0 - smoothstep(gone - 0.10, gone + 0.04, p.x)) * (1.0 - 0.16 * smoothstep(0.55, 0.8, lump(vec2(p.x * 1.3, p.y * 34.0))));
+    vec2 q = p - h; q = mat2(0.94, 0.34, -0.34, 0.94) * q; float d = min(length(q * vec2(1.0, 0.86)) - 0.25, rod(q, vec2(-0.05, -0.2), vec2(-0.28, -0.95), 0.17));
+    for (int i = 0; i < 4; i++) { float k = float(i); d = min(d, rod(q, vec2(-0.16 + 0.11 * k, 0.16), vec2(-0.22 + 0.15 * k, 0.56 - 0.05 * abs(k - 1.4)), 0.058)); } d = min(d, rod(q, vec2(0.18, -0.02), vec2(0.42, 0.20), 0.062));
+    palm = (1.0 - smoothstep(-0.02, 0.05, d)) * (1.0 - smoothstep(0.85, 1.0, wipe));
+  }
+  return vec3(ice * (1.0 - bare), bare, palm);
+}
 void main() {
   vec2 c = vUv * 2.0 - 1.0; float r2 = dot(c * vec2(aspect, 1.0), c * vec2(aspect, 1.0)) / (aspect * aspect + 1.0);
   vec2 q = c * (1.0 + ${CURVE} * r2) / (1.0 + ${CURVE}); float line = 0.0, tint = 1.0, glint = 0.0;
@@ -110,6 +127,8 @@ void main() {
   }
   float bead = 0.0;
   if (rain > 0.003) { vec2 p = c * vec2(aspect, 1.0) * 0.5; vec3 w = wet(p, 6.0, 1.0), s = wet(p + 0.37, 13.0, 61.0); if (s.z > w.z) w = s; q -= w.xy * w.z * 0.055; bead = w.z * (0.35 + 0.65 * smoothstep(0.1, 1.0, length(w.xy))) * (0.5 - 0.5 * w.y); }
+  vec3 ice = vec3(0.0); if (frost > 0.003) { ice = rime(c, r2); q += (vec2(hash(floor(c * 190.0)), hash(floor(c * 190.0) + 9.0)) - 0.5) * 0.012 * ice.x; }
+  if (wetness > 0.003) q.x += (lump(vec2(c.x * 2.0, c.y * 46.0)) - 0.5) * 0.016 * wetness; // what the hand has smeared runs along its way
   float rim = smoothstep(0.34, 1.0, r2); vec2 uv = 0.5 + 0.5 * q, ca = c * rim * (0.0016 + 0.0024 * fear); // colours part at the edge of the glass, never where you aim
   vec3 col = safe(vec3(texture2D(tScene, uv + ca).r, texture2D(tScene, uv).g, texture2D(tScene, uv - ca).b));
   vec3 near = soft(uv, 2.0), glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22;
@@ -122,8 +141,16 @@ void main() {
   if (fog > 0.003) { // breath comes from below and clears from the middle outwards
     float m = fog * smoothstep(1.15, 0.10, length(vec2(c.x * 0.75, c.y + 0.95))) * (0.72 + 0.28 * hash(floor(gl_FragCoord.xy / 3.0))); col = mix(col, glow * 0.80 + around * 0.30 + vec3(0.070, 0.080, 0.092), clamp(m * 0.82, 0.0, 0.80));
   }
+  if (frost > 0.003) {
+    // It is lit by what it lets through, and by itself it is nearly nothing. Behind it, close to the glass, something is darker than the night.
+    vec2 b = c * vec2(aspect, 1.0) - vec2(0.05 * sin(time * 0.31), -0.05 + 0.012 * sin(time * 1.9)); float body = min(length(b * vec2(1.0, 0.76) - vec2(0.0, 0.16)) - 0.33, length((b - vec2(0.0, -1.12)) * vec2(0.62, 1.0)) - 0.58);
+    vec3 white = glow * 0.95 + around * vec3(0.40, 0.46, 0.52) + vec3(0.050, 0.060, 0.072); white *= 1.0 - 0.80 * shape * (1.0 - smoothstep(-0.10, 0.20, body)); col = mix(col, white, ice.x * 0.78);
+    col = mix(col, glow * 0.10 + vec3(0.004, 0.003, 0.003), ice.z * 0.93);
+  }
+  col += flood * (vec3(1.5, 1.6, 1.7) + glow * 2.0);
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
   float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
+  if (spent > 0.001) col *= 1.0 - spent * 0.55 * smoothstep(0.38, 1.05, r2);
   if (shut > 0.001) { float in_ = mix(1.25, 0.10, shut); vec2 e = c * vec2(1.0, 1.0 + 0.25 * shut); col *= 1.0 - shut * 0.97 * smoothstep(in_ - 0.25 - 0.3 * shut, in_ + 0.35, length(e)); } // no air: it closes to a tunnel
   col = ACESFilmicToneMapping(col);
   // Grade: cold and thin where little light falls, left alone where there is plenty. Firelight and blood keep their colour.
@@ -177,7 +204,7 @@ export class BodycamPass {
     this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
     this.mat = new THREE.ShaderMaterial({ ...flat, vertexShader: METER, fragmentShader: FRAG, uniforms: {
       tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -223,9 +250,9 @@ export class BodycamPass {
     // dt 0 repeats the last frame's grain and exposure exactly, so two states can be compared pixel by pixel.
     this.wall += dt; const back = this.gentle ? 0 : this.flash > 0 ? Math.min(1, this.flash / this.span / 0.3) : 0; this.flash = Math.max(0, this.flash - dt);
     const flash = THREE.MathUtils.clamp(s.flash || 0, 0, 1); this.time = (this.time + dt) % 3600;
-    this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
+    glass.flood = glass.flood < 0.01 ? 0 : glass.flood * Math.exp(-2.1 * dt); this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
     const u = this.mat.uniforms, c01 = (v: number) => THREE.MathUtils.clamp(v || 0, 0, 1);
-    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.shut.value = c01(1 - (s.air ?? 1)) ** 1.3; u.back.value = back; u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
+    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.shut.value = c01(1 - (s.air ?? 1)) ** 1.3; u.back.value = back; u.frost.value = c01(glass.frost); u.shape.value = c01(glass.shape); u.wipe.value = glass.wipe; u.wetness.value = c01(glass.wet); u.spent.value = c01(glass.spent); u.flood.value = c01(glass.flood) * (this.gentle ? 0.15 : 1); u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
     u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
     this.stamp(s.seconds, s.cam);
     const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);

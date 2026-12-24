@@ -26,7 +26,6 @@ const PILE: [f32; 2] = [2.0, 5.0];
 pub enum Turn {
     Dusk,
     Dawn,
-    Won,
 }
 
 #[derive(Debug, Default)]
@@ -210,9 +209,7 @@ impl Survival {
         (self.dark, self.purse, self.rung) = (false, 0.0, false);
         self.bosses.clear();
         (0..CRYPTS.len()).for_each(|k| Self::crypt(sim, k, true));
-        if self.night >= DESIGN.survival.max_nights {
-            return Turn::Won;
-        }
+        // Whoever has lived through the last one has won, and may stay for as long as they like.
         self.night += 1;
         self.left = span(DESIGN.survival.day_sec, self.night) * tune::get(T::DayLength);
         self.scatter(sim);
@@ -278,6 +275,11 @@ impl Survival {
         let Some(id) = enemies.spawn(sim, kind, spot) else { return false };
         enemies.hunt(sim, id, pid, 20.0);
         true
+    }
+
+    /// Has the squad lived through all the nights it came for?
+    pub fn won(&self) -> bool {
+        self.night > DESIGN.survival.max_nights
     }
 
     pub fn mood(&self) -> f32 {

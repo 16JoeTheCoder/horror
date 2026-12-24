@@ -187,7 +187,7 @@ export class Cctv {
     s.clock = Math.min(s.clock - (this.full ? FULL : PERIOD), PERIOD / 2); this.eye.position.copy(v.p); this.eye.lookAt(v.to); this.eye.fov = ghost ? 36 : FOV; this.lens(true, n); this.eye.updateProjectionMatrix(); this.eye.updateMatrixWorld(true); const lights = Lights.now;
     try {
       this.you.visible = this.it.visible = ghost; for (const o of this.leave) if (o.visible && !(ghost && o === this.two[0].mesh)) { o.visible = false; this.hidden.push(o); } for (const o of this.walls) if (o.visible && !SEES[n - 1].includes(o.name) && !(o.name === 'jude_hub' && this.odd.has(n))) { o.visible = false; this.hidden.push(o); } for (const o of this.viewers) o.was.copy(o.at);
-      lights?.borrow(_p.copy(v.to).sub(v.p).multiplyScalar(0.45).add(v.p)); if (fog) fog.density = Math.max(thick, FOG);
+      lights?.borrow(_p.copy(v.to).sub(v.p).multiplyScalar(0.45).add(v.p)); if (fog) fog.density = FOG;
       R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; S.matrixWorldAutoUpdate = false; R.autoClear = false; R.setRenderTarget(s.out); R.clear(); R.render(S, this.eye); s.fresh = true;
     } finally {
       this.you.visible = this.it.visible = false;

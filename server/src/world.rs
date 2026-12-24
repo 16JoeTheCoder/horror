@@ -102,6 +102,8 @@ pub struct WorldData {
     pub spawns: Vec<([f32; 3], f32)>,
     /// Where scrap can lie in the morning.
     pub spots: Vec<[f32; 3]>,
+    /// Free floor in and around the houses, on every map: for a radio, a recorder, a duck. Server only.
+    pub nooks: Vec<[f32; 3]>,
     /// Where the best of it lies, behind a gate.
     pub treasure: Vec<[f32; 3]>,
     /// Guns and parts for them.
@@ -157,6 +159,7 @@ impl WorldData {
             dug: vec![],
             spawns: vec![],
             spots: vec![],
+            nooks: vec![],
             treasure: vec![],
             arms: vec![],
         }

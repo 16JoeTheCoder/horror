@@ -74,6 +74,40 @@ pub fn throw(sim: &mut Sim, i: usize) {
     }
 }
 
+/// One tick of a small thing in the air.
+pub fn fly(sim: &Sim, pos: &mut Vector, vel: &mut Vector, dt: f32) {
+    vel.y -= GRAVITY * dt;
+    let mut left = dt;
+    // A corner is two bounces in one tick.
+    for _ in 0..3 {
+        let step = *vel * left;
+        let len = step.length();
+        if len < 1e-4 {
+            break;
+        }
+        let dir = step / len;
+        let hit = sim.phys.query_pipeline_with_filter(walls()).cast_ray_and_get_normal(&Ray::new(*pos, dir), len + RADIUS, true);
+        let Some((_, h)) = hit else {
+            *pos += step;
+            break;
+        };
+        let go = (h.time_of_impact - RADIUS).max(0.0);
+        *pos += dir * go;
+        let n = h.normal;
+        *vel = (*vel - n * (vel.dot(n) * (1.0 + BOUNCE))) * GRIP;
+        if n.y > 0.7 && vel.length() < 1.2 {
+            *vel = Vector::ZERO;
+        }
+        left *= 1.0 - (go / len).min(1.0);
+    }
+    // Never below the ground, whatever the ray thought.
+    let floor = sim.data.height_at(pos.x, pos.z);
+    if pos.y < floor - 0.3 {
+        pos.y = floor + RADIUS;
+        *vel = Vector::ZERO;
+    }
+}
+
 pub fn step(sim: &mut Sim, dt: f32) {
     for i in 0..sim.players.len() {
         sim.players[i].throw_cd = (sim.players[i].throw_cd - dt).max(0.0);
@@ -83,36 +117,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
     let mut bang = vec![];
     list.retain_mut(|t| {
         t.fuse -= dt;
-        t.vel.y -= GRAVITY * dt;
-        let mut left = dt;
-        // A corner is two bounces in one tick.
-        for _ in 0..3 {
-            let step = t.vel * left;
-            let len = step.length();
-            if len < 1e-4 {
-                break;
-            }
-            let dir = step / len;
-            let hit = sim.phys.query_pipeline_with_filter(walls()).cast_ray_and_get_normal(&Ray::new(t.pos, dir), len + RADIUS, true);
-            let Some((_, h)) = hit else {
-                t.pos += step;
-                break;
-            };
-            let go = (h.time_of_impact - RADIUS).max(0.0);
-            t.pos += dir * go;
-            let n = h.normal;
-            t.vel = (t.vel - n * (t.vel.dot(n) * (1.0 + BOUNCE))) * GRIP;
-            if n.y > 0.7 && t.vel.length() < 1.2 {
-                t.vel = Vector::ZERO;
-            }
-            left *= 1.0 - (go / len).min(1.0);
-        }
-        // Never below the ground, whatever the ray thought.
-        let floor = sim.data.height_at(t.pos.x, t.pos.z);
-        if t.pos.y < floor - 0.3 {
-            t.pos.y = floor + RADIUS;
-            t.vel = Vector::ZERO;
-        }
+        fly(sim, &mut t.pos, &mut t.vel, dt);
         if t.fuse <= 0.0 && t.kind == ThrowKind::Frag {
             bang.push((t.pos, t.owner));
         }

@@ -37,6 +37,7 @@ impl PlayerState {
         match what {
             Loot::Shotgun => !self.has_shotgun || self.reserve[SHOTGUN] < crate::tune::reserve(SHOTGUN),
             Loot::Part(k) => self.mount(k).is_some(),
+            Loot::Recorder => self.tape == 0,
             _ => true,
         }
     }

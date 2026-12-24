@@ -6,7 +6,7 @@ import type { Input } from '../fps/Input';
 import type { StJude } from '../world/StJude';
 import { cls, h, show, text } from '../ui/dom';
 import { settings } from '../ui/Settings';
-import { CAMS, jude as shift } from '../ui/Watch';
+import { CAMS, camLabel, jude as shift, lockedFor } from '../ui/Watch';
 import { Poles } from '../world/Poles';
 import { HillFeed } from './HillFeed';
 import { Picture } from './Picture';
@@ -35,7 +35,7 @@ export class SecurityDesk {
     this.pic = new Picture(scene); this.hill = new Poles(scene, this.pic.glass); this.feed = new HillFeed(scene, renderer, lens); jude.cctv.lens = lens; this.pic.uniforms.tRaw.value = this.feed.out.texture;
     this.root.append(h('div', { class: 'title' }, this.num, this.name, this.motion), this.fault, this.row, this.lamp, this.keys);
     // E is asked for here before it is a roll. One press is one key down: held keys never arrive, so the E that opens is not also a step to the next.
-    const was = input.desk; input.desk = c => (c === 'KeyE' && this.reached() ? (this.enter(), true) : was?.(c) ?? false);
+    const was = input.desk; input.desk = c => (c === 'KeyE' && this.reached() ? (lockedFor() || this.enter(), true) : was?.(c) ?? false);
     // Most browsers keep Escape to themselves and only take the mouse away. Then this is how one hears of it.
     document.addEventListener('pointerlockchange', () => { if (input.locked) { if (this.hushUntil === Infinity) this.hushUntil = 0; } else if (this.open) this.leave(true); else if (performance.now() < this.hushUntil) this.hushUntil = Infinity; });
     addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && !this.open && this.hushUntil === Infinity && performance.now() - this.left > HUSH) this.hushUntil = 0; }); // a second Escape means the menu
@@ -82,19 +82,20 @@ export class SecurityDesk {
     this.keys.replaceChildren(hint(`LMB/${settings.keyName('KeyQ')}`, 'Prev'), hint(`RMB/${settings.keyName('KeyE')}`, 'Next'), ...(this.jude.here ? [] : [hint(settings.keyName('Space').toUpperCase(), 'Light')]), hint('ESC', 'Exit'));
   }
   private key(c: string): boolean {
+    if (/^Digit[123]$/.test(c)) return false; // a vote or an excuse, wherever you sit
     if (c === 'Escape') this.leave(true); else if (c === 'KeyE') this.step(1); else if (c === 'KeyQ') this.step(-1); else if (c === 'Backslash') return false; // the microphone is always yours
     else if (c === 'Space' && !this.jude.here) { const s = this.hill.list[this.cam - 1]?.snap; if (s && !s.sabotaged && s.flood <= 0 && s.flood_cd <= 0) this.onFlood(this.cam); } return true;
   }
-  private step(by: number) { if (!by) return; this.cam = (this.cam - 1 + by + this.count) % this.count + 1; this.turn(); }
+  private step(by: number) { if (!by || lockedFor()) return; this.cam = (this.cam - 1 + by + this.count) % this.count + 1; this.turn(); }
   private turn() { this.snow = this.gentle ? this.snow : 1; this.onCams(this.cam, 0); if (this.jude.here) { this.jude.cctv.full = this.cam; this.pic.uniforms.tRaw.value = this.jude.cctv.big.picture; } else this.pic.uniforms.tRaw.value = this.feed.out.texture; }
   /** Straight back into the game. asked: with Escape, and that has taken the mouse or is about to: no menu until the player clicks. */
   private leave(asked: boolean) { this.shut(); this.left = performance.now(); this.onCams(shift.cams[0], shift.cams[1]); if (asked) this.hushUntil = this.input.locked ? performance.now() + HUSH : Infinity; }
   private shut() { this.open = false; this.input.view = null; this.input.release(); this.jude.cctv.full = 0; this.pic.uniforms.tRaw.value = this.feed.out.texture; this.pic.quad.visible = false; show(this.root, false); this.root.parentElement?.classList.toggle('atdesk', false); }
 
   private label(s: PoleSnap | null, off: string, w: WatchSnap | null) {
-    text(this.num, `CAM ${String(this.cam).padStart(2, '0')}`); text(this.name, this.jude.here ? CAMS[this.cam] : this.hill.list[this.cam - 1]?.label ?? ''); const moves = !!s && s.alert > 0 && !off; show(this.motion, moves); cls(this.root, 'moves', moves); cls(this.root, 'calm', this.gentle);
+    text(this.num, `CAM ${String(this.cam).padStart(2, '0')}`); text(this.name, this.jude.here ? camLabel(this.cam) : this.hill.list[this.cam - 1]?.label ?? ''); const moves = !!s && s.alert > 0 && !off; show(this.motion, moves); cls(this.root, 'moves', moves); cls(this.root, 'calm', this.gentle);
     // The one thing only a screen can tell: in what order the three switches of wing B go, as they hang there.
-    const order = this.jude.here && !off.startsWith('NO P') ? this.jude.cctv.order : ''; text(this.fault, order ? `SWITCHES  ${order}` : off); show(this.fault, !!(order || off));
+    const order = this.jude.here && !off.startsWith('NO P') ? this.jude.cctv.order : ''; const shut = this.jude.here ? lockedFor() : 0; cls(this.root, 'shut', shut > 0); text(this.fault, shut ? `DESK LOCKED  ${shut}` : order ? `SWITCHES  ${order}` : off); show(this.fault, !!(shut || order || off));
     this.dots.forEach((e, i) => { const p = this.hill.list[i]?.snap, dead = this.jude.here ? !!w && (w.cams >> i & 1) === 1 || i >= 14 : !!p?.sabotaged; cls(e, 'on', i + 1 === this.cam); cls(e, 'dead', dead); cls(e, 'hot', !!p && p.alert > 0 && !dead); });
     const lit = s ? s.flood > 0 ? `LIGHT ${Math.ceil(s.flood)}` : s.flood_cd > 0 ? `LIGHT IN ${Math.ceil(s.flood_cd)}` : '' : ''; text(this.lamp, lit); show(this.lamp, !!lit && !off);
   }

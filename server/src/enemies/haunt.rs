@@ -8,7 +8,6 @@ use crate::protocol::{ArchetypeId as A, InteractKind, MapId};
 const FIRST: f32 = 20.0;
 const NEXT: f32 = 14.0;
 /// Further than this from every friend, a player is this much likelier to be the one.
-const ALONE: f32 = 18.0;
 const RETHINK: f32 = 1.0;
 /// A hunt that catches nobody ends in smoke as well: dread needs its quiet.
 const QUIET: [f32; 2] = [16.0, 26.0];
@@ -92,6 +91,9 @@ impl Enemy {
     pub fn is_haunter(&self) -> bool {
         self.haunt.id.is_some()
     }
+    pub fn girth(&self) -> f32 {
+        self.def.radius
+    }
     /// Something a camera would take for a body on its feet.
     pub fn solid_here(&self) -> bool {
         !matches!(self.state, S::Dead | S::Recoil) && !self.disguised && !self.perched()
@@ -100,6 +102,8 @@ impl Enemy {
         matches!(self.state, S::Chase | S::Windup | S::Attack)
     }
 }
+
+const ALL: [A; 6] = [A::Confessor, A::Spindle, A::Seamstress, A::FrameSkip, A::Hollow, A::Warden];
 
 /// Which of them this match has, and when they come.
 #[derive(Debug, Default)]
@@ -114,7 +118,13 @@ pub struct Haunts {
 }
 
 impl Haunts {
-    pub fn choose(sim: &mut Sim) -> Haunts {
+    /// `custom`: how keen the host wants each of them. Then nothing is left to chance: all that are not 0, the keenest first.
+    pub fn choose(sim: &mut Sim, custom: bool) -> Haunts {
+        if custom {
+            let mut all: Vec<A> = ALL.into_iter().filter(|a| sim.levels[*a as usize] > 0).collect();
+            all.sort_by_key(|a| std::cmp::Reverse(sim.levels[*a as usize]));
+            return Haunts { pool: all, next: tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST), ..Default::default() };
+        }
         let mut all = vec![A::Confessor, A::Spindle, A::Seamstress, A::Hollow, A::Warden];
         for i in (1..all.len()).rev() {
             all.swap(i, (sim.rng.next_u64() % (i as u64 + 1)) as usize);
@@ -132,6 +142,12 @@ impl Haunts {
             *last = A::FrameSkip;
         }
         Haunts { pool: all, next: tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST), ..Default::default() }
+    }
+
+    /// After six there are no favourites.
+    pub fn everybody(&mut self) {
+        self.pool.extend(ALL.into_iter().filter(|a| !self.pool.contains(a)).collect::<Vec<_>>());
+        self.next = self.next.min(self.age + 3.0);
     }
 
     /// What their blows are worth so early.
@@ -175,7 +191,16 @@ impl Haunts {
 fn stray(sim: &Sim, i: usize) -> f32 {
     let me = &sim.players[i];
     let friends = || sim.players.iter().filter(|q| q.pid != me.pid && q.connected && q.alive());
-    if friends().next().is_some() && friends().all(|q| dist2(q.m.pos, me.m.pos) > ALONE) { tune::get(T::HaunterStray).max(1.001) } else { 1.0 }
+    if friends().next().is_some() && friends().all(|q| dist2(q.m.pos, me.m.pos) > sim.scaling.isolation_dist) { tune::get(T::HaunterStray).max(1.001) } else { 1.0 }
+}
+
+/// How keen this one is tonight: 10 as designed, 0 not at all, more than 20 only after six.
+fn keen(sim: &Sim, kind: EnemyKind) -> f32 {
+    archetype(kind).map_or(10.0, |a| sim.levels[a as usize] as f32)
+}
+/// How much faster one that is keen walks.
+pub(super) fn haste(sim: &Sim, kind: EnemyKind) -> f32 {
+    0.8 + 0.02 * keen(sim, kind)
 }
 
 /// Is a torch on it?
@@ -187,9 +212,9 @@ fn lit(sim: &Sim, at: Vector, up: f32) -> bool {
     sim.players.iter().any(|p| p.connected && p.alive() && p.locker == 0 && p.torch.beam > 0.3 && (p.m.pos - at).length() < LIT && watched_by(p, body, CONE) && sees(sim, p.eye(), body))
 }
 
-/// Does this one give itself away right now? Steps, a slide being hammered, a magazine, a voice.
+/// Does this one give itself away right now? A slide being hammered, a magazine, a voice.
 fn audible(p: &PlayerState) -> bool {
-    p.m.vel.x.hypot(p.m.vel.z) > 0.6 && !p.m.crouched() || p.jammed && p.jam_idle < 0.5 || p.reload_t > 0.0 || p.voice_level > VOICE_NOISE_MIN && !p.holding() || p.input.fire
+    p.jammed && p.jam_idle < 0.5 || p.reload_t > 0.0 || p.voice_level > VOICE_NOISE_MIN && !p.holding() || p.input.fire
 }
 
 impl EnemySystem {
@@ -230,6 +255,12 @@ impl EnemySystem {
     }
 
     fn quarry_of(&self, sim: &mut Sim, kind: EnemyKind) -> Option<usize> {
+        // It has nobody's voice to go by but it has learnt who will not be missed.
+        if kind == EnemyKind::Hollow
+            && let Some(i) = sim.players.iter().position(|p| p.pid == sim.quietest && huntable(p))
+        {
+            return Some(i);
+        }
         let w: Vec<f32> = (0..sim.players.len()).map(|i| {
             let s = stray(sim, i);
             if huntable(&sim.players[i]) { if kind == EnemyKind::FrameSkip { s * s } else { s } } else { 0.0 }
@@ -243,6 +274,10 @@ impl EnemySystem {
         for k in 0..self.list.len() {
             let e = &self.list[k];
             if !e.is_haunter() || e.guard.pid != 0 || e.perched() || !matches!(e.state, S::Idle | S::Stalk) {
+                continue;
+            }
+            // One that lies in wait is not called away.
+            if e.state == S::Idle && e.wander_t > 9.0 {
                 continue;
             }
             let (kind, target, at) = (e.kind, e.target, e.pos);
@@ -273,6 +308,42 @@ impl EnemySystem {
         }
     }
 
+    /// It stands still for a while, whatever happens, with somebody's face on.
+    pub fn double(&mut self, sim: &Sim, at: Vector, pid: u32, stand: f32) -> Option<u32> {
+        let id = self.spawn(sim, EnemyKind::Hollow, at)?;
+        let p = sim.players.iter().find(|p| p.pid == pid)?;
+        let e = self.list.last_mut()?;
+        (e.target, e.lead, e.haunt.flinch_t) = (pid, p.m.pos, stand);
+        e.hunt(pid, p.m.pos, SCENT);
+        e.set(S::Stalk);
+        e.yaw = heading(at, p.m.pos);
+        Some(id)
+    }
+
+    /// One that has nobody yet stands here now, facing `to`, until it notices somebody. Only where nobody sees it come.
+    pub fn lie_in_wait(&mut self, sim: &mut Sim, at: Vector, to: Vector) -> bool {
+        let Some(at) = self.floor(sim, [at.x, at.z]).filter(|p| dist2(*p, at) < 1.0) else { return false };
+        if self.in_view(sim, at + Vector::Y) || sim.players.iter().any(|p| huntable(p) && dist2(p.m.pos, at) < 2.0) {
+            return false;
+        }
+        let k = match (0..self.list.len()).find(|&k| { let e = &self.list[k]; e.is_haunter() && !e.haunt.masked && e.guard.pid == 0 && !e.perched() && matches!(e.state, S::Idle | S::Stalk) && !self.in_view(sim, e.pos) }) {
+            Some(k) => k,
+            None => {
+                let Some(k) = self.away.iter().position(|e| e.kind != EnemyKind::Hollow) else { return false };
+                let mut e = self.away.remove(k);
+                e.haunt = Haunt::of(e.kind);
+                (e.vel, e.limbs, e.sees, e.attack_cd, e.perch, e.guard) = (Vector::ZERO, 0, 0, 1.0, Perch::No, Default::default());
+                self.list.push(e);
+                self.list.len() - 1
+            }
+        };
+        let e = &mut self.list[k];
+        (e.pos, e.was, e.vel, e.lead, e.target, e.heard, e.wander_t) = (at, flat(at), Vector::ZERO, at, 0, sim.tick, 25.0);
+        e.yaw = heading(at, to);
+        e.set(S::Idle);
+        true
+    }
+
     /// Black smoke, and gone.
     fn banish(&mut self, sim: &mut Sim, k: usize, sec: f32) {
         let mut e = self.list.remove(k);
@@ -292,7 +363,7 @@ impl EnemySystem {
             let e = &self.list[k];
             let Some(def) = e.haunt.def() else { continue };
             if e.state == S::Recoil && e.state_t >= def.recoil_sec {
-                let sec = sim.rng.range(def.banish_sec[0], def.banish_sec[1]) * tune::get(T::HaunterAway);
+                let sec = sim.rng.range(def.banish_sec[0], def.banish_sec[1]) * tune::get(T::HaunterAway) * (1.6 - 0.06 * keen(sim, self.list[k].kind)).max(0.2);
                 self.banish(sim, k, sec);
             } else if e.haunt.hunt_t > tune::get(T::HaunterHunt) && matches!(e.state, S::Chase | S::Stalk) {
                 let sec = sim.rng.range(QUIET[0], QUIET[1]);
@@ -340,7 +411,7 @@ impl EnemySystem {
             return true;
         }
         let blast = !(1..=4).contains(&h.weapon);
-        let limit = tune::mob(e.kind, M::Health) * tune::get(T::HaunterHits);
+        let limit = tune::mob(e.kind, M::Health) * tune::get(T::HaunterHits) * sim.scaling.stagger_mult * { let k = keen(sim, e.kind); if k < 10.0 { 0.7 + 0.03 * k } else { 0.6 + 0.04 * k } };
         let units = if blast { if h.dmg >= BLAST { limit } else { h.dmg / BLAST } } else { BITE[h.weapon as usize - 1][weak as usize] * if weak { def.head_dmg_mult } else { def.body_dmg_mult } * tune::gun(h.weapon as usize - 1, G::Drive) };
         e.haunt.meter += units;
         if e.haunt.masked {
@@ -422,7 +493,7 @@ impl EnemySystem {
                 }
             }
             EnemyKind::Seamstress => {
-                let heard = prey.is_some_and(|i| audible(&sim.players[i]) && dist2(sim.players[i].m.pos, e.pos) < 14.0);
+                let heard = prey.is_some_and(|i| { let (p, r) = (&sim.players[i], crate::steps::loudness(&sim.players[i])); dist2(p.m.pos, e.pos) < if audible(p) { 14.0 } else { r.min(14.0) } });
                 if heard {
                     (e.haunt.echo_t, e.lead, e.lost_t) = (0.0, sim.players[prey.unwrap()].m.pos, 0.0);
                 }

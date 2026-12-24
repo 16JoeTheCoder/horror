@@ -89,6 +89,8 @@ import { LobbyProps } from './world/LobbyProps';
 import { Interp, type Pose } from './net/Interp';
 import type { MonsterPose } from './net/MonsterPose';
 import { Net, authId } from './net/Net';
+import { tuned } from './net/tuned';
+import { auditNormalizer } from './voice/normalizer';
 import { RagdollSystem, type Ragdoll } from './physics/RagdollSystem';
 import { Debris } from './physics/Debris';
 import { Physics, initPhysics } from './physics/World';
@@ -175,7 +177,7 @@ async function boot() {
   const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me); }, profile: p => { record.set(p); mods.unlocked(p.unlocked); trophies.set(p.badges); }, link: up => show(banner, !up) });
   const voice = new VoiceChat(sfx, m => net.send(m)), speakers = new Speakers(sfx, id => voice.source(id)); radio.onLine = () => sfx.play('signal'); judeSfx.bank = voice.bank; keypad.onKey = last => gear.key(last); flares.onThrow = (k, p) => gear.thrown(k, p); flares.onBounce = (k, p, v) => gear.bounce(k, p, v);
   const banner = h('div', { class: 'banner', role: 'alert', hidden: true }, 'Connection lost. Reconnecting');
-  const crew = { volume: (id: number) => voice.trimOf(id), setVolume: (id: number, k: number) => voice.trim(id, k), mod: (id: number, block: boolean) => net.send({ type: 'HostMod', id, block }) };
+  const crew = { volume: (id: number) => voice.trimOf(id), setVolume: (id: number, k: number) => voice.trim(id, k), mod: (id: number, block: boolean) => net.send({ type: 'HostMod', id, block }), level: (id: number) => voice.levels().find(l => l.id === id) ?? null };
   settings.squad.act = crew; voice.onTrouble = t => settings.trouble(t); scares.clip = () => voice.clip(Math.floor(Math.random() * 1e9));
   const lobby = new LobbyView({
     squad: crew,
@@ -269,7 +271,7 @@ async function boot() {
     if (s.hides) lockers.hides(s.hides); if (s.bashed) breakables.bashed(s.bashed);
     if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
     if (s.match.watch) { watch = s.match.watch; jude.sync(watch, broken); judeSfx.sync(watch, broken); }
-    if (s.match.scaling) last16.scaling = s.match.scaling; if (s.match.setup) last16.setup = s.match.setup; if (s.match.shift) last16.shift = s.match.shift; for (const f of features) f.snapshot?.(s);
+    if (s.match.scaling) { last16.scaling = s.match.scaling; tuned.alone = s.match.scaling.players === 1; } if (s.match.setup) last16.setup = s.match.setup; if (s.match.shift) last16.shift = s.match.shift; for (const f of features) f.snapshot?.(s);
     voice.sync(me, s.players.filter(p => p.connected).map(p => p.id));
     const ids = new Set(s.players.map(p => p.id));
     for (const id of [...avatars.keys()]) if (!ids.has(id)) dropAvatar(id);
@@ -555,7 +557,7 @@ async function boot() {
   // Warm the shaders while the title card is up, so START MATCH does not hitch.
   fps.vm.setCharacter(0); pass.warm(fps.vm.scene, fps.vm.camera); pass.warm(scene, camera);
 
-  if (qa) Object.assign(window, { __qaTriggerScare: (id: ArchetypeId, pauseAtMs?: number) => scares.play(id, 7, pauseAtMs), __qaAuditScareAudio: auditScareAudio, __qaSetJammed: (on: boolean) => net.send({ type: 'DevAction', kind: on ? 'jam' : 'unjam' }), __game: { features: kinds, stage, haunters, scares, map, beacons, desk, bar, models, jude, surplus, judeSfx, shift, watch: () => watch, cold, tape, director, shelf, lie, debrief, record, mods, crt, trophies, bossSfx, hillSfx, survivors, caption,
+  if (qa) Object.assign(window, { __qaTriggerScare: (id: ArchetypeId, pauseAtMs?: number) => scares.play(id, 7, pauseAtMs), __qaAuditScareAudio: auditScareAudio, __qaAuditNormalizer: auditNormalizer, __qaSetJammed: (on: boolean) => net.send({ type: 'DevAction', kind: on ? 'jam' : 'unjam' }), __game: { features: kinds, stage, haunters, scares, map, beacons, desk, bar, models, jude, surplus, judeSfx, shift, watch: () => watch, cold, tape, director, shelf, lie, debrief, record, mods, crt, trophies, bossSfx, hillSfx, survivors, caption,
     get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, npcs, hoard, disguise, storm, sky, drops, bolt, stormSfx, score, fx, hud: () => hud, settings, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, get world() { return world; }, get used() { return used; }, get broken() { return broken; }, get debris() { return debris; }, get built() { return built; }, structures, endless, build, survivalHud, wouldBuild, landmarks, breakables, prompt, note, worldSfx, dread, perches, arcs, nape, carryView, net, zoneSfx, oak, engine, speakers, goal, radio, glass, mules, snares, finds, grabs, zones, water, oakhaven, dam, gear, flares, motes, blast, cctv, keypad, torchMood, blackwater, lockers, trolleys, rockfall, THREE,
   } });
 }

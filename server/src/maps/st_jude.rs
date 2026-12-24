@@ -178,6 +178,10 @@ fn hub(w: &mut WorldData) {
     w.interact(I::Console, "console", [x, y + 1.05, z + 0.7], PI);
     mark(w, "dumbwaiter", [-k(4.75), CORE, k(4.75)], -FRAC_PI_4 + PI);
     mark(w, "vent", [-4.6, CORE + 3.7, 0.5], 0.0);
+    // A lift that is on no plan either. Its cage is behind the doors, whatever they do.
+    mark(w, "hub_lift", [-9.0, 0.0, 15.2], PI);
+    w.solid_box([-9.0, 1.25, 16.05], [1.35, 1.25, 0.8], 0.0);
+    w.interact(I::LiftButton, "lift_button", [-7.2, 1.25, 16.75], PI);
     for (x, z) in [(12.5, -12.5), (-12.5, 12.5)] {
         w.breakable(Drum, [x, 0.0, z], [0.29, 0.44, 0.29], 0.0);
     }
@@ -246,6 +250,10 @@ fn isolation(w: &mut WorldData) {
             }
         }
     }
+    // Two of the padded rooms have somebody in them too, as far as the board knows.
+    for (n, x, side) in [(11, 24.0f32, 1.0f32), (12, 42.0, -1.0)] {
+        w.interact(I::Bed, &format!("bed_{n}"), [x - 0.9, 1.0, side * 5.3], if side > 0.0 { PI } else { 0.0 });
+    }
     let end = House { x: 65.0, z: 0.0, turn: 0, half: [3.0, 1.6, 9.0] };
     end.raise(w, &[gap(3, 0.0, 1.5, 2.6), gap(1, 0.5, 1.5, 2.8), window(0, 0.0), window(2, 0.0)]);
     zone(w, "junction", ZoneKind::Village, &end, 0.0);
@@ -274,6 +282,7 @@ fn ward(w: &mut WorldData) {
         for x in [-7.6f32, 7.6] {
             w.solid_box([x, 0.35, z], [1.0, 0.35, 0.5], 0.0);
             mark(w, "bed", [x, 0.0, z], if x < 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 });
+            w.interact(I::Bed, &format!("bed_{}", n * 2 + if x < 0.0 { 1 } else { 2 }), [x * 0.88, 1.0, z], if x < 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 });
         }
         // One bed of each row has been pushed into the way.
         let x = if n % 2 == 0 { -2.8 } else { 2.8 };

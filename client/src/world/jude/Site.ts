@@ -23,10 +23,11 @@ export class Site {
   readonly w: WorldInit; readonly slabs: Slab[]; readonly sight: Sight; private molds = new Map<string, { wing: Wing; circuit: number; m: Mold }>();
   constructor(readonly plan: Plan) {
     this.w = plan.w; const q = new THREE.Quaternion();
+    const lift = plan.one('hub_lift');
     this.slabs = plan.w.solids.map((s, i) => {
       const yaw = 2 * Math.atan2(s.q[1], s.q[3]), quarter = yaw / (Math.PI / 2), straight = Math.abs(quarter - Math.round(quarter)) < 1e-3, turned = straight && Math.round(quarter) % 2 !== 0, h: Vec3 = turned ? [s.half[2], s.half[1], s.half[0]] : [...s.half], p = V(...s.p);
       const m = straight ? new THREE.Matrix4().makeTranslation(p) : new THREE.Matrix4().compose(p, q.fromArray(s.q).normalize(), V(1, 1, 1)), r = straight ? h : [Math.hypot(h[0], h[2]), h[1], Math.hypot(h[0], h[2])];
-      return { i, s, m, h, lo: V(p.x - r[0], p.y - r[1], p.z - r[2]), hi: V(p.x + r[0], p.y + r[1], p.z + r[2]), straight, role: roleOf(s) };
+      return { i, s, m, h, lo: V(p.x - r[0], p.y - r[1], p.z - r[2]), hi: V(p.x + r[0], p.y + r[1], p.z + r[2]), straight, role: lift && s.p[1] < 2 && Math.hypot(s.p[0] - lift.p[0], s.p[2] - lift.p[2]) < 1.2 ? 'prop' : roleOf(s) };
     }); this.sight = new Sight(plan, this.slabs);
   }
   /** Corners of `circuit` >= 0 glow with that lamp; -1 = whatever lamp is nearest. */

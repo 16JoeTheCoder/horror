@@ -166,6 +166,11 @@ impl Default for VoiceBadge {
         VoiceBadge::None
     }
 }
+impl Default for LiftLoad {
+    fn default() -> Self {
+        LiftLoad::Empty
+    }
+}
 impl Default for TorchFault {
     fn default() -> Self {
         TorchFault::None

@@ -435,6 +435,7 @@ impl EnemySystem {
         self.hoard(sim);
         self.packs(sim, dt);
         self.flares(sim);
+        self.repelled(sim);
         self.banishing(sim);
         let mut list = std::mem::take(&mut self.list);
         let mut shrieks = vec![];
@@ -501,6 +502,13 @@ impl EnemySystem {
                 self.nav.resolve(&mut p, e.def.radius);
             }
             p = best.1;
+            // Not over the edge of the music either.
+            if let Some(r) = sim.radio.filter(|r| r.on()) {
+                let d = |p: P2| (p[0] - r.p.x).hypot(p[1] - r.p.z);
+                if d(p) < SAFE_RADIUS && d(e.was) >= SAFE_RADIUS {
+                    p = e.was;
+                }
+            }
             e.pos = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
             e.was = p;
         }
@@ -703,6 +711,7 @@ impl EnemySystem {
         } else {
             self.wits(sim, e, prey, &mut want, dt);
         }
+        Self::kept_out(sim, e, &mut want);
         self.walk(sim, e, want, face, dt);
     }
 
@@ -739,6 +748,36 @@ impl EnemySystem {
         combat::damage(sim, i, 0, 0, dmg, to, dir, e.def.knock, e.def.lift);
     }
 
+    /// The needle: everything ordinary lets go and runs.
+    fn repelled(&mut self, sim: &mut Sim) {
+        let Some((at, reach, sec)) = sim.repel.take() else { return };
+        for e in self.list.iter_mut().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.is_boss() && !e.disguised && dist2(e.pos, at) < reach) {
+            if let Some(g) = e.grip.take()
+                && let Some(i) = sim.players.iter().position(|p| p.pid == g.pid && p.grabbed_by == e.id)
+            {
+                grab::release(sim, i, Some(e), g.drag, End::Saved);
+            }
+            if e.perched() {
+                continue;
+            }
+            (e.flee_from, e.target, e.heard) = (at, 0, sim.tick);
+            e.set(S::Flee);
+            e.state_t = FLEE_SEC - sec;
+        }
+    }
+
+    /// While the old radio plays nothing goes near it.
+    fn kept_out(sim: &Sim, e: &Enemy, want: &mut Option<(Vector, f32)>) {
+        let Some(r) = sim.radio.filter(|r| r.on()) else { return };
+        let d = dist2(e.pos, r.p);
+        if d < SAFE_RADIUS {
+            let out = Vector::new(e.pos.x - r.p.x, 0.0, e.pos.z - r.p.z).normalize_or(Vector::X);
+            *want = Some((r.p + out * (SAFE_RADIUS + 3.0), e.def.speed));
+        } else if d < SAFE_RADIUS + 0.6 && want.is_some_and(|(to, _)| dist2(to, r.p) < d) {
+            *want = None;
+        }
+    }
+
     /// Deep in the woods, away from everybody else and clear of the cliff: where a Yoink ends.
     fn lair(&self, sim: &Sim, e: &Enemy) -> Option<Vector> {
         let others: Vec<Vector> = sim.players.iter().filter(|p| huntable(p) && p.pid != e.target).map(|p| p.m.pos).collect();
@@ -757,7 +796,7 @@ impl EnemySystem {
         let legs = e.lost("leg");
         let mut go = Vector::ZERO;
         if let Some((to, speed)) = want {
-            let speed = speed * tune::mob_share(e.kind, M::Speed) * tune::get(T::MobSpeed) * [1.0, 0.5, 0.25][legs.min(2)];
+            let speed = speed * haunt::haste(sim, e.kind) * tune::mob_share(e.kind, M::Speed) * tune::get(T::MobSpeed) * [1.0, 0.5, 0.25][legs.min(2)];
             if let Some([x, z]) = self.nav.steer(flat(e.pos), flat(to), Nav::size_of(e.def.radius)) {
                 let (s, c) = (e.sidestep * 1.1).sin_cos();
                 go = Vector::new(x * c + z * s, 0.0, z * c - x * s) * speed;
@@ -1250,7 +1289,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
     if let Some(n) = noise {
         let at = Vector::from(n.pos);
         if e.kind == EnemyKind::Lurker {
-            if n.kind != NoiseKind::Melee {
+            if !matches!(n.kind, NoiseKind::Melee | NoiseKind::Step) {
                 e.target = n.source;
                 e.flee_from = at;
                 e.set(S::Flee);

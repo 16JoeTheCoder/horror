@@ -35,7 +35,9 @@ use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::story::{self, Story};
-use crate::{collapse, locker, pacing, rails, toys, trip, tune, vehicle};
+use crate::comedy::{self, Comedy};
+use crate::uncanny::{self, Uncanny};
+use crate::{collapse, locker, rails, solo, tools, toys, trip, tune, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -128,8 +130,10 @@ pub struct Room {
     /// What the host has set up for a night in St. Jude.
     pub setup: NightSetup,
     setup_changed: bool,
-    /// What this many players are measured by.
-    pub scaling: ScalingProfile,
+    comedy: Comedy,
+    uncanny: Uncanny,
+    /// Whose voice is strange until the end of the next match.
+    badge: (u32, VoiceBadge),
 }
 
 impl Room {
@@ -175,7 +179,9 @@ impl Room {
             films: !dev_actions,
             setup: NightSetup::default(),
             setup_changed: false,
-            scaling: pacing::scaling(1),
+            comedy: Comedy::default(),
+            uncanny: Uncanny::default(),
+            badge: (0, VoiceBadge::None),
         }
     }
 
@@ -210,6 +216,7 @@ impl Room {
             if self.phase == Phase::Playing {
                 let i = self.sim.players.len() - 1;
                 self.sim.respawn(i);
+                tools::pockets(&mut self.sim.players[i]);
             }
             pid
         };
@@ -319,7 +326,7 @@ impl Room {
             _ => 0,
         };
         // A night counts once it has been lived through.
-        let night = if self.mode == Mode::Survival { self.survival.night.saturating_sub(!end.unwrap_or(false) as u32) } else { 0 };
+        let night = if self.mode == Mode::Survival { self.survival.night.saturating_sub(1) } else { 0 };
         let Some(m) = self.tally.take(pid, night, end.map(|w| (w, badge))) else { return };
         if let (Some(s), Some(i)) = (&self.store, self.sim.index(pid)) {
             s.add(&self.sim.players[i].auth_id, m.clone());
@@ -407,7 +414,14 @@ impl Room {
                     self.setup_changed = true;
                 }
             }
-            ClientMsg::Excuse { .. } | ClientMsg::Overtime { .. } | ClientMsg::LensWipe | ClientMsg::Chalk { .. } | ClientMsg::Tripwire { .. } | ClientMsg::TapeRecord { .. } | ClientMsg::TapeThrow { .. } => {}
+            _ if lobby && matches!(msg, ClientMsg::Excuse { .. } | ClientMsg::Overtime { .. } | ClientMsg::LensWipe | ClientMsg::Chalk { .. } | ClientMsg::Tripwire { .. } | ClientMsg::TapeRecord { .. } | ClientMsg::TapeThrow { .. }) => {}
+            ClientMsg::Excuse { pick } => self.comedy.settle(&mut self.sim, pid, pick),
+            ClientMsg::Overtime { stay } => self.watch.shift.stay(pid, stay),
+            ClientMsg::LensWipe => uncanny::wipe(&mut self.sim, i),
+            ClientMsg::Chalk { p, glyph, .. } => drop(tools::chalk(&mut self.sim, i, p.into(), glyph)),
+            ClientMsg::Tripwire { a, b } => drop(tools::string(&mut self.sim, i, a.into(), b.into())),
+            ClientMsg::TapeRecord { on } => tools::record(&mut self.sim, i, on),
+            ClientMsg::TapeThrow { ms } => drop(tools::toss(&mut self.sim, i, ms)),
             ClientMsg::HostMod { id, block } => {
                 if pid == self.host && id != pid {
                     self.show_out(id, block);
@@ -547,6 +561,33 @@ impl Room {
                 let pose = ([x, self.sim.data.height_at(x, z) + 0.03, z], t.yaw + std::f32::consts::PI);
                 self.sim.teleport(i, pose);
             }
+            "duck" | "doorway" | "wall" => {
+                let duck = self.sim.data.interacts.iter().find(|t| t.kind == InteractKind::Duck).map(|t| t.p);
+                let (x, z, yaw) = match (kind, duck) { ("duck", Some(p)) => (p[0], p[2], 0.0), ("wall", _) => (28.0, -1.0, std::f32::consts::PI), _ => (24.5, 1.2, 0.0) };
+                let y = self.sim.data.height_at(x, z) + 0.03;
+                self.sim.teleport(i, ([x, y, z], yaw));
+            }
+            "frost" => {
+                p.frost = 1.0;
+                self.sim.events.push(GameEvent::LensBreath { target: pid, wiped: false, face: false });
+            }
+            "carried" => {
+                let (at, dir) = (p.m.pos + combat::aim_dir(p.m.yaw, 0.0) * 4.0, combat::aim_dir(p.m.yaw + std::f32::consts::FRAC_PI_2, 0.0) * 2.2);
+                self.sim.events.push(GameEvent::WindowCarry { target: pid, from: (at - dir).into(), to: (at + dir).into(), seconds: 3.0 });
+            }
+            "tape" => p.tape = 1,
+            "hold_door" => self.sim.hold.due = true,
+            "bed" => self.watch.shift.bed_next = 0.0,
+            "friendly" => {
+                if let Some(by) = self.sim.players.iter().map(|o| o.pid).find(|&o| o != pid) {
+                    combat::damage(&mut self.sim, i, by, 1, 900.0, Vector::ZERO, back, 0.0, 0.0);
+                }
+            }
+            _ if kind.starts_with("hour_") => {
+                if let Ok(h) = kind[5..].parse::<f32>() {
+                    self.watch.left = self.watch.length * (1.0 - h.clamp(0.0, 6.0) / 6.0);
+                }
+            }
             "smash_pole" => self.perimeter.smash(&mut self.sim, 0),
             "blackout" => self.director.blackout(&mut self.sim),
             "storm" => self.storm.peak(),
@@ -578,7 +619,7 @@ impl Room {
             "watch_vent" => self.watch.break_in(&mut self.sim, &mut self.enemies, 1),
             "watch_ring" => self.watch.ring_t = 0.0,
             "watch_crank" => self.watch.borrow_t = 0.0,
-            "watch_three" => self.watch.left = crate::watch::SHIFT * 0.5 + 0.1,
+            "watch_three" => self.watch.left = self.watch.length * 0.5 + 0.1,
             "watch_open" => (self.watch.left, self.watch.done) = (0.0, 3),
             "legless" => p.limb_mask |= 1 << 8,
             "scrap" => p.scrap = p.scrap.saturating_add(50),
@@ -674,7 +715,9 @@ impl Room {
         self.flush_events();
         let (totals, awards) = (self.tally.totals(), self.tally.awards());
         let elapsed = self.sim.tick as f32 * DT;
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &[], badge: 0, voice: VoiceBadge::None });
+        let bill = self.comedy.bill();
+        self.badge = self.comedy.badge(&mut self.sim);
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1 });
         self.phase = Phase::Lobby;
         self.opening = 0.0;
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
@@ -732,23 +775,44 @@ impl Room {
         self.down_t = 0.0;
         self.sim.reset();
         self.sim.mods = self.modifiers;
-        self.haunts = Haunts::choose(&mut self.sim);
+        let custom = self.night_shift() && self.setup.custom;
+        if custom {
+            self.sim.levels = self.setup.levels;
+        }
+        solo::measure(&mut self.sim);
+        self.measured();
+        self.haunts = Haunts::choose(&mut self.sim, custom);
         self.scares = Scares::default();
         self.perimeter = Perimeter::start(&self.sim);
         (self.beacons, self.hides) = (vec![], vec![]);
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
+            let p = &mut self.sim.players[i];
+            p.badge = if p.pid == self.badge.0 { self.badge.1 } else { VoiceBadge::None };
         }
+        solo::grant(&mut self.sim);
+        tools::start(&mut self.sim);
+        self.comedy = Comedy::start(&mut self.sim);
+        self.uncanny = Uncanny::start(&mut self.sim);
         if self.mode == Mode::Survival {
             self.survival.start(&mut self.sim);
         } else if self.night_shift() {
-            self.watch.start(&mut self.sim, self.mode == Mode::Lockdown);
+            self.watch.start(&mut self.sim, self.mode == Mode::Lockdown, self.setup.quick);
         } else {
             self.story.start(&mut self.sim);
         }
         arms::stock(&mut self.sim);
         self.highlights.reset();
+        // The first snapshot has everything: where to go, too.
+        self.point();
         self.send_world_to_all();
+    }
+
+    /// What depends on how many they are, wherever they are.
+    fn measured(&mut self) {
+        let base = if self.night_shift() { crate::watch::DEFIB } else { REVIVE_HOLD_SEC };
+        let quick = self.sim.scaling.revive_time;
+        self.sim.revive_sec = if quick > 0.0 { base.min(quick) } else { base };
     }
 
     /// New stage or match: no monsters, a rested director, and the weather from the start.
@@ -761,6 +825,7 @@ impl Room {
     /// Puts everyone who is dead or down back on their feet at the camp: whole, and with starter ammo.
     fn raise(&mut self, what: &'static str) {
         self.sim.events.push(GameEvent::Stage { what });
+        solo::grant(&mut self.sim);
         for i in 0..self.sim.players.len() {
             if !self.sim.players[i].alive() {
                 self.sim.respawn(i);
@@ -782,8 +847,8 @@ impl Room {
 
     /// Nobody connected is standing. Story starts the stage again, survival ends the run.
     fn check_wipe(&mut self) {
-        let mut here = self.sim.players.iter().filter(|p| p.connected).peekable();
-        if here.peek().is_none() || here.any(|p| p.alive()) {
+        let mut here = (0..self.sim.players.len()).filter(|&i| self.sim.players[i].connected).peekable();
+        if here.peek().is_none() || here.any(|i| self.sim.players[i].alive() || solo::hopes(&self.sim, i)) {
             self.down_t = 0.0;
             return;
         }
@@ -792,7 +857,7 @@ impl Room {
             return;
         }
         if self.mode == Mode::Survival || self.night_shift() {
-            return self.end_match(false);
+            return self.end_match(self.mode == Mode::Survival && self.survival.won());
         }
         self.fresh();
         self.story.restart(&mut self.sim);
@@ -828,6 +893,9 @@ impl Room {
             self.opening = (self.opening - DT).max(0.0);
             self.sim.step(DT);
         } else if self.phase == Phase::Playing {
+            if solo::measure(&mut self.sim) {
+                self.measured();
+            }
             self.sim.step(DT);
             self.enemies.tick(&mut self.sim, DT);
             crate::throw::choke(&mut self.sim, &self.enemies, DT);
@@ -840,17 +908,17 @@ impl Room {
                 self.director.score(&mut self.sim, &self.enemies, self.survival.mood(), self.survival.dark, DT);
                 match self.survival.tick(&mut self.sim, &mut self.enemies, DT) {
                     Some(Turn::Dawn) => self.dawn(),
-                    Some(Turn::Won) => {
-                        self.end_match(true);
-                        return true;
-                    }
                     _ => {}
                 }
             } else if self.night_shift() {
                 self.director.score(&mut self.sim, &self.enemies, self.watch.mood(), true, DT);
                 if self.watch.tick(&mut self.sim, &mut self.enemies, DT).is_some() {
+                    self.tally.overtime = self.watch.shift.overtime;
                     self.end_match(true);
                     return true;
+                }
+                if self.watch.shift.overtime && self.haunts.pool.len() < 6 {
+                    self.haunts.everybody();
                 }
             } else {
                 self.director.tick(&mut self.sim, &mut self.enemies, self.story.intensity(), DT);
@@ -866,8 +934,12 @@ impl Room {
             if self.director.on {
                 let dark = self.mode != Mode::Survival || self.survival.dark;
                 self.haunts.tick(&mut self.sim, &mut self.enemies, dark, DT);
-                self.scares.tick(&mut self.sim, &self.enemies, &self.haunts.pool, DT);
+                // In a night made to measure the scares go by its average.
+                let keen = self.sim.levels.iter().map(|l| *l as f32).sum::<f32>() / 60.0;
+                self.scares.tick(&mut self.sim, &self.enemies, &self.haunts.pool, keen, DT);
             }
+            self.uncanny.tick(&mut self.sim, &mut self.enemies, self.director.on, DT);
+            tools::watch(&mut self.sim, &self.enemies, DT);
             self.perimeter.tick(&mut self.sim, &self.enemies, DT);
             self.point();
             self.storm.tick(&mut self.sim, &mut self.enemies, DT);
@@ -875,6 +947,9 @@ impl Room {
             trip::watch(&mut self.sim, |id| self.enemies.get(id).map(|e| e.pos), DT);
             memory::step(&mut self.sim, &mut self.director);
             blame::watch(&mut self.sim);
+            if self.comedy.tick(&mut self.sim, DT) && self.night_shift() && !self.watch.out {
+                self.watch.power = (self.watch.power + comedy::POWER).min(100.0);
+            }
             self.highlights.tick(&mut self.sim, now);
             self.tally.tick(&self.sim);
             self.check_wipe();
@@ -886,6 +961,7 @@ impl Room {
         self.sim.structures_changed = false;
         self.sim.used_changed = false;
         self.sim.traps_changed = false;
+        (self.sim.kit.marks_changed, self.sim.kit.wires_changed) = (false, false);
         (self.beacons_changed, self.hides_changed, self.setup_changed) = (false, false, false);
         true
     }
@@ -915,9 +991,9 @@ impl Room {
             let setup = (self.setup_changed || self.clock.is_multiple_of(TICK_HZ as u64)).then_some(self.setup);
             return MatchSnap { setup, ..Default::default() };
         }
-        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies) } else { self.story.snap() };
+        let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies, whole) } else { self.story.snap() };
         let full = whole || self.clock.is_multiple_of(TICK_HZ as u64);
-        MatchSnap { scaling: full.then_some(self.scaling), setup: full.then_some(self.setup), elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || full).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && (whole || self.clock.is_multiple_of(10))).then(|| self.perimeter.snap(&self.sim)), ..m }
+        MatchSnap { scaling: full.then_some(self.sim.scaling), setup: full.then_some(self.setup), elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || full).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && (whole || self.clock.is_multiple_of(10))).then(|| self.perimeter.snap(&self.sim)), ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {
@@ -943,10 +1019,10 @@ impl Room {
             bashed: (!self.sim.bashed.is_empty() && self.clock.is_multiple_of(3)).then(|| self.sim.breakables.iter().filter(|b| self.sim.bashed.contains_key(&b.id)).map(|b| DoorSnap { id: b.id, bash: 1.0 - b.snap().hp }).collect()),
             thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
             trolleys: rails::snaps(&self.sim),
-            marks: all_props.then(Vec::new),
-            wires: all_props.then(Vec::new),
-            tapes: vec![],
-            radio: None,
+            marks: (all_props || self.sim.kit.marks_changed).then(|| self.sim.kit.marks.iter().map(|m| m.snap()).collect()),
+            wires: (all_props || self.sim.kit.wires_changed).then(|| self.sim.kit.wires.iter().map(|w| w.snap()).collect()),
+            tapes: self.sim.kit.tapes.iter().map(|t| t.snap()).collect(),
+            radio: self.sim.radio.map(|r| r.snap()),
             npcs: self.enemies.npcs.iter().filter(|n| n.t_shown()).map(|n| n.snap()).collect(),
         }
     }

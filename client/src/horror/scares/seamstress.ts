@@ -26,7 +26,7 @@ export const scare: ScareScript = {
           h.position.set(q * lerp(0.62, 0.262, come), lerp(-0.42, -0.085, come) + q * side * 0.022 + 0.010 * stab, lerp(-0.16, 0.055, come) + 0.018 * stab); h.rotation.set(0.42 - 0.2 * stab, Math.PI - q * 0.55, q * (Math.PI + lerp(0.15, 0.62, come)));
           for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) b[`f${i}${FINGERS[j]}${s}`].rotation.set(-lerp(0.5, 0.20, come) * [0.6, 1, 0.9][j] - 0.12 * stab * (j ? 1 : 0), 0, j || !i ? 0 : q * (i - 2.5) * 0.12 * come);
         }
-        const up = 1 - (1 - THREE.MathUtils.clamp((ms - NOW) / 130, 0, 1)) ** 3; view.fov = 75 + 23 * up * (1 - smooth(585, 800, ms));
+        const up = 1 - (1 - THREE.MathUtils.clamp((ms - NOW) / 130, 0, 1)) ** 3; view.fov = ((root.parent?.userData.base as number | undefined) ?? 68) + 20 * up * (1 - smooth(585, 800, ms));
         view.dark = Math.max(0.80 * lean, 0.92 * go) * (1 - smooth(700, 815, ms)); view.shake = Math.max(go * Math.exp(-Math.max(0, ms - NOW) / 160), 0.7 * bite * rage, 0.42 * rage) * (1 - gone); view.roll = side * 0.09 * lunge * (1 - gone); view.pitch = -0.06 * go * (1 - gone);
         Object.assign(view.chin, { color: 0xffe4c4, intensity: 0.17 * lean + 0.012 * sniff + 0.44 * rage + (gentle ? 0 : 0.12 * rage * Math.sign(Math.sin(t * 83))) - 0.12 * gone, x: -0.09 * side, y: lerp(-0.24, -0.12, go), z: -0.345 });
       },

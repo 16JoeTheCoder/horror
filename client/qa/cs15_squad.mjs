@@ -8,7 +8,7 @@ try {
   const code = await create(a); await join(b, code); await sleep(700); await shot(a, 'lobby'); check('the lobby names both', await a.evaluate(() => document.body.innerText.includes('Ringo')));
   await a.locator('button:visible', { hasText: 'Settings' }).first().click({ timeout: 4000 }); await sleep(500); await shot(a, 'settings'); await a.keyboard.press('Escape'); await sleep(300); if (await a.locator('dialog[open], .settings:visible').count()) await a.locator('button:visible', { hasText: /^(Done|Close|Back)/ }).first().click({ timeout: 4000 });
   await start([a, b]); for (const p of [a, b]) await until(() => p.evaluate(() => !window.__game.cold.active), 40000); await dev(a, 'calm'); await dev(a, 'clear_enemies');
-  const fov = await a.evaluate(() => window.__game.camera.fov); check('the usual view is unchanged', Math.abs(fov - 75) < 1, fov);
+  const fov = await a.evaluate(() => window.__game.camera.fov); check('the usual view is unchanged', Math.abs(fov - 68) < 1, fov);
   const you = await me(a); await dev(b, 'die'); check('one of them is dead', await until(async () => (await me(b)).dead, 6000)); await sleep(900);
   await b.evaluate(id => window.__game.net.send({ type: 'LampPing', target: id }), you.id);
   let lit = 0; for (let i = 0; i < 40; i++) { lit = Math.max(lit, await a.evaluate(() => { let n = 0; window.__game.scene?.traverse?.(o => { if (o.name === 'lamp_ping') n = o.intensity; }); return n; })); await sleep(50); } check('the lamp over the living answers the dead', lit > 5, lit); await shot(b, 'dead');

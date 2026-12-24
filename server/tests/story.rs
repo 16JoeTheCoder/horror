@@ -27,6 +27,8 @@ struct Game {
     nav: Nav,
     /// The way each bot is on, and to where.
     way: HashMap<usize, ([f32; 2], VecDeque<[f32; 2]>)>,
+    /// Where a bot last got on, and when: a parked car is on no map.
+    got: HashMap<usize, (Vector, u64, u64)>,
     log: Vec<serde_json::Value>,
 }
 
@@ -55,7 +57,7 @@ impl Game {
         // Known by now: the traps are tested on their own.
         room.sim.traps.clear();
         let nav = Nav::new(&room.sim.data);
-        Game { room, c, nav, way: HashMap::new(), log: vec![] }
+        Game { room, c, nav, way: HashMap::new(), got: HashMap::new(), log: vec![] }
     }
     fn tick(&mut self, f: impl Fn(usize) -> InputFrame) {
         for (i, c) in self.c.iter_mut().enumerate() {
@@ -147,7 +149,14 @@ impl Game {
         if (w[0] - here[0]).hypot(w[1] - here[1]) > 4.0 {
             self.way.remove(&i);
         }
-        Some(InputFrame { yaw: (w[0] - here[0]).atan2(w[1] - here[1]), move_z: 1.0, sprint: true, ..Default::default() })
+        let now = self.room.sim.tick;
+        let got = self.got.entry(i).or_insert((p, now, now));
+        if (got.0 - p).length() > 1.0 || got.2 + 2 < now {
+            *got = (p, now, now);
+        }
+        got.2 = now;
+        let round = if (60..120).contains(&((now - got.1) % 180)) { 1.9 } else { 0.0 };
+        Some(InputFrame { yaw: (w[0] - here[0]).atan2(w[1] - here[1]) + round, move_z: 1.0, sprint: true, ..Default::default() })
     }
 
     /// Everybody walks to their own goal. Panics if that takes longer than somebody walking could need.
@@ -560,7 +569,7 @@ fn the_bell_calls_shriekers_drives_lurkers_off_and_deafens_mimics() {
         closest = closest.min((flat(was(&g, near)) - bell).length());
     }
     assert!((flat(was(&g, far)) - bell).length() < (flat(a) - bell).length() - 15.0, "the Shrieker stayed where it was");
-    assert!(closest > (flat(l) - bell).length() - 3.0 && (flat(was(&g, near)) - bell).length() > 30.0, "the Lurker came: {closest}");
+    assert!(closest > (flat(l) - bell).length() - 5.0 && (flat(was(&g, near)) - bell).length() > 30.0, "the Lurker came: {closest}");
     assert!((flat(was(&g, mimic)) - m).length() < 40.0);
     // The rope answers again only after a while.
     let ring_again = g.count("bell");

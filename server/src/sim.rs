@@ -276,7 +276,7 @@ impl PlayerState {
             downed: self.downed,
             dead: self.dead,
             bleedout: self.bleedout,
-            revive: (self.revive / revive_sec).min(1.0),
+            revive: if self.needle > 0.0 { self.needle / INJECT_SEC } else { self.revive / revive_sec }.min(1.0),
             reviving: self.reviving,
             weapon: self.weapon as u8 + 1,
             ammo: [self.mag[self.weapon], self.reserve[self.weapon]],
@@ -407,6 +407,22 @@ pub struct Sim {
     pub threats: Vec<Threat>,
     pub rng: Rng,
     pub tick: u64,
+    /// CS16. What this many people are measured by (`solo::measure`), and whether the needle of this stage has been used.
+    pub scaling: crate::protocol::ScalingProfile,
+    pub injected: bool,
+    /// Everything ordinary runs from here: where, how far, how long. Read and cleared by `enemies.rs`.
+    pub repel: Option<(Vector, f32, f32)>,
+    /// Nothing that hunts hurts anybody.
+    pub truce: bool,
+    /// How keen each of the six is, in the order of ArchetypeId. 10 = as designed.
+    pub levels: [u8; 6],
+    /// Whoever has not said a word for minutes.
+    pub quietest: u32,
+    pub kit: crate::tools::Kit,
+    /// The door that something holds shut, see `uncanny.rs`.
+    pub hold: crate::uncanny::Hold,
+    /// The old radio, while there is one: where, playing, and how far down its tape is, 0..1.
+    pub radio: Option<crate::uncanny::Wireless>,
 }
 
 /// Flares and grenades everybody starts with.
@@ -425,7 +441,7 @@ impl Sim {
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
         let sea = data.sea;
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, mercy: 1.0, bashed: HashMap::new(), glare: vec![], forced: HashMap::new(), flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0 };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, mercy: 1.0, bashed: HashMap::new(), glare: vec![], forced: HashMap::new(), flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0, scaling: crate::pacing::scaling(3), injected: false, repel: None, truce: false, levels: [10; 6], quietest: 0, kit: Default::default(), hold: Default::default(), radio: None };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -654,6 +670,9 @@ impl Sim {
         self.falls();
         crate::trip::step(self, dt);
         combat::step_life(self, dt);
+        crate::solo::step(self, dt);
+        crate::steps::step(self);
+        crate::tools::step(self, dt);
         for p in &self.players {
             self.phys.bodies[p.body].set_next_kinematic_translation(p.m.pos);
         }
@@ -714,6 +733,8 @@ impl Sim {
         let p = &mut self.players[i];
         // Nobody aims down sights while hanging from a jaw.
         input.ads &= p.grabbed_by == 0;
+        // One arm round a drum.
+        input.ads &= p.core == 0;
         // On the ground: low, and going nowhere. The client does the same with its own frames.
         let fallen = p.trip_t > 0.0;
         input.crouch |= fallen;
@@ -730,7 +751,7 @@ impl Sim {
         }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { DRUM_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * tune::get(T::MoveSpeed) * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown, spend: tune::get(T::Stamina) };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { if self.scaling.players == 1 { DRUM_SPEED_ALONE } else { DRUM_SPEED_MULT } } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * tune::get(T::MoveSpeed) * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown, spend: tune::get(T::Stamina) };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

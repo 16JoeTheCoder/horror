@@ -20,7 +20,7 @@ export const PA_LINES: readonly string[] = [
 ];
 /** `excuse`. */
 export const EXCUSES: readonly string[] = [
-  'I thought he was the Hollow', 'My pistol unjammed itself', 'He stepped into my flashlight', 'Spider on his shoulder', 'Corporate budget cut', 'He looked at me funny', 'It was dark and he was loud', 'The gun was already loaded',
+  'I thought that was the Hollow', 'My pistol unjammed itself', 'They stepped into my flashlight', 'Spider on their shoulder', 'Corporate budget cut', 'They looked at me funny', 'It was dark and they were loud', 'The gun was already loaded',
 ];
 /** What the lines of the bill say. */
 export const BILL: Readonly<Record<BillKey, string>> = { bullets: 'Ammo expended', doors: 'Broken doors', dropped: 'Dropped colleague', friendly_fire: 'Friendly fire incidents', props: 'Rubber duck disturbance', ambulance: 'Ambulance dispatch' };

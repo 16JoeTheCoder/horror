@@ -109,13 +109,14 @@ fn scatter(dir: Vector, half_deg: f32, u: f32, v: f32) -> Vector {
 
 /// Runs once per consumed InputFrame.
 pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFrame, dt: f32) {
+    let solo = sim.scaling.players == 1;
     let p = &mut sim.players[i];
     p.fire_cd = (p.fire_cd - dt).max(0.0);
     if !p.alive() {
         return;
     }
     // One hand holds the teammate, the other the pistol.
-    let slot = if p.carrying != 0 { 2 } else { input.weapon_slot };
+    let slot = if p.carrying != 0 || p.core == DRUM_ID && solo { 2 } else { input.weapon_slot };
     if (1..=4).contains(&slot) && slot as usize - 1 != p.weapon && p.owns(slot as usize - 1) {
         p.weapon = slot as usize - 1;
         p.reload_t = 0.0;
@@ -126,7 +127,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     let w = p.weapon;
     let def = &WEAPONS[w];
     let perks = characters::def(p.char_id);
-    let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0 || p.core != 0 || input.crank;
+    let busy = p.m.roll_t > 0.0 || p.reviving || p.trip_t > 0.0 || p.core != 0 && !(p.core == DRUM_ID && solo) || input.crank;
 
     // One press is one look at the magazine. Hands are busy until it ends; a roll ends it early.
     p.mag_t = if busy { 0.0 } else { (p.mag_t - dt).max(0.0) };
@@ -404,7 +405,7 @@ pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector
     if p.dead {
         return;
     }
-    let dmg = if p.downed { 0.0 } else { raw * tune::get(if friendly { T::FriendlyFire } else { T::HurtAll }) };
+    let dmg = if p.downed { 0.0 } else { raw * tune::get(if friendly { T::FriendlyFire } else { T::HurtAll }) * if sim.truce && !friendly { 0.0 } else { 1.0 } };
     let impulse = Vector::new(dir.x, 0.0, dir.z).normalize_or_zero() * knock + Vector::Y * lift;
     p.m.vel += impulse;
     // A crowd hits as hard as it likes, but nobody flies over the cliff.
@@ -436,6 +437,7 @@ pub fn down(sim: &mut Sim, t: usize, by: u32, impulse: Vector) {
     p.mag_t = 0.0;
     p.bleedout = tune::get(T::Bleedout) * characters::def(p.char_id).bleedout_mult;
     sim.events.push(GameEvent::PlayerDowned { target: p.pid, by, impulse: impulse.into() });
+    crate::solo::fell(sim, t);
 }
 
 /// Severs one survivable limb, keeping at least one leg so the player can still hop.

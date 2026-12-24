@@ -34,7 +34,7 @@ export class Input {
   /** Mouse button pressed while the game has the mouse: 0 left, 2 right. */
   onButton?: (button: number) => void;
   private down = new Set<string>();
-  private pulse = new Set<string>();
+  private pulse = new Set<string>(); private eaten = new Set<string>();
   private lastTap: Record<string, number> = {};
   private roll: -1 | 0 | 1 = 0;
   private clear = false;
@@ -51,7 +51,7 @@ export class Input {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       this.press(code);
     });
-    addEventListener('keyup', e => { const code = this.keys[e.code] ?? e.code; this.down.delete(code); if (code === 'KeyT') this.letGo(); });
+    addEventListener('keyup', e => { const code = this.keys[e.code] ?? e.code; this.down.delete(code); this.eaten.delete(code); if (code === 'KeyT') this.letGo(); });
     addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.release(); });
@@ -80,7 +80,7 @@ export class Input {
     if (this.qa || this.locked) return;
     try { const p = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* needs a click; the resume button covers it */ }
   }
-  release() { this.down.clear(); this.fire = this.ads = false; this.wound = 0; }
+  release() { this.down.clear(); this.eaten.clear(); this.fire = this.ads = false; this.wound = 0; }
 
   get pulling() { return this.fire; }
   /** Hands off the trigger, or back on it. A button that is still held does not count until it is pressed again. */
@@ -103,6 +103,9 @@ export class Input {
   private letGo() { const t = this.wound; this.wound = 0; if (t && !(this.winds && (this.failing || performance.now() - t >= WIND))) this.light = !this.light; }
   private get winding() { return this.winds && (this.blow || (this.wound > 0 && (this.failing || performance.now() - this.wound >= WIND))); }
 
+  /** A feature has used this press up: the server never hears of it. `held` still tells whether the key is down. */
+  take(c: string) { this.pulse.delete(c); if (this.down.delete(c)) this.eaten.add(c); }
+  held(c: string) { return this.down.has(c) || this.eaten.has(c); }
   /** Two keys as -1..1, right now, for what has to answer before the next tick. */
   axis(p: string, n: string) { return (this.down.has(p) ? 1 : 0) - (this.down.has(n) ? 1 : 0); }
 

@@ -156,6 +156,7 @@ pub fn step(sim: &mut Sim) {
                 sim.events.push(GameEvent::Interact { id, by, what: InteractKind::Door, key: "locked".into() });
                 continue;
             }
+            Some(Use::Door(k)) if crate::uncanny::held(sim, k, by, at) => continue,
             Some(Use::Door(k)) => {
                 if let Some(open) = breakables::swing(sim, k) {
                     let id = sim.breakables[k].id;

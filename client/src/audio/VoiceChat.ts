@@ -10,13 +10,15 @@ import { Dial, Spot, Synth, shaper } from './Synth';
 import { VoiceBank } from './VoiceBank';
 import { Walkie, handset, share, squelch, thumb } from './Walkie';
 import { friend } from './scares/hollow';
-import { type Strip, cross, earRadio, earStatic, strip, warning } from '../voice/chain';
+import { cross, earRadio, earStatic, warning } from '../voice/chain';
+import { type Badge, type Strip, badge, capture, loadVoice, normalizer } from '../voice/normalizer';
+import { Inbox, pack, pieces } from '../voice/tape';
 
 type Signal = (m: ClientMsg) => void;
 /** What of the settings this class reads. ui/Settings.ts has all of it. */
 export interface VoiceWishes { voice: number; micId: string; outId: string; pushToTalk: boolean; keys: Record<string, string> }
-/** bus carries the peer's voice, already evened out (voice/chain.ts), to every place it can come out of. It outlives every reconnect, so they do too. */
-interface Peer { pc: RTCPeerConnection | null; sid: string; ice: RTCIceCandidateInit[]; strip: Strip; bus: AudioNode; /** The same, as soft as a voice was before the chain: for what bends it (walkie, throat, PA). */ plain: GainNode; src: AudioNode | null; audio: THREE.PositionalAudio; /** Loudness at the mouth. */ body: Dial; walkie: Walkie; /** 0..1, how much of the voice has gone over to the walkie. */ away: number; direct: GainNode; centre: Dial; /** The ear radio of the dead, its static, and how long it stays open. */ ear: GainNode; earLevel: Dial; hiss: GainNode; hissLevel: Dial; hang: number; /** As of the last snapshot. */ dead: boolean; haunted: boolean; throat: Throat | null; el: HTMLAudioElement | null }
+/** bus carries the peer's voice, already evened out (voice/normalizer.ts), to every place it can come out of. It outlives every reconnect, so they do too. */
+interface Peer { pc: RTCPeerConnection | null; sid: string; ice: RTCIceCandidateInit[]; strip: Strip; bus: GainNode; /** What the last match has done to their voice, between strip and bus. */ badge: AudioWorkletNode | null; worn: Badge; /** Straight to them, for tapes. Same life as pc. */ line: RTCDataChannel | null; inbox: Inbox; /** The same, as soft as a voice was before the chain: for what bends it (walkie, throat, PA). */ plain: GainNode; src: AudioNode | null; audio: THREE.PositionalAudio; /** Loudness at the mouth. */ body: Dial; walkie: Walkie; /** 0..1, how much of the voice has gone over to the walkie. */ away: number; direct: GainNode; centre: Dial; /** The ear radio of the dead, its static, and how long it stays open. */ ear: GainNode; earLevel: Dial; hiss: GainNode; hissLevel: Dial; hang: number; /** As of the last snapshot. */ dead: boolean; haunted: boolean; throat: Throat | null; el: HTMLAudioElement | null }
 /** Dead Air: the voice leaves the body and comes out of a monster. Built when first needed, then kept. */
 interface Throat { gain: GainNode; level: Dial; spot: Spot; at: THREE.Object3D | null; /** Seconds until a faded-out voice moves to `at`. */ hop: number; /** When it last fell silent, ms. */ left: number }
 /** So loud and so near that it hurts, 0..255 and metres. */
@@ -48,7 +50,7 @@ export class VoiceChat {
   readonly bank: VoiceBank;
   private mine: AudioNode | null = null; private haunts = new Map<number, THREE.Object3D>(); private sentT = 0;
   /** For scripts/verify: the walkie on an OfflineAudioContext. */
-  static readonly bench = { handset, share, squelch, thumb, Synth, strip, earRadio, cross, Walkie };
+  static readonly bench = { handset, share, squelch, thumb, Synth, normalizer, earRadio, cross, Walkie };
   /** Somebody screamed into your ear. App hands it to `Gear.deafen`. */
   onScream?: () => void;
   private readonly breaths: Breaths; private ear = 0;
@@ -62,7 +64,25 @@ export class VoiceChat {
   onTrouble?: (say: string) => void;
   private trims = new Map<number, number>(); private gone = false; private micId = ''; private outId = ''; private ptt = false; private held = false; private wantMute = false; private keys: Record<string, string> = {}; private hiss: AudioNode | null = null; private tail = 0;
   private loud = 1; private band: AudioNode | null = null; private off = false;
-  constructor(private sfx: Sfx, private send: Signal) { this.bank = new VoiceBank(sfx.ctx); this.breaths = new Breaths(sfx); addEventListener('pagehide', () => this.bank.wipe()); friend.clip = () => this.clip(Math.floor(Math.random() * 1e9));
+  /** How loud each friend comes in (dBFS over a quarter of a second) and what is added to it, dB. For the settings panel. */
+  levels(): { id: number; in: number; trim: number }[] { return [...this.peers].map(([id, p]) => ({ id, in: p.strip.meter.in, trim: p.strip.meter.trim })); }
+  /** `PlayerSnap.badge`: this friend squeaks or drags for a match. For the ears only; what the woods remember of them is their own voice. Cheap to repeat. */
+  badge(id: number, kind: Badge): void { if ((this.badges.get(id) ?? 'none') !== kind) { if (kind === 'none') this.badges.delete(id); else this.badges.set(id, kind); } const p = this.peers.get(id); if (p && p.worn !== kind) this.pin(p, kind); }
+  private pin(p: Peer, kind: Badge) {
+    p.worn = kind; const n = kind === 'none' ? null : badge(this.sfx.ctx, kind); p.strip.out.disconnect(); if (p.badge) { p.badge.port.postMessage(0); p.badge.disconnect(); } p.badge = n; if (n) p.strip.out.connect(n).connect(p.bus); else p.strip.out.connect(p.bus);
+    if (kind !== 'none' && !n) void loadVoice(this.sfx.ctx).then(ok => { if (ok && p.worn === kind && !p.badge && [...this.peers.values()].includes(p)) this.pin(p, kind); }); // asked before the processors were there
+  }
+  private badges = new Map<number, Badge>(); private tapes = 0;
+  /** A tape from a friend, 8 kHz (voice/tape.ts); no samples = they have no microphone. It came straight from them and is the taker's to wipe. */
+  onTape?: (from: number, x: Float32Array) => void;
+  /** Hands a tape to everybody we are connected to, at most 48 KB each and never by way of the server. Returns to how many. */
+  handOut(x: Float32Array): number { const all = pieces(pack(x), ++this.tapes); let n = 0; for (const p of this.peers.values()) if (p.line?.readyState === 'open') { try { for (const m of all) p.line.send(m); n++; } catch { /* they hear the hiss */ } } for (const m of all) m.fill(0); return n; }
+  /** Your own microphone for the recorder, whatever push to talk says. null = there is none, or you are muted and stay it. */
+  tap(take: (x: Float32Array) => void): (() => void) | null {
+    const t = this.track(); if (!t || this.mic !== 'on') return null; const own = t.clone(); own.enabled = true; const src = this.sfx.ctx.createMediaStreamSource(new MediaStream([own])), off = this.bank.tap(src, take); return () => { off(); src.disconnect(); own.stop(); };
+  }
+
+  constructor(private sfx: Sfx, private send: Signal) { this.bank = new VoiceBank(sfx.ctx); void loadVoice(sfx.ctx); this.breaths = new Breaths(sfx); addEventListener('pagehide', () => this.bank.wipe()); friend.clip = () => this.clip(Math.floor(Math.random() * 1e9));
     const talk = (on: boolean) => (e: KeyboardEvent) => { if ((this.keys[e.code] ?? e.code) !== TALK_KEY || e.repeat || (on && e.target instanceof HTMLInputElement && e.target.type === 'text')) return; this.hold(on); };
     addEventListener('keydown', talk(true), true); addEventListener('keyup', talk(false), true); addEventListener('blur', () => this.hold(false)); }
 
@@ -98,10 +118,10 @@ export class VoiceChat {
   }
   /** Opens the chosen microphone, or changes over to it while everybody is connected. A chosen one that is gone gives way to the usual one. */
   private async openMic(): Promise<MicState> {
-    const how = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, wish = this.micId, old = this.stream; let got: MediaStream;
-    try { got = await navigator.mediaDevices.getUserMedia({ audio: wish ? { ...how, deviceId: { exact: wish } } : how }); } catch (e) {
+    const wish = this.micId, old = this.stream; let got: MediaStream;
+    try { got = await capture(wish); } catch (e) {
       const no = (e as DOMException).name === 'NotAllowedError'; if (no || !wish) { if (old) { this.onTrouble?.('That microphone did not open. The old one stays.'); return this.mic; } return this.set(no ? 'denied' : 'missing'); }
-      this.onTrouble?.('That microphone is not there. The usual one is used.'); if (old) return this.mic; try { got = await navigator.mediaDevices.getUserMedia({ audio: how }); } catch (e2) { return this.set((e2 as DOMException).name === 'NotAllowedError' ? 'denied' : 'missing'); }
+      this.onTrouble?.('That microphone is not there. The usual one is used.'); if (old) return this.mic; try { got = await capture(''); } catch (e2) { return this.set((e2 as DOMException).name === 'NotAllowedError' ? 'denied' : 'missing'); }
     }
     if (wish !== this.micId || (this.stream && this.stream !== old)) { for (const t of got.getTracks()) t.stop(); return this.stream ? this.mic : this.openMic(); } // changed again while the browser was asking
     if (old) { for (const t of old.getTracks()) { t.onended = null; t.stop(); } this.mine?.disconnect(); }
@@ -189,22 +209,24 @@ export class VoiceChat {
   }
   private open(id: number): Peer {
     const audio = new THREE.PositionalAudio(this.sfx.listener); audio.setRefDistance(4); audio.setRolloffFactor(0.65); audio.setMaxDistance(60); audio.panner.panningModel = 'HRTF'; audio.setDistanceModel('inverse');
-    const c = this.sfx.ctx, to = this.sfx.listener.getInput(), direct = c.createGain(), chain = strip(c), bus = chain.out, plain = c.createGain(), ear = earRadio(c, bus, to), hiss = c.createGain(); chain.trim.gain.value = this.loud * this.trimOf(id); hiss.gain.value = 0; plain.gain.value = 0.4; bus.connect(plain); (this.hiss ??= earStatic(c)).connect(hiss).connect(to); direct.connect(to); direct.gain.value = audio.gain.gain.value = 0; bus.connect(direct); audio.setNodeSource(bus as unknown as AudioBufferSourceNode); this.band ??= Walkie.bed(c);
-    const p: Peer = { pc: null, sid: '', ice: [], strip: chain, bus, plain, src: null, audio, body: new Dial(c, audio.gain.gain, 0.02, 0.01), walkie: new Walkie(c, plain, this.sfx.listener.getInput(), this.band), away: 0, direct, centre: new Dial(c, direct.gain, 0.03, 0.01), ear, earLevel: new Dial(c, ear.gain, 0.04, 0.01), hiss, hissLevel: new Dial(c, hiss.gain, 0.05, 0.001), hang: 0, dead: false, haunted: false, throat: null, el: null }; this.peers.set(id, p); this.possess(p, this.haunts.get(id) ?? null); this.mix(p); return p;
+    const c = this.sfx.ctx, to = this.sfx.listener.getInput(), direct = c.createGain(), chain = normalizer(c), bus = c.createGain(), plain = c.createGain(), ear = earRadio(c, bus, to), hiss = c.createGain(); chain.out.connect(bus); chain.trim.gain.value = this.loud * this.trimOf(id); hiss.gain.value = 0; plain.gain.value = 0.4; bus.connect(plain); (this.hiss ??= earStatic(c)).connect(hiss).connect(to); direct.connect(to); direct.gain.value = audio.gain.gain.value = 0; bus.connect(direct); audio.setNodeSource(bus as unknown as AudioBufferSourceNode); this.band ??= Walkie.bed(c);
+    const p: Peer = { pc: null, sid: '', ice: [], strip: chain, bus, badge: null, worn: 'none', line: null, inbox: new Inbox(), plain, src: null, audio, body: new Dial(c, audio.gain.gain, 0.02, 0.01), walkie: new Walkie(c, plain, this.sfx.listener.getInput(), this.band), away: 0, direct, centre: new Dial(c, direct.gain, 0.03, 0.01), ear, earLevel: new Dial(c, ear.gain, 0.04, 0.01), hiss, hissLevel: new Dial(c, hiss.gain, 0.05, 0.001), hang: 0, dead: false, haunted: false, throat: null, el: null }; this.peers.set(id, p); this.possess(p, this.haunts.get(id) ?? null); this.mix(p); this.badge(id, this.badges.get(id) ?? 'none'); return p;
   }
-  private close(id: number) { const p = this.peers.get(id); if (!p) return; this.hangup(p); this.bank.forget(id); p.walkie.close(); p.audio.removeFromParent(); p.bus.disconnect(); p.plain.disconnect(); p.audio.gain.disconnect(); p.audio.panner.disconnect(); p.direct.disconnect(); p.ear.disconnect(); this.hiss?.disconnect(p.hiss); p.hiss.disconnect(); this.trims.delete(id); p.throat?.gain.disconnect(); p.throat?.spot.panner.disconnect(); this.peers.delete(id); }
+  private close(id: number) { const p = this.peers.get(id); if (!p) return; this.hangup(p); this.bank.forget(id); p.walkie.close(); p.strip.close(); if (p.badge) { p.badge.port.postMessage(0); p.badge.disconnect(); p.badge = null; } this.badges.delete(id); p.audio.removeFromParent(); p.bus.disconnect(); p.plain.disconnect(); p.audio.gain.disconnect(); p.audio.panner.disconnect(); p.direct.disconnect(); p.ear.disconnect(); this.hiss?.disconnect(p.hiss); p.hiss.disconnect(); this.trims.delete(id); p.throat?.gain.disconnect(); p.throat?.spot.panner.disconnect(); this.peers.delete(id); }
   private hangup(p: Peer) {
-    p.pc?.close(); p.pc = null; p.ice = [];
+    if (p.line) { p.line.onmessage = null; p.line.close(); p.line = null; } p.inbox.wipe(); p.pc?.close(); p.pc = null; p.ice = [];
     p.src?.disconnect(); p.src = null;
     if (p.el) { p.el.srcObject = null; p.el.remove(); p.el = null; }
   }
   /** Leaves the room: every voice closed, every remembered phrase and haunting forgotten. */
-  reset() { for (const id of [...this.peers.keys()]) this.close(id); this.haunts.clear(); this.bank.clear(); this.me = 0; }
+  reset() { for (const id of [...this.peers.keys()]) this.close(id); this.badges.clear(); this.haunts.clear(); this.bank.clear(); this.me = 0; }
   private signal(to: number, kind: string, payload: unknown) { this.send({ type: 'RtcSignal', to_id: to, kind, payload }); }
 
   private connect(id: number, p: Peer, sid: string): RTCPeerConnection {
     this.hangup(p); p.sid = sid;
     const pc = p.pc = new RTCPeerConnection({ iceServers: iceServers() });
+    // Agreed on beforehand, so both ends make it and it travels in the first offer.
+    const line = p.line = pc.createDataChannel('tape', { negotiated: true, id: 1 }); line.binaryType = 'arraybuffer'; line.onmessage = e => { if (p.line !== line || !(e.data instanceof ArrayBuffer)) return; const x = p.inbox.take(new Uint8Array(e.data)); if (x) { if (this.onTape) this.onTape(id, x); else x.fill(0); } };
     pc.onicecandidate = e => { if (e.candidate && p.pc === pc) this.signal(id, 'ice', { sid, c: e.candidate.toJSON() }); };
     pc.ontrack = e => { if (p.pc === pc) this.hear(id, p, new MediaStream([e.track])); };
     pc.onconnectionstatechange = () => { if (p.pc === pc && pc.connectionState === 'failed') this.signal(id, 'hello', null); };

@@ -20,8 +20,10 @@ const NAMES: Record<string, string> = { ShiftLeft: 'Left Shift', ShiftRight: 'Ri
 const nameOf = (code: string) => NAMES[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 const share = (v: unknown, or: number) => typeof v === 'number' && v >= 0 && v <= 1 ? v : or;
 const between = (v: unknown, lo: number, hi: number, or: number) => typeof v === 'number' && v >= lo && v <= hi ? v : or;
-/** Today's lens, 75 degrees from top to bottom, is what players call 91: the width of a 4:3 picture, whatever the screen. */
-const FOV = 91, FLAT = Math.tan(75 * Math.PI / 360) / Math.tan(FOV * Math.PI / 360);
+/** Degrees from top to bottom: as it comes, and how far it goes either way. */
+const FOV = 68, NARROW = 60, WIDE = 88;
+/** Until CS16 the number was the width of a 4:3 picture, 91 for 75 degrees. Whoever never touched it gets the new lens, everybody else what they had, within the new limits. */
+const OLD = 91, fromOld = (v: unknown) => { const w = between(v, 65, 100, OLD); return w === OLD ? FOV : Math.round(Math.min(WIDE, Math.max(NARROW, 2 * Math.atan(Math.tan(w * Math.PI / 360) * Math.tan(75 * Math.PI / 360) / Math.tan(OLD * Math.PI / 360)) * 180 / Math.PI))); };
 const toggle = (qa: string) => h('input', { type: 'checkbox', role: 'switch', 'data-qa': qa }), slider = (qa: string) => h('input', { type: 'range', min: 0, max: 100, step: 5, 'data-qa': qa });
 /** One of a few, as a row of buttons. */
 function choice<T>(label: string, qa: string, list: readonly (readonly [T, string])[], pick: (v: T) => void) {
@@ -45,10 +47,10 @@ export class Settings {
   pushToTalk = false;
   /** Factor on every mouse movement, 0.2..3, and whether pushing the mouse away looks down. */
   sensitivity = 1; invertY = false;
-  /** 65..100 as players know it. The camera takes `lens`. */
+  /** 60..88, vertical degrees. */
   fov = FOV;
-  /** For THREE.PerspectiveCamera.fov: degrees from top to bottom, 75 as long as nobody has touched it. */
-  get lens() { return 2 * Math.atan(Math.tan(this.fov * Math.PI / 360) * FLAT) * 180 / Math.PI; }
+  /** For THREE.PerspectiveCamera.fov. */
+  get lens() { return this.fov; }
   /** Volume of each friend, and the host's way to show somebody out. App fills in `squad.act` and calls `players` every frame. */
   readonly squad = new Squad();
   players(all: Parameters<Squad['update']>[0], me: number, host: boolean) { if (this.root.open) { show(this.team, all.length > 0); this.squad.update(all, me, host); } }
@@ -62,7 +64,7 @@ export class Settings {
   private moved: Record<string, string> = {}; private waiting: string | null = null;
   private cut = toggle('set-feedcut'); private soft = toggle('set-softflash'); private subs = toggle('set-subtitles'); private loud = slider('set-master'); private talk = slider('set-voice');
   private mics = h('select', { 'data-qa': 'set-mic' }); private outs = h('select', { 'data-qa': 'set-output' }); private hold = toggle('set-ptt'); private flip = toggle('set-invert'); private woe = h('p', { role: 'status', 'data-qa': 'set-trouble' }); private pttKey = h('span');
-  private speed = h('input', { type: 'range', min: 0.2, max: 3, step: 0.05, 'data-qa': 'set-sensitivity' }); private speedNum = h('output'); private wide = h('input', { type: 'range', min: 65, max: 100, step: 1, 'data-qa': 'set-fov' }); private wideNum = h('output');
+  private speed = h('input', { type: 'range', min: 0.2, max: 3, step: 0.05, 'data-qa': 'set-sensitivity' }); private speedNum = h('output'); private wide = h('input', { type: 'range', min: NARROW, max: WIDE, step: 1, 'data-qa': 'set-fov' }); private wideNum = h('output');
   private outLabel = h('label', {}, h('b', {}, 'Output'), h('span', {}, 'Headphones or speakers.'), this.outs); private team = h('div', { hidden: true }, h('h3', {}, 'Players'), this.squad.root);
   private look = choice<Quality>('Picture quality', 'set-quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], v => { this.quality = v; this.changed(); }); private size = choice<number>('Subtitle size', 'set-size', [[0, 'Normal'], [1, 'Large'], [2, 'Larger']], v => { this.subtitleSize = v; this.changed(); });
   private caps = KEYS.map(([code, what]) => { const cap = h('kbd'), el = h('button', { type: 'button', 'data-qa': `key-${code}`, onclick: () => this.wait(this.waiting === code ? null : code) }, h('span', {}, what), cap); return { code, what, cap, el }; });
@@ -97,12 +99,12 @@ export class Settings {
     let v: Record<string, unknown> | null = null; try { v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, unknown> | null; } catch { /* storage blocked or damaged: defaults */ } if (!v || typeof v !== 'object') return;
     if (typeof v.feedCut === 'boolean') this.feedCut = v.feedCut; if (typeof v.softFlash === 'boolean') this.softFlash = v.softFlash; if (typeof v.subtitles === 'boolean') this.subtitles = v.subtitles; if (typeof v.quality === 'string' && Object.hasOwn(QUALITY, v.quality)) this.quality = v.quality as Quality;
     if (typeof v.subtitleSize === 'number' && SIZES[v.subtitleSize]) this.subtitleSize = v.subtitleSize; this.master = share(v.master, 1); this.voice = share(v.voice, 1);
-    if (typeof v.micId === 'string') this.micId = v.micId; if (typeof v.outId === 'string') this.outId = v.outId; this.pushToTalk = v.pushToTalk === true; this.invertY = v.invertY === true; this.sensitivity = between(v.sensitivity, 0.2, 3, 1); this.fov = between(v.fov, 65, 100, FOV);
+    if (typeof v.micId === 'string') this.micId = v.micId; if (typeof v.outId === 'string') this.outId = v.outId; this.pushToTalk = v.pushToTalk === true; this.invertY = v.invertY === true; this.sensitivity = between(v.sensitivity, 0.2, 3, 1); this.fov = typeof v.view === 'number' && Number.isFinite(v.view) ? Math.min(WIDE, Math.max(NARROW, v.view)) : fromOld(v.fov);
     const k = v.keys; if (!k || typeof k !== 'object') return; const m: Record<string, string> = {}; for (const [code] of KEYS) { const p = (k as Record<string, unknown>)[code]; if (typeof p === 'string' && ALLOWED.test(p)) m[code] = p; }
     if (new Set(KEYS.map(([c]) => m[c] ?? c)).size === KEYS.length) this.moved = m; // two things on one key: somebody edited it by hand
   }
   private changed() {
-    this.apply(); try { localStorage.setItem(KEY, JSON.stringify({ feedCut: this.feedCut, softFlash: this.softFlash, quality: this.quality, subtitles: this.subtitles, subtitleSize: this.subtitleSize, master: this.master, voice: this.voice, micId: this.micId, outId: this.outId, pushToTalk: this.pushToTalk, sensitivity: this.sensitivity, invertY: this.invertY, fov: this.fov, keys: this.moved })); } catch { /* it still holds until the page closes */ } this.onChange?.(this);
+    this.apply(); try { localStorage.setItem(KEY, JSON.stringify({ feedCut: this.feedCut, softFlash: this.softFlash, quality: this.quality, subtitles: this.subtitles, subtitleSize: this.subtitleSize, master: this.master, voice: this.voice, micId: this.micId, outId: this.outId, pushToTalk: this.pushToTalk, sensitivity: this.sensitivity, invertY: this.invertY, view: this.fov, keys: this.moved })); } catch { /* it still holds until the page closes */ } this.onChange?.(this);
   }
   private apply() {
     const keys: Record<string, string> = {}; for (const code of Object.keys(this.moved)) keys[code] = ''; for (const [code, pressed] of Object.entries(this.moved)) keys[pressed] = code; this.keys = keys;

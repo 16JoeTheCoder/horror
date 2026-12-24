@@ -495,7 +495,7 @@ export type GameEvent =
   | { kind: 'phantom_gunshots'; target: number; weapon: number; count: number; p: Vec3 }
   /** Something breathes on this lens. wiped: the hand went over it. face: and there it is, for a blink. */
   | { kind: 'lens_breath'; target: number; wiped: boolean; face: boolean }
-  /** Something walks past a window with this dead player in its arms. */
+  /** Something walks past a window with a dead friend in its arms. `target` sees it. */
   | { kind: 'window_carry'; target: number; from: Vec3; to: Vec3; seconds: number }
   | { kind: 'corporate_pa'; line: number }
   /** Only for the killer. Ten seconds. */

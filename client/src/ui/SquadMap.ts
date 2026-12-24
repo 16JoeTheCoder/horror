@@ -4,7 +4,8 @@ import type { BeaconSnap, PlayerSnap, WorldInit } from '../../../shared/protocol
 import { SQUAD_COLORS } from '../../../shared/characters';
 import { isWork } from '../world/Beacons';
 import { drowned, dug, heightAt, landAt, roadDist } from '../world/terrain';
-import { h, show } from './dom';
+import { h, show, text } from './dom';
+import { CAMS, camLabel, jude } from './Watch';
 
 export interface MapView { players: readonly PlayerSnap[]; me: number; x: number; z: number; yaw: number; beacons: readonly BeaconSnap[] }
 /** Pixels of the picture, metres of air around what is on it, redraws a second, and how low somebody is who is on the floor below. */
@@ -26,12 +27,14 @@ const yawOf = (q: readonly number[]) => Math.abs(q[0]) + Math.abs(q[2]) > 0.02 ?
 
 export class SquadMap {
   private ground = h('canvas', { width: SIZE, height: SIZE }); private live = h('canvas', { width: SIZE, height: SIZE });
-  readonly root = h('div', { class: 'squadmap', hidden: true, 'data-qa': 'map' }, this.ground, this.live); open = false;
+  /** St. Jude: which number is which camera, beside the paper. The numbers themselves are on it. */
+  private names = CAMS.slice(1).map(() => h('span')); private legend = h('ol', { class: 'camlist', hidden: true, 'aria-label': 'Cameras' }, ...this.names.map(e => h('li', {}, e)));
+  readonly root = h('div', { class: 'squadmap', hidden: true, 'data-qa': 'map' }, this.ground, this.live, this.legend); open = false;
   /** Folded away by hand: App.ts tells the server. */
   onClose: () => void = () => {};
   private w: WorldInit | null = null; private drawn = false; private way: readonly [number, number, number, number] = USUAL; private mid = [0, 0]; private k = 1; private next = 0;
 
-  build(w: WorldInit): void { this.w = w; this.drawn = false; this.next = 0; this.live.getContext('2d')!.clearRect(0, 0, SIZE, SIZE); if (this.open) this.paint(); }
+  build(w: WorldInit): void { this.w = w; this.drawn = false; show(this.legend, w.map_id === 'st_jude'); this.next = 0; this.live.getContext('2d')!.clearRect(0, 0, SIZE, SIZE); if (this.open) this.paint(); }
   toggle(): void { this.open = !this.open; show(this.root, this.open); if (this.open) { this.next = 0; this.paint(); } else this.onClose(); }
   /** Taken away by something else (the desk, death, the end): nobody is told. */
   close(): void { this.open = false; show(this.root, false); }
@@ -65,6 +68,7 @@ export class SquadMap {
     const said: [number, number, number][] = [], name = (msg: string, x: number, z: number, px: number, tone: string) => { c.font = `700 ${px}px ${FONT}`; const half = c.measureText(msg).width / 2, X = Math.min(SIZE - half - 8, Math.max(half + 8, this.sx(x, z))), Y = Math.min(SIZE - px, Math.max(px, this.sy(x, z))); if (said.some(o => Math.abs(o[0] - X) < o[2] + half + 6 && Math.abs(o[1] - Y) < px)) return; said.push([X, Y, half]); c.lineWidth = 6; c.strokeStyle = 'rgb(4 6 18 / .9)'; c.strokeText(msg, X, Y); c.fillStyle = tone; c.fillText(msg, X, Y); };
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const o of w.cameras) { c.fillStyle = '#8fe39a'; c.beginPath(); c.arc(this.sx(o.p[0], o.p[2]), this.sy(o.p[0], o.p[2]), 6, 0, 7); c.fill(); const r = Math.hypot(o.p[0], o.p[2]) || 1, off = 22 / this.k; name(`${o.id} ${o.label}`, o.p[0] + o.p[0] / r * off, o.p[2] + o.p[2] / r * off, 22, '#b9f0c0'); }
+    if (inside) { c.font = `700 20px ${FONT}`; for (const o of w.landmarks) { const n = /^cam_(\d\d)$/.exec(o.key); if (!n) continue; const x = this.sx(o.p[0], o.p[2]), y = this.sy(o.p[0], o.p[2]); c.fillStyle = '#0a1c10'; c.strokeStyle = '#8fe39a'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 13, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#b9f0c0'; c.fillText(String(+n[1]), x, y + 1); said.push([x, y, 13]); } }
     const names = inside ? WARD : NAMES; for (const o of w.zones) if (names[o.key]) name(names[o.key], o.p[0], o.p[2], 26, '#dfe6ff'); if (!inside) for (const o of w.landmarks) if (NAMES[o.key]) name(NAMES[o.key], o.p[0], o.p[2], 24, '#dfe6ff');
   }
   /** Height as light, roads, ditches and water. */
@@ -89,6 +93,9 @@ export class SquadMap {
       const x = edge(this.sx(b.p[0], b.p[2]), 16), y = edge(this.sy(b.p[0], b.p[2]), 16), tone = isWork(b.label) ? CYAN : AMBER, r = 11 + 4 * beat; c.strokeStyle = tone; c.shadowColor = tone; c.shadowBlur = 10 + 12 * beat; c.lineWidth = 4; c.strokeRect(x - r, y - r, r * 2, r * 2); c.shadowBlur = 0; c.globalAlpha = 0.28; c.fillStyle = tone; c.fillRect(x - r, y - r, r * 2, r * 2); c.globalAlpha = 1;
       say(b.label, x, y + (y > SIZE - 60 ? -30 : 30), 24, tone);
     }
+    if (jude.here) this.names.forEach((e, i) => text(e, camLabel(i + 1)));
+    const bed = jude.shift?.bed ?? 0, calls = bed > 0 ? this.w.interacts.find(t => t.key === `bed_${bed}`) : undefined; // somebody lies there, or something
+    if (calls) { const x = edge(this.sx(calls.p[0], calls.p[2]), 16), y = edge(this.sy(calls.p[0], calls.p[2]), 16); c.strokeStyle = '#ff6b5e'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, 10 + 10 * beat, 0, 7); c.stroke(); c.fillStyle = '#ff6b5e'; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); say(`BED ${bed}`, x, y + (y > SIZE - 60 ? -34 : 34), 24, '#ff9a90'); }
     // You last, so that nobody stands on your dot.
     const order = [...v.players].sort((a, b) => +(a.id === v.me) - +(b.id === v.me));
     for (const p of order) {

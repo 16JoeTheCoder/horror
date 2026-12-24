@@ -3,7 +3,7 @@ import type { PlayerSnap } from '../../../shared/protocol';
 import { SQUAD_COLORS } from '../../../shared/characters';
 import { cls, h, show, text } from '../ui/dom';
 
-export interface SquadActions { /** 0..2 */ volume(id: number): number; setVolume(id: number, k: number): void; /** Host only. block = they cannot come back to this room. */ mod(id: number, block: boolean): void }
+export interface SquadActions { /** 0..2 */ volume(id: number): number; setVolume(id: number, k: number): void; /** What arrives from them and what the leveller makes of it, dB. */ level?(id: number): { in: number; trim: number } | null; /** Host only. block = they cannot come back to this room. */ mod(id: number, block: boolean): void }
 /** Seconds in which the second click counts. */
 const SURE_MS = 3000;
 interface Row { el: HTMLElement; dot: HTMLElement; name: HTMLElement; st: HTMLElement; vol: HTMLInputElement; num: HTMLElement; kick: HTMLButtonElement; block: HTMLButtonElement }
@@ -18,6 +18,7 @@ export class Squad {
       if (r.name.textContent !== p.name) { text(r.name, p.name); r.vol.setAttribute('aria-label', `Volume of ${p.name}`); r.kick.setAttribute('aria-label', `Kick ${p.name}`); r.block.setAttribute('aria-label', `Block ${p.name}`); }
       r.dot.style.background = `#${SQUAD_COLORS[p.slot % SQUAD_COLORS.length].toString(16).padStart(6, '0')}`; cls(r.dot, 'talks', p.voice > 12); text(r.st, p.no_mic ? 'no mic' : p.dead ? 'dead' : ''); show(r.kick, host); show(r.block, host);
       const v = Math.round((this.act?.volume(p.id) ?? 1) * 100); if (document.activeElement !== r.vol && r.vol.value !== String(v)) r.vol.value = String(v); text(r.num, `${v}%`);
+      const l = this.act?.level?.(p.id); r.el.title = l && l.in > -99 ? `Microphone ${Math.round(l.in)} dB, levelled by ${l.trim < 0 ? '' : '+'}${Math.round(l.trim)} dB` : '';
     }
     show(this.none, n === 0); for (const [id, r] of this.rows) if (!players.some(p => p.id === id && p.connected)) { r.el.remove(); this.rows.delete(id); }
   }

@@ -4,7 +4,7 @@ import type { Reach } from '../fps/Reach';
 import { DRUM_ID } from '../../../shared/protocol';
 import { cls, h, show, text } from './dom';
 import { settings } from './Settings';
-import { FUSE, WINGS, jude } from './Watch';
+import { FUSE, WINGS, jude, lockedFor, solo } from './Watch';
 
 const USE: Record<InteractInit['kind'], string> = {
   note: 'Read the note', fuse: 'Take the fuse', fuse_slot: 'Put fuse in', switch: 'Flip the switch', gate: 'Open the gate', radio: 'Use the radio',
@@ -19,19 +19,21 @@ const what = (t: InteractInit) => (t.kind !== 'note' && t.kind !== 'pa' && t.kin
 
 /** St. Jude: what F does there now. idle = nothing at all, and why. hold = it fills a ring (`WatchSnap.holds`). One object, reused. */
 const now = { say: '', idle: false, hold: false };
-const LEVERS = ['Right', 'Middle', 'Left'];
+/** `code_0` hangs furthest right. */
+export const LEVERS = ['Right', 'Middle', 'Left'];
 function ward(key: string): typeof now | null {
   const s = jude.watch; if (!jude.here || !s) return null; const m = /^(?:([a-z]+)_)?(?:(\d)_)?([a-z]+|\d)$/.exec(key); if (!m) return null;
   const what = m[1] ?? m[3], n = m[1] ? Number(m[3]) : 0, out = (s.flags & 1) !== 0, alone = (s.flags & 8) !== 0, shut = (jude.shut >> n & 1) === 1, t = s.task; now.idle = now.hold = false;
   const no = (why: string) => { now.say = why; now.idle = true; return now; }, hold = (say: string) => { now.say = say; now.hold = true; return now; }, press = (say: string) => { now.say = say; return now; };
+  const by = solo(), shutdown = lockedFor(); if (shutdown && (what === 'door' || what === 'light')) return no(`Desk is locked. ${shutdown} s`);
   switch (what) {
     case 'door': return out ? no('No power') : press(`${shut ? 'Open' : 'Shut'} wing ${WINGS[n]}`);
     case 'light': return out ? no('No power') : t?.kind === 'fuse' ? no('Needs a fuse') : press(`Wing ${WINGS[n]} light ${s.lights >> n & 1 ? 'off' : 'on'}`);
     case 'valve': return !(s.flags & 2) ? no('Pressure is low') : s.valves >> n & 1 ? no('Now the other one') : press('Shut the valve');
-    case 'key': return t?.kind !== 'keys' || t.pair !== Number(m[2]) ? no('Nothing to do') : t.keys[n] ? no('The other key, now') : alone ? hold('Hold both. Loud') : press('Turn the key');
+    case 'key': return t?.kind !== 'keys' || t.pair !== Number(m[2]) ? no('Nothing to do') : t.keys[n] ? no(by.keys ? 'Now the other key' : 'The other key, now') : by.keys ? press(t.keys[1 - n] ? 'Turn the key' : `Turn the key. ${by.keys} s for the other`) : alone ? hold('Hold both. Loud') : press('Turn the key');
     case 'code': return t?.kind !== 'code' ? no('Nothing to do') : press(`${LEVERS[n]} switch`);
     case 'crank': return shut ? hold(`Crank wing ${WINGS[n]}. Loud`) : no('Door is open');
-    case 'lever': return hold(alone ? 'Hold until it locks' : 'Keep holding the gate');
+    case 'lever': return hold(by.latch ? `Hold. Then open for ${by.latch} s` : alone ? 'Hold until it locks' : 'Keep holding the gate');
     case 'release': return jude.shut >> 4 & 1 ? hold('Hold to force gate') : no('Gate is up');
     case 'phone': return press(s.ring ? 'Answer the phone' : '');
     case 'generator': return !out ? no('Power is on') : s.cool > 0 ? no(`Too hot. ${s.cool} s`) : hold('Hold to crank. Loud');
@@ -69,8 +71,10 @@ export class Prompt {
         const need = match.goal - match.progress, give = Math.min(me.scrap, need); idle = give <= 0;
         f = need <= 0 ? 'Fire is full' : give > 0 ? `Feed fire: ${give} scrap` : `Needs ${need} scrap`;
       } else if (a.act === 'use' && a.at.key === 'lift' && match && (match.stage !== 'lift' || (match.timer >= 0 && match.timer < CAGE))) continue; // not yet, on its way, or been
-      else if (a.act === 'use' && a.at.kind === 'console') { f = USE.console; key = 'KeyE'; } // the desk is not the server's
+      else if (a.act === 'use' && a.at.kind === 'console') { const s = lockedFor(); idle = s > 0; f = s ? `Desk is locked. ${s} s` : USE.console; key = 'KeyE'; } // the desk is not the server's
       else if (a.act === 'use' && a.at.kind === 'pole') { const p = this.poles.find(o => a.at.key === `pole_${o.id}`); if (p?.sabotaged) { f = USE.pole; hold = p.fix; } }
+      else if (a.act === 'use' && a.at.kind === 'bed') { const s = jude.shift; if (s && s.bed > 0 && a.at.key === `bed_${s.bed}`) f = `Answer bed ${s.bed}`; }
+      else if (a.act === 'use' && a.at.kind === 'lift_button') { const s = jude.shift; if (s && s.lift > 0 && s.lift_door > 0 && s.lift_load !== 'empty') f = USE.lift_button; }
       else if (a.act === 'use' && (at = ward(a.at.key))) { f = at.say; idle = at.idle; if (at.hold) { hold = 0; for (const o of jude.watch!.holds) if (o.id === a.at.id) hold = o.k; } }
       else if (a.act === 'use') { idle = a.missing; f = idle ? (/^core_/.test(a.at.key) ? 'Needs a fuse core' : a.at.kind === 'fuse_slot' ? 'Needs a fuse' : a.at.kind === 'terminal' ? 'Needs a keycard' : a.at.kind === 'locker' ? 'Somebody is inside' : 'Something is missing') : a.at.kind === 'pa' && me?.on_air ? 'On air' : what(a.at); }
       else if (a.act === 'seat') f = a.load ? `Load ${name(a.load)}` : a.seat === 0 ? 'Drive' : 'Get on';

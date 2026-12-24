@@ -225,7 +225,7 @@ fn a_door_stops_a_player_and_a_bullet_until_it_breaks() {
     }
     assert!(room.sim.breakables[k].collider.is_none(), "{} left", room.sim.breakables[k].hp);
     // Now both go through.
-    let hit = shots(&mut room, &mut c, 1);
+    let hit = (0..5).map(|_| shots(&mut room, &mut c, 1)).find(|h| !h.is_empty()).expect("five jams");
     let p = &hit[0]["p"];
     assert!(side(Vector::new(p[0].as_f64().unwrap() as f32, 0.0, p[2].as_f64().unwrap() as f32)) < -1.0, "{hit:?}");
     run(&mut room, &mut c, 30, |_| InputFrame { move_z: 1.0, yaw, ..Default::default() });

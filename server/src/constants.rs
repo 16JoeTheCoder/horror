@@ -95,6 +95,7 @@ constants! {
     /// A full drum (CS14) goes by this id, and is heavier than a core.
     DRUM_ID: u32 = 90;
     DRUM_SPEED_MULT: f32 = 0.72;
+    DRUM_SPEED_ALONE: f32 = 0.85;
     CARRY_LIFT: f32 = 0.8;
     INTERACT_RANGE: f32 = 2.6;
     // building (CS06)
