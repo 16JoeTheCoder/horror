@@ -7,6 +7,7 @@ use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterCo
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::tune::{self, T};
 use crate::voices;
 use crate::arms;
 use crate::breakables::Breakable;
@@ -205,19 +206,19 @@ impl PlayerState {
         self.m.pos + Vector::new(0.0, self.m.height * 0.5, 0.0)
     }
     pub fn wants_ammo(&self) -> bool {
-        WEAPONS.iter().enumerate().any(|(i, w)| self.owns(i) && self.reserve[i] < w.reserve)
+        WEAPONS.iter().enumerate().any(|(i, w)| self.owns(i) && w.mag > 0 && self.reserve[i] < tune::reserve(i))
     }
     /// One magazine per gun.
     pub fn restock(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate().filter(|(i, _)| *i != arms::SHOTGUN || self.has_shotgun) {
-            self.reserve[i] = (self.reserve[i] + w.mag).min(w.reserve);
+            self.reserve[i] = (self.reserve[i] + w.mag).min(tune::reserve(i));
         }
     }
     pub fn refill(&mut self) {
         for (i, w) in WEAPONS.iter().enumerate() {
             let full = self.owns(i);
             self.mag[i] = if full { self.cap(i) } else { 0 };
-            self.reserve[i] = if full { w.reserve } else { 0 };
+            self.reserve[i] = if full && w.mag > 0 { tune::reserve(i) } else { 0 };
         }
         self.jammed = false;
         self.shots = 0;
@@ -693,7 +694,7 @@ impl Sim {
         }
         let d = characters::def(p.char_id);
         let loaded = p.carrying != 0;
-        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { DRUM_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
+        let ctx = MoveCtx { downed: p.downed, reviving: p.reviving || fallen || p.snare_t > 0.0, held: p.held(), loaded, level: self.data.level_at(p.m.pos.x, p.m.pos.z), speed_mult: if loaded { CARRY_SPEED_MULT } else if p.core == DRUM_ID { DRUM_SPEED_MULT } else if p.core != 0 { CORE_SPEED_MULT } else { 1.0 } * tune::get(T::MoveSpeed) * wade(self.data.depth(self.water, p.m.pos)), roll_distance: d.roll_distance, roll_cooldown: d.roll_cooldown };
         let mut m = p.m.clone();
         let mut pushes = Vec::new();
         step_motion(&self.phys, &mut m, &input, &ctx, dt, |c| pushes.push(c));

@@ -4,6 +4,7 @@
 // Every flight is written down roughly and then bent round this seed's trees, walls and stones: route() below, checked by blocked().
 import * as THREE from 'three';
 import type { EnemyKind, EnemyState, NpcSnap, NpcState, Snapshot, WorldInit } from '../../../shared/protocol';
+import { ARRIVAL_SEC, OPENING_SEC } from '../../../shared/constants';
 import { TICK_HZ } from '../../../shared/protocol';
 import type { MonsterPose } from '../net/MonsterPose';
 import type { CharacterAssets } from '../entities/Characters';
@@ -27,6 +28,10 @@ export const LINES: Record<string, string> = {
 };
 /** Seconds the camera takes to become the player's. */
 const LAND = 2;
+/** Every film begins with nothing: a dark, still picture. At STING something is in it that was not there, at CUT the footage begins as if it had not been. */
+const STING = 1.0, CUT = 1.95;
+/** All of it must be over when the squad arrives. What the first two seconds take, the footage gives back by running a little faster. */
+const BUDGET = OPENING_SEC - ARRIVAL_SEC;
 type P = readonly [number, number, number];
 /** One take. `eye` is flown at an even pace, `look` holds what the camera looks at at even intervals. `torch` = strength of the camera's own light. */
 interface Take { sec: number; eye: P[]; look: P[]; fov?: number; torch?: number }
@@ -87,7 +92,11 @@ export class ColdOpen {
   night = false;
   /** 0..1, the tear between two takes, the same as `cine.cut`. */
   tear = 0;
-  private w: WorldInit | null = null; private people: Npcs; private actors: Actor[] = []; private poses: MonsterPose[] = []; private all: MonsterPose[] = []; private crowd: NpcSnap[] = []; private lamps: Lamp[] = []; private things: THREE.Object3D[] = [];
+  /** Fires once per film, STING seconds in: time for the scare of 0.85 s. App.ts gives it to the ScareDriver. */
+  onSting?: (seed: number) => void;
+  /** It has fired in this film. */
+  stung = false;
+  private variant = 0; private real = 0; private w: WorldInit | null = null; private people: Npcs; private actors: Actor[] = []; private poses: MonsterPose[] = []; private all: MonsterPose[] = []; private crowd: NpcSnap[] = []; private lamps: Lamp[] = []; private things: THREE.Object3D[] = [];
   private t = 0; private clock = 0; private script: Script | null = null; private ways: { eye: THREE.CatmullRomCurve3; look: THREE.CatmullRomCurve3 }[] = []; private said = 0; private take = -1; private landing = 0; private rung = false;
   private pos = V(); private turn = new THREE.Quaternion(); private home = V(); private homeTurn = new THREE.Quaternion();
 
@@ -97,14 +106,19 @@ export class ColdOpen {
   build(w: WorldInit): void { this.clear(); this.w = w; }
   /** 0 or 1, more are taken modulo 2. The flights are worked out by the first update, which knows where the player stands. */
   start(variant: number): void {
-    this.clear(); const w = this.w; if (!w) return; const v = Math.abs(Math.floor(variant)) % 2; this.script = w.map_id === 'st_jude' ? (v ? this.watch(w) : this.tags(w)) : isHill(w) ? (v ? this.rope(w) : this.bell(w)) : isDam(w) ? (v ? this.morgue(w) : this.dam(w)) : v ? this.lake(w) : this.road(w); this.active = this.night = true;
+    this.clear(); const w = this.w; if (!w) return; this.variant = Math.abs(Math.floor(variant)); const v = Math.abs(Math.floor(variant)) % 2; this.script = w.map_id === 'st_jude' ? (v ? this.watch(w) : this.tags(w)) : isHill(w) ? (v ? this.rope(w) : this.bell(w)) : isDam(w) ? (v ? this.morgue(w) : this.dam(w)) : v ? this.lake(w) : this.road(w); this.active = this.night = true;
   }
-  get seconds(): number { return this.script ? this.script.takes.reduce((a, k) => a + k.sec, 0) : 0; }
+  /** What is left of BUDGET after the scare, for footage of `length` seconds: how fast it runs. */
+  private rate(length: number) { return Math.max(1, length / (BUDGET - CUT)); }
+  private get length(): number { return this.script ? this.script.takes.reduce((a, k) => a + k.sec, 0) : 0; }
+  /** The whole film with its beginning, never more than BUDGET. */
+  get seconds(): number { return this.script ? CUT + this.length / this.rate(this.length) : 0; }
 
   update(dt: number, camera: THREE.PerspectiveCamera): { done: boolean; t: number; cue: string | null } {
     const S = this.script, w = this.w; if (!S || !w) return { done: true, t: 0, cue: null };
     this.home.copy(camera.position); this.homeTurn.copy(camera.quaternion); if (!this.ways.length) this.ways = this.flights(w, S, this.home, this.homeTurn);
-    this.t += dt; const total = this.seconds, t = this.t; if (t >= total) { this.clear(); return { done: true, t: total, cue: null }; }
+    if (this.real < CUT) { this.real += dt; if (this.real < CUT) { this.hush(camera); return { done: false, t: 0, cue: null }; } dt = this.real - CUT; this.dark = false; }
+    const total = this.length; dt *= this.rate(total); this.t += dt; const t = this.t; if (t >= total) { this.clear(); return { done: true, t: total, cue: null }; }
     let i = 0, from = 0; while (i < S.takes.length - 1 && t >= from + S.takes[i].sec) from += S.takes[i++].sec; const take = S.takes[i], way = this.ways[i], f = (t - from) / take.sec, last = i === S.takes.length - 1;
     // It never quite stops and never jerks: slow to leave, slow to arrive.
     const u = clamp(lerp(f, f * f * (3 - 2 * f), 0.55), 0, 1); way.eye.getPointAt(u, this.pos); way.look.getPoint(u, _to); this.pos.y += Math.sin(this.t * 1.3) * 0.012; _q.setFromRotationMatrix(_m.lookAt(this.pos, _to, UP));
@@ -116,6 +130,12 @@ export class ColdOpen {
     S.act?.(t, dt, camera.position); this.shine((take.torch ?? 0) * (last ? 1 - smoothstep(t, total - 10, total - 6) : 1), camera); this.crew(dt, camera.position);
     let cue: string | null = null; if (this.said < S.lines.length && t >= S.lines[this.said][0]) cue = S.lines[this.said++][1]; return { done: false, t, cue };
   }
+  /** Before the footage: the place of the first take, without a light and all but still, as if the recorder had been left running. */
+  private hush(camera: THREE.PerspectiveCamera) {
+    const k = this.real, way = this.ways[0], u = 0.015 + 0.01 * k; way.eye.getPointAt(u, this.pos); way.look.getPoint(u, _to); this.pos.y += Math.sin(k * 1.3) * 0.012; camera.position.copy(this.pos); camera.quaternion.setFromRotationMatrix(_m.lookAt(this.pos, _to, UP));
+    const fov = this.script!.takes[0].fov ?? 58; if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld(true); this.apart = this.dark = true; this.shine(0, camera); this.lamps.forEach((_, i) => { this.forest.flashlights[this.forest.flashlights.length - 1 - i].intensity = 0; });
+    this.tear = Math.max(1 - k / 0.25, 1 - (CUT - k) / 0.08, 0); if (!this.stung && k >= STING) { this.stung = true; this.onSting?.(this.variant); }
+  }
   /** What MonsterView is to draw: the monsters of the snapshot, and ours behind them. Valid until the next call. */
   cast(poses: readonly MonsterPose[]): readonly MonsterPose[] {
     if (!this.active) return poses; const all = this.all; all.length = 0; for (const m of poses) all.push(m);
@@ -123,7 +143,7 @@ export class ColdOpen {
   }
   /** On the way out of a match as well. */
   clear(): void {
-    this.people.clear(); const L = this.forest.flashlights; this.lamps.forEach((o, i) => { if (o.cold) L[L.length - 1 - i].color.copy(L[0].color); }); for (const o of this.things) { this.parts.release(o); this.scene.remove(o); } this.things = []; this.actors = []; this.poses = []; this.crowd = []; this.lamps = []; this.ways = []; this.script = null; this.t = this.said = 0; this.take = -1; this.active = this.apart = this.dark = this.night = this.rung = false; this.tear = 0;
+    this.people.clear(); const L = this.forest.flashlights; this.lamps.forEach((o, i) => { if (o.cold) L[L.length - 1 - i].color.copy(L[0].color); }); for (const o of this.things) { this.parts.release(o); this.scene.remove(o); } this.things = []; this.actors = []; this.poses = []; this.crowd = []; this.lamps = []; this.ways = []; this.script = null; this.t = this.real = this.said = 0; this.take = -1; this.stung = false; this.active = this.apart = this.dark = this.night = this.rung = false; this.tear = 0;
   }
   /** Every take of a variant as it would be flown towards a player at `home`. For the checks. */
   paths(variant: number, home: THREE.Vector3, turn: THREE.Quaternion) { this.start(variant); const S = this.script!, l = this.flights(this.w!, S, home, turn).map((o, i) => ({ sec: S.takes[i].sec, eye: o.eye, look: o.look })); this.clear(); return l; }

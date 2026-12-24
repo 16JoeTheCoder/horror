@@ -2,6 +2,7 @@
 //! waves. It buys them with a budget, sends them after whoever strayed, and eases off a beaten squad.
 use rapier3d::prelude::Vector;
 
+use crate::tune::{self, T};
 use crate::arms;
 use crate::combat::WEAPONS;
 use crate::design::DESIGN;
@@ -54,7 +55,7 @@ const BAIT: [f32; 2] = [100.0, 190.0];
 
 /// Share of a full starter load the living squad still has, rifle and pistol together.
 pub fn ammo_share(sim: &Sim) -> f32 {
-    let full: f32 = WEAPONS[..2].iter().map(|w| (w.mag + w.reserve) as f32).sum();
+    let full: f32 = (0..2).map(|i| (WEAPONS[i].mag + tune::reserve(i)) as f32).sum();
     let (mut have, mut n) = (0.0, 0.0);
     for p in sim.players.iter().filter(|p| huntable(p)) {
         have += (0..2).map(|i| (p.mag[i] + p.reserve[i]) as f32).sum::<f32>();
@@ -125,14 +126,14 @@ impl Director {
 
     fn advance(&mut self, sim: &mut Sim) {
         let d = &DESIGN.director;
-        let (next, span) = match self.beat {
-            Beat::Calm => (Beat::Build, d.build_sec),
-            Beat::Build => (Beat::Peak, d.peak_sec),
-            Beat::Peak => (Beat::Relax, d.relax_sec),
-            Beat::Relax => (Beat::Calm, d.calm_sec),
+        let (next, span, k) = match self.beat {
+            Beat::Calm => (Beat::Build, d.build_sec, T::PaceBuild),
+            Beat::Build => (Beat::Peak, d.peak_sec, T::PacePeak),
+            Beat::Peak => (Beat::Relax, d.relax_sec, T::PaceRelax),
+            Beat::Relax => (Beat::Calm, d.calm_sec, T::PaceCalm),
         };
         self.beat = next;
-        self.left = sim.rng.range(span[0], span[1]);
+        self.left = sim.rng.range(span[0], span[1]) * tune::get(k);
         self.buy_t = self.buy_t.min(PACE[next as usize][1]);
     }
 
@@ -149,7 +150,7 @@ impl Director {
         if self.beat != Beat::Peak && self.age > 90.0 && sim.rng.f() < 0.12 && enemies.sneak_extra(sim) {
             return;
         }
-        let budget = [d.budget_calm, d.budget_build, d.budget_peak, 0.0][self.beat as usize] * DESIGN.scaling.count[squad.clamp(1, crate::constants::MAX_PLAYERS) - 1] * intensity;
+        let budget = [d.budget_calm, d.budget_build, d.budget_peak, 0.0][self.beat as usize] * DESIGN.scaling.count[squad.clamp(1, crate::constants::MAX_PLAYERS) - 1] * intensity * tune::get(T::PaceBudget);
         use EnemyKind::*;
         // Each beat has its own cast: scouts first, stalkers while it builds, everything at the peak.
         let cast: &[EnemyKind] = match self.beat {
@@ -157,9 +158,12 @@ impl Director {
             Beat::Build => &[Lurker, Lurker, Mimic, Shrieker, Crawler],
             _ => &[Crawler, Crawler, Crawler, Shrieker, Shrieker, Lurker, Mimic, Brute],
         };
+        if budget <= 0.0 {
+            return;
+        }
         let kind = cast[(sim.rng.next_u64() % cast.len() as u64) as usize];
         // The small ones are weather, not enemies: one in four of them still comes.
-        if kind == Crawler && sim.rng.f() > CRAWLERS {
+        if kind == Crawler && sim.rng.f() >= tune::get(T::Crawlers) {
             return;
         }
         let spent = enemies.spent();
@@ -223,9 +227,6 @@ impl Director {
         }
     }
 }
-
-/// How many crawlers are left of those there used to be.
-pub const CRAWLERS: f32 = 0.25;
 
 /// Something to walk over: rounds left by a dead host while the squad is nearly dry, a pile of scrap, or the magazine
 /// somebody threw away at a run.

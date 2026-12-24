@@ -1,0 +1,99 @@
+# The Warden. St. Jude had a man for the ward nobody came back from. 2.6 m, an apron that was white, a grate welded over the face from
+# the outside, and the chain he drags. The face is warden_face.py and hangs on the head bone. Rest pose stands, limbs along -Z, front is -Y.
+def E(cx,cy,rx,ry,n=14)=[(cx+rx*cos(i*2*pi/n), cy+ry*sin(i*2*pi/n)) for i in range(n)]
+# Bulk is never round: k moves the dents, a says how deep they are.
+def G(cx,cy,rx,ry,k,a=0.05,n=16)=[(cx+rx*(1+a*sin(3*i*2*pi/n+k)+a*0.6*sin(5*i*2*pi/n+2.3*k))*cos(i*2*pi/n), cy+ry*(1+a*sin(3*i*2*pi/n+k)+a*0.6*sin(5*i*2*pi/n+2.3*k))*sin(i*2*pi/n)) for i in range(n)]
+def C(r,n=7)=[(r*cos(i*2*pi/n), r*sin(i*2*pi/n)) for i in range(n)]
+def flesh(m)=m | smooth(55) | mat("skin_dead", (0.30,0.215,0.170), roughness=0.55)
+def shirt(m)=m | smooth(50) | mat("cloth_shirt", (0.070,0.074,0.066), roughness=0.95)
+def work(m)=m | smooth(50) | mat("cloth_work", (0.038,0.038,0.042), roughness=0.95)
+def apron(m)=m | smooth(50) | mat("apron", (0.30,0.265,0.205), roughness=0.55)
+def hide(m)=m | smooth(45) | mat("leather", (0.052,0.034,0.022), roughness=0.55)
+def rust(m)=m | smooth(35) | mat("rust", (0.115,0.052,0.026), metallic=0.7, roughness=0.6)
+def bare(m)=m | smooth(35) | mat("steel_worn", (0.30,0.28,0.26), metallic=0.9, roughness=0.32)
+def hip(m)=m | group("hips", pivot=(0,0,1.18))
+def sp(m)=m | group("hips/spine_02", pivot=(0,0,1.34))
+def hd(m)=m | group("hips/spine_02/head", pivot=(0,-0.06,2.12))
+def ua(m,s,n)=m | group("hips/spine_02/upperArm_"+n, pivot=(s*0.47,0,1.98))
+def fa(m,s,n)=m | group("hips/spine_02/upperArm_"+n+"/forearm_"+n, pivot=(s*0.47,0,1.50))
+def ha(m,s,n)=m | group("hips/spine_02/upperArm_"+n+"/forearm_"+n+"/hand_"+n, pivot=(s*0.47,0,1.06))
+def th(m,s,n)=m | group("hips/thigh_"+n, pivot=(s*0.165,0,1.18))
+def sh(m,s,n)=m | group("hips/thigh_"+n+"/shin_"+n, pivot=(s*0.165,0,0.62))
+def c1(m)=m | group("chain_1", pivot=(0,0,0.90))
+def c2(m)=m | group("chain_2", pivot=(0,0,0.02))
+
+pelvis = hip(work(loft([(1.00,G(0,0.01,0.20,0.17,1)),(1.10,G(0,0.01,0.285,0.215,2)),(1.24,G(0,0,0.290,0.225,3)),(1.36,G(0,0,0.270,0.215,4))])))
+# He eats well. Belly, chest, and a hump the neck comes out of the front of.
+torso = sp(shirt(loft([(1.24,G(0,0.0,0.265,0.215,2,0.04,20)),(1.34,G(0,-0.020,0.300,0.262,3,0.04,20)),(1.48,G(0,-0.035,0.318,0.285,4,0.04,20)),(1.64,G(0,-0.015,0.330,0.262,5,0.04,20)),(1.82,G(0,0.015,0.372,0.252,6,0.04,20)),(1.95,G(0,0.045,0.420,0.240,7,0.04,20)),(2.06,G(0,0.070,0.365,0.215,8,0.04,20)),(2.13,G(0,0.070,0.255,0.180,9,0.04,20)),(2.19,G(0,0.050,0.150,0.140,9,0.04,20))])))
+neck = sp(flesh(loft([(2.05,G(0,0.015,0.165,0.150,1)),(2.14,G(0,-0.015,0.150,0.145,2)),(2.24,G(0,-0.035,0.132,0.138,3)),(2.30,G(0,-0.045,0.110,0.115,3))])))
+
+# The apron: rubberised canvas, stiff with what has dried in it. n columns across the front, round to the hips.
+def drape(w,d,y,z,f,k,n)=[(w*sin(-1.25+2.5*i/(n-1)), y-d*cos(-1.25+2.5*i/(n-1))-f*sin(6.5*i/(n-1)*pi+k), z+f*0.5*sin(3*i+k)) for i in range(n)]
+bib = sp(apron(sheet([drape(0.235,0.245,-0.005,1.90,0.004,0,21), drape(0.300,0.300,-0.002,1.76,0.006,0.3,21), drape(0.345,0.328,-0.012,1.60,0.009,0.6,21), drape(0.342,0.330,-0.022,1.44,0.012,0.9,21), drape(0.318,0.300,-0.010,1.30,0.014,1.1,21)], t=0.006)))
+skirt = hip(apron(sheet([drape(0.326,0.306,-0.012,1.34,0.012,1.0,23), drape(0.330,0.300,0.000,1.18,0.020,1.2,23), drape(0.338,0.300,0.000,1.00,0.028,1.5,23), drape(0.350,0.305,0.000,0.80,0.034,1.7,23), drape(0.362,0.312,0.000,0.60,0.038,1.9,23), drape(0.366,0.316,0.000,0.50,0.042,2.1,23)], t=0.006)))
+belt = hip(hide(sheet([[(0.316*cos(i*2*pi/28), -0.012+0.292*sin(i*2*pi/28), 1.285) for i in range(28)], [(0.318*cos(i*2*pi/28), -0.012+0.294*sin(i*2*pi/28), 1.345) for i in range(28)]], t=0.012, closed=true)))
+buckle = hip(bare([box(0.085,0.018,0.075,at=(0.0,-0.322,1.315)) | cut(box(0.055,0.05,0.045,at=(0.0,-0.322,1.315)))]))
+strap_l = sp(hide(tube([(0.165,-0.215,1.92),(0.180,-0.155,2.02),(0.170,-0.02,2.125),(0.120,0.17,2.13),(0.02,0.275,1.98)], r=0.017)))
+strap_r = sp(hide(tube([(-0.165,-0.215,1.92),(-0.180,-0.155,2.02),(-0.170,-0.02,2.125),(-0.120,0.17,2.13),(-0.02,0.275,1.98)], r=0.017)))
+
+# The grate: two hoops, bars bent by hand, a weld at every crossing. It was never meant to come off.
+def hoop(r,b,y,z,n)=[(r*cos(i*2*pi/n), y+b*sin(i*2*pi/n), z) for i in range(n+1)]
+def bar(x,b)=tube([(x*1.02,-0.148,2.560),(x*1.06,-0.232-b,2.520),(x*1.08,-0.268-b,2.42),(x*1.06,-0.270-b,2.30),(x*1.0,-0.240-b,2.175),(x*0.92,-0.165-b*0.6,2.105)], r=0.0078)
+def cross(z,w,b,r)=tube([(-w,-0.090,z),(-w*0.86,-0.200,z+0.004),(-w*0.46,-0.252-b,z-0.003),(0,-0.268-b,z+0.002),(w*0.46,-0.252-b,z+0.003),(w*0.86,-0.200,z-0.004),(w,-0.090,z)], r=r)
+bars = hd(rust([bar(0.0,0.010), bar(-0.088,-0.006), bar(0.091,-0.004), bar(-0.148,-0.052), bar(0.149,-0.052)]))
+rails = hd(rust([cross(2.468,0.172,0.0,0.0088), cross(2.322,0.176,0.004,0.0080), cross(2.205,0.160,-0.020,0.0088)]))
+def band(z,r,b,y,h)=sheet([[(r*cos(i*2*pi/26), y+b*sin(i*2*pi/26), z) for i in range(26)], [(r*1.01*cos(i*2*pi/26), y+b*1.01*sin(i*2*pi/26), z+h) for i in range(26)]], t=0.007, closed=true)
+crown = hd(rust(band(2.500,0.164,0.186,-0.045,0.050)))
+jawband = hd(rust(tube([(-0.166,-0.080,2.205),(-0.176,0.02,2.25),(-0.174,0.05,2.40),(-0.166,0.02,2.515)], r=0.011)))
+jawband2 = hd(rust(tube([(0.166,-0.080,2.205),(0.176,0.02,2.25),(0.174,0.05,2.40),(0.166,0.02,2.515)], r=0.011)))
+back = hd(rust(band(2.255,0.170,0.165,-0.020,0.036)))
+def bead(x,y,z,k)=sphere(0.0128+0.004*rand(k,1),6,rings=3) | scale(1.2,0.8,0.8+0.5*rand(k,2)) | move(x,y,z)
+welds = hd(rust([bead(0.0,-0.277,2.468,1), bead(-0.093,-0.250,2.466,2), bead(0.097,-0.250,2.466,3), bead(0.0,-0.283,2.322,4), bead(-0.093,-0.255,2.320,5), bead(0.096,-0.257,2.324,6), bead(0.0,-0.250,2.205,7), bead(-0.086,-0.226,2.204,8), bead(0.090,-0.228,2.206,9), bead(-0.153,-0.205,2.470,10), bead(0.154,-0.206,2.470,11), bead(-0.156,-0.212,2.322,12), bead(0.157,-0.212,2.322,13)]))
+bolts = hd(bare([cyl(0.011,0.016,segs=6,axis=x,at=(s,-0.055,2.522)) for s in [-0.176,0.162]]+[cyl(0.011,0.016,segs=6,axis=x,at=(s,0.02,2.272)) for s in [-0.182,0.168]]))
+
+def armu(s)=[loft([(1.44,G(s*0.47,0,0.088,0.090,1+s)),(1.58,G(s*0.47,0,0.112,0.112,2+s)),(1.78,G(s*0.47,0,0.128,0.130,3+s)),(1.94,G(s*0.46,0,0.140,0.142,4+s)),(2.03,G(s*0.435,0.015,0.112,0.122,5+s)),(2.09,G(s*0.41,0.020,0.055,0.070,5+s))])]
+def cuff(s)=[torus(0.108,0.018,segs=14,rings=5) | scale(1,1,1.3) | move(s*0.47,0,1.505), torus(0.104,0.014,segs=14,rings=5) | scale(1,1,1.2) | rot(5,4,0) | move(s*0.47,0,1.475)]
+def armf(s)=[loft([(1.22,G(s*0.47,0,0.070,0.072,6+s)),(1.32,G(s*0.47,0,0.090,0.090,7+s)),(1.42,G(s*0.47,0,0.098,0.096,8+s)),(1.52,G(s*0.47,0,0.086,0.088,9+s))])]
+def gaunt(s)=[loft([(1.03,G(s*0.47,0,0.064,0.062,2,0.03)),(1.10,G(s*0.47,0,0.068,0.066,3,0.03)),(1.20,G(s*0.47,0,0.086,0.084,4,0.03)),(1.32,G(s*0.47,0,0.112,0.108,5,0.04)),(1.335,G(s*0.47,0,0.106,0.102,5,0.04))])]
+def studs(s)=[sphere(0.0105,5,rings=3) | move(s*0.47+0.107*cos(i*2*pi/9), 0.103*sin(i*2*pi/9), 1.300) for i in range(9)]
+def plate(s)=[box(0.120,0.020,0.090,at=(s*0.47,-0.062,1.150),rot=(-14,0,0)) | bevel(vertical,0.014), box(0.105,0.020,0.070,at=(s*0.47,-0.052,1.045),rot=(4,0,0)) | bevel(vertical,0.012)]
+# Fingers in leather too thick for them. d = towards which side, c = how far they are already closed.
+def seg(ax,ay,az,bx,by,bz,ra)=[tube([(ax,ay,az),(ax*0.5+bx*0.5,ay*0.5+by*0.5,az*0.5+bz*0.5),(bx,by,bz)], r=ra), icosphere(ra*1.10,1) | move(ax,ay,az)]
+def finger(s,x,y,l,r)=seg(x,y,0.945, x-s*0.014,y,0.945-l*0.50, r)+seg(x-s*0.014,y,0.945-l*0.50, x-s*0.060,y,0.945-l*0.80, r*0.94)+seg(x-s*0.060,y,0.945-l*0.80, x-s*0.108,y-0.002,0.945-l*0.74, r*0.86)+[icosphere(r*0.92,1) | move(x-s*0.108,y-0.002,0.945-l*0.74)]
+# Rest pose: the palm looks at the thigh, so the four stand one behind the other.
+def paw(s)=[loft([(0.930,E(s*0.47,0.002,0.034,0.082,14)),(0.975,E(s*0.47,0.002,0.042,0.084,14)),(1.03,E(s*0.47,0,0.045,0.070,14)),(1.075,E(s*0.47,0,0.046,0.052,14))])]+finger(s,s*0.47,-0.058,0.165,0.0245)+finger(s,s*0.47,-0.018,0.182,0.0255)+finger(s,s*0.47,0.022,0.172,0.0245)+finger(s,s*0.47,0.060,0.140,0.0220)
+def thumb(s)=seg(s*0.455,-0.062,1.015, s*0.430,-0.110,0.955, 0.0280)+seg(s*0.430,-0.110,0.955, s*0.418,-0.128,0.885, 0.0250)+[icosphere(0.0245,1) | move(s*0.418,-0.128,0.885)]
+au_l = ua(shirt(armu(1)),1,"l")
+au_r = ua(shirt(armu(-1)),-1,"r")
+cf_l = ua(shirt(cuff(1)),1,"l")
+cf_r = ua(shirt(cuff(-1)),-1,"r")
+af_l = fa(flesh(armf(1)),1,"l")
+af_r = fa(flesh(armf(-1)),-1,"r")
+gl_l = fa(hide(gaunt(1)),1,"l")
+gl_r = fa(hide(gaunt(-1)),-1,"r")
+st_l = fa(bare(studs(1)),1,"l")
+st_r = fa(bare(studs(-1)),-1,"r")
+pl_l = fa(rust(plate(1)),1,"l")
+pl_r = fa(rust(plate(-1)),-1,"r")
+pw_l = ha(hide(paw(1) | decimate(0.48)),1,"l")
+pw_r = ha(hide(paw(-1) | decimate(0.48)),-1,"r")
+tb_l = ha(hide(thumb(1)),1,"l")
+tb_r = ha(hide(thumb(-1)),-1,"r")
+
+def legu(s)=[loft([(0.58,G(s*0.165,0,0.108,0.112,1+s)),(0.72,G(s*0.165,0,0.128,0.134,2+s)),(0.92,G(s*0.165,0,0.148,0.158,3+s)),(1.16,G(s*0.150,0,0.150,0.175,4+s))])]
+def legl(s)=[loft([(0.26,G(s*0.165,0.008,0.098,0.104,5+s,0.08)),(0.36,G(s*0.165,0.008,0.094,0.100,6+s,0.06)),(0.50,G(s*0.165,0.004,0.108,0.112,7+s)),(0.64,G(s*0.165,0,0.106,0.110,8+s))])]
+def boot(s)=[loft([(0.0,E(s*0.172,-0.075,0.082,0.190,16)),(0.040,E(s*0.172,-0.075,0.084,0.192,16)),(0.085,E(s*0.170,-0.060,0.078,0.172,16)),(0.130,E(s*0.168,-0.015,0.076,0.120,16)),(0.190,E(s*0.165,0.010,0.080,0.092,16)),(0.310,E(s*0.165,0.010,0.092,0.100,16)),(0.325,E(s*0.165,0.010,0.084,0.092,16))])]
+lu_l = th(work(legu(1)),1,"l")
+lu_r = th(work(legu(-1)),-1,"r")
+ll_l = sh(work(legl(1)),1,"l")
+ll_r = sh(work(legl(-1)),-1,"r")
+bo_l = sh(hide(boot(1)),1,"l")
+bo_r = sh(hide(boot(-1)),-1,"r")
+
+# The chain, modelled at the middle: 0.9 m that hang from the fist, then what follows him over the floor, and what it is made fast to.
+def link(k)=torus(0.0275,0.0080,segs=8,rings=4) | rot(90,0,0) | scale(1,1,1.5) | rot(0,0,90*(k%2)+14*rand(k,3))
+hang = c1(rust([link(k) | move(0,0,0.880-0.0660*k) for k in range(14)]))
+trail = c2(rust([torus(0.0275,0.0080,segs=8,rings=4) | scale(1,1.5,1) | rot(0,70*(k%2)+20*rand(k,1),16*sin(k*0.8)) | move(0.060*sin(k*0.67),0.030+0.0660*k,0.022) for k in range(14)]))
+# A bone saw as long as a leg, teeth outwards, tied on by its handle.
+blade = c2(bare(extrude2d([(-0.046,0.0),(0.050,0.0),(0.052,0.02),(0.070,0.034),(0.052,0.048),(0.070,0.062),(0.052,0.076),(0.070,0.090),(0.052,0.104),(0.070,0.118),(0.052,0.132),(0.070,0.146),(0.052,0.160),(0.070,0.174),(0.052,0.188),(0.070,0.202),(0.052,0.216),(0.070,0.230),(0.052,0.244),(0.070,0.258),(0.052,0.272),(0.070,0.286),(0.052,0.300),(0.066,0.314),(0.044,0.350),(-0.030,0.366),(-0.046,0.34)], 0.0, 0.006) | rot(0,9,-6) | move(0.02,1.02,0.012)))
+grip = c2(hide(tube([(0.0,0.930,0.020),(0.010,0.985,0.026),(0.018,1.050,0.020)], r=0.019)))

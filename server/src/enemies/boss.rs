@@ -110,7 +110,7 @@ impl EnemySystem {
     /// Wakes it in its arena. It climbs out for two seconds, and knows about everybody from then on.
     pub fn wake(&mut self, sim: &mut Sim, kind: EnemyKind, at: Vector, home: [f32; 3]) -> Option<u32> {
         // It never fails to come for want of a place.
-        while self.list.len() >= MAX_ENEMIES {
+        while self.list.len() >= tune::get(T::MobCap) as usize {
             self.list.remove(0);
         }
         let id = self.spawn(sim, kind, at)?;
@@ -316,7 +316,7 @@ impl EnemySystem {
                         e.boss.hit |= 1 << k;
                         let dir = Vector::new(p.m.pos.x - e.pos.x, 0.0, p.m.pos.z - e.pos.z).normalize_or_zero();
                         let to = p.m.pos;
-                        combat::damage(sim, k, 0, 0, RING_DMG * Self::might(sim), to, dir, 6.0, 5.0);
+                        combat::damage(sim, k, 0, 0, RING_DMG * tune::mob_share(e.kind, M::Damage) * tune::get(T::HurtBosses) * Self::might(sim), to, dir, 6.0, 5.0);
                     }
                 }
                 over = run > RING[1];
@@ -344,7 +344,7 @@ impl EnemySystem {
                         e.boss.hit |= 1 << k;
                         let side = Vector::new(q.m.pos.x - e.pos.x, 0.0, q.m.pos.z - e.pos.z).normalize_or_zero();
                         let (to, dir) = (q.center(), (e.boss.dir + side).normalize_or_zero());
-                        combat::damage(sim, k, 0, 0, e.def.dmg * Self::might(sim), to, dir, e.def.knock, e.def.lift);
+                        combat::damage(sim, k, 0, 0, e.bite() * Self::might(sim), to, dir, e.def.knock, e.def.lift);
                     }
                     if dist2(before, e.pos) < CHARGE * dt * 0.3 {
                         // Into a wall: that is the moment.
@@ -406,7 +406,7 @@ impl EnemySystem {
             }
             let dir = if d > 0.1 { Vector::new(p.m.pos.x - at.x, 0.0, p.m.pos.z - at.z) / d } else { Vector::new(e.yaw.sin(), 0.0, e.yaw.cos()) };
             let to = p.center();
-            combat::damage(sim, k, 0, 0, e.def.dmg * Self::might(sim) * (1.0 - 0.4 * d / r), to, dir, e.def.knock * 0.7, e.def.lift);
+            combat::damage(sim, k, 0, 0, e.bite() * Self::might(sim) * (1.0 - 0.4 * d / r), to, dir, e.def.knock * 0.7, e.def.lift);
         }
         let near: Vec<u32> = sim.structures.iter().filter(|s| (s.p[0] - at.x).hypot(s.p[2] - at.z) < r + 0.6).map(|s| s.id).collect();
         for id in near {

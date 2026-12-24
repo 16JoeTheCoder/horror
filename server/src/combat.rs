@@ -2,6 +2,7 @@
 use rapier3d::prelude::*;
 use serde::Serialize;
 
+use crate::tune::{self, G, T};
 use crate::arms;
 use crate::blame::{self, Stamp};
 use crate::breakables;
@@ -49,7 +50,6 @@ const SHOT_ADS: f32 = 0.7;
 /// Seconds between shots: from here on the pistol jams as rarely as it can, and up to here as often.
 const JAM_CALM_SEC: f32 = 0.45;
 const JAM_RUSH_SEC: f32 = 0.18;
-const JAM_RUSHED: f32 = 0.15;
 /// How far a blow on a jammed slide is heard.
 pub const JAM_NOISE: f32 = 10.0;
 /// ADS removes 70 % of the spread.
@@ -81,7 +81,7 @@ impl Projectile {
         let def = &WEAPONS[self.weapon];
         let far = (PROJECTILE_LIFE - self.life) * def.speed;
         let bite = if def.pellets > 1 { (1.0 - (far - SPENT[0]) / SPENT[1]).clamp(SPENT[2], 1.0) } else { 1.0 };
-        def.dmg * self.power * bite
+        tune::gun(self.weapon, G::Damage) * self.power * bite
     }
 
     pub fn snap(&self) -> ProjectileSnap {
@@ -96,7 +96,7 @@ pub fn aim_dir(yaw: f32, pitch: f32) -> Vector {
 }
 
 pub fn spread_deg(weapon: usize, ads: bool) -> f32 {
-    WEAPONS[weapon].spread * if !ads { 1.0 } else if WEAPONS[weapon].pellets > 1 { SHOT_ADS } else { ADS_SPREAD_MULT }
+    tune::gun(weapon, G::Spread) * if !ads { 1.0 } else if WEAPONS[weapon].pellets > 1 { SHOT_ADS } else { ADS_SPREAD_MULT }
 }
 
 /// Uniform direction inside a cone.
@@ -145,7 +145,7 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         let blow = input.clear_jam && !busy && p.tap_t >= JAM_DEBOUNCE_SEC;
         if blow {
             (p.tap_t, p.jam_idle) = (0.0, 0.0);
-            p.clear_t += JAM_TAP * perks.jam_clear_speed;
+            p.clear_t += tune::get(T::JamTap) / 100.0 * perks.jam_clear_speed;
         } else if p.jam_idle > JAM_IDLE_SEC {
             p.clear_t = (p.clear_t - JAM_DECAY * dt).max(0.0);
         }
@@ -211,17 +211,17 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
     if def.speed == 0.0 {
-        p.fire_cd = def.interval / perks.melee_speed;
+        p.fire_cd = tune::gun(w, G::Interval) / perks.melee_speed;
         swing(sim, i);
         return;
     }
     if p.mag[w] == 0 {
         return;
     }
-    p.fire_cd = def.interval - 1e-3;
+    p.fire_cd = tune::gun(w, G::Interval) - 1e-3;
     // Panic jams it: steady fire 5 %, hammering the trigger 15 %.
     let rush = ((JAM_CALM_SEC - p.last_shot) / (JAM_CALM_SEC - JAM_RUSH_SEC)).clamp(0.0, 1.0);
-    let odds = if def.jam > 0.0 { def.jam + (JAM_RUSHED - def.jam) * rush } else { 0.0 };
+    let odds = if def.jam > 0.0 { let [calm, rushed] = [T::JamCalm, T::JamRush].map(|t| tune::get(t) / 100.0); calm + (rushed - calm) * rush } else { 0.0 };
     p.last_shot = 0.0;
     if sim.rng.f() < odds * if sim.mods & MOD_JAMS != 0 { 3.0 } else { 1.0 } {
         p.jammed = true;
@@ -258,6 +258,7 @@ pub fn make_noise(sim: &mut Sim, kind: NoiseKind, source: u32, pos: Vector, radi
 fn swing(sim: &mut Sim, i: usize) {
     let me = &sim.players[i];
     let def = &WEAPONS[2];
+    let dmg = tune::gun(2, G::Damage);
     let (pid, eye, look) = (me.pid, me.eye(), aim_dir(me.m.yaw, me.m.pitch));
     let knock = def.knock * characters::def(me.char_id).melee_knockback;
     let flat = aim_dir(me.m.yaw, 0.0);
@@ -278,7 +279,7 @@ fn swing(sim: &mut Sim, i: usize) {
     for t in 0..sim.players.len() {
         let c = sim.players[t].center();
         if t != i && sim.players[t].connected && !sim.players[t].dead && in_cone(c - eye, 0.0) && sees(sim, c - eye) {
-            damage(sim, t, pid, 3, def.dmg, c, flat, knock, 4.5);
+            damage(sim, t, pid, 3, dmg, c, flat, knock, 4.5);
         }
     }
     for k in 0..sim.targets.len() {
@@ -287,7 +288,7 @@ fn swing(sim: &mut Sim, i: usize) {
         let c = t.pos + Vector::Y * (eye.y - 0.35 - t.pos.y).clamp(t.height * 0.3, t.height * 0.95);
         if in_cone(c - eye, t.radius) && sees(sim, c - eye) {
             let at = c - Vector::new(c.x - eye.x, 0.0, c.z - eye.z).normalize_or_zero() * t.radius;
-            sim.enemy_hits.push(Hit { id: t.id, by: pid, weapon: 3, dmg: def.dmg, at, dir: flat, knock });
+            sim.enemy_hits.push(Hit { id: t.id, by: pid, weapon: 3, dmg, at, dir: flat, knock });
             sim.events.push(GameEvent::Impact { p: at.into(), n: (-flat).into(), surface: "enemy" });
         }
     }
@@ -299,7 +300,7 @@ fn swing(sim: &mut Sim, i: usize) {
     {
         let (at, kind) = (eye + look * d, sim.breakables[k].kind);
         sim.hitter = pid;
-        breakables::damage(sim, k, def.dmg, at, flat * knock);
+        breakables::damage(sim, k, dmg, at, flat * knock);
         sim.events.push(GameEvent::Impact { p: at.into(), n: (-flat).into(), surface: breakables::surface(kind) });
     }
     for k in 0..sim.props.len() {
@@ -403,7 +404,7 @@ pub fn damage(sim: &mut Sim, t: usize, by: u32, weapon: u8, raw: f32, at: Vector
     if p.dead {
         return;
     }
-    let dmg = if p.downed { 0.0 } else { raw * if friendly { FRIENDLY_FIRE_SCALE } else { 1.0 } };
+    let dmg = if p.downed { 0.0 } else { raw * tune::get(if friendly { T::FriendlyFire } else { T::HurtAll }) };
     let impulse = Vector::new(dir.x, 0.0, dir.z).normalize_or_zero() * knock + Vector::Y * lift;
     p.m.vel += impulse;
     // A crowd hits as hard as it likes, but nobody flies over the cliff.
@@ -433,7 +434,7 @@ pub fn down(sim: &mut Sim, t: usize, by: u32, impulse: Vector) {
     p.reviving = false;
     p.reload_t = 0.0;
     p.mag_t = 0.0;
-    p.bleedout = BLEEDOUT_SEC * characters::def(p.char_id).bleedout_mult;
+    p.bleedout = tune::get(T::Bleedout) * characters::def(p.char_id).bleedout_mult;
     sim.events.push(GameEvent::PlayerDowned { target: p.pid, by, impulse: impulse.into() });
 }
 
@@ -490,10 +491,10 @@ pub fn step_life(sim: &mut Sim, dt: f32) {
         } else if p.downed || p.dead {
             if let Some((r, speed)) = helper[t] {
                 // Bleedout pauses while someone is working on them.
-                p.revive += dt * speed;
+                p.revive += dt * speed / tune::get(T::ReviveTime);
                 if p.revive >= sim.revive_sec - 1e-4 {
                     (p.downed, p.dead, p.propped, p.unseen) = (false, false, 0, 0.0);
-                    p.hp = REVIVE_HP;
+                    p.hp = tune::get(T::ReviveHp);
                     p.revive = 0.0;
                     p.bleedout = 0.0;
                     let target = p.pid;

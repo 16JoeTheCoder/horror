@@ -21,8 +21,10 @@ export class Input {
   onKey?: (code: string) => void;
   /** BuildMode. */
   grab: Grab | null = null;
-  /** The desk in St. Jude (ui/Watch.ts): asked before anybody else, true = the key turned a screen and is nothing more. */
+  /** The desk in St. Jude and the consoles (ui/Watch.ts, cctv/SecurityDesk.ts): asked before anybody else, true = the key was theirs and is nothing more. */
   desk: ((code: string) => boolean) | null = null;
+  /** The cameras on the whole screen (cctv/SecurityDesk.ts): while it is there every key and button goes to it, and nobody walks, turns or shoots. key returns false for the few that pass. */
+  view: { key(code: string): boolean; button(button: number): void } | null = null;
   /** Active reload, FpsController sets both: while the magazine goes in Space never jumps, and while armed its press is the one `tap`. */
   reloading = false; armed = false;
   /** The gun is down: `lower` sets it. No shot and no aiming leaves this class, whatever is pressed. */
@@ -52,13 +54,14 @@ export class Input {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.release(); });
     addEventListener('mousemove', e => {
-      if (!this.enabled || !this.locked) return;
+      if (!this.enabled || !this.locked || this.view) return;
       // Some Chromium builds report one huge delta when the lock engages.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       const k = 0.0021 * (this.ads ? 0.65 : 1);
       this.yaw -= e.movementX * k; this.pitch = Math.min(1.45, Math.max(-1.45, this.pitch - e.movementY * k));
     });
     addEventListener('mousedown', e => {
+      if (this.enabled && this.view) { e.preventDefault(); if (this.locked) this.view.button(e.button); else this.lock(); return; }
       if (!this.enabled || !this.locked) return;
       if (this.grab?.button(e.button)) { e.preventDefault(); return; }
       if (e.button === 0) this.fire = this.firePulse = true;
@@ -67,7 +70,7 @@ export class Input {
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false; });
     addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
-    addEventListener('wheel', e => { if (this.enabled && this.locked && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : this.slots - 1)) % this.slots + 1) as WeaponSlot; }, { passive: true });
+    addEventListener('wheel', e => { if (this.enabled && this.locked && !this.view && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : this.slots - 1)) % this.slots + 1) as WeaponSlot; }, { passive: true });
   }
 
   get locked() { return this.qa || document.pointerLockElement === this.canvas; }
@@ -82,6 +85,7 @@ export class Input {
   lower(on: boolean) { if (on === this.building) return; this.building = on; this.fire = this.firePulse = this.ads = false; }
 
   private press(c: string) {
+    if (this.view) { if (!this.view.key(c)) this.onKey?.(c); return; }
     if (this.desk?.(c) || this.grab?.key(c)) return;
     this.down.add(c); this.pulse.add(c);
     const now = performance.now(), twice = now - (this.lastTap[c] ?? -1e9) < DOUBLE_TAP; this.lastTap[c] = twice ? -1e9 : now;

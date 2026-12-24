@@ -13,7 +13,7 @@ card="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1)
 if [ -z "${REQUIRE_GPU:-}" ]; then if [ -n "$card" ] && [ -z "${CI:-}" ]; then REQUIRE_GPU=1; else REQUIRE_GPU=0; fi; fi
 export REQUIRE_GPU
 logs="qa/logs/$tag"; rm -rf "$logs"; mkdir -p "$logs"
-declare -A status; order=(rust typescript assets runtime monsters storm world survival dread maps audio budget)
+declare -A status; order=(rust typescript assets runtime monsters storm world survival dread maps audio admin budget)
 
 rust() (
   set -e; cd server
@@ -38,6 +38,7 @@ dread() ( node scripts/verify/dread.mjs "$tag" )
 maps() ( node scripts/verify/maps.mjs "$tag" )
 audio() ( node scripts/verify/audio.mjs )
 budget() ( node scripts/verify/budget.mjs "$tag" )
+admin() ( node scripts/verify/admin.mjs )
 
 # A part that passed with exactly these inputs is not run again. FORCE=1 runs everything.
 stamps=qa/logs/stamps; mkdir -p "$stamps"
@@ -60,8 +61,8 @@ gate_run() {
 
 if [ ! -d client/node_modules ]; then (cd client && npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
 for g in rust typescript assets; do gate $g & done; wait
-if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread maps; do gate $g; done; gate audio & gate budget & wait # sound is rendered offline, the load test has CPUs of its own
-else for g in runtime monsters storm world survival dread maps audio budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
+if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread maps; do gate $g; done; gate audio & gate admin & gate budget & wait # sound is rendered offline, the load test has CPUs of its own
+else for g in runtime monsters storm world survival dread maps audio admin budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
 
 fail=0; echo "== $cs, GPU ${card:-none found}, REQUIRE_GPU=$REQUIRE_GPU =="
 for g in "${order[@]}"; do
@@ -69,5 +70,5 @@ for g in "${order[@]}"; do
   if [ "$rc" = 0 ]; then echo "PASS  $g (${sec}s)"; else echo "FAIL  $g (${sec}s)"; fail=1; tail -25 "$logs/$g.log" | sed 's/^/      /'; fi
 done
 grep -hE '^test result' "$logs/rust.log" | awk '{p+=$4; f+=$6} END {print "tests: " p " passed, " f " failed"}'
-grep -hE '^(ASSETS|RUNTIME|MONSTERS|STORM|WORLD|SURVIVAL|DREAD|AUDIO|BUDGET|MAPS)' "$logs"/*.log
+grep -hE '^(ASSETS|ADMIN|RUNTIME|MONSTERS|STORM|WORLD|SURVIVAL|DREAD|AUDIO|BUDGET|MAPS)' "$logs"/*.log
 exit $fail

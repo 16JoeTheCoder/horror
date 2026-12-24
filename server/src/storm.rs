@@ -91,7 +91,7 @@ impl Storm {
         if self.on && self.level > FLASHES && self.rod.is_none() {
             self.flash_t -= dt;
             if self.flash_t <= 0.0 {
-                self.flash_t = sim.rng.range(d.flash_gap_sec[0], d.flash_gap_sec[1]);
+                self.flash_t = sim.rng.range(d.flash_gap_sec[0], d.flash_gap_sec[1]) * crate::tune::get(crate::tune::T::StormGap);
                 let aimed = self.spared <= 0.0 && sim.rng.f() < ROD_CHANCE;
                 if !(aimed && self.seek_rod(sim)) {
                     self.flash(sim, None);

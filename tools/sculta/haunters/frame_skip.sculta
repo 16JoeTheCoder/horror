@@ -1,0 +1,72 @@
+# The Frame-Skip. Nobody has seen it move. Rags that hang from nothing much, arms that end below the knee, fingers as long as a forearm.
+# The mask comes from frame_skip_face.py and goes on the head bone. Rest pose stands straight, limbs along -Z, front is -Y.
+def cloth(m)=m | smooth(50) | mat("cloth_black", (0.060,0.056,0.058), roughness=0.95)
+def under(m)=m | smooth(50) | mat("cloth_under", (0.085,0.076,0.070), roughness=0.95)
+def bone(m)=m | smooth(55) | mat("skin_bone", (0.34,0.30,0.26), roughness=0.5)
+def nail(m)=m | smooth(50) | mat("nail", (0.030,0.020,0.016), roughness=0.18)
+def void(m)=m | mat("void", (0.003,0.003,0.004), roughness=1.0)
+def hip(m)=m | group("hips", pivot=(0,0,1.05))
+def sp(m)=m | group("hips/spine_02", pivot=(0,0,1.18))
+def hd(m)=m | group("hips/spine_02/head", pivot=(0,0,1.70))
+def ua(m,s,n)=m | group("hips/spine_02/upperArm_"+n, pivot=(s*0.185,0,1.60))
+def fa(m,s,n)=m | group("hips/spine_02/upperArm_"+n+"/forearm_"+n, pivot=(s*0.185,0,1.17))
+def ha(m,s,n)=m | group("hips/spine_02/upperArm_"+n+"/forearm_"+n+"/hand_"+n, pivot=(s*0.185,0,0.73))
+def th(m,s,n)=m | group("hips/thigh_"+n, pivot=(s*0.080,0,1.05))
+def sh(m,s,n)=m | group("hips/thigh_"+n+"/shin_"+n, pivot=(s*0.080,0,0.54))
+def C(r,n=7)=[(r*cos(i*2*pi/n), r*sin(i*2*pi/n)) for i in range(n)]
+def E(cx,cy,rx,ry,n=10)=[(cx+rx*cos(i*2*pi/n), cy+ry*sin(i*2*pi/n)) for i in range(n)]
+# Folds: w = how deep, k = how many, t = which cloth.
+# A ring of cloth hung round (0,y): half axes a (across), b (deep) at height z.
+def ring(a,b,y,z,w,k,t,n,rag,s)=[(a*(1+w*sin(k*i*2*pi/n+t)+w*0.55*sin((k+3)*i*2*pi/n+2.7*(t)))*cos(i*2*pi/n), y+b*(1+w*sin(k*i*2*pi/n+t)+w*0.55*sin((k+3)*i*2*pi/n+2.7*(t)))*sin(i*2*pi/n), z+rag*(rand(i,s)-0.35)) for i in range(n)]
+
+core = sp(under(loft([(1.02,E(0,0,0.095,0.065)),(1.20,E(0,0,0.088,0.060)),(1.40,E(0,0.004,0.125,0.080)),(1.55,E(0,0.012,0.150,0.080)),(1.62,E(0,0.014,0.090,0.062)),(1.70,E(0,0.010,0.045,0.045))])))
+
+# The robe: three cloths over each other, each torn off at another height.
+robe = hip(cloth(sheet([ring(0.118,0.085,0,1.20,0.05,5,0,44,0.0,1), ring(0.124,0.092,0,1.02,0.09,6,0.5,44,0.0,1), ring(0.142,0.112,0.01,0.78,0.13,6,0.8,44,0.0,1), ring(0.162,0.140,0.02,0.50,0.17,6,1.1,44,0.03,1), ring(0.186,0.170,0.035,0.28,0.17,6,1.3,44,0.10,2), ring(0.215,0.205,0.05,0.09,0.18,6,1.5,44,0.20,3)], t=0.002, closed=true)))
+vest = sp(cloth(sheet([ring(0.070,0.066,0.012,1.665,0.04,4,2,40,0.0,1), ring(0.158,0.088,0.014,1.622,0.05,5,2,40,0.0,1), ring(0.158,0.104,0.010,1.50,0.08,6,2.3,40,0.0,1), ring(0.124,0.098,0.004,1.32,0.11,6,2.6,40,0.0,1), ring(0.126,0.104,0.004,1.14,0.15,6,2.9,40,0.05,4), ring(0.140,0.120,0.006,0.93,0.16,6,3.1,40,0.28,5)], t=0.002, closed=true)))
+cape = sp(cloth(sheet([ring(0.062,0.062,0.018,1.72,0.04,5,4,48,0.0,1), ring(0.120,0.092,0.020,1.675,0.05,6,4,48,0.0,1), ring(0.222,0.118,0.022,1.625,0.07,6,4,48,0.0,1), ring(0.240,0.138,0.024,1.53,0.11,6,4.4,48,0.02,6), ring(0.232,0.150,0.030,1.36,0.13,6,5.0,48,0.24,8)], t=0.002, closed=true)))
+# Single strips that came off and stayed.
+def strip(a,z,l,w,k)=sweep([(-w,0),(0,0.003),(w,0),(0,0.007)], [((0.13+0.085*(1-z*0.0))*cos(a)*(1+0.03*q)+0.022*sin(3*q+k), 0.02+0.125*sin(a)*(1+0.10*q)+0.020*cos(2.3*q+k), z-l*q/5) for q in range(6)], scale_end=0.25, twist=60*rand(k,3)-30)
+rags = sp(cloth([strip(k*0.3696+0.3*rand(k,9), 1.50-0.16*rand(k,1), 0.42+0.45*rand(k,2), 0.010+0.016*rand(k,4), k) for k in range(17)]))
+tails = hip(cloth([strip(k*0.4833+0.4*rand(k,19), 0.98-0.22*rand(k,11), 0.52+0.34*rand(k,12), 0.010+0.018*rand(k,14), k+40) for k in range(13)]))
+
+# The hood: open in front, a black hole round the mask.
+def arc(r,b,y,z,g,k,n)=[((r*(1+0.05*sin(7*i+k)))*cos(g+(pi*2-2*g)*i/(n-1)-pi/2), y+(b*(1+0.05*sin(7*i+k)))*sin(g+(pi*2-2*g)*i/(n-1)-pi/2), z+0.008*sin(5*i+2*k)) for i in range(n)]
+hood = hd(cloth(sheet([arc(0.092,0.090,0.016,1.665,0.80,1,24), arc(0.112,0.122,0.012,1.74,0.66,2,24), arc(0.132,0.146,0.008,1.83,0.58,3,24), arc(0.136,0.156,0.008,1.93,0.58,4,24), arc(0.116,0.142,0.022,2.02,0.70,5,24), arc(0.064,0.092,0.050,2.090,0.80,6,24), arc(0.026,0.040,0.080,2.122,0.90,7,24)], t=0.0022)))
+dark = hd(void([icosphere(0.095,1) | scale(1.0,1.0,1.45) | move(0,0.030,1.90)]))
+neck = hd(under([cyl(0.040,0.20,10,at=(0,0.012,1.62))]))
+
+# Arms: nothing on the bone, and one elbow too low.
+def upper(s)=bone(loft([(1.175,C(0.021,8)),(1.21,C(0.026,8)),(1.33,C(0.020,8)),(1.48,C(0.023,8)),(1.585,C(0.036,8)),(1.62,C(0.022,8))]) | move(s*0.185,0,0))
+def fore(s)=bone([loft([(0.735,C(0.015,8)),(0.765,C(0.021,8)),(0.86,C(0.0135,8)),(1.03,C(0.0185,8)),(1.13,C(0.022,8)),(1.175,C(0.027,8)),(1.20,C(0.018,8))]) | move(s*0.185,0,0)])
+def sleeve(s,k)=cloth(sheet([[(s*0.185+0.052*(1+0.1*sin(4*i*2*pi/20+k)+0.1*0.55*sin((4+3)*i*2*pi/20+2.7*(k)))*cos(i*2*pi/20), 0+0.052*(1+0.1*sin(4*i*2*pi/20+k)+0.1*0.55*sin((4+3)*i*2*pi/20+2.7*(k)))*sin(i*2*pi/20), 1.62) for i in range(20)], [(s*0.185+0.058*(1+0.14*sin(4*i*2*pi/20+k)+0.14*0.55*sin((4+3)*i*2*pi/20+2.7*(k)))*cos(i*2*pi/20), 0+0.058*(1+0.14*sin(4*i*2*pi/20+k)+0.14*0.55*sin((4+3)*i*2*pi/20+2.7*(k)))*sin(i*2*pi/20), 1.44) for i in range(20)], [(s*0.185+0.062*(1+0.2*sin(4*i*2*pi/20+(k+1))+0.2*0.55*sin((4+3)*i*2*pi/20+2.7*((k+1))))*cos(i*2*pi/20), 0.01+0.066*(1+0.2*sin(4*i*2*pi/20+(k+1))+0.2*0.55*sin((4+3)*i*2*pi/20+2.7*((k+1))))*sin(i*2*pi/20), 1.28+0.03*rand(i,k)) for i in range(20)], [(s*0.185+0.066*(1+0.26*sin(4*i*2*pi/20+(k+2))+0.26*0.55*sin((4+3)*i*2*pi/20+2.7*((k+2))))*cos(i*2*pi/20), 0.022+0.074*(1+0.26*sin(4*i*2*pi/20+(k+2))+0.26*0.55*sin((4+3)*i*2*pi/20+2.7*((k+2))))*sin(i*2*pi/20), 1.10+0.20*(rand(i,k+5)-0.5)) for i in range(20)]], t=0.003, closed=true))
+# One finger: three bones and the knuckles between them, then a nail that was never cut. d = spread sideways, c = how far it curls forward.
+def seg(ax,ay,az,bx,by,bz,ra,rb)=tube([(ax,ay,az),(ax+(bx-ax)*0.5,ay+(by-ay)*0.5,az+(bz-az)*0.5),(bx,by,bz)], r=ra)
+def finger(s,px,py,d,c,l)=[seg(px,py,0.640, px-s*0.012*c,py-d*0.4,0.640-l*0.42, 0.0076,0.006), icosphere(0.0104,1) | move(px,py,0.640), icosphere(0.0098,1) | move(px-s*0.012*c,py-d*0.4,0.640-l*0.42), seg(px-s*0.012*c,py-d*0.4,0.640-l*0.42, px-s*0.036*c,py-d*0.7,0.640-l*0.74, 0.0064,0.005), icosphere(0.0082,1) | move(px-s*0.036*c,py-d*0.7,0.640-l*0.74), seg(px-s*0.036*c,py-d*0.7,0.640-l*0.74, px-s*0.070*c,py-d*0.8,0.640-l, 0.0056,0.004), icosphere(0.0060,1) | move(px-s*0.070*c,py-d*0.8,0.640-l)]
+def claw(s,px,py,d,c,l)=sweep(C(0.0050,5), bezier([(px-s*0.068*c,py-d*0.8,0.645-l),(px-s*0.090*c,py-d*0.86,0.622-l),(px-s*0.112*c,py-d*0.80,0.606-l)],segs=4), scale_end=0.1)
+def palm(s)=loft([(0.632,E(s*0.185,-0.004,0.013,0.038,8)),(0.665,E(s*0.185,-0.002,0.0145,0.036,8)),(0.705,E(s*0.185,0,0.0145,0.026,8)),(0.745,E(s*0.185,0,0.013,0.016,8))])
+def hand(s)=bone([palm(s)]+finger(s,s*0.187,-0.036,0.030,0.7,0.215)+finger(s,s*0.187,-0.013,0.008,0.9,0.245)+finger(s,s*0.187,0.010,-0.010,1.1,0.232)+finger(s,s*0.187,0.031,-0.030,1.4,0.190))
+def thumb(s)=bone([seg(s*0.183,-0.030,0.690, s*0.176,-0.064,0.640, 0.0088,0.007), icosphere(0.0105,1) | move(s*0.176,-0.064,0.640), seg(s*0.176,-0.064,0.640, s*0.172,-0.084,0.565, 0.0070,0.005)])
+def claws(s)=nail([claw(s,s*0.187,-0.036,0.030,0.7,0.215), claw(s,s*0.187,-0.013,0.008,0.9,0.245), claw(s,s*0.187,0.010,-0.010,1.1,0.232), claw(s,s*0.187,0.031,-0.030,1.4,0.190), sweep(C(0.0056,5), [(s*0.172,-0.083,0.570),(s*0.172,-0.094,0.540),(s*0.172,-0.110,0.522)], scale_end=0.1)])
+u_l = ua(upper(1),1,"l")
+u_r = ua(upper(-1),-1,"r")
+s_l = ua(sleeve(1,2),1,"l")
+s_r = ua(sleeve(-1,5),-1,"r")
+f_l = fa(fore(1),1,"l")
+f_r = fa(fore(-1),-1,"r")
+h_l = ha(hand(1) | decimate(0.6),1,"l")
+h_r = ha(hand(-1) | decimate(0.6),-1,"r")
+t_l = ha(thumb(1),1,"l")
+t_r = ha(thumb(-1),-1,"r")
+c_l = ha(claws(1),1,"l")
+c_r = ha(claws(-1),-1,"r")
+
+def leg(s)=under(loft([(0.545,C(0.030,8)),(0.60,C(0.034,8)),(0.80,C(0.042,8)),(1.04,C(0.050,8))]) | move(s*0.080,0,0))
+def shin(s)=bone([loft([(0.075,C(0.019,8)),(0.12,C(0.017,8)),(0.36,C(0.023,8)),(0.50,C(0.029,8)),(0.575,C(0.026,8))]) | move(s*0.080,0,0)])
+def foot(s)=bone([loft([(0.0,E(s*0.082,-0.055,0.030,0.105,10)),(0.022,E(s*0.082,-0.050,0.029,0.098,10)),(0.055,E(s*0.081,-0.018,0.024,0.052,10)),(0.095,E(s*0.080,0,0.018,0.022,10))])])
+l_l = th(leg(1),1,"l")
+l_r = th(leg(-1),-1,"r")
+n_l = sh(shin(1),1,"l")
+n_r = sh(shin(-1),-1,"r")
+o_l = sh(foot(1),1,"l")
+o_r = sh(foot(-1),-1,"r")

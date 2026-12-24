@@ -1,4 +1,5 @@
 // First-person play: fixed-tick input, prediction, camera feel, ADS and the viewmodel.
+import { tuned } from '../net/tuned';
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
 import type { CharacterInit, GameEvent, InputFrame, InteractInit, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
@@ -108,7 +109,7 @@ export class FpsController {
   /** With every WorldInit, and with every snapshot before `snapshot`: the pools of the map and the height of the water in them. */
   pools: readonly Vec3[] = []; water = 0;
   private flood() { const p = this.pred; if (p) { p.pools = this.pools; p.water = this.water; } }
-  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? DRUM_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
+  private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? DRUM_SPEED_MULT : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown }; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
     if (me.carrying) this.input.weapon = 2; // one hand is full
@@ -130,7 +131,7 @@ export class FpsController {
     this.acc = Math.min(this.acc + dt, DT * 5);
     while (this.acc >= DT) {
       this.acc -= DT; I.reloading = tap.on; I.armed = tap.on && !tap.tried;
-      const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c); this.reloadFrame(f, weapons);
+      const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c); this.reloadFrame(f, weapons); if (f.clear_jam && me.jammed) this.vm.strike();
       if (f.throw_kind && I.winds && this.throwCd <= 0 && me.nades[f.throw_kind - 1] > 0) { this.throwCd = AGAIN; this.hands.throw(f.throw_kind === 1 ? 'flare' : 'frag'); }
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
@@ -191,8 +192,8 @@ export class FpsController {
     this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
     const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
     const reloads = me.reload_t > 0 && this.alive; if (reloads && !this.reloads && me.weapon !== 4) this.hooks.sound?.('reload'); this.reloads = reloads;
-    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || me.trip_t > 0 || hid || this.atRest(me, dt), fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
-    this.vm.aim(this.camera, _d);
+    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || I.view !== null || me.trip_t > 0 || hid || this.atRest(me, dt), fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
+    this.vm.aim(this.camera, _d); this.vm.camera.visible = I.view === null; // the cameras fill the whole picture: no hands in front of them
   }
 
   /** Standing still at the desk of St. Jude the gun goes down, off the screens. Aim, fire, reload or a step, and it is up again. */
@@ -217,10 +218,11 @@ export class FpsController {
     this.checking = f.mag_check && !this.prevCheck && w.slot !== 3 ? 0.35 : Math.max(0, this.checking - DT); this.prevCheck = f.mag_check;
     const pull = f.fire && (w.auto || !this.prevFire); this.prevFire = f.fire;
     if (!pull || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || me.core !== 0 || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
-    this.fireCd = w.slot === 3 ? w.interval / c.melee_speed : w.interval - 1e-3;
+    const every = tuned.intervals[w.slot - 1] ?? w.interval;
+    this.fireCd = w.slot === 3 ? every / c.melee_speed : every - 1e-3;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);
     if (w.slot === 3) return;
-    const kick = (w.slot === 4 ? 0.040 : w.slot === 1 ? 0.013 : 0.009) * (CHARACTERS[SQUAD_ORDER[me.char_id]].perks.recoilKick ?? 1) * (1 - this.ads * 0.35);
+    const kick = (w.slot === 4 ? 0.040 : w.slot === 1 ? 0.034 : 0.009) * (CHARACTERS[SQUAD_ORDER[me.char_id]].perks.recoilKick ?? 1) * (1 - this.ads * 0.35);
     this.input.punchX += kick; this.input.punchY += (Math.random() - 0.5) * kick * 0.8;
   }
 }

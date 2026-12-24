@@ -31,7 +31,7 @@ function register(seed: number, tags: number): string[] {
 export class Note {
   private key1 = h('kbd', {}, 'F');
   private title = h('h2'); private body = h('p'); private sheet = h('div', { class: 'sheet' }, this.title, this.body);
-  readonly root = h('div', { class: 'note', role: 'status', hidden: true }, ink(), this.sheet, h('div', { class: 'away' }, this.key1, ' puts it away'));
+  readonly root = h('div', { class: 'note', role: 'status', hidden: true }, ink(), this.sheet, h('div', { class: 'away' }, this.key1, ' close'));
   private key = ''; private from: { x: number; z: number } | null = null; private echo = ''; private echoTill = 0; private late: readonly string[] | null = null;
   get shown() { return !this.root.hidden; }
 

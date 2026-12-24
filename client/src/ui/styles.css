@@ -53,7 +53,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 
 /* name tags */
 .label { position: absolute; left: 0; top: 0; text-align: center; white-space: nowrap; text-shadow: 0 1px 5px #000, 0 0 2px #000; line-height: 1.1; will-change: transform; }
-.label b { display: block; font-size: 20px; }
+.label b { display: block; font-size: 20px; color: var(--who, var(--text)); }
 .label span { display: inline-block; font-weight: 700; font-size: 15px; color: var(--dim); }
 .label.ready span { background: var(--go); color: #04210f; border-radius: 4px; padding: 1px 7px; text-shadow: none; }
 .label.down b, .label.down span { color: var(--bad); }
@@ -100,7 +100,7 @@ button.on { background: var(--go); border-color: var(--go); color: #04210f; }
 .ammo.out { padding: 2px 8px 3px; background: var(--bad); text-shadow: none; } .ammo.out b, .ammo.out span { color: #240300; }
 .squad { position: absolute; left: 24px; top: 18px; width: 9.3em; display: grid; gap: 7px; opacity: .8; }
 .squad > div { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; } .squad .track { grid-column: 1 / -1; height: 3px; border-radius: 0; }
-.squad .talking b { color: var(--go); } .squad .bad { color: var(--bad); } .squad .gone { opacity: .5; }
+.squad > div > b { color: var(--who, var(--text)); } .squad .talking b { text-decoration: underline 2px var(--go); text-underline-offset: 3px; } .squad > .bad > span { color: var(--bad); } .squad .gone { opacity: .5; }
 .feed { position: absolute; right: 24px; top: clamp(62px, 8.6vh, 84px); text-align: right; display: grid; gap: 2px; font-size: clamp(16px, 2.2vh, 25px); }
 /* H: everything a hand can do, in columns so it also fits a small window */
 .help { position: absolute; right: 24px; top: max(160px, calc(50% - 20vh)); margin: 0; padding: 10px 14px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(14, auto); gap: 1px 20px; font-size: clamp(14px, 1.9vh, 20px); line-height: 1.25; color: var(--dim); background: rgb(4 6 14 / .72); }
@@ -228,6 +228,28 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 /* The opening film: only what is said in it. */
 #ui.film > :not(.said) { visibility: hidden; }
 
+/* CS15, the cameras on the whole screen: the picture is the page. Every word stands on its own dark plate, because snow and floodlight are bright */
+body:has(#ui.atdesk) #labels { visibility: hidden; } #ui.atdesk > :not(.fulldesk, .said, .radio, .watch) { visibility: hidden; } #ui.atdesk > .watch .desk { display: none; }
+.fulldesk { position: absolute; inset: 0; font-size: clamp(16px, 2.2vh, 26px); line-height: 1; font-variant-numeric: tabular-nums; } .fulldesk::after { content: ''; position: absolute; inset: 0; }
+.fulldesk .title { position: absolute; left: 24px; top: 20px; display: flex; align-items: center; gap: .5em; padding: .3em .6em .36em; background: rgb(4 8 6 / .74); } .fulldesk .title .num { color: #9fd8a8; font-weight: 700; } .fulldesk .title b { font-size: 1.5em; color: #f0fff2; }
+.fulldesk .title em { font-style: normal; font-weight: 700; padding: .16em .5em .2em; margin-left: .2em; background: #d92a1f; color: #fff; }
+.fulldesk strong { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); font-size: 2em; white-space: pre; padding: .24em .6em .3em; background: rgb(4 8 6 / .8); color: #f0fff2; }
+.fulldesk .cams { position: absolute; left: 24px; bottom: 20px; display: flex; gap: 4px; } .fulldesk .cams i { min-width: 1.7em; padding: .24em .3em .3em; text-align: center; font-style: normal; font-weight: 700; font-size: .86em; background: rgb(4 8 6 / .74); color: #b9d8be; }
+.fulldesk .cams .dead { color: #7d8f80; text-decoration: line-through; } .fulldesk .cams .hot { background: #d92a1f; color: #fff; } .fulldesk .cams .on { background: #dfffe4; color: #06210c; } .fulldesk .cams .on.hot { box-shadow: 0 0 0 3px #d92a1f; }
+.fulldesk .lamp { position: absolute; left: 24px; bottom: 60px; padding: .26em .5em .32em; font-weight: 700; background: rgb(4 8 6 / .74); color: #ffe2a8; }
+.fulldesk .legend { position: absolute; right: 24px; bottom: 20px; display: flex; gap: 1em; padding: .34em .6em .4em; font-size: .86em; background: rgb(4 8 6 / .74); color: #c9dccd; } .fulldesk .legend kbd { font: inherit; font-weight: 700; color: #fff; margin-right: .4em; }
+/* something moves out there */
+.fulldesk.moves::after { box-shadow: inset 0 0 0 6px #e0311f, inset 0 0 70px rgb(224 49 31 / .55); animation: alert .7s ease-in-out infinite alternate; } .fulldesk.calm::after { animation: none; } @keyframes alert { from { opacity: 1; } to { opacity: .35; } }
+@media (max-width: 1000px) { .fulldesk .legend { bottom: 60px; } .fulldesk .lamp { bottom: 100px; } .fulldesk .cams i { min-width: 1.4em; } }
+
+/* CS15, the M map: over the game, which runs on behind it */
+.squadmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(76vh, 86vw); aspect-ratio: 1; background: rgb(6 9 26 / .62); border: 1px solid var(--line); } .squadmap canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .squadmap canvas:first-child { opacity: .86; }
+#ui:has(.squadmap:not([hidden])) :is(.reach, .cross, .goal.large, .build .why) { visibility: hidden; }
+
+/* CS15, a jammed pistol: nothing else on the screen matters */
+.jam { position: absolute; left: 50%; top: 31%; transform: translateX(-50%); display: grid; justify-items: center; gap: 9px; width: 260px; } .jam b { font-size: 40px; line-height: 1; letter-spacing: .02em; text-shadow: 0 0 4px #000, 0 2px 12px rgb(0 0 0 / .9); } .jam kbd { font: inherit; color: var(--ember); }
+.jam .track { width: 100%; height: 12px; border-radius: 0; background: rgb(6 9 26 / .78); box-shadow: 0 0 0 2px rgb(238 241 255 / .85); color: var(--ember); } .jam.hit b { animation: rap .1s; } @keyframes rap { from { scale: 1.1; } }
+
 /* CS14, active reload: the lit part of the bar is where Space belongs */
 .tap { position: relative; width: 250px; height: 10px; justify-self: center; background: rgb(6 9 26 / .62); box-shadow: 0 0 0 1px rgb(190 205 255 / .28); }
 .tap i { position: absolute; top: 0; bottom: 0; } .tap .win { background: var(--ember); } .tap .cur { width: 3px; margin-left: -1px; top: -4px; bottom: -4px; background: #fff; box-shadow: 0 0 3px #000; }
@@ -258,3 +280,4 @@ html[data-subtitles=off] .said { display: none; } .said b { color: #e8cfa6; marg
 .sheet .register .late { color: #23294a; font-size: 1.12em; line-height: 1.22; } .sheet .register .late > span { filter: url(#ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sheet .register .late span span { display: inline-block; }
 /* somebody calls in the lobby: over the buttons, not on them */
 .radio.lobby { bottom: 41vh; }
+@media (prefers-reduced-motion: reduce) { .fulldesk.moves::after, .jam.hit b { animation: none; } }

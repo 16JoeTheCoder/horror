@@ -35,7 +35,7 @@ impl PlayerState {
     /// Is there a use for it?
     pub fn wants(&self, what: Loot) -> bool {
         match what {
-            Loot::Shotgun => !self.has_shotgun || self.reserve[SHOTGUN] < WEAPONS[SHOTGUN].reserve,
+            Loot::Shotgun => !self.has_shotgun || self.reserve[SHOTGUN] < crate::tune::reserve(SHOTGUN),
             Loot::Part(k) => self.mount(k).is_some(),
             _ => true,
         }
@@ -43,7 +43,7 @@ impl PlayerState {
     pub fn take_gun(&mut self) {
         let def = &WEAPONS[SHOTGUN];
         if self.has_shotgun {
-            self.reserve[SHOTGUN] = (self.reserve[SHOTGUN] + def.mag).min(def.reserve);
+            self.reserve[SHOTGUN] = (self.reserve[SHOTGUN] + def.mag).min(crate::tune::reserve(SHOTGUN));
         } else {
             self.has_shotgun = true;
             self.mag[SHOTGUN] = def.mag;

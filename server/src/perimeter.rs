@@ -2,8 +2,9 @@
 //! What walks past one may break it; whoever goes down there and holds F for three seconds has it back.
 use rapier3d::prelude::Vector;
 
+use crate::tune::{self, T};
 use crate::combat::{aim_dir, make_noise};
-use crate::constants::{FLOOD_CD, FLOOD_SEC, POLE_FIX_SEC, INTERACT_RANGE};
+use crate::constants::INTERACT_RANGE;
 use crate::enemies::{EnemySystem, dist2};
 use crate::noise::NoiseKind;
 use crate::protocol::{EnemyKind, GameEvent, PoleSnap};
@@ -48,7 +49,7 @@ impl Perimeter {
     pub fn flood(&mut self, sim: &mut Sim, cam: u8) -> bool {
         let k = cam.wrapping_sub(1) as usize;
         let Some(p) = self.poles.get_mut(k).filter(|p| !p.sabotaged && p.flood_cd <= 0.0) else { return false };
-        (p.flood, p.flood_cd) = (FLOOD_SEC, FLOOD_CD);
+        (p.flood, p.flood_cd) = (tune::get(T::PoleFlood), tune::get(T::PoleRest));
         let at = sim.data.cameras[k].p;
         sim.events.push(GameEvent::Pole { id: cam, what: "flood", p: at });
         true
@@ -87,7 +88,7 @@ impl Perimeter {
             if before.floor() != p.fix.floor() || before == 0.0 {
                 make_noise(sim, NoiseKind::Door, by, at, 9.0);
             }
-            if p.fix >= POLE_FIX_SEC {
+            if p.fix >= tune::get(T::PoleFix) {
                 *p = Pole { flood_cd: p.flood_cd, ..Default::default() };
                 let c = sim.data.cameras[k].p;
                 sim.events.push(GameEvent::Pole { id, what: "fixed", p: c });
@@ -130,6 +131,6 @@ impl Perimeter {
     }
 
     pub fn snap(&self, sim: &Sim) -> Vec<PoleSnap> {
-        self.poles.iter().zip(&sim.data.cameras).map(|(p, c)| PoleSnap { id: c.id, sabotaged: p.sabotaged, flood: p.flood, flood_cd: p.flood_cd, alert: p.alert, fix: p.fix / POLE_FIX_SEC }).collect()
+        self.poles.iter().zip(&sim.data.cameras).map(|(p, c)| PoleSnap { id: c.id, sabotaged: p.sabotaged, flood: p.flood, flood_cd: p.flood_cd, alert: p.alert, fix: (p.fix / tune::get(T::PoleFix)).min(1.0) }).collect()
     }
 }

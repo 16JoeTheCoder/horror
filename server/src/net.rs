@@ -43,8 +43,10 @@ pub fn router(app: App, static_dir: PathBuf) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws))
-        .with_state(app)
+        .with_state(app.clone())
         .layer(CorsLayer::permissive())
+        // After the layer on purpose: no other page may call it.
+        .merge(crate::admin::routes().with_state(app))
         .fallback_service(ServeDir::new(static_dir).precompressed_gzip().fallback(ServeFile::new(index)))
 }
 
@@ -67,7 +69,7 @@ async fn ws(State(app): State<App>, headers: HeaderMap, ext: Extensions, up: Web
 }
 
 /// Only pages of this server may open a socket. Programs without an `Origin` may too: they have nobody's login to abuse.
-fn same_site(h: &HeaderMap) -> bool {
+pub(crate) fn same_site(h: &HeaderMap) -> bool {
     let text = |k: &str| h.get(k).and_then(|v| v.to_str().ok());
     let Some(origin) = text("origin") else { return true };
     let Some((_, site)) = origin.split_once("://") else { return false };

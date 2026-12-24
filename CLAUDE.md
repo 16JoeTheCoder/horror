@@ -7,6 +7,7 @@
 scripts/verify_checkstone.sh CS03     # the gate: rust, typescript, assets, live browser, VPS budget
 cd server && cargo test               # or: cargo run --release (serves client/dist on :2567)
 cd client && npm run build            # or: npm run dev (:5173)
+node scripts/verify/admin.mjs         # the tuning page: http://localhost:2567/admin (ADMIN_KEY on a public server)
 node scripts/verify/runtime.mjs dev   # live browser gate only; REQUIRE_GPU=1 refuses software, HEADED=1 shows it
 ```
 
@@ -15,6 +16,7 @@ node scripts/verify/runtime.mjs dev   # live browser gate only; REQUIRE_GPU=1 re
 - `shared/protocol.ts` mirrors `server/src/protocol.rs`, `shared/constants.ts` mirrors `constants.rs`. Tests fail on drift. Add fields on both sides in one commit.
 - `client/src/fps/Prediction.ts` mirrors `step_motion` in `server/src/sim.rs` line for line.
 - `shared/game_design.json` is compiled into the server through `server/src/design.rs`.
+- Every number worth tuning stands in `server/src/tune.rs` and is read through `tune::`; a new one goes there, not into a `const`. Values are shared by the whole process: tests that turn them live in `tests/tuning.rs`.
 - `auth_id` is a login secret: never send it to another player. Use the public player id.
 - Voice and highlight clips stay in client memory. Nothing recorded reaches the server.
 - Ragdoll limbs never collide with each other, stay at or below 14 m/s and 12 rad/s, freeze after 6 s.

@@ -94,7 +94,7 @@ type Thing = (typeof OWN)[number] | (typeof PARISH)[number] | (typeof LAMPS)[num
 const FLOODED = 3, UNSEALED = 5, LAMP_DIES = [2, 4], DIES_AFTER = 25, DIES_SEC = 7;
 /** Ropes along the beam (0..1), and the night from which somebody hangs on each. */
 const ROPES = [[0.52, 0], [0.30, 3], [0.76, 6]] as const, FOG = { night: 1.9, day: 0.8, top: -0.6 };
-const BORN = ['1987 -', '1998 -', '1992 -', '1979 -', '1981 -'];
+const BORN = ['1987 -', '1998 -', '1992 -', '1979 -', '1981 -', '1995 -'];
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _one = V(1, 1, 1), { clamp, smoothstep } = THREE.MathUtils;
 interface Put { size?: number; pitch?: number; roll?: number; open?: number; tint?: number; /** Nights it is there; always without. */ on?: (n: number) => boolean }
 

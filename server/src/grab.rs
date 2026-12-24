@@ -130,7 +130,7 @@ pub fn release(sim: &mut Sim, i: usize, from: Option<&Enemy>, drag: bool, end: E
             0.0
         }
         End::Saved => 0.0,
-        End::Dropped => DRAG_DMG.min(p.hp - 1.0).max(0.0),
+        End::Dropped => (DRAG_DMG * crate::tune::get(crate::tune::T::HurtAll)).min(p.hp - 1.0).max(0.0),
     };
     p.hp -= dmg;
     (p.m.vel, p.m.stagger) = (fling, 0.6);

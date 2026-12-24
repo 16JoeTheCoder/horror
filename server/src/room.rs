@@ -35,7 +35,7 @@ use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::story::{self, Story};
-use crate::{collapse, locker, rails, toys, trip, vehicle};
+use crate::{collapse, locker, rails, toys, trip, tune, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -79,6 +79,8 @@ struct Conn {
 }
 
 pub struct Room {
+    /// The last change on `/admin` its players were told of.
+    tuned: u32,
     pub code: String,
     pub phase: Phase,
     pub sim: Sim,
@@ -150,6 +152,7 @@ impl Room {
             store: None,
             profiles: HashMap::new(),
             clock: 0,
+            tuned: tune::turn(),
             haunts: Haunts::default(),
             scares: Scares::default(),
             perimeter: Perimeter::default(),
@@ -248,6 +251,7 @@ impl Room {
         if self.conns.get(&pid).is_some_and(|c| c.tx.try_send(text.into()).is_err()) {
             self.drop_conn(pid);
         }
+        self.send_to(pid, &tune::told());
     }
 
     /// Ignores sockets that were already replaced by a newer connection.
@@ -787,6 +791,10 @@ impl Room {
     pub fn tick(&mut self) -> bool {
         self.clock += 1;
         let now = self.clock;
+        if self.tuned != tune::turn() {
+            self.tuned = tune::turn();
+            self.broadcast(&tune::told());
+        }
         let expired: Vec<u32> =
             self.sim.players.iter().filter(|p| !p.connected && now - p.disconnected_tick > RETAIN_TICKS).map(|p| p.pid).collect();
         for pid in expired {

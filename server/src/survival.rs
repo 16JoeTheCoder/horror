@@ -1,4 +1,5 @@
 //! Gallows Hill: short warm days to scavenge and build, long nights that buy monsters with a growing budget.
+use crate::tune::{self, T};
 use crate::breakables;
 use crate::combat;
 use crate::constants::*;
@@ -66,16 +67,16 @@ fn span(range: [f32; 2], night: u32) -> f32 {
 /// What a night may spend on monsters.
 pub fn budget(night: u32, squad: usize) -> f32 {
     let d: &SurvivalDef = &DESIGN.survival;
-    (d.budget_base + night as f32 * d.budget_per_night) * DESIGN.scaling.count[squad.clamp(1, MAX_PLAYERS) - 1]
+    (d.budget_base + night as f32 * d.budget_per_night) * tune::get(T::NightBudget) * DESIGN.scaling.count[squad.clamp(1, MAX_PLAYERS) - 1]
 }
 
 impl Survival {
     /// First morning.
     pub fn start(&mut self, sim: &mut Sim) {
-        *self = Survival { night: 1, left: span(DESIGN.survival.day_sec, 1), ..Default::default() };
+        *self = Survival { night: 1, left: span(DESIGN.survival.day_sec, 1) * tune::get(T::DayLength), ..Default::default() };
         (0..CRYPTS.len()).for_each(|k| Self::crypt(sim, k, true));
         for p in &mut sim.players {
-            p.scrap = DESIGN.survival.start_scrap;
+            p.scrap = tune::get(T::StartScrap) as u16;
         }
         self.scatter(sim);
     }
@@ -159,7 +160,7 @@ impl Survival {
         self.crypts(sim, dt);
         let heal = DESIGN.survival.campfire_heal[sim.fire_tier];
         for p in sim.players.iter_mut().filter(|p| huntable(p) && p.m.pos.x.hypot(p.m.pos.z) < WARMTH) {
-            p.hp = (p.hp + heal * dt).min(MAX_HP);
+            p.hp = (p.hp + heal * tune::get(T::FireHeal) * dt).min(MAX_HP);
         }
         // Whoever kills something finds a piece of the rig it wore.
         for k in 0..sim.events.len() {
@@ -187,7 +188,7 @@ impl Survival {
     fn dusk(&mut self, sim: &mut Sim) -> Turn {
         let d = &DESIGN.survival;
         self.dark = true;
-        self.left = span(d.night_sec, self.night);
+        self.left = span(d.night_sec, self.night) * tune::get(T::NightLength);
         self.purse = budget(self.night, Self::squad(sim));
         self.rate = self.purse / (self.left * ARRIVE);
         // The first of them is already on its way.
@@ -213,7 +214,7 @@ impl Survival {
             return Turn::Won;
         }
         self.night += 1;
-        self.left = span(DESIGN.survival.day_sec, self.night);
+        self.left = span(DESIGN.survival.day_sec, self.night) * tune::get(T::DayLength);
         self.scatter(sim);
         sim.events.push(GameEvent::Wave { night: self.night, day: true });
         Turn::Dawn
@@ -223,7 +224,7 @@ impl Survival {
         // A squad on its last rounds gets half the pressure, not half the night.
         let ease = if ammo_share(sim) < DESIGN.director.ammo_mercy { 0.5 } else { 1.0 };
         self.credit += self.rate * ease * dt;
-        let half = span(DESIGN.survival.night_sec, self.night) * 0.5;
+        let half = span(DESIGN.survival.night_sec, self.night) * tune::get(T::NightLength) * 0.5;
         if let Some(&boss) = self.bosses.last()
             && self.left < half
         {
@@ -247,7 +248,7 @@ impl Survival {
             return;
         }
         let kind = *self.next.get_or_insert_with(|| {
-            let open: Vec<(EnemyKind, f32)> = DESIGN.survival.unlock_night.iter().filter(|u| *u.1 <= self.night).map(|u| (*u.0, if *u.0 == EnemyKind::Crawler { crate::director::CRAWLERS } else { 1.0 } / DESIGN.enemies[u.0].cost)).collect();
+            let open: Vec<(EnemyKind, f32)> = DESIGN.survival.unlock_night.iter().filter(|u| *u.1 <= self.night).map(|u| (*u.0, if *u.0 == EnemyKind::Crawler { tune::get(T::Crawlers) } else { 1.0 } / DESIGN.enemies[u.0].cost)).collect();
             let mut at = sim.rng.f() * open.iter().map(|o| o.1).sum::<f32>();
             open.iter().find(|o| { at -= o.1; at <= 0.0 }).unwrap_or(&open[0]).0
         });
@@ -261,7 +262,7 @@ impl Survival {
 
     fn send(&self, sim: &mut Sim, enemies: &mut EnemySystem, kind: EnemyKind) -> bool {
         let who: Vec<(u32, Vector)> = sim.players.iter().filter(|p| huntable(p)).map(|p| (p.pid, p.m.pos)).collect();
-        if who.is_empty() || enemies.alive() >= MAX_ENEMIES {
+        if who.is_empty() || enemies.alive() >= tune::get(T::MobCap) as usize {
             return false;
         }
         // Whoever has been the loudest tonight is on their mind.
@@ -280,7 +281,7 @@ impl Survival {
     }
 
     pub fn mood(&self) -> f32 {
-        if self.dark { 0.6 + 0.4 * (1.0 - self.left / span(DESIGN.survival.night_sec, self.night)).clamp(0.0, 1.0) } else { 0.1 }
+        if self.dark { 0.6 + 0.4 * (1.0 - self.left / (span(DESIGN.survival.night_sec, self.night) * tune::get(T::NightLength))).clamp(0.0, 1.0) } else { 0.1 }
     }
 
     pub fn snap(&self, sim: &Sim, enemies: &EnemySystem) -> MatchSnap {

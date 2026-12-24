@@ -2,7 +2,7 @@
 // shared batch in Fixtures.ts; the panes are a second call because they are see-through.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { BreakableInit, BreakableKind, BreakableSnap, IndoorInit, Vec3 } from '../../../shared/protocol';
+import type { BreakableInit, BreakableKind, BreakableSnap, DoorSnap, IndoorInit, Vec3 } from '../../../shared/protocol';
 import { COVER } from '../entities/partMaterial';
 import { triMaterial } from '../textures/triplanar';
 import { DULL, Fixtures, type Lamp, lampLevel, loadGroups, strike } from './Fixtures';
@@ -28,7 +28,7 @@ const _c = new THREE.Color(), _m = new THREE.Matrix4(), _v = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Model { body: THREE.BufferGeometry[]; lamp: THREE.BufferGeometry[] }
-interface Unit { b: BreakableInit; node: THREE.Object3D; body: number; lamp: number; pane: number; cover: number; hp: number; on: boolean; stage: number; shake: number; push: number; glow: number; warm: number; phase: number; /** Doors and shutters: 0 shut .. 1 open. Rock: 1 up .. 0 down. */ swing: number; known: boolean; /** Floodlights only. */ light: Lamp | null }
+interface Unit { b: BreakableInit; node: THREE.Object3D; body: number; lamp: number; pane: number; cover: number; hp: number; on: boolean; stage: number; shake: number; push: number; glow: number; warm: number; phase: number; /** Doors and shutters: 0 shut .. 1 open. Rock: 1 up .. 0 down. */ swing: number; known: boolean; /** Something wants in: 0..1 of the time it needs. */ bash: number; /** Floodlights only. */ light: Lamp | null }
 
 let models: Promise<Record<Look, Model>> | null = null;
 async function loadModels(): Promise<Record<Look, Model>> {
@@ -68,7 +68,7 @@ export class Breakables {
       const model = this.assets[lookOf(b)], node = new THREE.Object3D(), size = MODEL[lookOf(b)]; node.position.fromArray(b.p); node.rotation.y = b.yaw; node.scale.set(b.half[0] / size[0], b.half[1] / size[1], b.half[2] / size[2]); node.updateMatrixWorld(true);
       _c.setScalar(1); const cover = coverOf(b, w.indoors), body = this.batch.attachNode(node, this.batch.geometryId(model.body[0]), _c, cover);
       const lamp = model.lamp.length ? this.batch.attachNode(node, this.batch.geometryId(model.lamp[0]), _c, DULL) : -1;
-      const u: Unit = { b, node, body, lamp, pane: -1, cover, hp: 1, on: false, stage: 0, shake: 0, push: 1, glow: -1, warm: 0, phase: (b.id * 0.618) % 1, swing: 0, known: false, light: null };
+      const u: Unit = { b, node, body, lamp, pane: -1, cover, hp: 1, on: false, stage: 0, shake: 0, push: 1, glow: -1, warm: 0, phase: (b.id * 0.618) % 1, swing: 0, known: false, bash: 0, light: null };
       if (b.kind === 'floodlight') this.fix.hang(u.light = { at: new THREE.Vector3().fromArray(b.p), yaw: b.yaw, up: LAMP_UP * node.scale.y, on: false, level: 0 });
       if (b.kind === 'window' && this.glazed.length < PANES) { u.pane = this.glazed.length; this.glazed.push(u); }
       if (b.kind === 'rockfall') { u.on = true; u.swing = 1; this.batch.show(body, false); } // a tunnel until it is not
@@ -87,6 +87,9 @@ export class Breakables {
     }
   }
 
+  /** `Snapshot.bashed`, whenever there is one: the doors something is beating on, and how near they are to giving way. */
+  bashed(list: readonly DoorSnap[]): void { for (const u of this.list) if (u.bash) u.bash = 0; for (const s of list) { const u = this.units.get(s.id); if (u) u.bash = s.bash; } }
+
   /** A blow that it survived, or not yet known to have broken it. */
   hit(id: number, p: Vec3): void {
     const u = this.units.get(id); if (!u || u.hp <= 0) return; _v.fromArray(p).sub(u.node.position).applyAxisAngle(UP, -u.b.yaw); u.shake = 1; u.push = _v.z > 0 ? -1 : 1;
@@ -100,6 +103,8 @@ export class Breakables {
     this.t += dt; let glass = false;
     for (const u of this.list) {
       if (u.hp <= 0) continue;
+      // Blow after blow, faster and harder towards the end; from outside, so the leaf jumps into the house.
+      if (u.bash > 0) { const every = 0.75 - 0.4 * u.bash; if (this.t % every < dt) { u.shake = 0.75 + 0.95 * u.bash; u.push = 1; } }
       if (u.shake > 0) { u.shake = Math.max(0, u.shake - dt * (u.b.kind === 'floodlight' ? 0.7 : 2.6)); this.pose(u); if (u.pane >= 0) glass = true; }
       const run = u.b.kind === 'door' ? SWING_SEC : u.b.kind === 'shutter' ? lookOf(u.b) === 'portcullis' ? u.on ? HAUL_SEC : DROP_SEC : SHUTTER_SEC : u.b.kind === 'rockfall' && !u.on ? FALL_SEC : 0;
       if (run && u.swing !== +u.on) { this.hang(u, THREE.MathUtils.clamp(u.swing + (u.on ? dt : -dt) / run, 0, 1)); if (u.swing === 0 && (u.b.kind === 'rockfall' || lookOf(u.b) === 'portcullis')) u.shake = 1; }

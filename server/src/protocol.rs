@@ -1128,6 +1128,8 @@ pub enum ServerMsg<'a> {
     Events { list: &'a [GameEvent] },
     MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals] },
     Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },
+    /// What the owner has turned on `/admin`, as far as a client has to reckon with it. After the world, and at every change.
+    Tuning { speed: f32, bleedout: f32, intervals: [f32; 4] },
     RtcSignal { from_id: u32, kind: &'a str, payload: &'a serde_json::Value },
     Error { code: &'a str, message: &'a str },
 }

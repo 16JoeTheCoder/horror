@@ -4,17 +4,13 @@ use super::*;
 use crate::design::ArchetypeDef;
 use crate::protocol::{ArchetypeId as A, InteractKind, MapId};
 
-/// The first of them is with the squad this many seconds after the match began, the others follow.
-const FIRST: [f32; 2] = [25.0, 45.0];
+/// The first of them is with the squad up to this many seconds later than set, the others follow.
+const FIRST: f32 = 20.0;
 const NEXT: f32 = 14.0;
-/// Opening damage, how long it stays that low, and when it is whole.
-const OPENING: [f32; 3] = [0.5, 60.0, 180.0];
 /// Further than this from every friend, a player is this much likelier to be the one.
 const ALONE: f32 = 18.0;
-const STRAY: f32 = 2.2;
 const RETHINK: f32 = 1.0;
 /// A hunt that catches nobody ends in smoke as well: dread needs its quiet.
-const HUNT_MAX: f32 = 32.0;
 const QUIET: [f32; 2] = [16.0, 26.0];
 /// Units of stagger, body and head, by weapon slot. A blast is worth a whole one.
 const BITE: [[f32; 2]; 4] = [[1.0, 1.8], [0.25, 0.55], [0.4, 0.7], [0.2, 0.32]];
@@ -88,6 +84,11 @@ impl Haunt {
 }
 
 impl Enemy {
+    /// What one of its blows takes, before the size of the squad and the hour.
+    pub(super) fn bite(&self) -> f32 {
+        let by = if self.is_boss() { T::HurtBosses } else if self.is_haunter() { T::HurtHaunters } else { T::HurtMonsters };
+        tune::mob(self.kind, M::Damage) * tune::get(by)
+    }
     pub fn is_haunter(&self) -> bool {
         self.haunt.id.is_some()
     }
@@ -118,17 +119,25 @@ impl Haunts {
         for i in (1..all.len()).rev() {
             all.swap(i, (sim.rng.next_u64() % (i as u64 + 1)) as usize);
         }
-        all.truncate(if sim.rng.f() < 0.5 { 2 } else { 3 });
+        let (few, many) = (tune::get(T::HaunterFew) as usize, tune::get(T::HaunterMany) as usize);
+        let (few, many) = (few.min(many), few.max(many));
+        let n = few + (sim.rng.next_u64() % (many - few + 1) as u64) as usize;
+        all.truncate(n);
         // Rare, and never two of it: one that stutters is a nightmare, two are a bad connection.
-        if sim.rng.f() < 0.3 {
-            *all.last_mut().unwrap() = A::FrameSkip;
+        if n > all.len() {
+            all.push(A::FrameSkip);
+        } else if sim.rng.f() < 0.3
+            && let Some(last) = all.last_mut()
+        {
+            *last = A::FrameSkip;
         }
-        Haunts { pool: all, next: sim.rng.range(FIRST[0], FIRST[1]), ..Default::default() }
+        Haunts { pool: all, next: tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST), ..Default::default() }
     }
 
     /// What their blows are worth so early.
     pub fn mercy(&self) -> f32 {
-        OPENING[0] + (1.0 - OPENING[0]) * ((self.age - OPENING[1]) / (OPENING[2] - OPENING[1])).clamp(0.0, 1.0)
+        let low = tune::get(T::MercyDamage);
+        low + (1.0 - low) * ((self.age - tune::get(T::MercyUntil)) / tune::get(T::MercyRamp)).clamp(0.0, 1.0)
     }
 
     /// dark = the hour is theirs. On the first day of a siege they come anyway: nobody walks round an empty map.
@@ -158,7 +167,7 @@ impl Haunts {
 
     /// A stage begins again with an empty map.
     pub fn again(&mut self) {
-        (self.sent, self.next) = (0, self.age + FIRST[0]);
+        (self.sent, self.next) = (0, self.age + tune::get(T::HaunterFirst));
     }
 }
 
@@ -166,7 +175,7 @@ impl Haunts {
 fn stray(sim: &Sim, i: usize) -> f32 {
     let me = &sim.players[i];
     let friends = || sim.players.iter().filter(|q| q.pid != me.pid && q.connected && q.alive());
-    if friends().next().is_some() && friends().all(|q| dist2(q.m.pos, me.m.pos) > ALONE) { STRAY } else { 1.0 }
+    if friends().next().is_some() && friends().all(|q| dist2(q.m.pos, me.m.pos) > ALONE) { tune::get(T::HaunterStray).max(1.001) } else { 1.0 }
 }
 
 /// Is a torch on it?
@@ -283,9 +292,9 @@ impl EnemySystem {
             let e = &self.list[k];
             let Some(def) = e.haunt.def() else { continue };
             if e.state == S::Recoil && e.state_t >= def.recoil_sec {
-                let sec = sim.rng.range(def.banish_sec[0], def.banish_sec[1]);
+                let sec = sim.rng.range(def.banish_sec[0], def.banish_sec[1]) * tune::get(T::HaunterAway);
                 self.banish(sim, k, sec);
-            } else if e.haunt.hunt_t > HUNT_MAX && matches!(e.state, S::Chase | S::Stalk) {
+            } else if e.haunt.hunt_t > tune::get(T::HaunterHunt) && matches!(e.state, S::Chase | S::Stalk) {
                 let sec = sim.rng.range(QUIET[0], QUIET[1]);
                 self.banish(sim, k, sec);
             }
@@ -295,7 +304,7 @@ impl EnemySystem {
     fn haunters_return(&mut self, sim: &mut Sim, dt: f32) {
         for k in (0..self.away.len()).rev() {
             self.away[k].haunt.away_t -= dt;
-            if self.away[k].haunt.away_t > 0.0 || self.list.len() >= MAX_ENEMIES {
+            if self.away[k].haunt.away_t > 0.0 || self.list.len() >= tune::get(T::MobCap) as usize {
                 continue;
             }
             let kind = self.away[k].kind;
@@ -331,12 +340,13 @@ impl EnemySystem {
             return true;
         }
         let blast = !(1..=4).contains(&h.weapon);
-        let units = if blast { if h.dmg >= BLAST { def.stagger_threshold } else { h.dmg / BLAST } } else { BITE[h.weapon as usize - 1][weak as usize] * if weak { def.head_dmg_mult } else { def.body_dmg_mult } };
+        let limit = tune::mob(e.kind, M::Health) * tune::get(T::HaunterHits);
+        let units = if blast { if h.dmg >= BLAST { limit } else { h.dmg / BLAST } } else { BITE[h.weapon as usize - 1][weak as usize] * if weak { def.head_dmg_mult } else { def.body_dmg_mult } * tune::gun(h.weapon as usize - 1, G::Drive) };
         e.haunt.meter += units;
         if e.haunt.masked {
             Self::drop_mask(sim, e, h.by);
         }
-        if e.haunt.meter >= def.stagger_threshold - 1e-4 {
+        if e.haunt.meter >= limit - 1e-4 {
             e.set(S::Recoil);
             (e.state_t, e.vel) = (0.0, Vector::ZERO);
             if let Perch::Sit | Perch::Tell(_) | Perch::Fall(..) = e.perch {
@@ -484,7 +494,7 @@ impl EnemySystem {
             return false;
         }
         let ear = flat(e.pos);
-        let loud = |n: &NoiseEvent| 1.0 - (n.pos[0] - ear[0]).hypot(n.pos[2] - ear[1]) / (n.radius * e.def.hearing).max(0.01);
+        let loud = |n: &NoiseEvent| 1.0 - (n.pos[0] - ear[0]).hypot(n.pos[2] - ear[1]) / (n.radius * e.def.hearing * tune::get(T::MobHearing)).max(0.01);
         let n = sim.noise.recent().filter(|n| n.tick > e.heard && loud(n) > 0.0 && sim.players.iter().any(|p| p.pid == n.source && huntable(p))).max_by(|a, b| loud(a).total_cmp(&loud(b))).copied();
         e.heard = e.heard.max(sim.tick);
         e.sees = 0;

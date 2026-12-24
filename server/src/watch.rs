@@ -3,6 +3,7 @@
 //! match on its own: each door has a crank, each gate a second handle, and the dark a generator.
 use rapier3d::prelude::Vector;
 
+use crate::tune::{self, T};
 use crate::blame::{self, Stamp};
 use crate::breakables;
 use crate::combat;
@@ -124,6 +125,8 @@ pub struct Task {
 pub struct Watch {
     pub escape: bool,
     pub left: f32,
+    /// How long this shift is.
+    pub length: f32,
     pub power: f32,
     pub out: bool,
     cool: f32,
@@ -226,7 +229,8 @@ impl Watch {
             ring_t: sim.rng.range(16.0, 24.0),
             borrow_t: sim.rng.range(BORROW_EVERY[0], BORROW_EVERY[1]),
             escape,
-            left: SHIFT,
+            left: tune::get(T::ShiftLength),
+            length: tune::get(T::ShiftLength),
             power: 100.0,
             doors,
             steam: true,
@@ -389,7 +393,7 @@ impl Watch {
         let desk = Vector::from(DESK);
         let console = sim.players.iter().any(|p| p.connected && p.alive() && booth(p) && dist2(p.m.pos, desk) < 2.2);
         let shut = (0..4).filter(|&k| self.shut(sim, k)).count() as f32;
-        DRAIN + if console { DRAIN_CCTV } else { 0.0 } + DRAIN_DOOR * shut + DRAIN_LIGHT * self.lights.count_ones() as f32
+        (DRAIN + if console { DRAIN_CCTV } else { 0.0 } + DRAIN_DOOR * shut + DRAIN_LIGHT * self.lights.count_ones() as f32) * tune::get(T::PowerDrain)
     }
 
     fn current(&mut self, sim: &mut Sim, dt: f32) {
@@ -590,7 +594,7 @@ impl Watch {
         self.clean(sim);
         self.done += 1;
         self.last = Some(t.kind);
-        self.task_t = (sim.rng.range(TASK_EVERY[0], TASK_EVERY[1]) - t.age).max(if self.escape { 8.0 } else { 20.0 });
+        self.task_t = (sim.rng.range(TASK_EVERY[0], TASK_EVERY[1]) * tune::get(T::TaskGap) - t.age).max(if self.escape { 8.0 } else { 20.0 });
         // Every one of them hangs on the same wires.
         (0..4).for_each(|w| self.wing_cams(sim, w, false));
         self.power = if self.out { 0.0 } else { (self.power + 8.0).min(100.0) };
@@ -870,7 +874,7 @@ impl Watch {
             who.into_iter().for_each(|target| sim.events.push(GameEvent::Silence { target, seconds }));
         };
         let Some(t) = self.three else {
-            if !self.escape && self.left > SHIFT * 0.5 && self.left - dt <= SHIFT * 0.5 {
+            if !self.escape && self.left > self.length * 0.5 && self.left - dt <= self.length * 0.5 {
                 (self.three, self.ring, self.borrow) = (Some(0.0), 0.0, None);
                 all(sim, HUSH);
             }
@@ -1021,9 +1025,9 @@ impl Watch {
         }
         let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let k = self.pace();
-        let rate = (0.07 + 0.11 * k) * DESIGN.scaling.count[squad - 1] * if self.out { 1.5 } else { 1.0 } * if self.open { 2.2 } else { 1.0 };
+        let rate = (0.07 + 0.11 * k) * tune::get(T::JudeCrowd) * DESIGN.scaling.count[squad - 1] * if self.out { 1.5 } else { 1.0 } * if self.open { 2.2 } else { 1.0 };
         self.credit = (self.credit + rate * dt).min(8.0);
-        let cap = (4 + 2 * squad + (6.0 * k) as usize).min(MAX_ENEMIES - 4);
+        let cap = (4 + 2 * squad + (6.0 * k) as usize).min(MAX_ENEMIES - 4).min(tune::get(T::MobCap) as usize);
         if enemies.alive() >= cap {
             return;
         }
@@ -1058,7 +1062,7 @@ impl Watch {
 
     /// 0 at the start of the shift, 1 at its end.
     fn pace(&self) -> f32 {
-        if self.escape { ((SHIFT - self.left) / 240.0 * 0.5 + self.done as f32 * 0.25).min(1.0) } else { (1.0 - self.left / SHIFT).clamp(0.0, 1.0) }
+        if self.escape { ((self.length - self.left) / (self.length * 2.0 / 3.0) * 0.5 + self.done as f32 * 0.25).min(1.0) } else { (1.0 - self.left / self.length).clamp(0.0, 1.0) }
     }
     pub fn mood(&self) -> f32 {
         if self.out { 1.0 } else { 0.45 + 0.45 * self.pace() }

@@ -2,13 +2,12 @@
 //! what is seen and heard is the client's (`horror/scares`).
 use std::collections::{HashMap, VecDeque};
 
+use crate::tune::{self, T};
 use crate::enemies::{EnemySystem, dist2};
 use crate::protocol::{ArchetypeId as A, GameEvent, InteractKind, ScareWindow as W};
 use crate::sim::Sim;
 
-const COOLDOWN: [f32; 2] = [35.0, 60.0];
-/// Quiet for this long, and then on average this much later.
-const QUIET: f32 = 12.0;
+/// After enough quiet, on average this much later.
 const DRIFT: f32 = 14.0;
 /// After a chase, a wound or a shot nobody is startled by a drawing for this long.
 const BUSY: f32 = 3.0;
@@ -79,7 +78,7 @@ impl Scares {
             let g = match self.who.entry(pid) {
                 std::collections::hash_map::Entry::Occupied(g) => g.into_mut(),
                 std::collections::hash_map::Entry::Vacant(v) => {
-                    let cd = sim.rng.range(COOLDOWN[0], COOLDOWN[1]);
+                    let cd = tune::between(&mut sim.rng, T::ScareMin, T::ScareMax);
                     v.insert(Guard { cd, hp: p.hp, ..Default::default() })
                 }
             };
@@ -107,7 +106,7 @@ impl Scares {
                 if *t <= 0.0 {
                     let window = *window;
                     g.due = None;
-                    g.cd = sim.rng.range(COOLDOWN[0], COOLDOWN[1]);
+                    g.cd = tune::between(&mut sim.rng, T::ScareMin, T::ScareMax);
                     let archetype = fitting(sim, pool, window);
                     send(sim, pid, archetype, window);
                 }
@@ -131,12 +130,12 @@ impl Scares {
             } else if turned.abs() > TURN.1 && g.turn_cd <= 0.0 && calm && p.torch.beam < DARK {
                 g.turn_cd = 3.0;
                 (W::DarkTurnaround, 0.25, 0.1)
-            } else if g.quiet > QUIET {
+            } else if g.quiet > tune::get(T::ScareQuiet) {
                 (W::QuietDrift, dt / DRIFT, 0.1)
             } else {
                 continue;
             };
-            if sim.rng.f() < chance {
+            if sim.rng.f() < chance * tune::get(T::ScareChance) {
                 g.due = Some((window, sim.rng.range(0.05, within)));
             }
         }

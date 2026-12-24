@@ -180,7 +180,7 @@ async function boot() {
   });
   const arcs = new PipeArcs(fps.vm), dread = new Dread(sfx, voice.bank), bossSfx = new BossSfx(sfx, zoneSfx, dread), hillSfx = new HillSfx(sfx, dread), survivors = new SurvivorVoice(sfx, dread), caption = new Caption(); bossSfx.onFoot = k => fps.jolt(k); survivors.onLine = (n, t, sec, how) => caption.say(n, t, sec, how); survivors.onCut = () => caption.cut(); ui.append(caption.root); comfort(settings); settings.onChange = comfort;
   fps.hands.give(toys.core()); const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
-  shift.onCams = desk.onCams = (a, b) => net.send({ type: 'Cctv', a, b }); desk.onFlood = cam => net.send({ type: 'Floodlight', cam }); desk.onOpen = () => map.close();
+  shift.onCams = desk.onCams = (a, b) => net.send({ type: 'Cctv', a, b }); desk.onFlood = cam => net.send({ type: 'Floodlight', cam }); desk.onOpen = () => map.close(); desk.onPing = () => { if (!sfx.running) return; const g = sfx.synth.gain(0.16); sfx.synth.tone(g, 'sine', 1180, 1170, 0.22, 1); setTimeout(() => g.disconnect(), 600); };
   map.onClose = () => net.send({ type: 'MapClosed' }); bar.onPing = target => net.send({ type: 'LampPing', target });
   fps.where = id => avatars.get(id)?.holder.position ?? null;
   input.onKey = c => {
@@ -243,6 +243,7 @@ async function boot() {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); if (s.match.opening > ARRIVAL_SEC) cold.start(s.match.film); }
       else fps.snapshot(mine, world.characters);
     } else { if (document.pointerLockElement) document.exitPointerLock(); lobby.update(s, me); mods.update(s, me); }
+    if (s.hides) lockers.hides(s.hides); if (s.bashed) breakables.bashed(s.bashed);
     if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
     if (s.match.watch) { watch = s.match.watch; jude.sync(watch, broken); judeSfx.sync(watch, broken); }
     voice.sync(me, s.players.filter(p => p.connected).map(p => p.id));
@@ -354,8 +355,8 @@ async function boot() {
     renderer.info.reset();
     const w = innerWidth, hh = innerHeight, now = clock();
     if (renderer.domElement.clientWidth !== lastW || hh !== lastH || camera.aspect !== w / hh) { lastW = renderer.domElement.clientWidth; lastH = hh; renderer.setSize(w, hh, false); camera.aspect = fps.vm.camera.aspect = w / hh; camera.updateProjectionMatrix(); pass.setSize(w, hh); }
-    const s = interp.latest, seen = new Set<number>(); let lightSlot = 1;
-    for (const l of forest.flashlights) l.intensity = 0;
+    const s = interp.latest, seen = new Set<number>();
+    forest.torches.begin();
 
     if (mode === 'menu') { let i = 0; for (const a of avatars.values()) { const g = (i - 2.5) * 0.46; a.updateLobby(dt, Math.sin(g) * 2.9, 0, -Math.cos(g) * 2.3, -g * 0.45); i++; } lobby.camera(camera, dt, voice.level, false); }
     else if (mode === 'lobby' && s) {
@@ -364,7 +365,7 @@ async function boot() {
         a.setVoice(p.id === me ? voice.level : p.voice); a.updateLobby(dt, p.p[0], p.p[1], p.p[2], p.yaw); voice.anchor(p.id, a.holder); seen.add(p.id);
       }
       lobby.camera(camera, dt, voice.level, true); shelf.camera(camera, dt, crt.screen); if (director.playing) director.update(dt, s.tick, camera, crt.screen);
-      for (const id of seen) { const p = s.players.find(p => p.id === id)!; labels.set(id, _a.copy(avatars.get(id)!.holder.position).setY(2.12), camera, { name: p.name, tag: `${p.ready ? 'READY' : p.id === s.host_id ? 'Host' : ''}${p.no_mic ? `${p.ready || p.id === s.host_id ? ', ' : ''}no mic` : ''}`, tone: p.ready ? 'ready' : '', talking: p.voice > 12, revive: 0, fade: 1 }); }
+      for (const id of seen) { const p = s.players.find(p => p.id === id)!; labels.set(id, _a.copy(avatars.get(id)!.holder.position).setY(2.12), camera, { name: p.name, tag: `${p.ready ? 'READY' : p.id === s.host_id ? 'Host' : ''}${p.no_mic ? `${p.ready || p.id === s.host_id ? ', ' : ''}no mic` : ''}`, tone: p.ready ? 'ready' : '', slot: p.slot, talking: p.voice > 12, revive: 0, fade: 1 }); }
     } else if (mode === 'playing' && s && world && phys && dolls) {
       phys.update(dt); debris?.update(dt); carryView.update(fps.me!, fps.me!.carrying ? s.players.find(p => p.id === fps.me!.carrying) ?? null : null, dt);
       const bearer = fps.me?.carried_by ? interp.sample(fps.me.carried_by, now) : null;
@@ -390,20 +391,21 @@ async function boot() {
       for (const p of s.players) {
         const a = avatars.get(p.id); if (!a) continue;
         a.holder.visible = p.connected;
-        if (p.id === me) { a.mount(grabs.mount(p) ?? mules.mount(p)); a.snare(snares.under(p)); const put = p.dead && p.propped > 0; a.hidden = (!foreign && !put) || active.has(me); if (put) a.updatePlaying(dt, p.p[0], p.p[1], p.p[2], p.yaw, 0, p); else if (foreign) poseSelf(a, p, dt); a.root.visible = !a.hidden; a.ring.visible = false; if (!put) a.holder.position.copy(fps.feet); if (p.limbs !== maskOf(a)) a.syncLimbs(p.limbs); if (p.light && fps.alive) { const l = forest.flashlights[0]; if (p.vehicle && p.seat === 0 && mules.headlight(p.vehicle, _c, _b)) torch(l, _c, _b, p, true); else torch(l, own, fps.aimDir, p); } continue; }
+        if (p.id === me) { a.mount(grabs.mount(p) ?? mules.mount(p)); a.snare(snares.under(p)); const put = p.dead && p.propped > 0; a.hidden = (!foreign && !put) || active.has(me); if (put) a.updatePlaying(dt, p.p[0], p.p[1], p.p[2], p.yaw, 0, p); else if (foreign) poseSelf(a, p, dt); a.root.visible = !a.hidden; a.ring.visible = false; if (!put) a.holder.position.copy(fps.feet); if (p.limbs !== maskOf(a)) a.syncLimbs(p.limbs); if (p.light && fps.alive) { if (p.vehicle && p.seat === 0 && mules.headlight(p.vehicle, _c, _b)) torch(_c, _b, p, true); else torch(own, fps.aimDir, p); } else if (p.light) dropped(p); continue; }
         const q = interp.sample(p.id, now); if (!q || !p.connected) continue;
         a.mount(grabs.mount(q.s) ?? mules.mount(q.s)); a.snare(snares.under(q.s)); a.setVoice(p.voice); a.updatePlaying(dt, q.x, q.y, q.z, q.yaw, q.pitch, q.s); voice.anchor(p.id, a.holder); footsteps(p.id, q, dt);
-        if (q.s.light && !q.s.downed && !q.s.dead && lightSlot < forest.flashlights.length) { _b.set(Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), Math.cos(q.yaw) * Math.cos(q.pitch)); const cart = q.s.vehicle !== 0 && q.s.seat === 0 && !!mules.headlight(q.s.vehicle, _c, _b); if (!cart) a.muzzle(_c); torch(forest.flashlights[lightSlot++], _c, _b, p, cart); }
+        if (q.s.light && (q.s.downed || q.s.dead)) dropped(p); else if (q.s.light) { _b.set(Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), Math.cos(q.yaw) * Math.cos(q.pitch)); const cart = q.s.vehicle !== 0 && q.s.seat === 0 && !!mules.headlight(q.s.vehicle, _c, _b); if (!cart) a.muzzle(_c); torch(_c, _b, p, cart); }
         // Somebody on your own back would hang in front of the lens; CarryView shows them instead.
         const other = p.carrying || p.carried_by; a.carry(p.carrying ? 'carrier' : other ? 'rider' : null, other ? avatars.get(other) : undefined); if (!active.has(p.id)) a.root.visible = !(a.hidden = p.carried_by === me || p.locker > 0);
         const d = Math.hypot(q.x - fps.feet.x, q.z - fps.feet.z);
         if (fps.me?.dead && p.id === spectate.watching) continue;
         if (p.downed && d < REVIVE_RANGE && revive === p) continue; // the revive prompt already names them
         seen.add(p.id); const r = active.get(p.id); if (r) r.d.hips(_a).setY(_a.y + 0.6); else _a.set(q.x, q.y + (p.downed ? 0.95 : p.crouch ? 1.55 : 2.08), q.z);
-        labels.set(p.id, _a, camera, { name: p.name, tag: p.downed ? `${Math.ceil(p.bleedout)} s` : '', tone: p.downed || p.dead ? 'down' : '', talking: p.voice > 12, revive: p.downed ? p.revive : 0, fade: p.downed ? 1 : THREE.MathUtils.clamp((30 - d) / 14, 0, 1) });
+        labels.set(p.id, _a, camera, { name: p.name, tag: p.downed ? `${Math.ceil(p.bleedout)} s` : '', tone: p.downed || p.dead ? 'down' : '', slot: p.slot, talking: p.voice > 12, revive: p.downed ? p.revive : 0, fade: p.downed ? 1 : THREE.MathUtils.clamp((30 - d) / 14, 0, 1) });
       }
       // The Extra walks with a light in its hand, like one of you.
-      for (const e of extras) if (lightSlot < forest.flashlights.length && disguise.beam(e.pose.id, _c, _b)) torch(forest.flashlights[lightSlot++], _c, _b, e.worn, true);
+      for (const e of extras) if (disguise.beam(e.pose.id, _c, _b)) torch(_c, _b, e.worn, true, `x${e.pose.id}`);
+      forest.torches.end(dt, camera.position);
       const held = fps.captor && !fps.grab.drag && fps.alive ? fps.captor : null;
       if (held) { monsters.face.show(held.kind, fps.grab.k, camera); monsters.face.aim(forest.flashlights[0], camera); } else monsters.face.clear();
       sfx.pulse(fps.me!, Math.hypot(fps.me!.v[0], fps.me!.v[2]), dt);
@@ -484,11 +486,17 @@ async function boot() {
   const maskOf = (a: Avatar) => a.ctrl.severed.size ? -1 : 0;
   /** The camera stops down for its own torch: a wall that fills the picture is no brighter than a tree across the clearing. */
   let stop = 1; const healthy = forest.flashlights[0].color.clone();
-  function torch(l: THREE.SpotLight, at: THREE.Vector3, dir: THREE.Vector3, p: PlayerSnap, cart = false) {
-    const range = perk(assets.skinId(p.char_id), 'flashlightRange'); l.intensity = 95 * range; l.distance = 34 * range;
-    { const b = cart ? 1 : beamOf(p, clock()); l.intensity *= b; tint(l.color, healthy, b); }
-    if (p.id === me) { const near = THREE.MathUtils.smoothstep(phys!.ray(at, dir, 6), 0.4, 6); stop += (0.3 + 0.7 * near - stop) * 0.12; l.intensity *= stop; }
-    l.position.copy(at); if (p.id === me && !cart) l.position.addScaledVector(_c.set(0, -1, 0), 0.16); l.target.position.copy(l.position).addScaledVector(dir, 5); l.target.updateMatrixWorld();
+  const _tc = healthy.clone(), _at = new THREE.Vector3(), _low = new THREE.Vector3(), _way = new THREE.Vector3();
+  /** One that burns this frame; forest.torches.end decides which of them are real lights. */
+  function torch(at: THREE.Vector3, dir: THREE.Vector3, p: PlayerSnap, cart = false, id = `p${p.id}`) {
+    const range = perk(assets.skinId(p.char_id), 'flashlightRange'), b = cart ? 1 : beamOf(p, clock()); let power = 95 * range * b; tint(_tc, healthy, b);
+    if (p.id === me) { const near = THREE.MathUtils.smoothstep(phys!.ray(at, dir, 6), 0.4, 6); stop += (0.3 + 0.7 * near - stop) * 0.12; power *= stop; }
+    _at.copy(at); if (p.id === me && !cart) _at.y -= 0.16; const mine = id[0] === 'p' && (fps.me!.dead ? p.id === spectate.watching : p.id === me); // whoever you watch lights your picture
+    forest.torches.add(id, mine, _at, dir, power, 34 * range, _tc);
+  }
+  /** Out of a hand that lets go: it lies by the body and shines along the ground. */
+  function dropped(p: PlayerSnap) {
+    const r = active.get(p.id); if (r) r.d.hips(_low); else _low.fromArray(p.p); _low.y += r ? 0.12 : 0.22; _way.set(Math.sin(p.yaw), 0.04, Math.cos(p.yaw)).normalize(); torch(_low.addScaledVector(_way, 0.45), _way, p, false, `d${p.id}`);
   }
   function footsteps(id: number, q: Pose, dt: number) {
     if (q.s.grounded && !q.s.downed) stride(id, q.x, q.y, q.z, Math.hypot(q.s.v[0], q.s.v[2]) * dt);

@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod arms;
 pub mod auth;
 pub mod beacons;
@@ -41,6 +42,7 @@ pub mod throw;
 pub mod torch;
 pub mod toys;
 pub mod trip;
+pub mod tune;
 pub mod vehicle;
 pub mod voices;
 pub mod watch;

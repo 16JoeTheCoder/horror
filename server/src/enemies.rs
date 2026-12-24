@@ -11,6 +11,8 @@ use std::collections::HashMap;
 
 use rapier3d::prelude::*;
 
+use crate::enemies::haunt::archetype;
+use crate::tune::{self, G, M, T};
 use crate::breakables;
 use crate::build;
 use crate::combat;
@@ -33,12 +35,9 @@ const SCENT: f32 = 4.0;
 const GIVE_UP: f32 = 7.0;
 const ATTACK_SEC: f32 = 0.35;
 const FLEE_SEC: f32 = 3.5;
-/// What a rifle round is worth on a boss.
-const RIFLE_ON_BOSS: f32 = 1.8;
 /// Seconds between two blows on a door.
 const BASH_EVERY: f32 = 0.7;
-/// Dead Air: seconds before the first time, how long it lasts, how long until the next, and how near a monster has to be to the living.
-const HIJACK: [f32; 3] = [15.0, 14.0, 35.0];
+/// Dead Air: how near a monster has to be to the living.
 const HIJACK_REACH: f32 = 40.0;
 const CORPSE_TICKS: f32 = 0.34;
 /// The Lurker keeps this far away until its prey looks elsewhere, the Mimic waits a little farther out.
@@ -302,13 +301,14 @@ impl EnemySystem {
 
     /// Puts one monster on the nearest walkable ground. None when the room is full or there is no ground.
     pub fn spawn(&mut self, sim: &Sim, kind: EnemyKind, at: Vector) -> Option<u32> {
-        if self.list.len() >= MAX_ENEMIES {
+        if self.list.len() >= tune::get(T::MobCap) as usize {
             return None;
         }
         let def = &DESIGN.enemies[&kind];
         let [x, z] = self.nav.nearest(flat(at), Nav::size_of(def.radius))?;
         let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
-        let hp = def.hp * DESIGN.scaling.hp[squad - 1];
+        let sturdy = tune::mob_share(kind, M::Health) * tune::get(T::MobHealth);
+        let hp = if archetype(kind).is_some() { def.hp } else { def.hp * DESIGN.scaling.hp[squad - 1] * sturdy };
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let pos = Vector::new(x, sim.data.height_at(x, z), z);
@@ -323,7 +323,7 @@ impl EnemySystem {
             state_t: 0.0,
             hp,
             max_hp: hp,
-            limb_hp: def.limb_hp.clone(),
+            limb_hp: def.limb_hp.iter().map(|h| h * if archetype(kind).is_some() { 1.0 } else { sturdy }).collect(),
             limbs: 0,
             target: 0,
             disguised: false,
@@ -645,7 +645,7 @@ impl EnemySystem {
                 }
                 if e.state_t >= e.def.windup {
                     e.set(S::Attack);
-                    e.attack_cd = e.def.cooldown;
+                    e.attack_cd = e.def.cooldown * tune::get(T::MobRest);
                     if let Some(i) = prey {
                         self.strike(sim, e, i);
                     }
@@ -719,7 +719,7 @@ impl EnemySystem {
         let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let arms = [1.0, 0.6, 0.35][e.lost("arm").min(2)];
         let dir = combat::aim_dir(heading(e.pos, p.m.pos), 0.0);
-        let dmg = e.def.dmg * DESIGN.scaling.dmg[squad - 1] * arms * sim.mercy;
+        let dmg = e.bite() * DESIGN.scaling.dmg[squad - 1] * arms * sim.mercy;
         if sim.players[i].grabbed_by != 0 {
             return; // that one is taken
         }
@@ -757,7 +757,7 @@ impl EnemySystem {
         let legs = e.lost("leg");
         let mut go = Vector::ZERO;
         if let Some((to, speed)) = want {
-            let speed = speed * [1.0, 0.5, 0.25][legs.min(2)];
+            let speed = speed * tune::mob_share(e.kind, M::Speed) * tune::get(T::MobSpeed) * [1.0, 0.5, 0.25][legs.min(2)];
             if let Some([x, z]) = self.nav.steer(flat(e.pos), flat(to), Nav::size_of(e.def.radius)) {
                 let (s, c) = (e.sidestep * 1.1).sin_cos();
                 go = Vector::new(x * c + z * s, 0.0, z * c - x * s) * speed;
@@ -793,7 +793,7 @@ impl EnemySystem {
             let dir = Vector::new(go.x, 0.0, go.z).normalize_or_zero();
             sim.hitter = 0;
             // A shut door is worth BASH_SEC, whoever stands behind it and whatever hits it.
-            let blow = breakables::hit_points(sim.breakables[k].kind) * BASH_EVERY / BASH_SEC * if e.is_boss() { 3.0 } else { 1.0 };
+            let blow = breakables::hit_points(sim.breakables[k].kind) * BASH_EVERY / tune::get(T::DoorBash) * if e.is_boss() { 3.0 } else { 1.0 };
             sim.bashed.insert(id, 2.0);
             breakables::damage(sim, k, blow, e.pos + dir * e.def.radius + Vector::Y * 1.2, dir * 6.0);
             combat::make_noise(sim, NoiseKind::Door, 0, e.pos, 18.0);
@@ -906,8 +906,11 @@ impl EnemySystem {
         let boss = e.is_boss();
         let name = limb.map(|i| e.def.limbs[i].as_str());
         // One shot in 0.65 s: against something this big each of them has to count, or the fight is only long.
-        if boss && h.weapon == 1 {
-            h.dmg *= RIFLE_ON_BOSS;
+        if boss && (1..=4).contains(&h.weapon) {
+            h.dmg *= tune::gun(h.weapon as usize - 1, G::Boss);
+        }
+        if weak && !boss {
+            h.dmg *= tune::get(T::Headshot);
         }
         let dmg = if boss { e.boss_dmg(name, h.dmg) } else { h.dmg * if weak { e.def.head_mult } else { 1.0 } };
         let weak = if boss { matches!(name, Some("throat" | "core")) && e.bare() } else { weak };
@@ -1009,17 +1012,17 @@ impl EnemySystem {
                 p.haunts = 0;
                 self.hijack.remove(&p.pid);
             } else {
-                let t = self.hijack.entry(p.pid).or_insert(HIJACK[0]);
+                let t = self.hijack.entry(p.pid).or_insert_with(|| tune::get(T::AirFirst));
                 // Positive: seconds until something wants it. Negative: seconds it still has it.
                 if *t > 0.0 {
                     *t -= dt;
                     if *t <= 0.0 {
-                        *t = if best.is_some() { -HIJACK[1] } else { 2.0 };
+                        *t = if best.is_some() { -tune::get(T::AirLong) } else { 2.0 };
                     }
                 } else {
                     *t += dt;
                     if *t >= 0.0 {
-                        *t = HIJACK[2];
+                        *t = tune::get(T::AirGap);
                     }
                 }
                 let guard = self.list.iter().find(|e| e.guard.pid == p.pid && !matches!(e.state, S::Dead | S::Recoil));
@@ -1038,7 +1041,7 @@ impl EnemySystem {
 
     /// Dev and checks: something takes this voice at the next chance.
     pub fn hijack_now(&mut self, pid: u32) {
-        self.hijack.insert(pid, -HIJACK[1]);
+        self.hijack.insert(pid, -tune::get(T::AirLong));
     }
 
     /// Now and then a stalked player's bodycam shows what is watching them. Only while they are unhurt
@@ -1223,7 +1226,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
         .filter_map(|(i, p)| {
             let d = dist2(p.m.pos, e.pos);
             let light = if p.torch.beam > 0.3 { e.def.light_aggro } else { 1.0 };
-            let range = e.def.sight * light * if p.m.crouched() { 0.55 } else { 1.0 };
+            let range = e.def.sight * tune::get(T::MobSight) * light * if p.m.crouched() { 0.55 } else { 1.0 };
             let front = forward.dot(p.m.pos - e.pos) > -0.17 * d;
             // Keeps its prey unless somebody else is much closer.
             let score = if p.pid == e.target { d * 0.6 } else { d };
@@ -1235,7 +1238,7 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
     e.sees = 0;
 
     let ear = flat(e.pos);
-    let loud = |n: &NoiseEvent| 1.0 - (n.pos[0] - ear[0]).hypot(n.pos[2] - ear[1]) / (n.radius * e.def.hearing).max(0.01);
+    let loud = |n: &NoiseEvent| 1.0 - (n.pos[0] - ear[0]).hypot(n.pos[2] - ear[1]) / (n.radius * e.def.hearing * tune::get(T::MobHearing)).max(0.01);
     let noise = sim
         .noise
         .recent()

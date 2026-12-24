@@ -1,5 +1,7 @@
+import { tuned } from '../net/tuned';
 import type { PickupKind, PlayerSnap } from '../../../shared/protocol';
-import { BLEEDOUT_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
+import { MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
+import { SQUAD_COLORS } from '../../../shared/characters';
 import type { MicState } from '../audio/VoiceChat';
 import { tap } from '../fps/Tap';
 import { cls, h, show, text } from './dom';
@@ -12,7 +14,7 @@ import { jude } from './Watch';
 const named = (s: string) => s.replace(/\{(\w+)\}/g, (_, c: string) => settings.keyName(c));
 const KEYS: [string, string][] = [
   ['{KeyW} {KeyA} {KeyS} {KeyD}', 'move'], ['{ShiftLeft}', 'sprint'], ['{Space}', 'jump'], ['{KeyC}', 'crouch'], ['{KeyQ} / {KeyE}', 'roll left / right'], ['Left mouse', 'shoot or swing'], ['Right mouse', 'aim'],
-  ['{Digit1} {Digit2} {Digit3} {Digit4}', 'weapons'], ['{KeyR}', 'reload'], ['Hold {KeyR}', 'clear a jam (or tap twice)'], ['{KeyV}', 'check the magazine'], ['{KeyZ}', 'throw a flare'], ['{KeyX}', 'throw a grenade'], ['{KeyF}', 'use, or hold to revive'], ['{KeyG}', 'carry or put down'], ['Hold {KeyB}', 'hold your breath'], ['{KeyB}', 'build, in Camp Endless'], ['{KeyT}', 'flashlight, or hit it when it fails'], ['Hold {KeyT}', 'wind the flashlight'], ['{KeyN}', 'walkie on / off'], ['{KeyM}', 'mute'], ['{KeyP}', 'bodycam picture on / off'], ['{KeyH}', 'show or hide this list'],
+  ['{Digit1} {Digit2} {Digit3} {Digit4}', 'weapons'], ['{KeyR}', 'reload'], ['Mash {KeyR}', 'clear a jam'], ['{KeyV}', 'check the magazine'], ['{KeyZ}', 'throw a flare'], ['{KeyX}', 'throw a grenade'], ['{KeyF}', 'use, or hold to revive'], ['{KeyG}', 'carry or put down'], ['Hold {KeyB}', 'hold your breath'], ['Hold right mouse', 'peek, while hiding'], ['{KeyE}', 'cameras, at the desk'], ['{KeyM}', 'map'], ['{KeyB}', 'build, in Camp Endless'], ['{KeyT}', 'flashlight, or hit it when it fails'], ['Hold {KeyT}', 'wind the flashlight'], ['{KeyN}', 'walkie on / off'], ['{Backslash}', 'mute'], ['{KeyP}', 'bodycam picture on / off'], ['{KeyH}', 'show or hide this list'],
 ];
 /** Only while the server allows dev actions. App.ts owns the keys, so it can pass its own list. */
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match']];
@@ -29,8 +31,8 @@ const FOUND: Partial<Record<PickupKind, string>> = { flare: 'a flare', frag: 'a 
 /** A teammate's health is worth a line below this. */
 const HURT = 60;
 /** The `stage` event, in the log's own words. */
-const STAGE: Record<string, string> = { clear: 'Stage clear. The dead are back on their feet', dawn: 'Dawn. The dead are back on their feet', restart: 'Nobody was left standing. The stage starts again',
-  task: 'Something broke', mended: 'Fixed. A little power back', gate: 'The main gate is open' };
+const STAGE: Record<string, string> = { clear: 'Stage clear. The dead return', dawn: 'Dawn. The dead return', restart: 'All dead. Stage restarts',
+  task: 'Something broke', mended: 'Fixed. Power up', gate: 'Gate is open' };
 /** So many times in a row the bar says which key. After that the hand knows. */
 const TEACH = 3;
 
@@ -56,9 +58,11 @@ export class Hud {
   private prompt = h('div', { class: 'prompt', role: 'status', hidden: true }); private promptText = h('span'); private promptBar = h('i');
   /** Active reload: the lit part of the bar is where Space belongs. */
   private tapWin = h('i', { class: 'win' }); private tapCur = h('i', { class: 'cur' }); private tapBar = h('div', { class: 'tap', 'data-qa': 'tap', hidden: true }, this.tapWin, this.tapCur); private tapLo = -1; private tapHi = -1; private learnt = 0; private tapRes = 0;
+  /** A jammed pistol: every blow on R fills it, and it runs back between them. Straight from the server, never smoothed. */
+  private jamKey = h('kbd', {}, 'R'); private jamBar = h('i'); private jam = h('div', { class: 'jam', 'data-qa': 'jam', role: 'status', hidden: true }, h('b', {}, 'MASH ', this.jamKey), h('div', { class: 'track' }, this.jamBar)); private jamT = 0;
   private hurt = h('div', { class: 'hurt' });
   private keyOne = h('kbd', {}, '1'); private keyTwo = h('kbd', {}, '2');
-  private rod = h('div', { class: 'rod', hidden: true }, h('div', { class: 'call', role: 'alert' }, h('b', {}, 'Put the pipe away'), h('span', {}, this.keyOne, ' or ', this.keyTwo, ' before lightning hits it')));
+  private rod = h('div', { class: 'rod', hidden: true }, h('div', { class: 'call', role: 'alert' }, h('b', {}, 'DROP THE PIPE'), h('span', {}, this.keyOne, ' or ', this.keyTwo, ', lightning')));
   private rodOn = false; private rodT = 0; private rodLen = 1; private rodOut = 0; private dark = false;
   private downBox = h('div', { class: 'downed', hidden: true }); private downTitle = h('b'); private downSub = h('span'); private downBar = h('i'); private downWhen = h('span'); private downVoice = h('span', { class: 'air' });
   private squad = h('div', { class: 'squad' }, this.tally);
@@ -71,7 +75,7 @@ export class Hud {
     if (dev) this.help.append(...devKeys.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))); show(this.help, wanted() === true);
     this.prompt.append(this.promptText, h('div', { class: 'track' }, this.promptBar), this.tapBar);
     this.downBox.append(this.downTitle, this.downSub, this.downWhen, this.downVoice, h('div', { class: 'track' }, this.downBar));
-    this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.downBox,
+    this.root.append(this.hurt, this.rod, this.cross, this.marker, this.squad, this.feed, this.help, this.prompt, this.jam, this.downBox,
       h('div', { class: 'vitals' }, this.cell, this.pips, this.micBox, this.rollBox, this.vitals.root),
       h('div', { class: 'arms' }, h('div', { class: 'kit nades', 'data-qa': 'nades' }, this.flares, this.frags), h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
   }
@@ -93,9 +97,9 @@ export class Hud {
   /** True while the warning stands. When it turns false early, the hum in the ears has to stop too: StormSfx.hum(0). */
   get humming() { return this.rodOn; }
   /** The `blackout` event, or env.blackout every frame: it speaks only when that changes. */
-  blackout(on: boolean) { if (on === this.dark) return; this.dark = on; this.say(on ? 'The power is out. Torches still work' : 'The power is back'); }
+  blackout(on: boolean) { if (on === this.dark) return; this.dark = on; this.say(on ? 'Power out' : 'Power back'); }
   /** The `pickup` event. by = the teammate who took it, null = you. */
-  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Picked up one magazine per gun' : `${by} picked up the ammo`); else if (FOUND[item]) this.say(`${by ?? 'You'} found ${FOUND[item]}${by === null && item === 'shotgun' ? `. Press ${settings.keyName('Digit4')}` : ''}`); }
+  pickup(item: PickupKind, by: string | null) { if (item === 'ammo') this.say(by === null ? 'Magazines found' : `${by} found magazines`); else if (FOUND[item]) this.say(`${by ?? 'You'} found ${FOUND[item]}${by === null && item === 'shotgun' ? `. Press ${settings.keyName('Digit4')}` : ''}`); }
   damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); this.bloodV = Math.min(1, this.bloodV + 0.15 + n / 50); }
   /** Blood on the lens, 0..1, for BodycamPass. Fades over about ten seconds. */
   get blood() { return this.bloodV; }
@@ -133,28 +137,29 @@ export class Hud {
     tap.after = Math.max(0, tap.after - dt); const bar = alive && !melee && (tap.on || tap.after > 0) && !me.jammed;
     let msg = '', p = -1, alarm = false;
     if (alive) {
-      if (me.jammed) { alarm = true; msg = `Mash ${settings.keyName('KeyR')}`; p = me.clear_t; }
-      else if (bar) msg = tap.res === 1 ? 'Locked in' : tap.res === 2 ? 'Fumbled' : this.learnt < TEACH && !tap.tried ? `Reloading. ${settings.keyName('Space')} in the light` : 'Reloading';
+      if (me.jammed) { /* it has a bar of its own */ }
+      else if (bar) msg = tap.res === 1 ? 'Locked in' : tap.res === 2 ? 'Fumbled' : this.learnt < TEACH && !tap.tried ? `${settings.keyName('Space')} in the light` : 'Reloading';
       else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
       else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
-      else if (v.canRevive) { msg = me.reviving ? v.canRevive.dead ? `Paddles on ${v.canRevive.name}` : `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')} to ${v.canRevive.dead ? 'put the paddles on' : 'revive'} ${v.canRevive.name}`; p = v.canRevive.revive; }
+      else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')}: revive ${v.canRevive.name}`; p = v.canRevive.revive; }
       else if (!melee && v.mag === 0 && me.ammo[1] === 0) { msg = 'Out of ammo'; alarm = true; }
-      else if (!melee && v.mag === 0) { msg = `Press ${settings.keyName('KeyR')} to reload`; alarm = true; }
-      else if (this.dark && !me.light) msg = `Press ${settings.keyName('KeyT')} for your torch`;
+      else if (!melee && v.mag === 0) { msg = `${settings.keyName('KeyR')} to reload`; alarm = true; }
+      else if (this.dark && !me.light) msg = `${settings.keyName('KeyT')} for torch`;
     }
     show(this.prompt, !!msg); if (msg) { cls(this.prompt, 'alarm', alarm); text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
+    const stuck = alive && me.jammed; show(this.jam, stuck); if (stuck) { text(this.jamKey, settings.keyName('KeyR')); this.jamBar.style.setProperty('--p', String(me.clear_t)); if (me.clear_t > this.jamT + 0.02) { this.jam.classList.remove('hit'); void this.jam.offsetWidth; this.jam.classList.add('hit'); } } this.jamT = me.clear_t;
     this.reload(bar);
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
     if (!alive) {
       const back = me.dead && me.revive > 0; cls(this.downBox, 'back', back);
-      text(this.downTitle, back ? 'Somebody has the paddles on you' : me.dead ? 'You bled out' : me.revive > 0 ? 'Getting patched up' : 'You are down');
-      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click for the next one` : v.cams ? 'Your own camera, still recording. Click for the next one' : 'Your own camera, still recording') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s left. ${v.cams ? 'Yell for help' : 'Nobody is coming'}`);
+      text(this.downTitle, back ? 'REVIVING YOU' : me.dead ? 'YOU DIED' : me.revive > 0 ? 'REVIVING YOU' : 'YOU ARE DOWN');
+      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click: next` : v.cams ? 'Your camera. Click: next' : 'Your camera') : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s. ${v.cams ? 'Call for help' : 'Nobody is coming'}`);
       show(this.downWhen, me.dead); show(this.downVoice, me.dead);
       if (me.dead) {
-        text(this.downWhen, jude.here ? 'A friend must fetch you with the paddles' : v.survival ? 'You are back at dawn' : 'You are back when the stage is clear');
-        text(this.downVoice, v.mic !== 'on' ? 'Your mic is off, so nothing speaks for you' : me.haunts ? 'Your voice now comes out of the nearest monster' : 'No monster is near. Your voice stays with the body'); cls(this.downVoice, 'on', v.mic === 'on' && me.haunts > 0);
+        text(this.downWhen, jude.here ? 'A friend can revive you' : v.survival ? 'Back at dawn' : 'Back next stage');
+        text(this.downVoice, v.mic !== 'on' ? 'Mic is off' : me.haunts ? 'You speak through a monster' : 'No monster near'); cls(this.downVoice, 'on', v.mic === 'on' && me.haunts > 0);
       }
-      this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / BLEEDOUT_SEC)));
+      this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / tuned.bleedout)));
     }
 
     // Who is with you, in one line; under it a name and the level of their microphone. More only when something is wrong with them.
@@ -163,7 +168,7 @@ export class Hud {
     for (const o of others) {
       seen.add(o.id); let r = this.squadRows.get(o.id);
       if (!r) { const name = h('b'), st = h('span'), bar = h('i'), pip = h('i', { class: 'pip' }); r = { el: h('div', {}, pip, name, st, h('div', { class: 'track' }, bar)), name, bar, st, pip, heard: 0 }; this.squadRows.set(o.id, r); this.squad.append(r.el); }
-      text(r.name, o.name); text(r.st, !o.connected ? 'reconnecting' : o.dead ? 'dead' : o.downed ? 'down' : o.no_mic ? 'no mic' : o.radio_off ? 'walkie off' : ''); const level = o.dead ? this.lies.pip(o.id) : o.voice / 255; r.heard = Math.max(level, r.heard - dt * 3); r.pip.style.setProperty('--p', r.heard.toFixed(2)); show(r.bar.parentElement!, !o.dead && o.hp < HURT); r.bar.style.setProperty('--p', String(o.hp / MAX_HP)); cls(r.el, 'talking', !o.dead && o.voice > 12); cls(r.el, 'bad', o.downed || o.dead); cls(r.el, 'gone', !o.connected);
+      r.el.style.setProperty('--who', `#${SQUAD_COLORS[o.slot % SQUAD_COLORS.length].toString(16).padStart(6, '0')}`); text(r.name, o.name); text(r.st, !o.connected ? 'reconnecting' : o.dead ? 'dead' : o.downed ? 'down' : o.no_mic ? 'no mic' : o.radio_off ? 'walkie off' : ''); const level = o.dead ? this.lies.pip(o.id) : o.voice / 255; r.heard = Math.max(level, r.heard - dt * 3); r.pip.style.setProperty('--p', r.heard.toFixed(2)); show(r.bar.parentElement!, !o.dead && o.hp < HURT); r.bar.style.setProperty('--p', String(o.hp / MAX_HP)); cls(r.el, 'talking', !o.dead && o.voice > 12); cls(r.el, 'bad', o.downed || o.dead); cls(r.el, 'gone', !o.connected);
     }
     for (const [id, r] of this.squadRows) if (!seen.has(id)) { r.el.remove(); this.squadRows.delete(id); }
   }

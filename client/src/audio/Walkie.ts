@@ -1,6 +1,6 @@
-// The walkie on your chest. Near by a voice is a voice; from RADIO_NEAR on less and less of it is, and at RADIO_FAR only what a speaker
-// the size of a coin makes of it: no chest, a little torn, a click before and after, and static that grows with the distance and
-// the storm. One chain per teammate, built with their connection; after that everything is a dial that is turned.
+// The walkie on your chest. Near by a voice is a voice; between 22 and 28 m it goes over to the walkie by itself (voice/chain.ts), and what
+// is left is what a speaker the size of a coin makes of it: no chest, a little torn, a click before and after, and static that grows with
+// the distance and the storm. It has no end: the static grows, the voice never goes. One chain per teammate, built with their connection; after that everything is a dial that is turned.
 import { RADIO_FAR, RADIO_NEAR } from '../../../shared/protocol';
 import { Dial, type Synth, bed, filter, shaper } from './Synth';
 
@@ -8,16 +8,18 @@ import { Dial, type Synth, bed, filter, shaper } from './Synth';
 const TALKS = 12, HANG = 0.42;
 /** Against a voice beside you. */
 const LEVEL = 0.31;
+/** The voices of friends arrive evened out and far louder than the scripted ones that share `handset`. */
+const FRIEND = 0.9;
 /** Metres past RADIO_NEAR at which distance has done all it can to the signal. */
 const WORN = 130;
 
-/** Share of a living voice that comes out of the walkie, d metres away. Mirrors voices.rs, which lets it out of your pocket from RADIO_NEAR on. */
+/** How much of it the monsters hear out of your pocket, d metres away. Mirrors voices.rs. What you hear yourself is `cross` in voice/chain.ts. */
 export function share(d: number): number { const k = Math.min(1, Math.max(0, (d - RADIO_NEAR) / (RADIO_FAR - RADIO_NEAR))); return k * k * (3 - 2 * k); }
 
 /** What the band, the little amplifier and the speaker leave of whatever is played into the returned node. */
 export function handset(c: BaseAudioContext, to: AudioNode): AudioNode {
-  const into = filter(c, 'highpass', 520, 0.8), drive = c.createGain(), level = c.createGain(); drive.gain.value = 2.1; level.gain.value = LEVEL;
-  into.connect(filter(c, 'highpass', 480, 0.7)).connect(drive).connect(shaper(c, 0.12)).connect(filter(c, 'highpass', 500, 0.7)).connect(filter(c, 'highpass', 470, 0.9)).connect(filter(c, 'peaking', 1650, 1.2, 6)).connect(filter(c, 'lowpass', 2900, 0.9)).connect(filter(c, 'lowpass', 3300, 0.6)).connect(level).connect(to); return into;
+  const into = filter(c, 'highpass', 420, 0.54), drive = c.createGain(), level = c.createGain(); drive.gain.value = 2.1; level.gain.value = LEVEL; // two stages each: steep, and flat up to the edge
+  into.connect(drive).connect(shaper(c, 0.12)).connect(filter(c, 'highpass', 420, 1.31)).connect(filter(c, 'highpass', 300, 0.7)).connect(filter(c, 'peaking', 1650, 1.2, 4)).connect(filter(c, 'lowpass', 2900, 0.54)).connect(filter(c, 'lowpass', 2900, 1.31)).connect(level).connect(to); return into;
 }
 /** The channel opens: a tick and a breath of noise. It closes: a tail of static, cut off. */
 export function squelch(s: Synth, o: AudioNode, open: boolean, late = 0) {
@@ -44,9 +46,11 @@ export class Walkie {
   }
   /** Every frame. k = `share` of this voice, 0 with either walkie off; d = metres; voice 0..255; storm 0..1. s = null while nothing can be heard yet. */
   update(k: number, d: number, voice: number, storm: number, dt: number, s: Synth | null): void {
-    this.level.to(k); if (k > 0.03 && voice > TALKS) this.hang = HANG; else this.hang = k > 0.03 ? this.hang - dt : 0;
+    this.level.to(FRIEND * Math.sin(k * Math.PI / 2)); if (k > 0.03 && voice > TALKS) this.hang = HANG; else this.hang = k > 0.03 ? this.hang - dt : 0;
     const on = this.hang > 0; if (on !== this.open) { this.open = on; if (s && (on || k > 0.03)) squelch(s, s.gain(0.24 * Math.max(0.35, k), s.out), on); }
     const far = Math.min(1, Math.max(0, d - RADIO_NEAR) / WORN); this.noise.to(on ? Math.min(1, k * 1.5) * (0.012 + 0.075 * far + 0.085 * storm) : 0);
   }
+  /** The match is over: nobody is on it. */
+  hush() { this.hang = 0; this.open = false; this.level.to(0); this.noise.to(0); }
   close() { this.hang = 0; this.open = false; try { this.bus.disconnect(this.feed); this.bed.disconnect(this.hiss); } catch { /* already gone */ } this.out.disconnect(); this.hiss.disconnect(); }
 }

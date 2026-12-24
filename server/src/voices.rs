@@ -37,7 +37,7 @@ pub fn step(sim: &mut Sim, dt: f32) {
         let p = &mut sim.players[i];
         p.leak_cd = (p.leak_cd - dt).max(0.0);
         p.gasp_t = (p.gasp_t - dt).max(0.0);
-        p.breath = if p.holding() { p.breath + dt / AIR } else { (p.breath - dt * RECOVER / AIR).max(0.0) };
+        p.breath = if p.holding() { p.breath + dt / crate::tune::get(crate::tune::T::Breath) } else { (p.breath - dt * RECOVER / AIR).max(0.0) };
         if p.breath >= 1.0 {
             (p.breath, p.gasp_t) = (1.0, GASP);
             let e = NoiseEvent { tick: sim.tick, kind: NoiseKind::Voice, source: p.pid, pos: p.eye().into(), radius: GASP_NOISE };
@@ -88,7 +88,7 @@ pub fn lamp_ping(sim: &mut Sim, i: usize, target: u32) -> bool {
     let ours = sim.data.cameras.iter().map(|c| Vector::from(c.p)).chain(sim.breakables.iter().zip(&sim.data.breakables).filter(|(b, _)| b.kind == BreakableKind::Floodlight && b.on && b.hp > 0.0).map(|(_, d)| Vector::from(d.p) + Vector::Y * 3.0));
     let lamp = ours.filter(|l| dist2(*l, at) < LAMP_REACH).min_by(|a, b| dist2(*a, at).total_cmp(&dist2(*b, at))).unwrap_or(at + Vector::Y * 2.2);
     let source = p.pid;
-    sim.players[i].ping_cd = LAMP_PING_CD;
+    sim.players[i].ping_cd = crate::tune::get(crate::tune::T::PingCooldown);
     sim.events.push(GameEvent::LampFlicker { source, target, p: lamp.into(), seconds: LAMP_PING_SEC });
     true
 }

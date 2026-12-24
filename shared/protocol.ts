@@ -476,5 +476,7 @@ export type ServerMsg =
   | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[] }
   /** Private to its owner, after join and after each match. */
   | { type: 'Profile'; stats: Lifetime; badges: string[]; unlocked: number }
+  /** What the owner has turned on `/admin`, as far as a client has to reckon with it. `intervals` by weapon slot - 1. */
+  | { type: 'Tuning'; speed: number; bleedout: number; intervals: number[] }
   | { type: 'RtcSignal'; from_id: number; kind: string; payload: unknown }
   | { type: 'Error'; code: string; message: string };

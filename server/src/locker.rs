@@ -1,8 +1,9 @@
 //! Lockers. Inside one nobody finds you, as long as you are dark and quiet, and nothing saw you get in.
 use rapier3d::prelude::Vector;
 
+use crate::tune::{self, T};
 use crate::combat;
-use crate::constants::{BASH_SEC, DT};
+use crate::constants::DT;
 use crate::enemies::{EnemySystem, dist2};
 use crate::memory;
 use crate::noise::NoiseKind;
@@ -20,9 +21,6 @@ const BREATH: f32 = 3.0;
 pub const LISTEN: f32 = 2.5;
 const DOOR: f32 = 1.7;
 const OPENED: f32 = 14.0;
-/// The Spindle rattles this long before the door gives, breath or no breath. The Warden needs longer, and has to hear you.
-const PRY: f32 = 2.5;
-const BASH: f32 = BASH_SEC;
 /// How long a door stays open that was torn open, and how far a peek opens it.
 const TORN: f32 = 1.2;
 const CRACK: f32 = 0.15;
@@ -72,8 +70,8 @@ pub fn step(sim: &mut Sim, enemies: &EnemySystem) {
         // Two of them know about lockers from the first night.
         let hand = enemies.list.iter().find(|e| EnemySystem::pries(e) && dist2(e.pos, at) < DOOR).map(|e| e.kind);
         let limit = match hand {
-            Some(EnemyKind::Spindle) => PRY,
-            Some(_) => BASH,
+            Some(EnemyKind::Spindle) => tune::get(T::LockerPry),
+            Some(_) => tune::get(T::LockerBash),
             None => LISTEN,
         };
         if (sim.memory.hides >= memory::HIDES || hand.is_some()) && !found {

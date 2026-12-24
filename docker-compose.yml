@@ -11,6 +11,8 @@ services:
       # 1 enables the K / J dev keys for everyone in a room, and lets foreign pages connect. Never in public.
       DEV_ACTIONS: ${DEV_ACTIONS:-0}
       MAX_ROOMS: ${MAX_ROOMS:-10}
+      # The owner's tuning page at /admin opens with this key (12 characters or more). Empty = the page is off.
+      ADMIN_KEY: ${ADMIN_KEY:-}
     # Profiles, badges and unlocks. Without it every deploy would forget everybody.
     volumes: ["horror-data:/app/data"]
     mem_limit: 256m

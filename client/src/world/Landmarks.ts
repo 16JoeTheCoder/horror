@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BreakableInit, IndoorInit, InteractInit, SolidInit } from '../../../shared/protocol';
 import { roofedLights, triMaterial } from '../textures/triplanar';
+import { thingOf } from './Kit';
 import { dressed } from './Places';
 import { bigOf, heightAt, isDam, outside, rng, type WorldShape } from './terrain';
 
@@ -61,7 +62,7 @@ export class Landmarks {
     const fire = w.landmarks.find(l => l.key === 'campfire');
     const home = (x: number, z: number) => { let best = -1, d = 1.2; w.indoors.forEach((h, i) => { const o = outside(h, x, z); if (o < d) { d = o; best = i; } }); return best; };
     for (const s of w.solids) {
-      if (bigOf(s)) continue; // a wreck or a stone, drawn by Endless.ts
+      if (bigOf(s) || thingOf(s) === 'locker') continue; // a wreck or a stone, drawn by Endless.ts; a cabinet, drawn by entities/Locker.ts
       if (s.shape !== 'box') {
         if (fire && Math.hypot(s.p[0] - fire.p[0], s.p[2] - fire.p[2]) < 0.1) continue; // the fire ring, drawn by Forest.ts
         out.push(paint(new THREE.CylinderGeometry(s.half[0], s.half[0], s.half[1] * 2, 14, 1).applyMatrix4(pose(s)), w, PAINT[0][0], PAINT[0][1])); continue;
