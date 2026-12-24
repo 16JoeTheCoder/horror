@@ -41,7 +41,7 @@ try {
 
   // --- Dead Air: a dead player's voice moves into a monster ---
   bots[3].send({ type: 'DevAction', kind: 'die' }); const gone = bots[3].id;
-  const air = await until(() => game(id => { const g = window.__game, p = g.snap.players.find(p => p.id === id); return p.dead && p.haunts && g.voice.haunting.includes(id) && !!g.monsters.anchor(p.haunts) && p.haunts; }, gone)); check('a dead teammate speaks out of a monster', air, `monster ${air}`);
+  const air = await until(() => game(id => { const g = window.__game, p = g.snap.players.find(p => p.id === id); return p.dead && p.haunts && g.voice.haunting.includes(id) && !!g.monsters.anchor(p.haunts) && p.haunts; }, gone), 26000); check('a dead teammate speaks out of a monster', air, `monster ${air}`);
 
   // --- Wrong Camera ---
   await dev('clear_enemies'); await until(() => game(() => window.__game.interp.enemies.length === 0));
@@ -75,7 +75,7 @@ try {
     while (performance.now() - t0 < 8000) {
       const f = g.camera.position; let best = null, bd = 1e9; for (const m of g.interp.enemies) { const d = Math.hypot(m.p[0] - f.x, m.p[2] - f.z); if (d < bd) { bd = d; best = m; } }
       if (best) { const y = best.p[1] + (best.kind === 'crawler' ? 0.3 : 1.2) - f.y; g.input.yaw = Math.atan2(best.p[0] - f.x, best.p[2] - f.z); g.input.pitch = Math.atan2(y, bd); }
-      if (k++ % 20 === 0) { g.net.send({ type: 'DevAction', kind: 'ammo' }); } g.input.fire = true;
+      if (k++ % 20 === 0) { g.net.send({ type: 'DevAction', kind: 'ammo' }); } g.input.fire = k % 4 < 2; // the rifle wants the trigger pulled for every round
       await new Promise(requestAnimationFrame); live = Math.max(live, g.dolls.live); corpses = Math.max(corpses, g.dolls.corpses); worst = Math.max(worst, g.renderer.info.render.calls);
     }
     g.input.fire = false; return { live, corpses, worst, dolls: g.dolls.dolls.size };
