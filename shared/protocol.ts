@@ -345,7 +345,7 @@ export interface MatchSnap {
   setup?: NightSetup;
   /** St. Jude, together with `watch`: keep the last one. */
   shift?: ShiftSnap;
-  /** Sector-9, in every snapshot there. */
+  /** Sector-9. On the wire ten times a second and whenever a hand, a bite or a burst changes; `unpackSnapshot` puts the last one into the snapshots between. */
   redline?: RedlineSnap;
 }
 /** What this many players are measured by, see shared/pacing.ts. Seconds and metres. */
@@ -463,7 +463,7 @@ export interface Snapshot {
   /** Lobby choice, then the running match. */
   mode: Mode; modifiers: number;
   players: PlayerSnap[]; projectiles: ProjectileSnap[];
-  /** Moving props only; the full set arrives on join, match start and once a second. */
+  /** Moving props only; the full set arrives on join and match start. */
   props: PropSnap[];
   /** 15 Hz: null on odd ticks = keep the last list. */
   enemies: EnemySnap[] | null;
@@ -471,7 +471,7 @@ export interface Snapshot {
   zombies?: ZombieSnap[];
   vehicles: VehicleSnap[];
   env: EnvSnap; match: MatchSnap;
-  /** Full lists, sent only when something changed and once a second. null = keep the last one. */
+  /** Full lists, sent on join, at match start and when something changed. null = keep the last one. */
   structures: StructureSnap[] | null; breakables: BreakableSnap[] | null; pickups: PickupSnap[] | null;
   /** Ids of used interactables. Same null rule. */
   used: number[] | null;
