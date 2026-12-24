@@ -1,5 +1,5 @@
 // Pure data: 5 squad slots + perks, shared by client and Colyseus server. Multipliers are applied to base stats.
-export type SkinId = 'mallcop' | 'nightshift' | 'ranger' | 'chef' | 'exec';
+export type SkinId = 'mallcop' | 'nightshift' | 'ranger' | 'chef' | 'exec' | 'courier';
 
 export interface CharacterPerks {
   flashlightRange?: number;      // x base flashlight range
@@ -19,9 +19,10 @@ export interface CharacterPerks {
 
 export interface CharacterDef {
   id: SkinId;
-  slot: 0 | 1 | 2 | 3 | 4;
+  slot: 0 | 1 | 2 | 3 | 4 | 5;
   displayName: string;
   role: string;
+  /** The courier wears the night-shift model in other colours (Characters.ts). */
   skin: `skins/${SkinId}.glb`;
   perks: CharacterPerks;
   perkText: string;
@@ -53,11 +54,19 @@ export const CHARACTERS: Readonly<Record<SkinId, CharacterDef>> = {
     perks: { rollDistance: 1.20, rollCooldown: 1 / 1.20, noiseRadiusWalk: 1.15 },
     perkText: '+20% roll distance and faster roll cooldown, but squeaky dress shoes: +15% walk noise',
   },
+  courier: {
+    id: 'courier', slot: 5, displayName: 'Dee', role: 'Parcel courier', skin: 'skins/nightshift.glb',
+    perks: { jamClearSpeed: 1.15, reviveSpeed: 1.10, sprintStamina: 1.10 },
+    perkText: '+15% jam clearing, +10% revive speed and sprint stamina',
+  },
 };
 
-export const SQUAD_ORDER: readonly SkinId[] = ['mallcop', 'nightshift', 'ranger', 'chef', 'exec'];
+export const SQUAD_ORDER: readonly SkinId[] = ['mallcop', 'nightshift', 'ranger', 'chef', 'exec', 'courier'];
 
 /** Multiplier for a perk key, 1 when the character has no such perk. */
 export function perk(id: SkinId, key: keyof CharacterPerks): number {
   return CHARACTERS[id].perks[key] ?? 1;
 }
+
+/** By `PlayerSnap.slot`: the same colour on the M map, the spectator bar and the rim of light around a teammate. Cyan, amber, emerald, coral, violet, ice. */
+export const SQUAD_COLORS = [0x35d6ee, 0xffb02e, 0x2ed47a, 0xff6f61, 0xa678ff, 0xe8f3ff] as const;

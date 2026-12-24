@@ -1,5 +1,5 @@
 import type { PickupKind, PlayerSnap } from '../../../shared/protocol';
-import { BLEEDOUT_SEC, JAM_CLEAR_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
+import { BLEEDOUT_SEC, MAX_HP, RELOAD_SEC, ROLL_COOLDOWN } from '../../../shared/protocol';
 import type { MicState } from '../audio/VoiceChat';
 import { tap } from '../fps/Tap';
 import { cls, h, show, text } from './dom';
@@ -133,7 +133,7 @@ export class Hud {
     tap.after = Math.max(0, tap.after - dt); const bar = alive && !melee && (tap.on || tap.after > 0) && !me.jammed;
     let msg = '', p = -1, alarm = false;
     if (alive) {
-      if (me.jammed) { alarm = me.clear_t <= 0; msg = me.clear_t > 0 ? 'Clearing the jam' : `Jammed. Hold ${settings.keyName('KeyR')}`; p = me.clear_t / JAM_CLEAR_SEC; }
+      if (me.jammed) { alarm = true; msg = `Mash ${settings.keyName('KeyR')}`; p = me.clear_t; }
       else if (bar) msg = tap.res === 1 ? 'Locked in' : tap.res === 2 ? 'Fumbled' : this.learnt < TEACH && !tap.tried ? `Reloading. ${settings.keyName('Space')} in the light` : 'Reloading';
       else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / RELOAD_SEC; }
       else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;

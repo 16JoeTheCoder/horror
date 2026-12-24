@@ -66,7 +66,7 @@ fn span(range: [f32; 2], night: u32) -> f32 {
 /// What a night may spend on monsters.
 pub fn budget(night: u32, squad: usize) -> f32 {
     let d: &SurvivalDef = &DESIGN.survival;
-    (d.budget_base + night as f32 * d.budget_per_night) * DESIGN.scaling.count[squad.clamp(1, 5) - 1]
+    (d.budget_base + night as f32 * d.budget_per_night) * DESIGN.scaling.count[squad.clamp(1, MAX_PLAYERS) - 1]
 }
 
 impl Survival {

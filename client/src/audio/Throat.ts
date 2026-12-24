@@ -4,7 +4,7 @@ import { shaper, type Synth } from './Synth';
 
 const r = Math.random, near = (v: number, by = 0.08) => v * (1 - by + r() * 2 * by);
 /** Pitch of a body: small ones squeal, the big ones are felt. */
-const SIZE: Record<EnemyKind, number> = { crawler: 2.1, lurker: 1.25, shrieker: 1.1, mimic: 0.9, brute: 0.45, matriarch: 0.38, abomination: 0.34 };
+const SIZE: Record<EnemyKind, number> = { crawler: 2.1, lurker: 1.25, shrieker: 1.1, mimic: 0.9, brute: 0.45, matriarch: 0.38, abomination: 0.34, confessor: 0.9, spindle: 1.2, seamstress: 1, frame_skip: 1, hollow: 0.9, warden: 0.45 };
 
 /** Air pulled through a split jaw: rises and stops dead. The scream follows. */
 export function inhale(s: Synth, dst: AudioNode, sec = 0.42): number {

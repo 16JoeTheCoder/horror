@@ -1019,7 +1019,7 @@ impl Watch {
         if self.open && !self.escape {
             return;
         }
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let k = self.pace();
         let rate = (0.07 + 0.11 * k) * DESIGN.scaling.count[squad - 1] * if self.out { 1.5 } else { 1.0 } * if self.open { 2.2 } else { 1.0 };
         self.credit = (self.credit + rate * dt).min(8.0);

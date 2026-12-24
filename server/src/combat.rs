@@ -37,8 +37,8 @@ pub struct WeaponDef {
 }
 
 pub const WEAPONS: [WeaponDef; 4] = [
-    WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 96, dmg: 28.0, speed: 95.0, interval: 0.1, auto: true, spread: 3.2, jam: 0.14, noise: 45.0, knock: 1.6, pellets: 1 },
-    WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 60, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.0, noise: 8.0, knock: 0.6, pellets: 1 },
+    WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 53, dmg: 62.0, speed: 95.0, interval: 0.65, auto: false, spread: 2.6, jam: 0.0, noise: 45.0, knock: 3.2, pellets: 1 },
+    WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 159, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.05, noise: 8.0, knock: 0.6, pellets: 1 },
     WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0, pellets: 1 },
     WeaponDef { slot: 4, key: "shotgun_pump", mag: 5, reserve: 25, dmg: 17.0, speed: 85.0, interval: 0.9, auto: false, spread: 4.6, jam: 0.0, noise: 55.0, knock: 1.5, pellets: 8 },
 ];
@@ -46,10 +46,12 @@ pub const WEAPONS: [WeaponDef; 4] = [
 const SPENT: [f32; 3] = [7.0, 13.0, 0.18];
 /// Aiming a shotgun helps, but shot still spreads.
 const SHOT_ADS: f32 = 0.7;
-/// How long a press of R that came too early for a reload still counts.
-const RELOAD_ASK: f32 = 0.3;
-/// The first three shots after a reload or a cleared jam never jam.
-pub const JAM_FREE_SHOTS: u32 = 3;
+/// Seconds between shots: from here on the pistol jams as rarely as it can, and up to here as often.
+const JAM_CALM_SEC: f32 = 0.45;
+const JAM_RUSH_SEC: f32 = 0.18;
+const JAM_RUSHED: f32 = 0.15;
+/// How far a blow on a jammed slide is heard.
+pub const JAM_NOISE: f32 = 10.0;
 /// ADS removes 70 % of the spread.
 pub const ADS_SPREAD_MULT: f32 = 0.30;
 pub const MELEE_RANGE: f32 = 2.4;
@@ -118,7 +120,6 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         p.weapon = slot as usize - 1;
         p.reload_t = 0.0;
         p.clear_t = 0.0;
-        p.clear_commit = false;
         p.mag_t = 0.0;
         p.fire_cd = 0.25;
     }
@@ -136,26 +137,30 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
 
-    p.reload_ask = (p.reload_ask - dt).max(0.0);
-    if w == 0 && p.jammed {
-        // Pressed as the bolt comes free: that is the next reload, not part of this jam.
-        if input.reload && !prev.reload && p.clear_t > 0.0 {
-            p.reload_ask = RELOAD_ASK;
+    p.last_shot += dt;
+    p.tap_t += dt;
+    if w == 1 && p.jammed {
+        // Every press of R is one blow on the slide. Holding it does nothing, and whoever stops loses ground. It can be heard.
+        p.jam_idle += dt;
+        let blow = input.clear_jam && !busy && p.tap_t >= JAM_DEBOUNCE_SEC;
+        if blow {
+            (p.tap_t, p.jam_idle) = (0.0, 0.0);
+            p.clear_t += JAM_TAP * perks.jam_clear_speed;
+        } else if p.jam_idle > JAM_IDLE_SEC {
+            p.clear_t = (p.clear_t - JAM_DECAY * dt).max(0.0);
         }
-        p.clear_commit |= input.clear_jam;
-        if (input.reload || p.clear_commit) && !busy {
-            p.clear_t += dt * perks.jam_clear_speed;
-            if p.clear_t >= JAM_CLEAR_SEC {
-                p.jammed = false;
-                p.shots = 0;
-                p.clear_t = 0.0;
-                p.clear_commit = false;
-            }
-        } else if !p.clear_commit {
+        let (by, at) = (p.pid, p.m.pos);
+        if p.clear_t >= 1.0 - 1e-4 {
+            p.jammed = false;
+            p.shots = 0;
             p.clear_t = 0.0;
+            p.fire_cd = p.fire_cd.max(0.15);
+        }
+        if blow {
+            make_noise(sim, NoiseKind::Jam, by, at, JAM_NOISE);
         }
         if input.fire && !prev.fire {
-            sim.events.push(GameEvent::JamClick { by: sim.players[i].pid });
+            sim.events.push(GameEvent::JamClick { by });
         }
         return;
     }
@@ -183,8 +188,8 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         }
         return;
     }
-    let asked = std::mem::take(&mut p.reload_ask) > 0.0;
-    let wants_reload = asked || (input.reload && !prev.reload) || (input.fire && !prev.fire && p.mag[w] == 0);
+    // The last blows on a jam are not the first press of a reload.
+    let wants_reload = (input.reload && !prev.reload && p.tap_t > 0.35) || (input.fire && !prev.fire && p.mag[w] == 0);
     if def.mag > 0 && wants_reload && p.mag[w] < p.cap(w) && p.reserve[w] > 0 && !busy {
         (p.reload_t, p.tapped) = (RELOAD_SEC, false);
         // At a run nobody puts the old magazine away: what is left in it falls to the ground.
@@ -214,8 +219,13 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
         return;
     }
     p.fire_cd = def.interval - 1e-3;
-    if p.shots >= JAM_FREE_SHOTS && sim.rng.f() < def.jam * if sim.mods & MOD_JAMS != 0 { 3.0 } else { 1.0 } {
+    // Panic jams it: steady fire 5 %, hammering the trigger 15 %.
+    let rush = ((JAM_CALM_SEC - p.last_shot) / (JAM_CALM_SEC - JAM_RUSH_SEC)).clamp(0.0, 1.0);
+    let odds = if def.jam > 0.0 { def.jam + (JAM_RUSHED - def.jam) * rush } else { 0.0 };
+    p.last_shot = 0.0;
+    if sim.rng.f() < odds * if sim.mods & MOD_JAMS != 0 { 3.0 } else { 1.0 } {
         p.jammed = true;
+        (p.clear_t, p.jam_idle, p.tap_t) = (0.0, 0.0, 9.0);
         let by = p.pid;
         sim.events.push(GameEvent::JamClick { by });
         return;

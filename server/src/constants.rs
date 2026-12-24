@@ -10,7 +10,7 @@ macro_rules! constants {
 }
 
 constants! {
-    MAX_PLAYERS: usize = 5;
+    MAX_PLAYERS: usize = 6;
     TICK_HZ: u32 = 30;
     MAP_SIZE: f32 = 100.0;
     GRID_RES: usize = 65;
@@ -24,7 +24,7 @@ constants! {
     ROLL_DURATION: f32 = 0.55;
     ROLL_COOLDOWN: f32 = 0.95;
     ROLL_SPEED: f32 = 8.5;
-    FRIENDLY_FIRE_SCALE: f32 = 0.25;
+    FRIENDLY_FIRE_SCALE: f32 = 0.4;
     REVIVE_HOLD_SEC: f32 = 2.5;
     REVIVE_RANGE: f32 = 2.5;
     BLEEDOUT_SEC: f32 = 35.0;
@@ -51,7 +51,11 @@ constants! {
     EYE_STAND: f32 = 1.62;
     EYE_CROUCH: f32 = 1.02;
     EYE_DOWNED: f32 = 0.45;
-    JAM_CLEAR_SEC: f32 = 0.85;
+    /// A jam is hammered free (CS15): share per press of R, what a pause costs a second, what counts as a pause, and the shortest gap between two presses.
+    JAM_TAP: f32 = 0.075;
+    JAM_DECAY: f32 = 0.14;
+    JAM_IDLE_SEC: f32 = 0.22;
+    JAM_DEBOUNCE_SEC: f32 = 0.04;
     RELOAD_SEC: f32 = 1.35;
     /// Active reload (CS14): middle of the window as a share of the bar, its width when calm and when terrified.
     TAP_AT: f32 = 0.55;
@@ -98,7 +102,7 @@ constants! {
     BUILD_GRID: f32 = 0.5;
     MAX_STRUCTURES: usize = 80;
     // vehicle (CS07)
-    CART_SEATS: usize = 5;
+    CART_SEATS: usize = 6;
     CART_MAX_SPEED: f32 = 11.0;
     CART_EJECT_DV: f32 = 6.5;
     HORN_NOISE: f32 = 60.0;
@@ -107,6 +111,15 @@ constants! {
     RADIO_FAR: f32 = 45.0;
     OPENING_SEC: f32 = 42.0;
     ARRIVAL_SEC: f32 = 12.0;
+    // CS15
+    LAMP_PING_CD: f32 = 20.0;
+    LAMP_PING_SEC: f32 = 2.5;
+    FLOOD_SEC: f32 = 6.0;
+    FLOOD_CD: f32 = 20.0;
+    POLE_FIX_SEC: f32 = 3.0;
+    BASH_SEC: f32 = 3.5;
+    /// How far a haunter is heard by its own sound.
+    TELL_RADIUS: f32 = 15.0;
 }
 
 pub const DT: f32 = 1.0 / TICK_HZ as f32;

@@ -18,8 +18,11 @@ export type WeaponSlot = 1 | 2 | 3 | 4;
 export const ATT = { suppressor: 1, extmag: 2, reddot: 4, torch: 8 } as const;
 /** Bits of Snapshot.modifiers and LobbySetModifiers.mask. */
 export const MOD = { allMimics: 1, butterfingers: 2, hyperRagdoll: 4, permaStorm: 8 } as const;
-export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination';
-export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'grab' | 'dead';
+export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination' | ArchetypeId;
+/** The six haunters of CS15: numbers in game_design.json, names and colours in monsters.ts. */
+export type ArchetypeId = 'confessor' | 'spindle' | 'seamstress' | 'frame_skip' | 'hollow' | 'warden';
+export type ScareWindow = 'quiet_drift' | 'cctv_exit' | 'map_close' | 'quiet_door_open' | 'mid_reload_or_jam' | 'cabinet_peek' | 'dark_turnaround' | 'cold_open_sting';
+export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'grab' | /** Shot until it hurt: 1.3 s of screaming (the Warden 4 s on its knees), then smoke. */ 'recoil' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
 /** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
@@ -35,7 +38,11 @@ export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | '
   /** Only in events: `id` is the cart, `key` 'in', 'out', 'over' (slid to the wheel) or 'load' (put there by a carrier). */
   | 'seat'
   /** Hold F: blast door crank (`crank_0`..`crank_3`), bulkhead `lever` and `release`, `generator`. Progress is in `WatchSnap.holds`. */
-  | 'crank';
+  | 'crank'
+  /** The security desk: E looks through its cameras on the whole screen. St. Jude and the chapel of Gallows Hill. */
+  | 'console'
+  /** A camera pole (`pole_1`..`pole_6`): hold F to repair a smashed one. */
+  | 'pole';
 export type TorchFault = 'none' | 'dim' | 'flicker' | 'dead';
 export type ZoneKind = 'forest' | 'village' | 'chapel' | 'crypt' | 'trench' | 'cave' | 'waterfall' | 'dam' | 'turbine' | 'mine';
 /** mag = a half-full magazine somebody dropped by reloading at a run. core = taken with F, never by walking over it. */
@@ -49,7 +56,9 @@ export interface InputFrame {
   yaw: number;          // 0 faces +Z, forward = (sin yaw, 0, cos yaw)
   pitch: number;        // + looks up
   jump: boolean; sprint: boolean; crouch: boolean; ads: boolean; fire: boolean;
-  reload: boolean; clear_jam: boolean;
+  reload: boolean;
+  /** Pulse: one hammered press of R on a jam (never `event.repeat`). */
+  clear_jam: boolean;
   /** Hold F: revive, else use the nearest interactable, else board or leave the cart. */
   revive: boolean;
   flashlight: boolean;
@@ -74,7 +83,7 @@ export interface InputFrame {
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
 export type DevKind = 'ammo' | 'ragdoll' | 'down' | 'heal' | 'hit' | 'end' | 'die' | 'stage_clear' | 'dawn' | 'mule' | 'map_flat' | 'map_endless' | 'map_watch' | 'map_lockdown' | 'watch_ring' | 'watch_crank' | 'watch_three' | `watch_${TaskKind}` | 'watch_dark' | 'watch_breach' | 'watch_vent' | 'watch_open' | 'unlock'
   | 'horde' | 'clear_enemies' | 'calm' | 'thunder' | 'blackout' | 'strike' | 'storm' | 'drop' | 'extra' | 'feed_cut' | `spawn_${EnemyKind}` | 'scrap' | 'skip' | 'fort' | 'legless' | 'map_camp' | 'map_pinefall'
-  | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps';
+  | 'hush' | 'perch' | 'peek' | 'scare_twig' | 'scare_breath' | 'scare_knock' | 'scare_whisper' | 'scare_steps' | 'jam' | 'unjam' | `cue_${ArchetypeId}` | 'console' | 'locker' | 'smash_pole';
 export type ClientMsg =
   | { type: 'JoinRoom'; room_code?: string; auth_id: string; name: string }
   | { type: 'LobbySelectChar'; char_id: number }
@@ -94,6 +103,14 @@ export type ClientMsg =
   | { type: 'Radio'; on: boolean }
   /** Cameras (1 to 16) on the two screens of the desk in St. Jude, 0 = walked away from it. Send on change. */
   | { type: 'Cctv'; a: number; b: number }
+  /** The M map was folded away. */
+  | { type: 'MapClosed' }
+  /** The dead: a lamp near this living player flickers. */
+  | { type: 'LampPing'; target: number }
+  /** From the desk on Gallows Hill: 6 s of light on this pole (1 to 6). */
+  | { type: 'Floodlight'; cam: number }
+  /** Host only. */
+  | { type: 'HostMod'; id: number; block: boolean }
   | { type: 'Build'; kind: BuildKind; p: Vec3; yaw: number }
   | { type: 'Demolish'; id: number }
   /** Telemetry only: a highlight was captured locally. No media ever leaves the client. */
@@ -135,6 +152,8 @@ export interface NpcSnap { id: number; char_id: number; name: string; p: Vec3; y
 export interface ThrownSnap { id: number; kind: ThrowKind; p: Vec3; fuse: number }
 /** core: a fuse core lies in it. */
 export interface TrolleySnap { id: number; p: Vec3; yaw: number; pitch: number; v: number; core: boolean }
+/** A camera on a pole of Gallows Hill, numbered from 1. p = the lens; pitch + looks up. */
+export interface CameraInit { id: number; label: string; p: Vec3; yaw: number; pitch: number }
 export interface WorldInit {
   room_code: string; auth_id: string;
   /** This client's public id, used in snapshots, events and RTC. auth_id stays private. */
@@ -154,6 +173,8 @@ export interface WorldInit {
   pools: Vec3[];
   /** Lines the mine trolleys run on. */
   rails: Vec3[][];
+  /** The six poles of Gallows Hill. Empty everywhere else. */
+  cameras: CameraInit[];
   weapons: WeaponInit[]; characters: CharacterInit[];
   dev_actions: boolean;
 }
@@ -211,6 +232,8 @@ export interface PlayerSnap {
   radio_off: boolean;
   /** 0 fresh .. 1 out of air. */
   breath: number; holding: boolean;
+  /** Dead: seconds until a lamp can be touched again. */
+  ping_cd: number;
 }
 /** weapon: 1..4 = WeaponSlot, 5 flare, 6 frag. */
 export interface ProjectileSnap { id: number; owner: number; weapon: number; p: Vec3; v: Vec3 }
@@ -240,7 +263,7 @@ export interface PickupSnap { id: number; kind: PickupKind; p: Vec3 }
 /** p = chassis centre. seats[i] = player id or 0. */
 export interface VehicleSnap {
   id: number; p: Vec3; q: Quat; v: Vec3; steer: number; speed: number;
-  seats: [number, number, number, number, number]; hp: number; light: boolean; horn: boolean;
+  seats: [number, number, number, number, number, number]; hp: number; light: boolean; horn: boolean;
 }
 export interface EnvSnap {
   /** 0 calm .. 1 full storm. */
@@ -274,7 +297,19 @@ export interface MatchSnap {
   opening: number; film: number;
   /** The night shift, ten times a second. Left out in between and in every other mode: keep the last one. */
   watch?: WatchSnap;
+  /** Where to go now. Left out while nothing changed since the last second: keep the last list. */
+  beacons?: BeaconSnap[];
+  /** Gallows Hill, a few times a second: keep the last list. */
+  poles?: PoleSnap[];
 }
+/** label: two to four words. */
+export interface BeaconSnap { id: number; p: Vec3; label: string }
+/** Times are seconds left. fix: 0..1 of a repair. */
+export interface PoleSnap { id: number; sabotaged: boolean; flood: number; flood_cd: number; alert: number; fix: number }
+/** A cabinet (id of its interact): open 0 shut, 0.15 a crack to look through, 1 open. */
+export interface HideSnap { id: number; open: number; occupant: number; forced: boolean }
+/** A door (id of its breakable) under attack: bash 0..1 over BASH_SEC. */
+export interface DoorSnap { id: number; bash: number }
 /** What the desk in St. Jude knows (CS14). */
 export interface WatchSnap {
   power: number;
@@ -333,6 +368,8 @@ export interface Snapshot {
   used: number[] | null;
   /** Bear traps on the ground. Same null rule. */
   traps: TrapSnap[] | null;
+  /** Cabinets that are not shut and empty, and doors under attack. Same null rule. */
+  hides: HideSnap[] | null; bashed: DoorSnap[] | null;
   thrown: ThrownSnap[]; npcs: NpcSnap[]; trolleys: TrolleySnap[];
 }
 export type BlameStamp = 'act_of_god' | 'rang_bell' | 'own_trap' | 'sealed_in' | 'screamed' | 'shot_friend' | 'held_pipe' | 'reloaded_running' | 'own_grenade' | 'crashed_mule' | 'breaker_tripped' | 'fire_went_low' | 'camera_lied'
@@ -353,6 +390,14 @@ export type GameEvent =
   | { kind: 'feed_cut'; target: number; source: number; seconds: number }
   | { kind: 'lens_crack'; target: number; amount: number }
   /** One small scare for one player. side: -1 left, 1 right. The client decides how it sounds. */
+  /** One of the haunters, in the face of this player, with every key still alive. */
+  | { kind: 'scare_cue'; target: number; archetype: ArchetypeId; non_lethal: boolean; window: ScareWindow; seed: number }
+  /** stagger: it screams, heard everywhere. vanish: black smoke. back: it hunts again. */
+  | { kind: 'haunt'; id: number; archetype: ArchetypeId; what: 'stagger' | 'vanish' | 'back'; p: Vec3 }
+  | { kind: 'lamp_flicker'; source: number; target: number; p: Vec3; seconds: number }
+  /** This dead player speaks out of that monster from now on, 0 = into the ears of the squad again. */
+  | { kind: 'dead_air'; target: number; monster: number }
+  | { kind: 'pole'; id: number; what: 'motion' | 'smash' | 'fixed' | 'flood'; p: Vec3 }
   | { kind: 'scare'; target: number; what: 'twig' | 'breath' | 'knock' | 'whisper' | 'steps'; side: number }
   /** Wind, rain and crickets fall silent for this player. A `scare` ends it; 0 seconds = something real did. */
   | { kind: 'silence'; target: number; seconds: number }

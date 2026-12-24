@@ -87,7 +87,7 @@ export class Input {
     const now = performance.now(), twice = now - (this.lastTap[c] ?? -1e9) < DOUBLE_TAP; this.lastTap[c] = twice ? -1e9 : now;
     if (c === 'KeyQ' || (c === 'KeyA' && twice)) this.roll = -1;
     if (c === 'KeyE' || (c === 'KeyD' && twice)) this.roll = 1;
-    if (c === 'KeyR' && twice) this.clear = true;
+    if (c === 'KeyR') this.clear = true; // one press, one blow on the slide: a held key repeats and never gets here
     if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3' || (c === 'Digit4' && this.slots > 3)) this.weapon = Number(c[5]) as WeaponSlot;
     if (c === 'KeyT') { this.wound = now; this.blow = this.winds && this.failing; }
     this.onKey?.(c);

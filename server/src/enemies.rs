@@ -290,7 +290,7 @@ impl EnemySystem {
         }
         let def = &DESIGN.enemies[&kind];
         let [x, z] = self.nav.nearest(flat(at), Nav::size_of(def.radius))?;
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let hp = def.hp * DESIGN.scaling.hp[squad - 1];
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
@@ -676,6 +676,7 @@ impl EnemySystem {
                     }
                 }
             }
+            S::Recoil => {}
             S::Dead => return,
         }
         self.wits(sim, e, prey, &mut want, dt);
@@ -692,7 +693,7 @@ impl EnemySystem {
         if dist2(e.pos, p.m.pos) > e.def.reach * 1.2 + climb || !sees(sim, e.eye(), to) {
             return;
         }
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let arms = [1.0, 0.6, 0.35][e.lost("arm").min(2)];
         let dir = combat::aim_dir(heading(e.pos, p.m.pos), 0.0);
         let dmg = e.def.dmg * DESIGN.scaling.dmg[squad - 1] * arms;

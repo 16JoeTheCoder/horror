@@ -5,6 +5,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::dig::{Cut, Passage, dig};
 use super::{House, Opening, arm, forest, terrain};
+use crate::constants::MAX_PLAYERS;
 use crate::director::Loot;
 use crate::protocol::BreakableKind::*;
 use crate::protocol::{InteractKind as I, LandmarkInit, MapId, TreeInit, ZoneInit, ZoneKind};
@@ -107,7 +108,7 @@ pub fn build(seed: u32) -> WorldData {
     for (x, z, h) in [(26.0, 26.0, 9.0), (38.0, 17.0, 7.5), (22.0, 44.0, 10.5), (30.0, -24.0, 8.2), (44.0, -18.0, 11.0), (24.0, -47.0, 9.6), (-26.0, -24.0, 8.8), (-40.0, -20.0, 10.2), (-23.0, -46.0, 7.4), (74.0, 12.0, 9.9), (75.0, -13.0, 8.3)] {
         w.trees.push(TreeInit { p: [x, 0.0, z], r: 0.26, h });
     }
-    w.spawns = (0..5).map(|i| { let a = PI + (i as f32 - 2.0) * 0.55; ([q(a.sin() * 3.4), CORE, q(a.cos() * 3.4)], q(a + PI)) }).collect();
+    w.spawns = (0..MAX_PLAYERS).map(|i| { let a = PI + (i as f32 - 2.5) * 0.5; ([q(a.sin() * 3.4), CORE, q(a.cos() * 3.4)], q(a + PI)) }).collect();
     forest(&mut w, &mut rng, 40, 260);
     w
 }

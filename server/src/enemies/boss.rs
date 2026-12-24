@@ -114,7 +114,7 @@ impl EnemySystem {
             self.list.remove(0);
         }
         let id = self.spawn(sim, kind, at)?;
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, 5);
+        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
         let e = self.list.last_mut().unwrap();
         e.limb_hp.iter_mut().for_each(|h| *h *= DESIGN.scaling.hp[squad - 1]);
         e.boss = Boss { mv: Move::Rise, home, vent: 9.0, call: 12.0, rest: 1.5, ..Default::default() };
@@ -391,7 +391,7 @@ impl EnemySystem {
     }
 
     fn might(sim: &Sim) -> f32 {
-        DESIGN.scaling.dmg[sim.players.iter().filter(|p| p.connected).count().clamp(1, 5) - 1]
+        DESIGN.scaling.dmg[sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS) - 1]
     }
 
     /// A fist, or a signpost out of the sky. It breaks what stands there, and no roof helps.

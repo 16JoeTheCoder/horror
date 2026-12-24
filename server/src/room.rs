@@ -60,7 +60,7 @@ impl JoinError {
     pub fn message(self) -> &'static str {
         match self {
             JoinError::NotFound => "No room with that code.",
-            JoinError::Full => "That room already has five players.",
+            JoinError::Full => "That room already has six players.",
             JoinError::ServerFull => "The server is full. Try again in a minute.",
         }
     }
@@ -165,7 +165,7 @@ impl Room {
             let players = &self.sim.players;
             let char_id = (0..MAX_PLAYERS as u8).find(|c| !players.iter().any(|p| p.char_id == *c)).unwrap_or(0);
             // Centre of the campfire semicircle first, so small squads stay in frame.
-            let slot = [2, 1, 3, 0, 4].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
+            let slot = [2, 3, 1, 4, 0, 5].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
             let pid = self.next_pid;
             self.next_pid += 1;
             self.sim.add_player(pid, id.auth_id, id.name, char_id, slot, lobby_slot(slot));
@@ -212,6 +212,7 @@ impl Room {
             zones: &self.sim.data.zones,
             pools: &self.sim.data.pools,
             rails: &self.sim.data.rails,
+            cameras: &self.sim.data.cameras,
             weapons: &WEAPONS,
             characters: &CHARACTERS,
             dev_actions: self.dev_actions,
@@ -347,6 +348,7 @@ impl Room {
             }
             ClientMsg::Radio { on } => self.sim.players[i].radio_off = !on,
             ClientMsg::Cctv { a, b } => self.sim.players[i].cctv = [a.min(16), b.min(16)],
+            ClientMsg::MapClosed | ClientMsg::LampPing { .. } | ClientMsg::Floodlight { .. } | ClientMsg::HostMod { .. } => {}
             ClientMsg::ClipCaptured { .. } => {
                 if !lobby {
                     self.tally.clip(pid);
@@ -800,6 +802,8 @@ impl Room {
             pickups: (all_props || self.sim.drops_changed).then(|| self.sim.drops.iter().map(|d| PickupSnap { id: d.id, kind: d.kind(), p: d.pos.into() }).collect()),
             used: (all_props || self.sim.used_changed).then(|| self.sim.used.iter().copied().collect()),
             traps: (all_props || self.sim.traps_changed).then(|| self.sim.traps.iter().map(|t| t.snap()).collect()),
+            hides: None,
+            bashed: None,
             thrown: self.sim.thrown.iter().map(|t| t.snap()).collect(),
             trolleys: rails::snaps(&self.sim),
             npcs: self.enemies.npcs.iter().filter(|n| n.t_shown()).map(|n| n.snap()).collect(),

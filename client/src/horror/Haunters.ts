@@ -1,0 +1,53 @@
+// The six haunters in the world (CS15): puts their bodies where the server says, lets them be heard within 15 m and smokes them out when they are banished.
+import * as THREE from 'three';
+import type { ArchetypeId, GameEvent } from '../../../shared/protocol';
+import { TELL_RADIUS } from '../../../shared/constants';
+import { isArchetype } from '../../../shared/monsters';
+import type { Sfx } from '../audio/Sfx';
+import { VOICES } from '../audio/scares/registry';
+import { Spot } from '../audio/Synth';
+import type { MonsterPose } from '../net/MonsterPose';
+import { Smoke } from './Smoke';
+import type { ArchetypeBody, ArchetypeModel, BodyCtx } from './types';
+
+const HEAT: Partial<Record<MonsterPose['state'], number>> = { chase: 1, windup: 1, attack: 1, stalk: 0.45 };
+interface One { id: number; kind: ArchetypeId; body: ArchetypeBody; seen: number; spot: Spot | null; gain: GainNode | null; next: number }
+
+export class Haunters {
+  gentle = false;
+  private list = new Map<number, One>(); private idle = new Map<ArchetypeId, ArchetypeBody[]>(); private run = 0;
+  readonly smoke: Smoke; private ctx: BodyCtx = { dt: 0, time: 0, eye: new THREE.Vector3(), gentle: false };
+  constructor(private scene: THREE.Scene, readonly models: Record<ArchetypeId, ArchetypeModel>, private sfx: Sfx) { this.smoke = new Smoke(scene); }
+
+  /** Every frame, after the camera is final. */
+  sync(poses: readonly MonsterPose[], eye: THREE.Vector3, dt: number) {
+    const c = this.ctx; c.dt = dt; c.time += dt; c.eye.copy(eye); c.gentle = this.gentle; this.run++;
+    for (const p of poses) {
+      if (!isArchetype(p.kind)) continue;
+      let o = this.list.get(p.id); if (!o) { o = { id: p.id, kind: p.kind, body: this.take(p.kind), seen: 0, spot: null, gain: null, next: 0.5 + Math.random() * 2 }; this.list.set(p.id, o); }
+      o.seen = this.run; o.body.root.position.set(p.x, p.y, p.z); o.body.root.rotation.y = p.yaw; o.body.update(p, c); this.hear(o, p, dt);
+    }
+    for (const o of this.list.values()) if (o.seen !== this.run) this.drop(o);
+    this.smoke.update(dt);
+  }
+  /** Security cameras and the dead see more than an eye does. */
+  lens(feed: boolean) { for (const o of this.list.values()) o.body.lens?.(feed); }
+  anchor(id: number): THREE.Object3D | null { return this.list.get(id)?.body.mouth ?? null; }
+  kind(id: number): ArchetypeId | null { return this.list.get(id)?.kind ?? null; }
+  event(e: GameEvent) {
+    if (e.kind !== 'haunt') return;
+    if (e.what === 'vanish') this.smoke.burst(e.p);
+    if (e.what === 'stagger' && this.sfx.running) { const g = this.sfx.synth.gain(1), s = new Spot(this.sfx.ctx, g, 9, 0.5, 400); s.move(e.p[0], e.p[1] + 1.6, e.p[2], true); this.end(g, s, VOICES[e.archetype].pain(this.sfx.synth, s.panner)); }
+  }
+  clear() { for (const o of [...this.list.values()]) this.drop(o); this.smoke.clear(); }
+
+  private hear(o: One, p: MonsterPose, dt: number) {
+    o.spot?.move(p.x, p.y + 1.6, p.z); o.next -= dt; if (o.next > 0 || !this.sfx.running || p.state === 'recoil') return;
+    const e = this.ctx.eye, d = Math.hypot(p.x - e.x, p.y + 1.6 - e.y, p.z - e.z); if (d > TELL_RADIUS) { o.next = 0.3; return; }
+    if (!o.spot) { o.gain = this.sfx.synth.gain(1); o.spot = new Spot(this.sfx.ctx, o.gain, 2.5, 1.2, 40); o.spot.move(p.x, p.y + 1.6, p.z, true); }
+    o.gain!.gain.value = THREE.MathUtils.smoothstep(TELL_RADIUS - d, 0, 5); o.next = Math.max(0.15, VOICES[o.kind].tell(this.sfx.synth, o.spot.panner, HEAT[p.state] ?? 0.2));
+  }
+  private end(g: GainNode, s: Spot, sec: number) { setTimeout(() => { s.panner.disconnect(); g.disconnect(); }, sec * 1000 + 400); }
+  private take(k: ArchetypeId) { const b = this.idle.get(k)?.pop() ?? this.models[k].body(); this.scene.add(b.root); return b; }
+  private drop(o: One) { this.list.delete(o.id); o.spot?.panner.disconnect(); o.gain?.disconnect(); this.scene.remove(o.body.root); const l = this.idle.get(o.kind); if (l) l.push(o.body); else this.idle.set(o.kind, [o.body]); }
+}

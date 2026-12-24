@@ -149,7 +149,7 @@ impl Director {
         if self.beat != Beat::Peak && self.age > 90.0 && sim.rng.f() < 0.12 && enemies.sneak_extra(sim) {
             return;
         }
-        let budget = [d.budget_calm, d.budget_build, d.budget_peak, 0.0][self.beat as usize] * DESIGN.scaling.count[squad.clamp(1, 5) - 1] * intensity;
+        let budget = [d.budget_calm, d.budget_build, d.budget_peak, 0.0][self.beat as usize] * DESIGN.scaling.count[squad.clamp(1, crate::constants::MAX_PLAYERS) - 1] * intensity;
         use EnemyKind::*;
         // Each beat has its own cast: scouts first, stalkers while it builds, everything at the peak.
         let cast: &[EnemyKind] = match self.beat {

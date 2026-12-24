@@ -101,12 +101,15 @@ pub struct PlayerState {
     pub shots: u32,
     pub fire_cd: f32,
     pub reload_t: f32,
+    /// How far a jam is hammered free, 0..1, how long nobody has hit it, and how long ago the last blow was.
     pub clear_t: f32,
-    /// Seconds a press of R is remembered while the hands are still on a jam.
-    pub reload_ask: f32,
+    pub jam_idle: f32,
+    pub tap_t: f32,
+    pub last_shot: f32,
+    /// Dead: seconds until a lamp can be touched again.
+    pub ping_cd: f32,
     /// This reload has had its one try.
     pub tapped: bool,
-    pub clear_commit: bool,
 
     pub light: bool,
     pub torch: crate::torch::Torch,
@@ -220,7 +223,7 @@ impl PlayerState {
         self.shots = 0;
         self.reload_t = 0.0;
         self.clear_t = 0.0;
-        self.clear_commit = false;
+        self.jam_idle = 0.0;
         self.mag_t = 0.0;
     }
     pub fn snap(&self, revive_sec: f32) -> PlayerSnap {
@@ -255,9 +258,10 @@ impl PlayerState {
             reviving: self.reviving,
             weapon: self.weapon as u8 + 1,
             ammo: [self.mag[self.weapon], self.reserve[self.weapon]],
-            jammed: self.jammed && self.weapon == 0,
+            jammed: self.jammed && self.weapon == 1,
             reload_t: self.reload_t,
             clear_t: self.clear_t,
+            ping_cd: self.ping_cd,
             light: self.light,
             beam: self.torch.beam,
             charge: self.torch.charge,
@@ -441,9 +445,11 @@ impl Sim {
             fire_cd: 0.0,
             reload_t: 0.0,
             clear_t: 0.0,
-            reload_ask: 0.0,
+            jam_idle: 0.0,
+            tap_t: 9.0,
+            last_shot: 9.0,
+            ping_cd: 0.0,
             tapped: false,
-            clear_commit: false,
             light: false,
             torch: crate::torch::Torch::new(),
             voice_level: 0,
