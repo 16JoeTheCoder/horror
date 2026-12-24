@@ -28,7 +28,7 @@ try {
   const stats = () => game(() => ({ ...window.__game.fps.pred.stats }));
 
   // --- the door ---
-  await walk(...out(1.7)); await face(door.p[0], 1.6, door.p[2]); await sleep(250); check('the prompt offers the door', /open the door/i.test(await game(() => window.__game.prompt.root.textContent)));
+  await walk(...out(1.7)); await face(door.p[0], 1.6, door.p[2]); await sleep(250); check('the prompt offers the door', /open/i.test(await game(() => window.__game.prompt.root.textContent)));
   const open = () => game(id => window.__game.broken.find(b => b.id === id)?.on, door.id); await k.press('KeyF', { delay: 60 }); check('  F opens it', await until(open, 2000)); await sleep(350); await a.screenshot({ path: shot('door_open') }); await k.press('KeyF', { delay: 60 }); check('  and shuts it', await until(async () => !(await open()), 2000));
   await walk(...out(3.2)); await face(door.p[0], 1.2, door.p[2]); await sleep(300); await a.screenshot({ path: shot('cabin') });
   const depth = () => game(d => (window.__game.fps.feet.x - d.p[0]) * Math.sin(d.yaw) + (window.__game.fps.feet.z - d.p[2]) * Math.cos(d.yaw), door);
@@ -39,7 +39,7 @@ try {
 
   // --- things to use ---
   const spot = async (kind, key) => game(([k, y]) => window.__game.world.interacts.find(t => t.kind === k && (!y || t.key === y)), [kind, key]);
-  const note = await spot('note', 'ranger1'); await k.press('Digit1', { delay: 60 }); await walk(note.p[0] + 0.3, note.p[2] + 1.0, 0.4, 5000); await face(...note.p); await sleep(300); check('the prompt names the note', /note/i.test(await game(() => window.__game.prompt.root.textContent)), await game(() => window.__game.prompt.root.textContent));
+  const note = await spot('note', 'ranger1'); await k.press('Digit1', { delay: 60 }); await walk(note.p[0] + 0.3, note.p[2] + 1.0, 0.4, 5000); await face(...note.p); await sleep(300); check('the prompt names the note', /read/i.test(await game(() => window.__game.prompt.root.textContent)), await game(() => window.__game.prompt.root.textContent));
   await a.screenshot({ path: shot('indoors') }); await k.press('KeyF', { delay: 60 }); check('F opens it', await until(() => game(() => window.__game.note.shown), 2000)); await sleep(300); await a.screenshot({ path: shot('note') }); await k.press('KeyF', { delay: 60 }); check('  and closes it', await until(() => game(() => !window.__game.note.shown), 2000));
   const fuse = await spot('fuse'); await walk(fuse.p[0] + 0.7, fuse.p[2] - 0.5, 0.4, 5000); await face(...fuse.p); await sleep(200); await k.press('KeyF', { delay: 60 }); check('F takes the fuse, once, for everyone', await until(() => bots[0].snap.used.includes(fuse.id), 2000) && !!(await until(() => game(id => window.__game.used.includes(id), fuse.id), 2000)));
 

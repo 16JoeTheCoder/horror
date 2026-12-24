@@ -8,7 +8,6 @@ import { cls, h, show, text } from './dom';
 import { Lies } from './Lies';
 import { settings } from './Settings';
 import { Vitals } from './Vitals';
-import { jude } from './Watch';
 
 /** `{KeyR}` is whatever key does that now. */
 const named = (s: string) => s.replace(/\{(\w+)\}/g, (_, c: string) => settings.keyName(c));
@@ -35,12 +34,14 @@ const HURT = 60;
 /** The `stage` event, in the log's own words. */
 const STAGE: Record<string, string> = { clear: 'Stage clear. The dead return', dawn: 'Dawn. The dead return', restart: 'All dead. Stage restarts',
   task: 'Something broke', mended: 'Fixed. Power up', gate: 'Gate is open' };
+/** Seconds your things are named after one of them changed. */
+const KIT = 4;
 /** So many times in a row the bar says which key. After that the hand knows. */
 const TEACH = 3;
 
 export class Hud {
   readonly root = h('div', { class: 'hud', hidden: true });
-  readonly resume = h('button', { class: 'resume', type: 'button', hidden: true }, h('b', {}, 'Click to play'), h('span', {}, 'Esc frees the mouse'));
+  readonly resume = h('button', { class: 'resume', type: 'button', hidden: true }, h('b', {}, 'Click to play'));
   private cross = h('div', { class: 'cross' }, h('i'), h('i'), h('i'), h('i'));
   private marker = h('div', { class: 'marker' });
   /** Opens the settings panel. Shown with the pause overlay. */
@@ -85,6 +86,8 @@ export class Hud {
   }
   /** H. The choice holds until it is made again, in later matches too. */
   toggleHelp() { this.help.hidden = !this.help.hidden; for (const e of this.help.querySelectorAll<HTMLElement>('dt[data-key]')) text(e, named(e.dataset.key!)); try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
+  /** Seconds the names and tools beside the ammunition still stand, and what they said last. */
+  private kitT = 0; private kitKey = -1;
   private cells = -1; private told = false; private had = [-1, -1];
   /** Your shot landed. weak = where it hurts: a larger, ember-coloured mark that stays twice as long. */
   hit(weak = false) {
@@ -107,7 +110,7 @@ export class Hud {
   damage(n: number) { this.hurtV = Math.min(1, this.hurtV + 0.25 + n / 40); this.bloodV = Math.min(1, this.bloodV + 0.15 + n / 50); }
   /** Blood on the lens, 0..1, for BodycamPass. Fades over about ten seconds. */
   get blood() { return this.bloodV; }
-  say(msg: string) { const e = h('div', {}, msg); this.feed.append(e); while (this.feed.childElementCount > 5) this.feed.firstChild!.remove(); setTimeout(() => e.remove(), 6000); }
+  say(msg: string) { const e = h('div', {}, msg); this.feed.append(e); while (this.feed.childElementCount > 2) this.feed.firstChild!.remove(); setTimeout(() => e.remove(), 3500); }
 
   update(dt: number, me: PlayerSnap, others: PlayerSnap[], v: { ads: number; spread: number; mic: MicState; level: number; canRevive: PlayerSnap | null; mag: number; rollCd: number; rollMult: number;
     /** Muzzle position on screen in NDC. */ aim?: { x: number; y: number };
@@ -116,17 +119,18 @@ export class Hud {
     /** Sfx.bpm and Sfx.beat. Without them the monitor makes up a pulse from fear. */ bpm?: number; beat?: number;
     /** For what the recorder gets wrong: the monsters as drawn, the match clock, and what the own torch gives, 0..1. Without monsters it never lies. */ monsters?: readonly { kind: string; phase: number; x: number; y: number; z: number }[]; elapsed?: number; light?: number }) {
     const alive = !me.downed && !me.dead; cls(this.root, 'gone', me.dead);
-    if (!this.told) { this.told = true; if (wanted() === null) this.say(`${settings.keyName('KeyH')} shows the keys`); }
+    if (!this.told) { this.told = true; if (wanted() === null) { this.say(`${settings.keyName('KeyH')}: keys`); try { localStorage.setItem(KEEP, '0'); } catch { /* storage blocked: it is said again */ } } }
+    { const k = ((((me.weapon * 8 + me.nades[0]) * 8 + me.nades[1]) * 32 + me.chalk) * 8 + me.wires) * 4 + me.tape; if (k !== this.kitKey) { this.kitKey = k; this.kitT = KIT; } this.kitT = Math.max(0, this.kitT - dt); cls(this.root, 'quiet', this.kitT <= 0 && this.help.hidden && me.tape !== 2); }
     if (v.monsters) this.lies.update(dt, me, others, v.monsters, v.elapsed ?? 0, v.light ?? 0);
     this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);
     const melee = me.weapon === 3; text(this.mag, melee ? '∞' : String(v.mag)); text(this.reserve, melee ? '' : `/ ${me.ammo[1]}`); cls(this.ammo, 'few', !melee && v.mag <= (me.weapon === 4 ? 2 : 5)); cls(this.ammo, 'out', !melee && v.mag === 0); text(this.wname, NAMES[me.weapon - 1]);
     const [flares, frags] = me.nades; show(this.flares, flares > 0); show(this.frags, frags > 0); if (flares !== this.had[0]) text(this.flares, `${settings.keyName('KeyZ')}  ${flares === 1 ? 'flare' : `${flares} flares`}`); if (frags !== this.had[1]) text(this.frags, `${settings.keyName('KeyX')}  ${frags === 1 ? 'grenade' : `${frags} grenades`}`); this.had[0] = flares; this.had[1] = frags;
     show(this.chalk, me.chalk > 0); show(this.cans, me.wires > 0); show(this.tape, me.tape > 0); if (me.chalk > 0) text(this.chalk, `${settings.keyName('Digit5')}  chalk ${me.chalk}`); if (me.wires > 0) text(this.cans, `${settings.keyName('KeyG')}  cans ${me.wires}`); if (me.tape > 0) { text(this.tape, `${settings.keyName('Digit6')}  ${me.tape === 2 ? 'recording' : 'recorder'}`); cls(this.tape, 'rec', me.tape === 2); }
     const bad = me.fault !== 'none', weak = alive && !me.vehicle && !me.locker && (bad || me.charge < LOW_CELL); show(this.cell, weak); if (weak) { cls(this.cell, 'bad', bad); this.cell.style.setProperty('--p', String(me.charge)); text(this.cellText, bad ? settings.keyName('KeyT') : `Hold ${settings.keyName('KeyT')}`); }
-    show(this.pips, !me.dead); const charge = this.lies.battery ? 0 : Math.ceil(me.charge * 20) * 5; if (charge !== this.cells) { this.cells = charge; text(this.batt, `Batt ${charge}%`); cls(this.batt, 'low', charge <= 20); } text(this.walkie, me.radio_off ? 'Walkie off' : 'Walkie'); cls(this.walkie, 'off', me.radio_off);
+    show(this.pips, !me.dead); const charge = this.lies.battery ? 0 : Math.ceil(me.charge * 20) * 5; if (charge !== this.cells) { this.cells = charge; text(this.batt, `Batt ${charge}%`); show(this.batt, charge <= 20); cls(this.batt, 'low', true); } text(this.walkie, 'Walkie off'); show(this.walkie, me.radio_off);
     this.slots.forEach((s, i) => cls(s, 'on', me.weapon === i + 1)); show(this.slots[3], me.has_shotgun);
     this.roll.style.setProperty('--p', String(1 - Math.min(1, v.rollCd / (ROLL_COOLDOWN * v.rollMult)))); cls(this.rollBox, 'ready', v.rollCd <= 0);
-    this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? 'Mic' : v.mic === 'muted' ? 'Muted' : 'No mic'); cls(this.micBox, 'off', v.mic !== 'on');
+    this.mic.style.setProperty('--p', String(v.level / 255)); text(this.micText, v.mic === 'on' ? '' : 'Muted'); show(this.micBox, v.mic === 'on' || v.mic === 'muted'); cls(this.micBox, 'off', v.mic !== 'on');
     this.cross.style.setProperty('--gap', `${5 + v.spread * 5}px`); this.cross.style.opacity = String(alive && !me.mag_check && !me.locker ? Math.max(0, 1 - v.ads * 1.3) : 0);
     if (v.aim) this.cross.style.translate = this.marker.style.translate = `${(v.aim.x * innerWidth / 2).toFixed(1)}px ${(-v.aim.y * innerHeight / 2).toFixed(1)}px`;
     this.bloodV = Math.max(0, this.bloodV - dt * 0.09);
@@ -143,16 +147,16 @@ export class Hud {
     let msg = '', p = -1, alarm = false;
     if (alive) {
       if (me.jammed) { /* it has a bar of its own */ }
-      else if (bar) msg = tap.res === 1 ? 'Locked in' : tap.res === 2 ? 'Fumbled' : this.learnt < TEACH && !tap.tried ? `${settings.keyName('Space')} in the light` : 'Reloading';
-      else if (me.reload_t > 0) { msg = 'Reloading'; p = 1 - me.reload_t / (tuned.sector.on && me.weapon === 1 ? tuned.sector.reload : RELOAD_SEC); }
-      else if (me.mag_check) msg = v.mag === 1 ? '1 round left' : `${v.mag} rounds left`;
-      else if (v.canRevive) { msg = me.reviving ? `Reviving ${v.canRevive.name}` : `Hold ${settings.keyName('KeyF')}: revive ${v.canRevive.name}`; p = v.canRevive.revive; }
-      else if (me.frost > FROST) msg = `${settings.keyName('KeyV')} to wipe the lens`;
-      else if (!melee && v.mag === 0 && me.ammo[1] === 0) { msg = 'Out of ammo'; alarm = true; }
-      else if (!melee && v.mag === 0) { msg = `${settings.keyName('KeyR')} to reload`; alarm = true; }
-      else if (this.dark && !me.light) msg = `${settings.keyName('KeyT')} for torch`;
+      else if (bar) msg = this.learnt < TEACH && !tap.tried && !tap.res ? settings.keyName('Space') : '';
+      else if (me.reload_t > 0) { p = 1 - me.reload_t / (tuned.sector.on && me.weapon === 1 ? tuned.sector.reload : RELOAD_SEC); }
+      else if (me.mag_check) msg = String(v.mag);
+      else if (v.canRevive) { msg = me.reviving ? '' : `Hold ${settings.keyName('KeyF')}: revive`; p = v.canRevive.revive; }
+      else if (me.frost > FROST) msg = settings.keyName('KeyV');
+      else if (!melee && v.mag === 0 && me.ammo[1] === 0) { msg = 'Empty'; alarm = true; }
+      else if (!melee && v.mag === 0) { msg = settings.keyName('KeyR'); alarm = true; }
+      else if (this.dark && !me.light) msg = settings.keyName('KeyT');
     }
-    show(this.prompt, !!msg); if (msg) { cls(this.prompt, 'alarm', alarm); text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
+    const stands = !!msg || p >= 0 || bar; show(this.prompt, stands); if (stands) { cls(this.prompt, 'alarm', alarm); text(this.promptText, msg); show(this.promptBar.parentElement!, p >= 0); this.promptBar.style.setProperty('--p', String(p)); }
     const stuck = alive && me.jammed; show(this.jam, stuck); if (stuck) { text(this.jamKey, settings.keyName('KeyR')); this.jamBar.style.setProperty('--p', String(me.clear_t)); if (me.clear_t > this.jamT + 0.02) { this.jam.classList.remove('hit'); void this.jam.offsetWidth; this.jam.classList.add('hit'); } } this.jamT = me.clear_t;
     this.reload(bar);
     show(this.downBox, !alive); cls(this.downBox, 'dead', me.dead);
@@ -160,17 +164,15 @@ export class Hud {
     if (!alive) {
       const back = me.dead && me.revive > 0, needle = !me.dead && me.injector > 0; cls(this.downBox, 'back', back);
       text(this.downTitle, back ? 'REVIVING YOU' : me.dead ? 'YOU DIED' : needle && me.revive > 0 ? 'INJECTING' : me.revive > 0 ? 'REVIVING YOU' : 'YOU ARE DOWN');
-      text(this.downSub, me.dead ? (v.watching ? `${v.watching}'s camera. Click: next` : v.cams ? 'Your camera. Click: next' : 'Your camera') : needle ? me.revive > 0 ? 'Keep holding' : `Hold ${settings.keyName('KeyF')} for the injector. ${Math.ceil(me.bleedout)} s` : me.revive > 0 ? 'Hold still' : `${Math.ceil(me.bleedout)} s. ${v.cams ? 'Call for help' : 'Nobody is coming'}`);
-      show(this.downWhen, me.dead); show(this.downVoice, me.dead);
-      if (me.dead) {
-        text(this.downWhen, jude.here ? 'A friend can revive you' : tuned.sector.on ? 'Nobody comes back here' : v.survival ? 'Back at dawn' : 'Back next stage');
-        text(this.downVoice, v.mic !== 'on' ? 'Mic is off' : me.haunts ? 'You speak through a monster' : 'No monster near'); cls(this.downVoice, 'on', v.mic === 'on' && me.haunts > 0);
-      }
+      text(this.downSub, me.dead ? '' : needle && me.revive <= 0 ? `Hold ${settings.keyName('KeyF')}` : '');
+      text(this.downWhen, me.dead ? '' : me.revive > 0 ? '' : String(Math.ceil(me.bleedout))); show(this.downWhen, !me.dead);
+      show(this.downVoice, me.dead && v.mic === 'on' && me.haunts > 0); text(this.downVoice, 'You speak through a monster'); cls(this.downVoice, 'on', true);
       this.downBar.style.setProperty('--p', String(me.dead && !back ? 0 : me.revive > 0 ? me.revive : Math.min(1, me.bleedout / (needle ? this.fuse = Math.max(this.fuse, me.bleedout) : tuned.bleedout))));
     }
 
     // Who is with you, in one line; under it a name and the level of their microphone. More only when something is wrong with them.
-    let up = alive ? 1 : 0, all = 1; for (const o of others) if (o.connected) { all++; if (!o.dead && !o.downed) up++; } text(this.tally, `Squad ${up + this.lies.extra}/${all}`); show(this.tally, all > 1 || this.lies.extra > 0);
+    let up = alive ? 1 : 0, all = 1; for (const o of others) if (o.connected) { all++; if (!o.dead && !o.downed) up++; } text(this.tally, `Squad ${up + this.lies.extra}/${all}`); show(this.tally, this.lies.extra > 0); // one too many is worth a line, the right number is not
+   
     const seen = this.seen; seen.clear();
     for (const o of others) {
       seen.add(o.id); let r = this.squadRows.get(o.id);

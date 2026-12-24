@@ -13,8 +13,8 @@ const trace = (t: number) => t > 0.6 ? 0 : -0.14 * bump(t, 0.02, 0.012) + bump(t
 
 export class Vitals {
   private pen = h('canvas', { width: W, height: H, 'aria-hidden': 'true' }); private ink = this.pen.getContext('2d');
-  private rate = h('b'); private hp = h('b'); private bar = h('i');
-  readonly root = h('div', { class: 'monitor', 'data-qa': 'vitals' }, this.pen, h('div', { class: 'rate' }, this.rate, h('span', {}, 'BPM')), h('div', { class: 'life' }, h('span', {}, 'HP'), this.hp, h('div', { class: 'track' }, this.bar)));
+  private rate = h('b'); private bar = h('i');
+  readonly root = h('div', { class: 'monitor', 'data-qa': 'vitals' }, this.pen, h('div', { class: 'rate' }, this.rate), h('div', { class: 'life' }, h('div', { class: 'track' }, this.bar)));
   private x = 0; private y = MID; private since = 9; private was = 0; private phase = 0; private shown = 0; private wait = 0; private p = -1;
 
   /** Every frame. bpm and beat come from Sfx; without them the pulse follows fear. */
@@ -24,7 +24,7 @@ export class Vitals {
     else { if (beat > this.was + 0.25) this.since = 0; this.was = beat; }
     // The number is read four times a second: one that changes every frame cannot be.
     if ((this.wait -= dt) <= 0 || dead !== (this.shown === 0)) { this.wait = 0.25; this.shown = dead ? 0 : Math.max(1, Math.round(bpm)); text(this.rate, dead ? '--' : String(this.shown)); }
-    text(this.hp, String(Math.ceil(hp))); if (hp !== this.p) { this.p = hp; this.bar.style.setProperty('--p', String(hp / MAX_HP)); } cls(this.root, 'bad', bad); cls(this.root, 'flat', dead);
+    if (hp !== this.p) { this.p = hp; this.bar.style.setProperty('--p', String(hp / MAX_HP)); } cls(this.root, 'bad', bad); cls(this.root, 'flat', dead);
     const c = this.ink; if (!c) return; c.strokeStyle = dead ? FLAT : bad ? BAD : PALE; c.lineWidth = 3; c.lineJoin = c.lineCap = 'round';
     // In short steps, so a slow frame does not cut the top off a beat.
     for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 0.008) {

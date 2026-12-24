@@ -28,7 +28,7 @@ export class SpectatorBar {
   update(on: boolean, me: PlayerSnap, watching: number, players: readonly PlayerSnap[]): void {
     show(this.root, on); if (!on) { this.target = 0; return; }
     const w = players.find(p => p.id === watching && p.id !== me.id); this.target = w && !w.dead ? w.id : 0; this.ready = me.ping_cd <= 0;
-    text(this.who, w ? w.name : 'Your own camera'); this.who.style.color = w ? tint(w) : ''; show(this.hp, !!w); show(this.torch, !!w); cls(this.mic, 'on', !!w && w.voice > TALKS); if (w) { fill(this.hp, w.hp); text(this.torch, how(w) || torch(w)); }
+    text(this.who, w ? w.name : ''); this.who.style.color = w ? tint(w) : ''; show(this.hp, !!w); show(this.torch, !!w); cls(this.mic, 'on', !!w && w.voice > TALKS); if (w) { fill(this.hp, w.hp); text(this.torch, how(w) || torch(w)); }
     const left = Math.min(1, Math.max(0, me.ping_cd / LAMP_PING_CD)); show(this.ping, !!w); cls(this.ping, 'wait', left > 0); text(this.cap, settings.keyName('KeyF')); text(this.word, left > 0 ? `Lamp, ${Math.ceil(me.ping_cd)} s` : 'Flicker lamp'); this.bar.style.setProperty('--p', String(1 - left));
     for (const p of players) {
       if (p.id === me.id || !p.connected) continue; let r = this.rows.get(p.id);

@@ -91,8 +91,6 @@ pub struct Room {
     pub mode: Mode,
     /// Active `MOD` bits.
     pub modifiers: u8,
-    /// Modifier bits the host may switch on, by their profile.
-    pub unlocked: u8,
     pub enemies: EnemySystem,
     pub director: Director,
     pub storm: Storm,
@@ -103,8 +101,6 @@ pub struct Room {
     /// Where a story match starts.
     pub story_map: MapId,
     pub dev_actions: bool,
-    /// Nobody gets ready without a microphone or saying so. Off with the dev actions: bots have neither.
-    pub mic_gate: bool,
     pub highlights: Highlights,
     pub tally: Tally,
     pub store: Option<Store>,
@@ -156,9 +152,7 @@ impl Room {
             host: 0,
             mode: Mode::Story1,
             modifiers: 0,
-            unlocked: 0,
             dev_actions,
-            mic_gate: !dev_actions,
             highlights: Highlights::default(),
             tally: Tally::default(),
             store: None,
@@ -302,15 +296,6 @@ impl Room {
     fn pick_host(&mut self) {
         if !self.conns.contains_key(&self.host) {
             self.host = self.sim.players.iter().filter(|p| p.connected).map(|p| p.pid).min().unwrap_or(0);
-            self.rights();
-        }
-    }
-
-    /// A new host, or an old one who has earned something.
-    fn rights(&mut self) {
-        self.unlocked = self.profiles.get(&self.host).map_or(0, |p| p.unlocked());
-        if self.phase == Phase::Lobby {
-            self.modifiers &= self.unlocked;
         }
     }
 
@@ -319,7 +304,6 @@ impl Room {
         let (badges, unlocked) = (p.badges(), p.unlocked());
         self.send_to(pid, &ServerMsg::Profile { stats: &p.stats, badges: &badges, unlocked });
         self.profiles.insert(pid, p);
-        self.rights();
     }
 
     /// Puts one player's part of this match into their profile. `end`: the match is over, and won or not.
@@ -364,25 +348,24 @@ impl Room {
                 }
             }
             ClientMsg::LobbyToggleReady => {
-                let p = &self.sim.players[i];
-                if lobby && (p.ready || !self.mic_gate || p.mic || p.no_mic) {
+                if lobby {
                     self.sim.players[i].ready ^= true;
                 }
             }
+            // The room belongs to everybody in it. Only showing somebody the door is the host's.
             ClientMsg::LobbyStartMatch => {
-                let p = &self.sim.players[i];
-                if lobby && pid == self.host && (!self.mic_gate || p.mic || p.no_mic) {
+                if lobby {
                     self.start_match();
                 }
             }
             ClientMsg::LobbySetMode { mode } => {
-                if lobby && pid == self.host {
+                if lobby {
                     self.mode = mode;
                 }
             }
             ClientMsg::LobbySetModifiers { mask } => {
-                if lobby && pid == self.host {
-                    self.modifiers = mask & self.unlocked;
+                if lobby {
+                    self.modifiers = mask & (MOD_VOICES | MOD_JAMS | MOD_RUDE | MOD_STORM);
                 }
             }
             ClientMsg::RedlineRifle { burst, laser } => {
@@ -399,7 +382,6 @@ impl Room {
             }
             ClientMsg::NoMic { on } => {
                 self.sim.players[i].no_mic = on;
-                self.sim.players[i].ready &= !lobby || on || self.sim.players[i].mic || !self.mic_gate;
             }
             ClientMsg::Radio { on } => self.sim.players[i].radio_off = !on,
             ClientMsg::Cctv { a, b } => self.sim.players[i].cctv = [a.min(16), b.min(16)],
@@ -418,7 +400,7 @@ impl Room {
                 }
             }
             ClientMsg::NightSetup { custom, levels, quick } => {
-                if lobby && pid == self.host {
+                if lobby {
                     self.setup = NightSetup { custom, levels: levels.map(|l| l.min(20)), quick };
                     self.setup_changed = true;
                 }

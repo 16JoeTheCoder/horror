@@ -95,7 +95,7 @@ export type ClientMsg =
   | { type: 'LobbyStartMatch' }
   /** Host only. */
   | { type: 'LobbySetMode'; mode: Mode }
-  /** Host only. Bits the host has not unlocked are dropped. */
+  /** Anybody in the lobby. Bits that mean nothing are dropped. */
   | { type: 'LobbySetModifiers'; mask: number }
   | ({ type: 'InputFrame' } & InputFrame)
   | { type: 'VoiceLevel'; level: number }

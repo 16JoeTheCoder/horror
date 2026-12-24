@@ -176,15 +176,15 @@ async function boot() {
   const crt = new LobbyCrt(scene, parts), trophies = new LobbyProps(scene, parts), tape = new Tape(), director = new Director(renderer, assets, hosts), lie = new Lie(renderer, [blackwater.screens.hall, blackwater.screens.mine]), debrief = new Debrief(), record = new Profile(), mods = new Modifiers(mask => net.send({ type: 'LobbySetModifiers', mask })), shelf = new Shelf(renderer, director, m => net.send(m));
   director.onStamp = () => sfx.play('dirt', crt.screen.getWorldPosition(new THREE.Vector3()));
   const zoneSfx = new ZoneSfx(sfx), oak = new OakhavenSfx(sfx), dam = new DamSfx(sfx, zoneSfx), gear = new Gear(sfx, zoneSfx), judeSfx = new StJudeSfx(sfx, zoneSfx), engine = new EngineSfx(sfx), goal = new Objective(), radio = new Radio(), glass = new LensWeather(); const lastCall = new LastCall(sfx, debrief, radio);
-  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me, interp.latest?.host_id === me); }, profile: p => { record.set(p); mods.unlocked(p.unlocked); trophies.set(p.badges); }, link: up => show(banner, !up) });
+  const net = new Net(auth, { world: onWorld, snapshot: onSnapshot, event: onEvent, cue: (id, b) => { if (mode !== 'playing') return; jude.cue(id, b); judeSfx.cue(id, b); shift.cue(id, b, nameOf); fps.cue(id, b, me); }, rtc: (f, k, p) => void voice.onSignal(f, k, p), error: onError, end: m => { surplus.leave(m.won, m.mode); for (const f of features) f.end?.(m); debrief.show(m, interp.latest?.players ?? [], me); }, profile: p => { record.set(p); trophies.set(p.badges); }, link: up => show(banner, !up) });
   const voice = new VoiceChat(sfx, m => net.send(m)), speakers = new Speakers(sfx, id => voice.source(id)); radio.onLine = () => sfx.play('signal'); judeSfx.bank = voice.bank; keypad.onKey = last => gear.key(last); flares.onThrow = (k, p) => gear.thrown(k, p); flares.onBounce = (k, p, v) => gear.bounce(k, p, v);
   const banner = h('div', { class: 'banner', role: 'alert', hidden: true }, 'Connection lost. Reconnecting');
   const crew = { volume: (id: number) => voice.trimOf(id), setVolume: (id: number, k: number) => voice.trim(id, k), mod: (id: number, block: boolean) => net.send({ type: 'HostMod', id, block }), level: (id: number) => voice.levels().find(l => l.id === id) ?? null };
   settings.squad.act = crew; voice.onTrouble = t => settings.trouble(t); scares.clip = () => voice.clip(Math.floor(Math.random() * 1e9));
   const lobby = new LobbyView({
     squad: crew,
-    create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), noMic: on => net.send({ type: 'NoMic', on }), gesture: () => sfx.unlock(),
-    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), ready: () => net.send({ type: 'LobbyToggleReady' }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }),
+    create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), gesture: () => sfx.unlock(),
+    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }),
   });
   debrief.onRetry = () => { sfx.unlock(); net.send({ type: 'LobbyStartMatch' }); };
   voice.onScream = () => gear.deafen(0.6);
@@ -270,7 +270,7 @@ async function boot() {
     if (s.phase === 'playing') {
       if (mode !== 'playing') { setMode('playing'); fps.begin(phys, mine); input.lock(); if (s.match.opening > ARRIVAL_SEC) cold.start(s.match.film); }
       else fps.snapshot(mine, world.characters);
-    } else { if (document.pointerLockElement) document.exitPointerLock(); lobby.update(s, me); mods.update(s, me); }
+    } else { if (document.pointerLockElement) document.exitPointerLock(); lobby.update(s, me); mods.update(s); }
     if (s.hides) lockers.hides(s.hides); if (s.bashed) breakables.bashed(s.bashed);
     if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
     if (s.match.watch) { watch = s.match.watch; jude.sync(watch, broken); judeSfx.sync(watch, broken); }

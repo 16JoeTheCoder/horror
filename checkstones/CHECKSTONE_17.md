@@ -10,7 +10,8 @@ Spec: `CS17_PLAN.md`. Decisions that win over it: `CS17_CONTRACTS.md`. Gate: `RE
 - **Outposts**: mounted gun (F, F again to let go), med station, ammunition, floodlight, claymore, a desk with three cameras. The desk in the bunker has all twelve.
 - **Rifle** in Sector-9: full auto, B bursts of three, L laser, M map.
 - **Client**: `client/src/zombies/`, `gore/`, `world/redline/`, `weapons/redline_guns.ts`, `ui/redline_*.ts`. One door, `zombies/entry.ts`. `net/tuned.ts` carries what the controller has to know (`sector`).
-- **The end**: time, kills, rotations, cures, turned, the longest run on this machine, Retry for the host.
+- **The end**: time, kills, rotations, cures, turned, the longest run on this machine, Retry for everybody.
+- **Fewer words, fewer rules** (owner, 2026-12-24): the menu is a name, Play and a code. Everybody in a room picks the mode, the modifiers and the start; nothing is locked, nobody has to be ready or have a microphone. Only kicking and blocking stay with the host. In the match names and tools stand for four seconds after they change, the task until it is read, prompts are a key and a verb. This wins over the texts, the unlocks and the microphone rule of earlier checkstones. The blue PA line is gone, the voice stays.
 - `/admin`: 205 numbers, 61 of them in the group "Sector-9".
 
 ## Numbers

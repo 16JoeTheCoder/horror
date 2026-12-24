@@ -9,10 +9,9 @@ const CSS = `
 .rl .heat { left: 50%; top: 50px; transform: translateX(-50%); width: 190px; height: 5px; background: rgb(0 0 0 / .55); }
 .rl .heat i, .rl .infected i, .rl .hold i, .rl .mash i { display: block; height: 100%; width: 100%; transform-origin: left; }
 .rl .heat i { background: #c9b27a; } .rl .heat.hot i { background: #e8321c; }
-.rl .heard { left: 50%; top: 60px; transform: translateX(-50%); color: #ff6a50; font-size: 16px; }
 .rl .pill { left: 50%; top: 84px; transform: translateX(-50%); padding: 3px 12px 4px; background: #a3170c; color: #fff; }
 .rl .pill.warn { background: rgb(120 82 10 / .9); }
-.rl .pips { right: 24px; bottom: 132px; display: flex; gap: 8px; }
+.rl .pips { right: 24px; bottom: 132px; display: flex; gap: 8px; transition: opacity .4s; }
 .rl .pips span { padding: 2px 8px 3px; background: rgb(6 8 6 / .7); } .rl .pips span.off { opacity: .35; }
 .rl .flash { left: 50%; top: 60%; transform: translateX(-50%); font-size: 22px; }
 .rl .veil { inset: 0; background: radial-gradient(ellipse at center, transparent 42%, rgb(60 0 8 / .78) 100%); }
@@ -27,20 +26,22 @@ const bar = (e: HTMLElement, k: number) => { const v = `scaleX(${Math.max(0, Mat
 
 export class RedlineHud {
   private style = h('style', {}, CSS);
-  private clock = h('div', { class: 'clock' }); private heatFill = h('i'); private heat = h('div', { class: 'heat' }, this.heatFill); private heard = h('div', { class: 'heard', hidden: true }, 'THEY HEARD YOU');
+  private clock = h('div', { class: 'clock' }); private heatFill = h('i'); private heat = h('div', { class: 'heat' }, this.heatFill);
   private pill = h('div', { class: 'pill', hidden: true }); private rate = h('span'); private laser = h('span', {}, 'LASER'); private syringe = h('span', {}, 'SYRINGE'); private flashEl = h('div', { class: 'flash', hidden: true });
   private veil = h('div', { class: 'veil', hidden: true }); private infText = h('span'); private infFill = h('i'); private infected = h('div', { class: 'infected', hidden: true }, this.infText, h('div', {}, this.infFill));
-  private mashFill = h('i'); private mash = h('div', { class: 'mash', hidden: true }, 'MASH F', h('div', {}, this.mashFill)); private holdFill = h('i'); private hold = h('div', { class: 'hold', hidden: true }, this.holdFill);
-  private root = h('div', { class: 'rl', 'data-qa': 'redline-hud' }, this.veil, this.clock, this.heat, this.heard, this.pill, h('div', { class: 'pips' }, this.rate, this.laser, this.syringe), this.flashEl, this.infected, this.mash, this.hold);
+  private mashFill = h('i'); private mash = h('div', { class: 'mash', hidden: true }, 'F', h('div', {}, this.mashFill)); private holdFill = h('i'); private hold = h('div', { class: 'hold', hidden: true }, this.holdFill);
+  private pips = h('div', { class: 'pips' }, this.rate, this.laser, this.syringe); private pipT = 0; private pipKey = '';
+  private root = h('div', { class: 'rl', 'data-qa': 'redline-hud' }, this.veil, this.clock, this.heat, this.pill, this.pips, this.flashEl, this.infected, this.mash, this.hold);
   private left = 0; private most = 60; private t = 0;
   constructor(ui: HTMLElement) { ui.append(this.style, this.root); }
   flash(msg: string) { text(this.flashEl, msg); this.left = 1.2; }
   update(dt: number, v: HudView) {
     this.t += dt; const r = v.red, me = v.me, s = Math.max(0, Math.floor(v.elapsed));
     text(this.clock, `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`);
-    bar(this.heatFill, (r?.heat ?? 0) / 100); cls(this.heat, 'hot', !!r?.enraged); show(this.heard, !!r?.enraged);
-    const z = v.zone >= 0 ? r?.zones[v.zone] : undefined; show(this.pill, !!z && (z.overrun || z.tremor)); if (z) { text(this.pill, z.overrun ? 'OVERRUN. MOVE' : 'GROUND SHAKING'); cls(this.pill, 'warn', !z.overrun); }
+    bar(this.heatFill, (r?.heat ?? 0) / 100); cls(this.heat, 'hot', !!r?.enraged); 
+    const z = v.zone >= 0 ? r?.zones[v.zone] : undefined; show(this.pill, !!z && (z.overrun || z.tremor)); if (z) { text(this.pill, z.overrun ? 'MOVE' : 'SHAKING'); cls(this.pill, 'warn', !z.overrun); }
     text(this.rate, me?.burst ? 'BURST' : 'AUTO'); cls(this.laser, 'off', !me?.laser); cls(this.syringe, 'off', !me?.syringe);
+    { const k = `${me?.burst}${me?.laser}${me?.syringe}`; if (k !== this.pipKey) { this.pipKey = k; this.pipT = 4; } this.pips.style.opacity = (this.pipT -= dt) > 0 ? '1' : '0'; }
     show(this.flashEl, (this.left -= dt) > 0);
     const inf = v.dead ? 0 : me?.infected ?? 0; show(this.infected, inf > 0); show(this.veil, inf > 0);
     if (inf > 0) {

@@ -333,3 +333,14 @@ body:has(#ui.atdesk) #labels { visibility: hidden; } #ui.atdesk > :not(.fulldesk
 @media (max-width: 1230px) { .bill { left: 50%; transform: translateX(-50%); z-index: 2; } }
 @media (max-width: 1000px) { .strips { width: 92vw; } .excuse { max-width: calc(100vw - 32px); bottom: 104px; } .camlist { right: auto; left: 6px; top: 6px; transform: none; font-size: 12px; background: rgb(6 9 26 / .5); } }
 @media (prefers-reduced-motion: reduce) { .strips .call i, .strips .drill.now, .breath.low { animation: none; } }
+
+/* Fewer words (CS17): what the names of your things say is only there while it is news. */
+.arms .kit { transition: opacity .5s ease; } .quiet .arms .kit { opacity: 0; }
+.goal.rest { opacity: 0; } #ui:has(:is(.squadmap, .help):not([hidden])) .goal.rest { opacity: .9; }
+.roomcode { background: none; border: 0; cursor: pointer; pointer-events: auto; min-height: 0; padding: 0; font: inherit; } .roomcode span { display: block; min-height: 1.2em; color: var(--go); }
+.seg button { padding: 14px 20px; font-size: 20px; } .pick button { min-height: 44px; align-content: center; } .pick button span:empty { display: none; }
+.actions .main { padding-inline: 44px; font-size: 22px; } .actions [data-qa=mic].on { background: linear-gradient(90deg, rgb(120 220 150 / .4) calc(var(--p, 0) * 100%), transparent 0); }
+.mods { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .mods button.mine { border-color: var(--ember); background: rgb(255 154 74 / .2); }
+.roomcode + .crew:not(:hover, :focus-within) { background: none; border-color: transparent; } .roomcode + .crew:not(:hover, :focus-within) > div > :is(input, output, button) { opacity: 0; }
+.monitor .life, .monitor.bad .life { grid-template-columns: 1fr; } .monitor .track { height: 5px; } .monitor.bad .track { height: 7px; }
+.debrief summary { cursor: pointer; color: var(--dim); } .downed > span:empty { display: none; }

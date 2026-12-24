@@ -276,11 +276,10 @@ export class BodycamPass {
   private stamp(seconds: number, cam: number) {
     const t = Math.max(0, Math.floor(seconds || 0)); this.mat.uniforms.textRect.value.z = cam > 0 ? this.canvas.width : 0;
     if (cam <= 0 || !this.ink || (t === this.shown && cam === this.shownCam)) return; this.shown = t; this.shownCam = cam;
-    const g = this.ink, k = this.canvas.height / TEXT_H, two = (n: number) => String(n).padStart(2, '0'), line = `CAMERA ${cam}    ${two(Math.floor(t / 3600))}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
+    const g = this.ink, k = this.canvas.height / TEXT_H, two = (n: number) => String(n).padStart(2, '0'), line = `${two(Math.floor(t / 3600))}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
     g.setTransform(this.canvas.width / TEXT_W, 0, 0, k, 0, 0); g.clearRect(0, 0, TEXT_W, TEXT_H); g.textAlign = 'right'; g.textBaseline = 'middle'; g.shadowColor = 'rgb(0 0 0 / .9)'; g.shadowBlur = 4 * k; g.lineWidth = 2.5; g.lineJoin = 'round'; g.strokeStyle = 'rgb(0 0 0 / .5)';
     g.fillStyle = 'rgb(236 240 250 / .82)'; g.font = "700 16px 'Barlow Condensed', sans-serif"; g.strokeText(line, TEXT_W - 4, 10); g.fillText(line, TEXT_W - 4, 10);
     const x = TEXT_W - 4 - g.measureText(line).width - 14; g.strokeText('REC', x, 10); g.fillText('REC', x, 10); if (t % 2 === 0) { g.fillStyle = 'rgb(232 48 40 / .95)'; g.beginPath(); g.arc(x - g.measureText('REC').width - 9, 9.5, 4.2, 0, 7); g.fill(); }
-    g.fillStyle = 'rgb(200 208 228 / .66)'; g.font = "500 13px 'Barlow Condensed', sans-serif"; g.strokeText('Property of Pinefall Adventure Retreat', TEXT_W - 4, 26); g.fillText('Property of Pinefall Adventure Retreat', TEXT_W - 4, 26);
     this.text.needsUpdate = true;
   }
   dispose() { this.target.depthTexture?.dispose(); this.target.dispose(); this.cracks.dispose(); this.bake.dispose(); this.mat.dispose(); this.geo.dispose(); this.text.dispose(); }

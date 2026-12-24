@@ -31,20 +31,20 @@ export class SurvivalHud {
     if (a !== this.a) {
       this.a = a; if (dark) reached(m.night); cls(this.when, 'soon', !dark && sec <= HURRY);
       text(this.when, dark ? `NIGHT ${m.night}  DAWN ${clock(sec)}` : `NIGHT ${m.night} IN ${clock(sec)}`);
-      text(this.left, !dark ? '' : m.enemies_left === 0 ? 'none here' : `${m.enemies_left} left`);
+      text(this.left, !dark ? '' : m.enemies_left === 0 ? '' : String(m.enemies_left));
     }
     if (me.scrap !== this.had) { if (this.had >= 0 && me.scrap > this.had) { this.gain = (now < this.gainTill ? this.gain : 0) + me.scrap - this.had; this.gainTill = now + FRESH; text(this.more, `+${this.gain}`); } this.had = me.scrap; }
     show(this.more, now < this.gainTill);
     const need = m.goal - m.progress, b = (me.scrap * 256 + need) * 8 + m.campfire;
-    if (b !== this.b) { this.b = b; text(this.scrap, `${me.scrap} scrap`); text(this.fire, m.goal <= 0 ? 'fire full' : `fire ${m.campfire}/${TIERS}, needs ${need}`); }
+    if (b !== this.b) { this.b = b; text(this.scrap, `${me.scrap} scrap`); text(this.fire, m.goal <= 0 ? 'fire full' : `fire ${m.campfire}/${TIERS}`); }
     if (this.shuts >= 0) { if (dark) this.shuts = -1; else if (sec !== this.shuts) { this.shuts = sec; text(this.body, `CRYPTS SHUT IN ${sec}`); } }
     if (this.callTill && now > this.callTill) { this.callTill = 0; show(this.call, false); }
   }
 
   /** The `wave` event. By day `night` is the one that is coming. */
   wave(night: number, day: boolean): void {
-    text(this.title, day ? 'DAWN' : night > NIGHTS ? `NIGHT ${night}. YOU COULD HAVE LEFT` : `NIGHT ${night} OF ${NIGHTS}`);
-    text(this.body, day ? 'REPAIR AND FIND SCRAP' : night % BOSS === 0 ? THEM[Math.min(THEM.length, night / BOSS) - 1] : 'HOLD UNTIL DAWN');
+    text(this.title, day ? 'DAWN' : night > NIGHTS ? `NIGHT ${night}` : `NIGHT ${night} OF ${NIGHTS}`);
+    text(this.body, day ? '' : night % BOSS === 0 ? THEM[Math.min(THEM.length, night / BOSS) - 1] : '');
     this.shuts = -1; this.stand(STAND);
   }
   /** The `bell` event of Camp Endless: ten seconds, and it counts them. */

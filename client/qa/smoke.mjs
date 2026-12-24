@@ -9,7 +9,7 @@ try {
   const b = await q.page('Kyle', { mic: true });
   const code = await create(a); await join(b, code);
   check('room code', /^[A-Z]{5}$/.test(code), code);
-  await b.click('[data-qa=char3]'); await b.click('[data-qa=ready]');
+  await b.click('[data-qa=char3]');
   await b.waitForFunction(() => { const g = window.__game, m = g.snap.players.find(p => p.id === g.me); return m.char_id === 3 && m.ready; });
   const t0 = Date.now();
   for (const p of [a, b]) await p.waitForFunction(() => window.__game.voice.connectedPeers === 1 && window.__game.voice.receiving === 1, null, { timeout: 15000 }).catch(() => undefined);
