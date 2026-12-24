@@ -2,6 +2,7 @@
 // three.js skips tone mapping, sRGB and MSAA when it draws to a target, so this file does all three.
 import * as THREE from 'three';
 import { FlashGate } from '../fx/Effects';
+import { ContactShadows } from './ContactShadows';
 import { glass } from './Glass';
 
 /** Barrel strength. The corners stay put and the centre magnifies by 1 + CURVE, so no black edge ever shows. */
@@ -217,9 +218,12 @@ export class BodycamPass {
   private canvas = document.createElement('canvas'); private ink = this.canvas.getContext('2d'); private text = new THREE.CanvasTexture(this.canvas);
   private shown = -1; private shownCam = -1; private time = 0; private after = 0;
   private buf = new THREE.Vector2();
+  /** Dark where things touch, see ContactShadows.ts. Without this pass there are none. */
+  readonly contact: ContactShadows;
 
   constructor(private renderer: THREE.WebGLRenderer) {
-    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType), resolveDepthBuffer: false });
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float') ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType), resolveDepthBuffer: false });
+    this.contact = new ContactShadows(renderer, this.target);
     this.cracks = new THREE.WebGLRenderTarget(1280, 720, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
     const flat = { vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending };
@@ -238,7 +242,7 @@ export class BodycamPass {
   }
   private resize(pw: number, ph: number, r: number) {
     if (pw === this.target.width && ph === this.target.height) return;
-    this.target.setSize(pw, ph);
+    this.target.setSize(pw, ph); this.contact.resize();
     const u = this.mat.uniforms, aspect = pw / ph, wide = aspect / (16 / 9); u.size.value.set(pw, ph); u.aspect.value = aspect; u.crackFit.value.set(Math.min(1, wide), Math.min(1, 1 / wide));
     const k = r * THREE.MathUtils.clamp(ph / r / 720, 1, 1.5), tw = Math.ceil(TEXT_W * k), th = Math.ceil(TEXT_H * k); // grows with the picture, like the lines in styles.css
     if (tw !== this.canvas.width || th !== this.canvas.height) { this.canvas.width = tw; this.canvas.height = th; this.text.dispose(); }
@@ -282,7 +286,7 @@ export class BodycamPass {
     // Depth is only copied out of the multisampled buffer while somebody reads it. For those frames the arms share it with the
     // world, so they are shapes as well; that a barrel may poke into a wall does not show in flat black.
     this.target.resolveDepthBuffer = back > 0; const clear = R.clearDepth; if (back > 0) R.clearDepth = keep;
-    R.setRenderTarget(this.target); draw(); R.clearDepth = clear; if (bg) this.backdrop!.background = bg;
+    R.setRenderTarget(this.target); this.contact.begin(); draw(); this.contact.end(); R.clearDepth = clear; if (bg) this.backdrop!.background = bg;
     R.setRenderTarget(was); R.render(this.scene, this.cam);
   }
 
@@ -305,5 +309,5 @@ export class BodycamPass {
     const x = TEXT_W - 4 - g.measureText(line).width - 14; g.strokeText('REC', x, 10); g.fillText('REC', x, 10); if (t % 2 === 0) { g.fillStyle = 'rgb(232 48 40 / .95)'; g.beginPath(); g.arc(x - g.measureText('REC').width - 9, 9.5, 4.2, 0, 7); g.fill(); }
     this.text.needsUpdate = true;
   }
-  dispose() { this.target.depthTexture?.dispose(); this.target.dispose(); this.cracks.dispose(); this.bake.dispose(); this.mat.dispose(); this.geo.dispose(); this.text.dispose(); }
+  dispose() { this.contact.dispose(); this.target.depthTexture?.dispose(); this.target.dispose(); this.cracks.dispose(); this.bake.dispose(); this.mat.dispose(); this.geo.dispose(); this.text.dispose(); }
 }

@@ -1,4 +1,5 @@
 // Player settings, kept in this browser. One shared instance: the lobby and the pause overlay open the same panel.
+import type { AoQuality } from '../fps/ContactShadows';
 import { Squad } from '../lobby/Squad';
 import { cls, h, show, text } from './dom';
 import './lane2.css';
@@ -37,6 +38,8 @@ export class Settings {
   /** For photosensitive players. App copies it into Storm.gentle, Lightning.gentle and Effects.gentle. Until they choose, the system decides. */
   softFlash = matchMedia('(prefers-reduced-motion: reduce)').matches;
   quality: Quality = 'high';
+  /** Contact shadows, at half resolution. App hands it to the bodycam pass. */
+  ao: AoQuality = 'low';
   /** What people beside you say, written under the picture. The stylesheet does the rest: `html[data-subtitles=off]` and `--say`. */
   subtitles = true; subtitleSize = 0;
   /** 0..1. */
@@ -67,10 +70,12 @@ export class Settings {
   private speed = h('input', { type: 'range', min: 0.2, max: 3, step: 0.05, 'data-qa': 'set-sensitivity' }); private speedNum = h('output'); private wide = h('input', { type: 'range', min: NARROW, max: WIDE, step: 1, 'data-qa': 'set-fov' }); private wideNum = h('output');
   private outLabel = h('label', {}, h('b', {}, 'Output'), h('span', {}, 'Headphones or speakers.'), this.outs); private team = h('div', { hidden: true }, h('h3', {}, 'Players'), this.squad.root);
   private look = choice<Quality>('Picture quality', 'set-quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], v => { this.quality = v; this.changed(); }); private size = choice<number>('Subtitle size', 'set-size', [[0, 'Normal'], [1, 'Large'], [2, 'Larger']], v => { this.subtitleSize = v; this.changed(); });
+  private touch = choice<AoQuality>('Contact shadows', 'set-ao', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium']], v => { this.ao = v; this.changed(); });
   private caps = KEYS.map(([code, what]) => { const cap = h('kbd'), el = h('button', { type: 'button', 'data-qa': `key-${code}`, onclick: () => this.wait(this.waiting === code ? null : code) }, h('span', {}, what), cap); return { code, what, cap, el }; });
   private say = h('p', { role: 'status' });
   readonly root = h('dialog', { class: 'settings', 'data-qa': 'settings', 'aria-labelledby': 'settings-title' }, h('h2', { id: 'settings-title' }, 'Settings'),
     h('div', { class: 'opt' }, h('b', {}, 'Picture quality'), h('span', {}, 'Low has no shadows and fewer pixels. The game lowers the resolution by itself when frames are late.'), this.look.root),
+    h('div', { class: 'opt' }, h('b', {}, 'Contact shadows'), h('span', {}, 'Dark where things touch.'), this.touch.root),
     h('label', {}, h('b', {}, 'Volume'), h('span', {}, 'Everything you hear.'), this.loud), h('label', {}, h('b', {}, 'Voices'), h('span', {}, 'Your friends, wherever they speak from.'), this.talk),
     this.team, h('h3', {}, 'Microphone'), h('label', {}, h('b', {}, 'Microphone'), h('span', {}, 'Changes at once, nobody loses you.'), this.mics), this.outLabel, this.woe, h('label', {}, h('b', {}, 'Push to talk'), this.pttKey, this.hold),
     h('h3', {}, 'Mouse and view'), h('label', {}, h('b', {}, 'Mouse speed'), h('span', {}, 'How far one movement turns you.'), h('div', { class: 'num' }, this.speed, this.speedNum)), h('label', {}, h('b', {}, 'Field of view'), h('span', {}, 'Wider shows more and makes it smaller.'), h('div', { class: 'num' }, this.wide, this.wideNum)), h('label', {}, h('b', {}, 'Invert up and down'), h('span', {}, 'Push the mouse away to look down.'), this.flip),
@@ -97,21 +102,21 @@ export class Settings {
   /** Anything unknown, broken or from another version leaves the default standing. */
   private read() {
     let v: Record<string, unknown> | null = null; try { v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, unknown> | null; } catch { /* storage blocked or damaged: defaults */ } if (!v || typeof v !== 'object') return;
-    if (typeof v.feedCut === 'boolean') this.feedCut = v.feedCut; if (typeof v.softFlash === 'boolean') this.softFlash = v.softFlash; if (typeof v.subtitles === 'boolean') this.subtitles = v.subtitles; if (typeof v.quality === 'string' && Object.hasOwn(QUALITY, v.quality)) this.quality = v.quality as Quality;
+    if (typeof v.feedCut === 'boolean') this.feedCut = v.feedCut; if (typeof v.softFlash === 'boolean') this.softFlash = v.softFlash; if (typeof v.subtitles === 'boolean') this.subtitles = v.subtitles; if (typeof v.quality === 'string' && Object.hasOwn(QUALITY, v.quality)) this.quality = v.quality as Quality; if (v.ao === 'off' || v.ao === 'low' || v.ao === 'medium') this.ao = v.ao;
     if (typeof v.subtitleSize === 'number' && SIZES[v.subtitleSize]) this.subtitleSize = v.subtitleSize; this.master = share(v.master, 1); this.voice = share(v.voice, 1);
     if (typeof v.micId === 'string') this.micId = v.micId; if (typeof v.outId === 'string') this.outId = v.outId; this.pushToTalk = v.pushToTalk === true; this.invertY = v.invertY === true; this.sensitivity = between(v.sensitivity, 0.2, 3, 1); this.fov = typeof v.view === 'number' && Number.isFinite(v.view) ? Math.min(WIDE, Math.max(NARROW, v.view)) : fromOld(v.fov);
     const k = v.keys; if (!k || typeof k !== 'object') return; const m: Record<string, string> = {}; for (const [code] of KEYS) { const p = (k as Record<string, unknown>)[code]; if (typeof p === 'string' && ALLOWED.test(p)) m[code] = p; }
     if (new Set(KEYS.map(([c]) => m[c] ?? c)).size === KEYS.length) this.moved = m; // two things on one key: somebody edited it by hand
   }
   private changed() {
-    this.apply(); try { localStorage.setItem(KEY, JSON.stringify({ feedCut: this.feedCut, softFlash: this.softFlash, quality: this.quality, subtitles: this.subtitles, subtitleSize: this.subtitleSize, master: this.master, voice: this.voice, micId: this.micId, outId: this.outId, pushToTalk: this.pushToTalk, sensitivity: this.sensitivity, invertY: this.invertY, view: this.fov, keys: this.moved })); } catch { /* it still holds until the page closes */ } this.onChange?.(this);
+    this.apply(); try { localStorage.setItem(KEY, JSON.stringify({ feedCut: this.feedCut, softFlash: this.softFlash, quality: this.quality, ao: this.ao, subtitles: this.subtitles, subtitleSize: this.subtitleSize, master: this.master, voice: this.voice, micId: this.micId, outId: this.outId, pushToTalk: this.pushToTalk, sensitivity: this.sensitivity, invertY: this.invertY, view: this.fov, keys: this.moved })); } catch { /* it still holds until the page closes */ } this.onChange?.(this);
   }
   private apply() {
     const keys: Record<string, string> = {}; for (const code of Object.keys(this.moved)) keys[code] = ''; for (const [code, pressed] of Object.entries(this.moved)) keys[pressed] = code; this.keys = keys;
     const page = document.documentElement; page.dataset.subtitles = this.subtitles ? 'on' : 'off'; page.style.setProperty('--say', String(SIZES[this.subtitleSize])); this.draw();
   }
   private draw() {
-    this.cut.checked = this.feedCut; this.soft.checked = this.softFlash; this.subs.checked = this.subtitles; this.loud.value = String(Math.round(this.master * 100)); this.talk.value = String(Math.round(this.voice * 100)); this.look.set(this.quality); this.hold.checked = this.pushToTalk; this.flip.checked = this.invertY; this.speed.value = String(this.sensitivity); text(this.speedNum, this.sensitivity.toFixed(2)); this.wide.value = String(this.fov); text(this.wideNum, String(this.fov)); text(this.pttKey, `Hold ${this.keyName('Backquote')}. The key can be changed under Keys.`); this.size.set(this.subtitleSize);
+    this.cut.checked = this.feedCut; this.soft.checked = this.softFlash; this.subs.checked = this.subtitles; this.loud.value = String(Math.round(this.master * 100)); this.talk.value = String(Math.round(this.voice * 100)); this.look.set(this.quality); this.touch.set(this.ao); this.hold.checked = this.pushToTalk; this.flip.checked = this.invertY; this.speed.value = String(this.sensitivity); text(this.speedNum, this.sensitivity.toFixed(2)); this.wide.value = String(this.fov); text(this.wideNum, String(this.fov)); text(this.pttKey, `Hold ${this.keyName('Backquote')}. The key can be changed under Keys.`); this.size.set(this.subtitleSize);
     for (const c of this.caps) { const on = this.waiting === c.code; text(c.cap, on ? 'Press a key' : this.keyName(c.code)); cls(c.el, 'on', on); }
   }
 

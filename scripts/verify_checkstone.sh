@@ -36,7 +36,7 @@ world() ( node scripts/verify/world.mjs "$tag" )
 survival() ( node scripts/verify/survival.mjs "$tag" )
 dread() ( node scripts/verify/dread.mjs "$tag" )
 # Sector-9 (CS17) has its own script and its six pictures.
-maps() ( node scripts/verify/maps.mjs "$tag"; a=$?; node client/qa/cs17.mjs; b=$?; [ $a = 0 ] && [ $b = 0 ] )
+maps() ( node scripts/verify/maps.mjs "$tag"; a=$?; node client/qa/cs17.mjs; b=$?; node client/qa/cs175.mjs; c=$?; [ $a = 0 ] && [ $b = 0 ] && [ $c = 0 ] )
 audio() ( node scripts/verify/audio.mjs )
 budget() ( node scripts/verify/budget.mjs "$tag" )
 admin() ( node scripts/verify/admin.mjs )
@@ -46,7 +46,7 @@ stamps=qa/logs/stamps; mkdir -p "$stamps"
 inputs() { case "$1" in
   rust) echo server/src server/tests server/Cargo.toml shared scripts/verify/rust_tests.sh;; assets) echo client/public scripts/verify/assets.mjs tools/sculta;;
   typescript) echo client/src client/index.html client/package.json shared;; budget) echo server/src shared scripts/verify/budget.mjs scripts/verify/bot.mjs;;
-  maps) echo server/src shared client/src client/public client/qa/lib.mjs client/qa/cs17.mjs scripts/verify/bot.mjs scripts/verify/light.mjs scripts/verify/maps.mjs;;
+  maps) echo server/src shared client/src client/public client/qa/lib.mjs client/qa/cs17.mjs client/qa/cs175.mjs scripts/verify/bot.mjs scripts/verify/light.mjs scripts/verify/maps.mjs;;
   *) echo server/src shared client/src client/public client/qa/lib.mjs scripts/verify/bot.mjs scripts/verify/light.mjs "scripts/verify/$1.mjs";; esac; }
 stamp() { echo "$1-$REQUIRE_GPU-$(find $(inputs "$1") -type f -print0 2>/dev/null | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-16)"; }
 
