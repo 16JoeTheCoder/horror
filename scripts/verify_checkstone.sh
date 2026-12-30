@@ -45,7 +45,7 @@ admin() ( node scripts/verify/admin.mjs )
 stamps=qa/logs/stamps; mkdir -p "$stamps"
 inputs() { case "$1" in
   rust) echo server/src server/tests server/Cargo.toml shared scripts/verify/rust_tests.sh;; assets) echo client/public scripts/verify/assets.mjs tools/sculta;;
-  typescript) echo client/src client/index.html client/package.json shared;; budget) echo server/src shared scripts/verify/budget.mjs scripts/verify/bot.mjs;;
+  typescript) echo client/src client/index.html client/package.json client/vite.config.ts shared;; budget) echo server/src shared scripts/verify/budget.mjs scripts/verify/bot.mjs;;
   maps) echo server/src shared client/src client/public client/qa/lib.mjs client/qa/cs17.mjs client/qa/cs175.mjs scripts/verify/bot.mjs scripts/verify/light.mjs scripts/verify/maps.mjs;;
   *) echo server/src shared client/src client/public client/qa/lib.mjs scripts/verify/bot.mjs scripts/verify/light.mjs "scripts/verify/$1.mjs";; esac; }
 stamp() { echo "$1-$REQUIRE_GPU-$(find $(inputs "$1") -type f -print0 2>/dev/null | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-16)"; }
@@ -63,7 +63,9 @@ gate_run() {
 
 if [ ! -d client/node_modules ]; then (cd client && npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
 for g in rust typescript assets; do gate $g & done; wait
-if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival dread maps; do gate $g; done; gate audio & gate admin & gate budget & wait # sound is rendered offline, the load test has CPUs of its own
+if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival maps; do gate $g; done # each of them measures 60 fps, so each has the graphics card alone
+  gate dread & gate audio & wait # dread times nothing by frames, sound is rendered offline
+  gate admin & gate budget & wait # the load test has CPUs of its own
 else for g in runtime monsters storm world survival dread maps audio admin budget; do echo "1 0" >"$logs/$g.rc"; echo "skipped: build failed" >"$logs/$g.log"; done; fi
 
 fail=0; echo "== $cs, GPU ${card:-none found}, REQUIRE_GPU=$REQUIRE_GPU =="

@@ -15,6 +15,10 @@ export const KIND: Record<PbrKind, { tile: number; metal: number }> = {
 export interface TriOptions { repeat?: [number, number]; tint?: number; /** Multiply by the geometry's colour attribute. */ vertexColors?: boolean; doubleSided?: boolean; /** Bends with the wind. Instanced meshes only. */ sway?: SwayShape; /** Trunks: a vertex colour of 4 turns the bark into birch paper (world/Variation.ts). */ paper?: boolean; /** Carpentry. The colour attribute has a fourth channel: 1 = open sky, 0 = under a roof, out of the moon and the rain. `aGrain` says along which axis a board runs (0 = y, 1 = x, 2 = z); its fraction picks another piece of the texture. */ cover?: boolean }
 
 const sets = new Map<PbrKind, TextureSet>(), materials = new Map<string, THREE.MeshStandardMaterial>();
+/** One uniform for every triplanar material, so the switch compiles nothing. */
+const fast = { value: 0 };
+/** On = each spot reads its textures once, from the axis it faces most, in place of three blended projections (QualitySpec.fastTriplanar). */
+export function setTriplanarFast(on: boolean) { fast.value = on ? 1 : 0; }
 
 function textures(kind: PbrKind): TextureSet {
   let s = sets.get(kind);
@@ -55,7 +59,7 @@ const VERT = /* glsl */`
 `;
 const FRAG_PARS = /* glsl */`
 varying vec3 vTriP; varying vec3 vTriN; flat varying mat3 vTriR;
-uniform sampler2D triAlbedo, triNormal, triRough; uniform vec2 triRepeat; uniform float triWet, triFlash;
+uniform sampler2D triAlbedo, triNormal, triRough; uniform vec2 triRepeat; uniform float triWet, triFlash, triFast;
 #ifdef USE_COLOR_ALPHA
   #define TRI_OPEN vColor.a
 #else
@@ -70,6 +74,16 @@ uniform sampler2D triAlbedo, triNormal, triRough; uniform vec2 triRepeat; unifor
 struct Tri { vec3 albedo; vec3 bump; vec2 hr; };
 vec3 triWeights( vec3 n ) { vec3 w = n * n; w *= w; return w / ( w.x + w.y + w.z ); }
 Tri triSample( sampler2D a, sampler2D n, sampler2D r, vec2 rep, vec3 w ) {
+  if ( triFast > 0.5 ) {
+    // The slopes are taken from the position before the axis is picked: derivatives of the picked uv would jump where the axis changes and draw a seam.
+    vec3 dx = dFdx( vTriP ), dy = dFdy( vTriP );
+    int k = w.x >= w.y && w.x >= w.z ? 0 : w.y >= w.z ? 1 : 2;
+    vec2 uv = ( k == 0 ? vTriP.zy : k == 1 ? vTriP.xz : vTriP.xy ) * rep, gx = ( k == 0 ? dx.zy : k == 1 ? dx.xz : dx.xy ) * rep, gy = ( k == 0 ? dy.zy : k == 1 ? dy.xz : dy.xy ) * rep;
+    vec2 b = textureGrad( n, uv, gx, gy ).xy * 2.0 - 1.0;
+    Tri f; f.albedo = textureGrad( a, uv, gx, gy ).rgb; f.hr = textureGrad( r, uv, gx, gy ).rg;
+    f.bump = k == 0 ? vec3( 0.0, b.y, b.x ) : k == 1 ? vec3( b.x, 0.0, b.y ) : vec3( b.x, b.y, 0.0 );
+    return f;
+  }
   vec2 x = vTriP.zy * rep, y = vTriP.xz * rep, z = vTriP.xy * rep;
   vec2 bx = texture2D( n, x ).xy * 2.0 - 1.0, by = texture2D( n, y ).xy * 2.0 - 1.0, bz = texture2D( n, z ).xy * 2.0 - 1.0;
   Tri t;
@@ -133,7 +147,7 @@ const LIGHTS = roofedLights('TRI_OPEN').replace(/get(Point|Spot)LightInfo\( .*?\
 function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandardMaterial {
   const t = textures(kind), k = KIND[kind], [ru, rv] = o.repeat ?? [1, 1];
   const uniforms: Record<string, THREE.IUniform> = {
-    triAlbedo: { value: t.albedo }, triNormal: { value: t.normal }, triRough: { value: t.rough }, triRepeat: { value: new THREE.Vector2(ru / k.tile, rv / k.tile) }, triWet: weather.wet, triFlash: weather.flash,
+    triAlbedo: { value: t.albedo }, triNormal: { value: t.normal }, triRough: { value: t.rough }, triRepeat: { value: new THREE.Vector2(ru / k.tile, rv / k.tile) }, triWet: weather.wet, triFlash: weather.flash, triFast: fast,
   };
   if (terrain) {
     const r = textures('rock'), s = 0.55 / KIND.rock.tile;

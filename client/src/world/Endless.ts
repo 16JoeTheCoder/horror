@@ -32,24 +32,31 @@ const BLAZE = [0.3, 1, 1.7, 2.9];
 const _c = new THREE.Color();
 
 export class Endless {
-  /** Resolves once the models are in. A world that was built earlier is dressed then. */
-  readonly ready: Promise<void>;
+  private loading: Promise<void> | null = null;
   private fix: Fixtures; private geo: Record<Piece, number> | null = null; private shape: (WorldShape & { map_id?: MapId }) | null = null;
   private hill: Gallows; private ids: number[] = []; private rings: [tier2: number, tier3: number] | null = null; private tier = 0;
 
   constructor(scene: THREE.Object3D) {
     this.fix = Fixtures.of(scene); this.hill = new Gallows(scene);
-    this.ready = Promise.all([loadGroups('/assets/world/yard.glb'), loadGroups('/assets/world/hearth.glb'), this.hill.ready]).then(([yard, hearth]) => {
+  }
+  /** The models of the yard and of the hill, fetched once, when Camp Endless is first built. A camp that was built by then is dressed when they arrive. A failed load is tried again on the next call. */
+  ensureLoaded(): Promise<void> { return Promise.all([this.yard(), this.hill.ensureLoaded()]).then(() => {}); }
+  private yard(): Promise<void> {
+    return this.loading ??= Promise.all([loadGroups('/assets/world/yard.glb'), loadGroups('/assets/world/hearth.glb')]).then(([yard, hearth]) => {
       const id = (g: THREE.BufferGeometry | null, name: string) => { if (!g) throw new Error(`no ${name} in the yard models`); return this.fix.batch.geometryId(g); };
       this.geo = Object.fromEntries([...[...Object.keys(BIG), ...LITTER].map(k => [k, id(yard(k), k)]), ...['tier2', 'tier3'].map(k => [k, id(hearth(k), k)])]) as Record<Piece, number>;
-      if (this.shape) this.build(this.shape);
-    });
+      this.dress();
+    }).catch(e => { this.loading = null; console.error('Camp Endless: models did not load', e); });
   }
 
   /** After every world build, whatever the map: anywhere but in Camp Endless it only clears up after itself. */
   build(w: WorldShape & { map_id?: MapId }): void {
-    for (const id of this.ids) this.fix.batch.drop(id); this.ids.length = 0; this.rings = null; this.shape = w; this.fix.batch.dirty = true; this.fix.changed();
-    this.hill.build(w); if (w.map_id !== 'endless') { blaze.want = 1; return; }
+    this.shape = w; this.hill.build(w); if (w.map_id === 'endless') void this.ensureLoaded(); else blaze.want = 1; this.dress();
+  }
+  /** Takes away what stood and, in Camp Endless, puts it anew. The geometry is the shared batch's and stays: only instances come and go. */
+  private dress(): void {
+    for (const id of this.ids) this.fix.batch.drop(id); this.ids.length = 0; this.rings = null; this.fix.batch.dirty = true; this.fix.changed();
+    const w = this.shape; if (w?.map_id !== 'endless') return;
     if (this.geo) {
       for (const s of w.solids) { const k = bigOf(s); if (k) this.put(k, s.p[0], s.p[1] - s.half[1], s.p[2], 2 * Math.atan2(s.q[1], s.q[3])); }
       this.strew(w);
@@ -99,7 +106,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), _m = new THREE.Ma
 interface Put { size?: number; pitch?: number; roll?: number; open?: number; tint?: number; /** Nights it is there; always without. */ on?: (n: number) => boolean }
 
 class Gallows {
-  readonly ready: Promise<void>;
+  private loading: Promise<void> | null = null;
   private geo: THREE.BufferGeometry[] | null = null; private w: WorldShape | null = null; private here = false;
   private still: Batch; private moving: Batch; private swings = new Swings(); private bell: { id: number; p: THREE.Vector3; a: number; v: number } | null = null;
   /** Pieces that come and go with the nights. */
@@ -110,16 +117,23 @@ class Gallows {
 
   constructor(private scene: THREE.Object3D) {
     this.still = this.batch('hill', [{ g: mote() }]); this.moving = this.batch('hanging', [{ g: mote() }]);
-    this.ready = Promise.all([loadKit('/assets/world/gallows.glb'), loadKit('/assets/world/parish.glb'), loadKit('/assets/world/works.glb')]).then(([own, parish, works]) => {
+  }
+  ensureLoaded(): Promise<void> {
+    return this.loading ??= Promise.all([loadKit('/assets/world/gallows.glb'), loadKit('/assets/world/parish.glb'), loadKit('/assets/world/works.glb')]).then(([own, parish, works]) => {
       // The second cabin's lantern burns on the second line.
       const lantern = works('lantern'), other = lantern.clone(), glow = other.attributes.aInfo as THREE.BufferAttribute; for (let i = 0; i < glow.count; i++) if (glow.getY(i) > 0) glow.setY(i, glow.getY(i) + 2);
-      this.geo = [...OWN.map(k => own(k)), ...PARISH.map(k => parish(k)), lantern, other]; if (this.w) this.build(this.w);
-    });
+      this.geo = [...OWN.map(k => own(k)), ...PARISH.map(k => parish(k)), lantern, other]; if (this.w) { this.furnish(this.w); Fixtures.of(this.scene).changed(); }
+    }).catch(e => { this.loading = null; console.error('Gallows Hill: models did not load', e); });
   }
   private batch(name: string, pieces: Bit[], shapes: readonly THREE.BufferGeometry[] = []) { const b = new Batch(kitMaterial(), shapes, pieces, { name, tint: true, cast: true, far: 48 }); this.scene.add(b.mesh); return b; }
 
   build(w: WorldShape): void {
-    this.w = w; this.here = isHill(w); this.swings.clear(); this.shifts = []; this.afloat = []; this.wet = false; this.bell = null; this.n = 0; this.dark = false; this.since = 0; unrest.open = false; mist.x = 0; if (!this.here && this.still.ids.length < 2) return;
+    this.w = w; this.here = isHill(w); this.n = 0; this.dark = false; this.since = 0; unrest.open = false; mist.x = 0; if (this.here) void this.ensureLoaded(); else if (this.still.ids.length < 2) { this.swings.clear(); this.shifts = []; this.afloat = []; this.wet = false; this.bell = null; return; }
+    this.furnish(w);
+  }
+  /** The things of the hill, as far as the nights have got. Also when the models come late. */
+  private furnish(w: WorldShape): void {
+    this.swings.clear(); this.shifts = []; this.afloat = []; this.wet = false; this.bell = null;
     const rafts: number[] = []; const still: Bit[] = [], moving: Bit[] = [], late: { moves: boolean; i: number; on: (n: number) => boolean }[] = [], id = (k: Thing) => THINGS.indexOf(k);
     const put = (g: Thing | THREE.BufferGeometry, p = V(), yaw = 0, o: Put = {}) => { if (o.on) late.push({ moves: false, i: still.length, on: o.on }); still.push({ g: typeof g === 'string' ? id(g) : g, at: new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch ?? 0, yaw, o.roll ?? 0, 'YXZ')), V(1, 1, 1).multiplyScalar(o.size ?? 1)), tint: new THREE.Color().setScalar(o.tint ?? 1), open: o.open ?? 1 }); };
     const hang = (k: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, gaze = 0, open = 1, on?: (n: number) => boolean) => { if (on) late.push({ moves: true, i: moving.length, on }); this.swings.add(moving.length, p, yaw, len, heavy, 1, gaze); moving.push({ g: id(k), open }); };
@@ -130,7 +144,7 @@ class Gallows {
     }
     const g = this.geo ?? []; this.still.dispose(); this.moving.dispose(); this.still = this.batch('hill', still.length ? still : [{ g: mote() }], still.length ? g : []); this.moving = this.batch('hanging', moving.length ? moving : [{ g: mote() }], moving.length ? g : []);
     this.afloat = rafts.map(i => this.still.ids[i]); for (const i of this.afloat) this.still.mesh.setVisibleAt(i, false);
-    this.shifts = late.map(o => { const b = o.moves ? this.moving : this.still; return { b, id: b.ids[o.i], on: o.on }; }); this.turn(1); this.pose();
+    this.shifts = late.map(o => { const b = o.moves ? this.moving : this.still; return { b, id: b.ids[o.i], on: o.on }; }); this.turn(this.n || 1); this.pose();
   }
 
   /** Graves, the ones that open, the posts, and tracks. */

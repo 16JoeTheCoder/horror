@@ -14,11 +14,13 @@ struct Client {
     ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
     id: u64,
     seq: u32,
+    /// The players as told so far: a snapshot carries only what is new (`Told`).
+    known: std::collections::HashMap<u64, serde_json::Map<String, Value>>,
 }
 
 impl Client {
     async fn connect(url: &str) -> Self {
-        Client { ws: connect_async(url).await.unwrap().0, id: 0, seq: 0 }
+        Client { ws: connect_async(url).await.unwrap().0, id: 0, seq: 0, known: Default::default() }
     }
     async fn send(&mut self, v: Value) {
         self.ws.send(Message::text(v.to_string())).await.unwrap();
@@ -28,7 +30,18 @@ impl Client {
             loop {
                 match self.ws.next().await {
                     Some(Ok(Message::Text(t))) => {
-                        let v: Value = serde_json::from_str(&t).unwrap();
+                        let mut v: Value = serde_json::from_str(&t).unwrap();
+                        if v["type"] == "WorldInit" {
+                            self.known.clear();
+                        }
+                        for p in v.get_mut("players").and_then(|p| p.as_array_mut()).into_iter().flatten() {
+                            let Some(id) = p["id"].as_u64() else { continue };
+                            let mut now = if p["w"] == 1 { Default::default() } else { self.known.remove(&id).unwrap_or_default() };
+                            now.extend(p.as_object().unwrap().clone());
+                            now.retain(|_, v| !v.is_null());
+                            self.known.insert(id, now.clone());
+                            *p = Value::Object(now);
+                        }
                         if f(&v) {
                             return v;
                         }

@@ -1,6 +1,6 @@
 import { tuned } from './tuned';
 import { CUE_LEN, type ClientMsg, type GameEvent, type ServerMsg, type Snapshot, type WorldInit } from '../../../shared/protocol';
-import { whole } from '../../../shared/whole';
+import { unpackSnapshot, WireMemory } from '../../../shared/whole';
 
 export function wsUrl(): string {
   const env = import.meta.env.VITE_WS_URL as string | undefined;
@@ -50,6 +50,8 @@ export class Net {
   private name = '';
   private retry = 0;
   private stopped = false;
+  /** What the packed snapshots leave out since the last world. */
+  private mem = new WireMemory();
   constructor(private auth: string, private h: NetHandlers) {}
 
   join(name: string, code?: string) {
@@ -68,8 +70,8 @@ export class Net {
   private cues(b: Uint8Array) { for (let i = 0; i < b.length;) { const id = b[i], n = CUE_LEN[id]; if (!n || i + 1 + n > b.length) return; this.h.cue(id, b.subarray(i + 1, i + 1 + n)); i += 1 + n; } }
   private dispatch(m: ServerMsg) {
     switch (m.type) {
-      case 'WorldInit': this.room = m.room_code; this.h.link(true); this.h.world(m); break;
-      case 'Snapshot': m.players = m.players.map(whole); this.h.snapshot(m); break;
+      case 'WorldInit': this.mem = new WireMemory(); this.room = m.room_code; this.h.link(true); this.h.world(m); break;
+      case 'Snapshot': this.h.snapshot(unpackSnapshot(m, this.mem)); break;
       case 'Events': for (const e of m.list) this.h.event(e); break;
       case 'MatchEnd': this.h.end(m); break;
       case 'Profile': this.h.profile(m); break;

@@ -1,5 +1,5 @@
 // A protocol-level player without a browser: cheap teammates for the runtime gate and the load test.
-import { whole } from '../../shared/whole.ts';
+import { unpackSnapshot, WireMemory } from '../../shared/whole.ts';
 export class Bot {
   constructor(url, name) { this.url = url; this.name = name; this.snap = null; this.world = null; this.events = []; this.msgs = []; this.seq = 0; this.bytes = 0; this.snaps = 0; this.maxSnap = 0; this.bad = 0; this.cues = 0; this.drive = null; }
   /** Resolves with the room code. drive(t, bot) returns the InputFrame fields for this tick. */
@@ -9,7 +9,7 @@ export class Bot {
       ws.onopen = () => this.send({ type: 'JoinRoom', room_code: code, auth_id: this.auth ??= `bot-${Math.random().toString(36).slice(2)}-xx`, name: this.name });
       ws.onmessage = e => {
         this.bytes += e.data.length ?? e.data.size ?? e.data.byteLength; if (typeof e.data !== 'string') { this.cues += 1; return; } const m = JSON.parse(e.data);
-        if (m.type === 'WorldInit') { this.world = m; this.id = m.player_id; res(m.room_code); }
+        if (m.type === 'WorldInit') { this.mem = new WireMemory(); this.world = m; this.id = m.player_id; res(m.room_code); }
         else if (m.type === 'Snapshot') { this.snaps++; this.maxSnap = Math.max(this.maxSnap, e.data.length); this.onSnap(m); }
         else if (m.type === 'Events') { this.events.push(...m.list); if (this.events.length > 4000) this.events.splice(0, 2000); }
         else if (m.type === 'Error') rej(new Error(m.message)); else this.msgs.push(m);
@@ -18,7 +18,7 @@ export class Bot {
   }
   get me() { return this.snap?.players.find(p => p.id === this.id); }
   onSnap(s) {
-    s.players = s.players.map(whole);
+    unpackSnapshot(s, this.mem);
     // Unchanged lists arrive as null; keep the last full one.
     for (const k of ['enemies', 'zombies', 'structures', 'breakables', 'pickups', 'used']) s[k] ??= this.snap?.[k] ?? [];
     this.snap = s;

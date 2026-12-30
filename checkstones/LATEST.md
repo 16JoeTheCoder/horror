@@ -1,7 +1,7 @@
 # LATEST: CS17.5 built
 
 1. Read `CHECKSTONE_17_5.md` (contact shadows) and `CHECKSTONE_17.md` (Sector-9: rules, numbers, gaps). Gate: `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS17_5`.
-2. Nothing is active. Ideas are in the section 5 backlog of `MASTER_PLAN.md`.
+2. The optimization pass (`AUDIT_REPORT.md`, branch `feat/opt-audit`) waits for the browser gate. Ideas are in `BACKLOG.md`.
 3. Work in `~/Documents/horror` itself, never in a worktree under /tmp. Save with a commit and a push at every milestone.
 4. Going live is done by the owner's deployment agent, with `DEPLOYMENT.md` as its prompt.
 

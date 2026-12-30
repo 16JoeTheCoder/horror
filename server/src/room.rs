@@ -31,6 +31,7 @@ use crate::director::{self, Director};
 use crate::enemies::EnemySystem;
 use crate::maps;
 use crate::protocol::*;
+use crate::told::Told;
 use crate::redline::Redline;
 use crate::storm::Storm;
 use crate::survival::{Survival, Turn};
@@ -114,6 +115,15 @@ pub struct Room {
     beacons_changed: bool,
     hides: Vec<HideSnap>,
     hides_changed: bool,
+    /// What everybody knows of the players already.
+    told: Told,
+    /// What a client of Sector-9 predicts from, as last sent: (soldier, biter, burst, syringe), then the gunners.
+    predicted: Vec<(u32, u32, bool, bool)>,
+    /// Props that were awake in the last snapshot, a bit each.
+    awake: u64,
+    /// The fort as last sent (`Sim::layout`), and whether its wear is still owed to everybody.
+    layout: u32,
+    worn: bool,
     /// Login secrets the host has shut out, for as long as this room lives. Never sent, never written down.
     blocked: HashSet<String>,
     conns: HashMap<u32, Conn>,
@@ -166,6 +176,11 @@ impl Room {
             beacons_changed: false,
             hides: vec![],
             hides_changed: false,
+            told: Told::default(),
+            predicted: vec![],
+            awake: 0,
+            layout: 0,
+            worn: false,
             blocked: HashSet::new(),
             conns: HashMap::new(),
             next_pid: 1,
@@ -223,6 +238,7 @@ impl Room {
         self.conns.insert(pid, Conn { conn_id, tx });
         self.send_world(pid);
         // Late joiners need sleeping props too.
+        self.told.forget();
         self.send_to(pid, &ServerMsg::Snapshot(&self.snapshot(true)));
         self.empty_since = None;
         self.pick_host();
@@ -705,6 +721,7 @@ impl Room {
         for pid in pids {
             self.send_world(pid);
         }
+        self.told.forget();
         self.broadcast(&ServerMsg::Snapshot(&self.snapshot(true)));
     }
 
@@ -976,7 +993,12 @@ impl Room {
             self.check_wipe();
         }
         self.flush_events();
-        self.broadcast(&ServerMsg::Snapshot(&self.snapshot(now.is_multiple_of(TICK_HZ as u64))));
+        // What is owed for wear goes out on the second. A bench mends without saying so: with one standing, the same.
+        self.sim.structures_changed |= now.is_multiple_of(TICK_HZ as u64) && (self.worn || self.sim.structures.iter().any(|s| s.kind == BuildKind::Bench));
+        let mut snap = self.snapshot(false);
+        self.thin(&mut snap);
+        let text = self.told.json(snap);
+        self.publish(text.into());
         self.sim.drops_changed = false;
         self.sim.breakables_changed = false;
         self.sim.structures_changed = false;
@@ -985,6 +1007,36 @@ impl Room {
         (self.sim.kit.marks_changed, self.sim.kit.wires_changed) = (false, false);
         (self.beacons_changed, self.hides_changed, self.setup_changed) = (false, false, false);
         true
+    }
+
+    /// Takes out of the snapshot for everybody what they all have already. Never out of the one for a newcomer.
+    fn thin(&mut self, s: &mut Snapshot) {
+        // A roll that is over leaves its speed behind, and nobody reads it.
+        s.players.iter_mut().filter(|p| p.roll_t <= 0.0).for_each(|p| p.roll_v = [0.0; 2]);
+        // Thirty-five scratch at a fort all the time: what is built or falls goes at once, the wear once a second. `StructureHit` tells each blow.
+        if s.structures.is_some() {
+            self.worn = self.layout == self.sim.layout && !self.clock.is_multiple_of(TICK_HZ as u64);
+            self.layout = self.sim.layout;
+            if self.worn {
+                s.structures = None;
+            }
+        }
+        // Sector-9 at 10 Hz, but at once when burst fire or being pinned hangs on it.
+        if let Some(r) = &s.match_.redline {
+            let now = || r.squad.iter().map(|q| (q.id, q.biter, q.burst, q.syringe)).chain(r.mgs.iter().map(|m| (m.operator, 0, false, false)));
+            if !now().eq(self.predicted.iter().copied()) {
+                self.predicted = now().collect();
+            } else if !self.clock.is_multiple_of(3) {
+                s.match_.redline = None;
+            }
+        }
+        // A prop that has just fallen asleep is sent once more, where it came to lie.
+        let awake = s.props.iter().fold(0u64, |a, p| a | 1 << (p.id & 63));
+        let slept = self.awake & !awake;
+        if slept != 0 {
+            s.props.extend(self.sim.prop_snaps(true).into_iter().filter(|p| slept & 1 << (p.id & 63) != 0));
+        }
+        self.awake = awake;
     }
 
     /// Where to go, and which lockers are not simply shut.
@@ -1004,9 +1056,12 @@ impl Room {
             self.beacons_changed |= now != self.beacons;
             self.beacons = now;
         }
-        let hides = locker::snaps(&self.sim);
-        self.hides_changed |= hides != self.hides;
-        self.hides = hides;
+        // Six times a second is plenty for a cabinet door.
+        if self.sim.tick.is_multiple_of(5) {
+            let hides = locker::snaps(&self.sim);
+            self.hides_changed |= hides != self.hides;
+            self.hides = hides;
+        }
     }
 
     fn match_snap(&self, whole: bool) -> MatchSnap {

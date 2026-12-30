@@ -44,6 +44,7 @@ pub mod story;
 pub mod survival;
 pub mod tally;
 pub mod throw;
+pub mod told;
 pub mod tools;
 pub mod torch;
 pub mod toys;

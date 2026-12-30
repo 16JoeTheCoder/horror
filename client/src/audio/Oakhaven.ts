@@ -52,12 +52,14 @@ export function parishRecipe(s: Synth, kind: ParishSound, out: (vol: number, ref
 
 /** Pumps: 0 dead, 0..1 warming, 1 running. Four voices that find their pace together. */
 export class PumpVoice {
+  /** Everything that runs, for whoever takes the voice down again. */
+  readonly src: AudioScheduledSourceNode[] = [];
   private hum: OscillatorNode; private turn: OscillatorNode; private beat: OscillatorNode; private d: Record<'hum' | 'body' | 'thud' | 'wash' | 'fh' | 'ft' | 'fb', Dial>;
   constructor(ctx: BaseAudioContext, out: AudioNode) {
-    const gain = (to: AudioNode, v = 0) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; }, osc = (t: OscillatorType, hz: number, to: AudioNode | AudioParam) => { const o = ctx.createOscillator(); o.type = t; o.frequency.value = hz; o.connect(to as AudioNode); o.start(); return o; };
+    const gain = (to: AudioNode, v = 0) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; }, osc = (t: OscillatorType, hz: number, to: AudioNode | AudioParam) => { const o = ctx.createOscillator(); o.type = t; o.frequency.value = hz; o.connect(to as AudioNode); o.start(); this.src.push(o); return o; }, noise = (rate: number) => { const s = bed(ctx, rate); this.src.push(s); return s; };
     const hum = gain(out), low = filter(ctx, 'lowpass', 460, 1.4), body = gain(out), iron = filter(ctx, 'lowpass', 190, 2), thud = gain(out), chop = gain(thud), wash = gain(out), swash = gain(wash, 0.6);
     low.connect(shaper(ctx, 0.2)).connect(hum); this.hum = osc('sawtooth', 50, low); this.turn = osc('sawtooth', 24, iron); iron.connect(body);
-    bed(ctx, 0.5).connect(filter(ctx, 'lowpass', 125, 1.6)).connect(chop); this.beat = osc('sine', 1.2, chop.gain); const hiss = gain(swash, 0.4); this.beat.connect(hiss.gain); bed(ctx, 0.9).connect(filter(ctx, 'bandpass', 620, 0.7)).connect(hiss);
+    noise(0.5).connect(filter(ctx, 'lowpass', 125, 1.6)).connect(chop); this.beat = osc('sine', 1.2, chop.gain); const hiss = gain(swash, 0.4); this.beat.connect(hiss.gain); noise(0.9).connect(filter(ctx, 'bandpass', 620, 0.7)).connect(hiss);
     const D = (p: AudioParam, t: number, step: number) => new Dial(ctx, p, t, step); this.d = { hum: D(hum.gain, 0.6, 0.004), body: D(body.gain, 0.6, 0.004), thud: D(thud.gain, 0.6, 0.01), wash: D(wash.gain, 0.8, 0.006), fh: D(this.hum.frequency, 0.5, 0.3), ft: D(this.turn.frequency, 0.5, 0.2), fb: D(this.beat.frequency, 0.5, 0.02) };
   }
   run(k: number) { const on = k > 0 ? 1 : 0, d = this.d; d.hum.to(on * (0.05 + 0.13 * k)); d.body.to(on * (0.10 + 0.42 * k)); d.thud.to(on * (0.5 + 2.2 * k)); d.wash.to(0.85 * k * k); d.fh.to(38 + 62 * k); d.ft.to(13 + 21 * k); d.fb.to(0.7 + 2.5 * k); }
@@ -74,20 +76,22 @@ export class OakhavenSfx {
   /** For scripts/verify: the same sound on an OfflineAudioContext. */
   static readonly bench = { parishRecipe, PARISH_SOUNDS, PumpVoice };
   private ends: number[] = []; private sheets: { p: Vec3; at: number }[] = []; private falls: Loop | null = null; private flood: Loop | null = null; private pump: { v: PumpVoice; out: Dial; k: number; at: Vec3 } | null = null; private core: Loop | null = null;
-  private seen = new Set<number>(); private fresh = true; private rang = false; private water = WATER_HIGH; private pour = 0; private coughT = 6; private loops: AudioNode[] = []; private stage = ''; private uses = new Map<number, Vec3>();
+  private seen = new Set<number>(); private fresh = true; private rang = false; private water = WATER_HIGH; private pour = 0; private coughT = 6; private loops: AudioNode[] = []; private src: AudioScheduledSourceNode[] = []; private stage = ''; private uses = new Map<number, Vec3>();
   constructor(private sfx: Sfx) {}
 
   /** With every WorldInit. rattles = where sheets of metal hang; without it every length of trench has one at its middle. */
   build(w: WorldInit, rattles?: readonly Vec3[]) {
-    this.clear(); for (const n of this.loops) n.disconnect(); this.loops = []; this.falls = this.flood = this.core = null; this.pump = null; this.seen.clear(); this.fresh = true; this.rang = false; this.water = WATER_HIGH; this.stage = ''; this.uses.clear();
+    this.clear(); for (const s of this.src) { try { s.stop(); } catch { /* it already has */ } } for (const n of this.loops) n.disconnect(); this.src = []; this.loops = []; this.falls = this.flood = this.core = null; this.pump = null; this.seen.clear(); this.fresh = true; this.rang = false; this.water = WATER_HIGH; this.stage = ''; this.uses.clear();
     this.hill = w.map_id === 'endless'; for (const t of w.interacts) this.uses.set(t.id, t.p); this.sheets = (rattles ?? w.zones.filter(z => z.kind === 'trench').map(z => z.p)).map(p => ({ p, at: -9 }));
     const fire = w.landmarks.find(l => l.key === 'campfire'); if (fire) this.sfx.hearth.set(fire.p[0], fire.p[1] + 0.4, fire.p[2]); else this.sfx.hearth.set(0, 0.4, 0);
     const c = this.sfx.ctx, gain = (to: AudioNode) => { const g = c.createGain(); g.gain.value = 0; g.connect(to); return g; }, loop = (p: Vec3, ref: number, roll: number, to: AudioNode, tau: number): Loop & { g: GainNode } => { const spot = new Spot(c, to, ref, roll, 400), g = gain(spot.panner); spot.move(...p); this.loops.push(g, spot.panner); return { g, spot, at: p, dial: new Dial(c, g.gain, tau, 0.004) }; };
+    // Kept, and stopped before the next world: a looping source that is only disconnected plays on for good.
+    const keep = <T extends AudioScheduledSourceNode>(s: T) => { this.src.push(s); return s; }, noise = (rate: number) => keep(bed(c, rate));
     // The falls go straight to the master bus: they are what the zone drowns everything else with. Through the hill only the low end arrives.
-    const fall = w.map_id === 'st_jude' ? undefined : w.zones.find(z => z.kind === 'waterfall'); if (fall) { const l = loop([fall.p[0], fall.p[1] + 1, fall.p[2]], 6, 1.25, this.sfx.bus.mix, 0.3), cut = filter(c, 'lowpass', 300, 0.5); cut.connect(l.g); bed(c, 0.74).connect(filter(c, 'peaking', 190, 0.8, 8)).connect(cut); bed(c, 1.17).connect(filter(c, 'highpass', 900, 0.5)).connect(cut); this.falls = { ...l, cut: new Dial(c, cut.frequency, 0.25, 40) }; }
-    const gate = w.interacts.find(t => t.key === 'sluice'); if (gate) { const l = loop([gate.p[0] - 4, gate.p[1] - 2, gate.p[2] - 4], 11, 1.1, this.sfx.listener.getInput(), 0.7); bed(c, 0.55).connect(filter(c, 'lowpass', 900, 0.6)).connect(l.g); bed(c, 1.05).connect(filter(c, 'bandpass', 2300, 0.5)).connect(l.g); this.flood = l; }
-    const pump = w.landmarks.find(l => l.key === 'pump'); if (pump) { const l = loop([pump.p[0], pump.p[1] + 0.9, pump.p[2]], 8, 1, this.sfx.listener.getInput(), 0.5); this.pump = { v: new PumpVoice(c, l.g), out: l.dial, k: 0, at: l.at }; }
-    if (fall || gate || pump) { const l = loop([0, 0, 0], 2.2, 1.5, this.sfx.listener.getInput(), 0.25), o = c.createOscillator(), o2 = c.createOscillator(), slow = c.createOscillator(), depth = gain(l.g); o.frequency.value = 100; o2.frequency.value = 151.3; o.type = o2.type = 'triangle'; slow.frequency.value = 1 / 1.9; depth.gain.value = 0.7; const dip = c.createGain(); dip.gain.value = 0.3; slow.connect(dip).connect(depth.gain); o.connect(depth); o2.connect(depth); for (const x of [o, o2, slow]) x.start(); this.core = l; this.loops.push(depth, dip); }
+    const fall = w.map_id === 'st_jude' ? undefined : w.zones.find(z => z.kind === 'waterfall'); if (fall) { const l = loop([fall.p[0], fall.p[1] + 1, fall.p[2]], 6, 1.25, this.sfx.bus.mix, 0.3), cut = filter(c, 'lowpass', 300, 0.5); cut.connect(l.g); noise(0.74).connect(filter(c, 'peaking', 190, 0.8, 8)).connect(cut); noise(1.17).connect(filter(c, 'highpass', 900, 0.5)).connect(cut); this.falls = { ...l, cut: new Dial(c, cut.frequency, 0.25, 40) }; }
+    const gate = w.interacts.find(t => t.key === 'sluice'); if (gate) { const l = loop([gate.p[0] - 4, gate.p[1] - 2, gate.p[2] - 4], 11, 1.1, this.sfx.listener.getInput(), 0.7); noise(0.55).connect(filter(c, 'lowpass', 900, 0.6)).connect(l.g); noise(1.05).connect(filter(c, 'bandpass', 2300, 0.5)).connect(l.g); this.flood = l; }
+    const pump = w.landmarks.find(l => l.key === 'pump'); if (pump) { const l = loop([pump.p[0], pump.p[1] + 0.9, pump.p[2]], 8, 1, this.sfx.listener.getInput(), 0.5); const v = new PumpVoice(c, l.g); this.src.push(...v.src); this.pump = { v, out: l.dial, k: 0, at: l.at }; }
+    if (fall || gate || pump) { const l = loop([0, 0, 0], 2.2, 1.5, this.sfx.listener.getInput(), 0.25), o = keep(c.createOscillator()), o2 = keep(c.createOscillator()), slow = keep(c.createOscillator()), depth = gain(l.g); o.frequency.value = 100; o2.frequency.value = 151.3; o.type = o2.type = 'triangle'; slow.frequency.value = 1 / 1.9; depth.gain.value = 0.7; const dip = c.createGain(); dip.gain.value = 0.3; slow.connect(dip).connect(depth.gain); o.connect(depth); o2.connect(depth); for (const x of [o, o2, slow]) x.start(); this.core = l; this.loops.push(depth, dip); }
   }
 
   /** `bell`, `trap`, `core`, `trip`, `grab` and the sluice's `interact`; everything else is ignored. at = the player or monster it concerns, where the event has no place. */

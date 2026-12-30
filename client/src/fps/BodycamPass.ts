@@ -2,6 +2,7 @@
 // three.js skips tone mapping, sRGB and MSAA when it draws to a target, so this file does all three.
 import * as THREE from 'three';
 import { FlashGate } from '../fx/Effects';
+import type { QualitySpec } from '../ui/Settings';
 import { ContactShadows } from './ContactShadows';
 import { glass } from './Glass';
 
@@ -34,13 +35,16 @@ vec3 AgXToneMapping( vec3 color ) {
 }`;
 
 const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-/** The same, and once per picture how dark it is: 15 looks at a mip level a few pixels wide. A sensor turns its gain up in the dark. */
+/** The same, and once per picture how dark it is: 15 looks at a mip level a few pixels wide. A sensor turns its gain up in the dark.
+ *  Without mips (uFastBloom) a single pixel is a poor witness, so 96 of them are spread evenly over the picture: three corners of them cost nothing. */
 const METER = /* glsl */`
-uniform sampler2D tScene; uniform vec2 size; varying vec2 vUv; varying float vDark;
+uniform sampler2D tScene; uniform vec2 size; uniform bool uFastBloom; varying vec2 vUv; varying float vDark;
+float light(vec2 at, float lod) { float l = dot(textureLod(tScene, at, lod).rgb, vec3(0.2126, 0.7152, 0.0722)); return l >= 0.0 && l < 4.0 ? l : l >= 4.0 ? 4.0 : 0.02; }
 void main() {
-  vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); float sum = 0.0, lod = log2(size.y / 9.0);
-  for (int y = 0; y < 3; y++) for (int x = 0; x < 5; x++) { vec3 c = textureLod(tScene, (vec2(x, y) + 0.5) / vec2(5.0, 3.0), lod).rgb; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); sum += l >= 0.0 && l < 4.0 ? l : l >= 4.0 ? 4.0 : 0.02; }
-  vDark = 1.0 - smoothstep(0.02, 0.30, sum / 15.0);
+  vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); float sum = 0.0;
+  if (uFastBloom) { for (int y = 0; y < 8; y++) for (int x = 0; x < 12; x++) sum += light((vec2(x, y) + 0.5) / vec2(12.0, 8.0), 0.0); sum /= 96.0; }
+  else { float lod = log2(size.y / 9.0); for (int y = 0; y < 3; y++) for (int x = 0; x < 5; x++) sum += light((vec2(x, y) + 0.5) / vec2(5.0, 3.0), lod); sum /= 15.0; }
+  vDark = 1.0 - smoothstep(0.02, 0.30, sum);
 }`;
 
 /** Runs once. R = distance to the nearest crack / 0.02, GB = tilt of the shard, A = lens damage at which it appears. */
@@ -77,6 +81,7 @@ const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
 uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
 uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut, frost, shape, wipe, wetness, spent, flood;
+uniform bool uFastBloom;
 varying vec2 vUv; varying float vDark;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
@@ -153,7 +158,11 @@ void main() {
     vec3 k = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, vec3(1e-5)), 0.0, 1.0)) * -1.0 / mix(8.0, 5.0, ${SHARP.toFixed(2)});
     col = max(vec3(0.0), col + clamp((mid + (n + s + e + w) * k) / (1.0 + 4.0 * k), lo * 0.5, hi * 1.5) - mid);
   }
-  vec3 near = soft(uv, 2.0), glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22;
+  vec3 near, glow;
+  if (uFastBloom) { // No mips: four plain taps on a wide cross, turned and stretched per pixel, so a flare leaves a grainy halo and not four copies of itself.
+    float turn = hash(gl_FragCoord.xy) * 1.5708; vec2 r = vec2(cos(turn), sin(turn)) * size.y * 0.016 * (0.45 + 1.1 * hash(gl_FragCoord.xy + 17.0)), a = r / size, b = vec2(-r.y, r.x) / size;
+    glow = (safe(texture2D(tScene, uv + a).rgb) + safe(texture2D(tScene, uv - a).rgb) + safe(texture2D(tScene, uv + b).rgb) + safe(texture2D(tScene, uv - b).rgb)) * 0.25; near = mix(mid, glow, 0.5);
+  } else { near = soft(uv, 2.0); glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22; }
   // Bloom: a faint veil from everything lit, and a real glow only from what is brighter than the sensor can hold.
   vec3 hot = max(vec3(0.0), near - 1.1) * 0.16 + max(vec3(0.0), glow - 0.55) * 0.34; float most = max(hot.r, max(hot.g, hot.b));
   col += max(vec3(0.0), glow - 0.12) * 0.10 + hot / (1.0 + 0.45 * most);
@@ -204,6 +213,8 @@ void main() {
 }`;
 
 const keep = () => { /* see render */ };
+/** Out of ACES and back, for unmap. */
+const _out = new THREE.Matrix3(), _in = new THREE.Matrix3(), _v = new THREE.Vector3();
 
 export class BodycamPass {
   enabled = true;
@@ -231,7 +242,7 @@ export class BodycamPass {
     this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
     this.mat = new THREE.ShaderMaterial({ ...flat, vertexShader: METER, fragmentShader: FRAG, uniforms: {
       tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      uFastBloom: { value: false }, aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -247,6 +258,14 @@ export class BodycamPass {
     const k = r * THREE.MathUtils.clamp(ph / r / 720, 1, 1.5), tw = Math.ceil(TEXT_W * k), th = Math.ceil(TEXT_H * k); // grows with the picture, like the lines in styles.css
     if (tw !== this.canvas.width || th !== this.canvas.height) { this.canvas.width = tw; this.canvas.height = th; this.text.dispose(); }
     u.textRect.value.set(pw - tw - Math.round(TEXT_RIGHT * r), ph - th - Math.round(TEXT_TOP * r), tw, th); this.shown = -1;
+  }
+
+  /** Samples and mips of the HDR picture. The target stays the same object (ContactShadows holds it); only its storage on the card goes, and
+   *  three makes it anew when it is next drawn into. Nothing happens when nothing changes. */
+  setQuality(q: QualitySpec) {
+    this.mat.uniforms.uFastBloom.value = q.fastBloom;
+    const t = this.target, mips = !q.fastBloom; if (t.samples === q.msaa && t.texture.generateMipmaps === mips) return;
+    t.dispose(); t.samples = q.msaa; t.texture.generateMipmaps = mips; t.texture.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   }
 
   /**
@@ -294,8 +313,8 @@ export class BodycamPass {
   private unmap(c: THREE.Color, exposure: number): THREE.Color {
     if (this.skyFrom.equals(c)) return this.sky; this.skyFrom.copy(c);
     const curve = (v: number) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081), inv = (y: number) => { let a = 0, b = 60; for (let i = 0; i < 50; i++) { const m = (a + b) / 2; if (curve(m) < y) a = m; else b = m; } return a; };
-    const o = new THREE.Matrix3().set(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602).invert(), i = new THREE.Matrix3().set(0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777).invert();
-    const v = new THREE.Vector3(c.r, c.g, c.b).applyMatrix3(o); v.set(inv(v.x), inv(v.y), inv(v.z)).applyMatrix3(i).multiplyScalar(0.6 / exposure);
+    const o = _out.set(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602).invert(), i = _in.set(0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777).invert();
+    const v = _v.set(c.r, c.g, c.b).applyMatrix3(o); v.set(inv(v.x), inv(v.y), inv(v.z)).applyMatrix3(i).multiplyScalar(0.6 / exposure);
     return this.sky.setRGB(Math.max(0, v.x), Math.max(0, v.y), Math.max(0, v.z), THREE.LinearSRGBColorSpace);
   }
 

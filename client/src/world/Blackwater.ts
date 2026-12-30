@@ -7,6 +7,7 @@ import type { BreakableSnap, EnvSnap } from '../../../shared/protocol';
 import { FILAMENT, kitLight, kitMaterial } from '../textures/kit';
 import { weather } from '../textures/weather';
 import { Batch, type Piece } from './Batch';
+import { Fixtures } from './Fixtures';
 import { thingOf } from './Kit';
 import { Lift } from './Lift';
 import { bumps, loadKit, Mold, mote, type Look } from './Mold';
@@ -41,8 +42,7 @@ function own(cage: THREE.BufferGeometry): Record<(typeof OWN)[number], THREE.Buf
 }
 
 export class Blackwater {
-  /** Resolves once the models are in. A world that was built earlier is furnished then. */
-  readonly ready: Promise<void>; readonly lift: Lift;
+  private loading: Promise<void> | null = null; readonly lift: Lift;
   /** The two pictures in the security room, 1.20 x 0.675 m. Put a texture on `material.map` once, it stays through every world; `idle` = a dead screen. Both are invisible from afar. */
   readonly screens: { hall: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; mine: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> }; readonly idle: THREE.DataTexture;
   /** Reduced flashes: the red lamps glow instead of turning, and nothing flickers. */
@@ -56,20 +56,31 @@ export class Blackwater {
     this.idle = new THREE.DataTexture(static_(), 32, 18, THREE.RGBAFormat); this.idle.colorSpace = THREE.SRGBColorSpace; this.idle.magFilter = this.idle.minFilter = THREE.LinearFilter; this.idle.needsUpdate = true;
     const screen = (name: string) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.20, 0.675), new THREE.MeshBasicMaterial({ map: this.idle, color: 0xffffff, fog: false })); m.name = name; m.visible = false; m.matrixAutoUpdate = false; scene.add(m); return m; }; this.screens = { hall: screen('screen_hall'), mine: screen('screen_mine') };
     this.mist = new THREE.Mesh(vapour(), mistMaterial(this.fog)); this.mist.name = 'mist'; this.mist.renderOrder = 2; this.mist.visible = false; this.mist.matrixAutoUpdate = false; scene.add(this.mist);
-    this.ready = Promise.all([loadKit('/assets/world/dam.glb'), loadKit('/assets/world/works.glb')]).then(([a, b]) => { const o = own(b('cage')); this.geo = [...DAM.map(n => n === 'rotor' ? even(a(n), 0.11, 0) : a(n)), ...WORKS.map(n => n === 'lantern' ? relit(b(n), 1) : b(n)), ...OWN.map(n => o[n])]; if (this.w) this.build(this.w); });
+  }
+  /** The load that is under way or done; resolved if no map has asked for one. Asks for nothing by itself. */
+  get ready(): Promise<void> { return this.loading ?? Promise.resolve(); }
+  /** The models, fetched once, when the dam is first built. A dam that was built by then is furnished when they arrive. A failed load is tried again on the next call. */
+  ensureLoaded(): Promise<void> {
+    return this.loading ??= Promise.all([loadKit('/assets/world/dam.glb'), loadKit('/assets/world/works.glb')]).then(([a, b]) => { const o = own(b('cage')); this.geo = [...DAM.map(n => n === 'rotor' ? even(a(n), 0.11, 0) : a(n)), ...WORKS.map(n => n === 'lantern' ? relit(b(n), 1) : b(n)), ...OWN.map(n => o[n])]; if (this.w) { this.furnish(this.w); Fixtures.of(this.scene).changed(); } }) // the kept shadow maps were drawn without them
+      .catch(e => { this.loading = null; console.error('Blackwater: models did not load', e); });
   }
   private batch(name: string, pieces: Piece[], shapes: readonly THREE.BufferGeometry[] = []) { const b = new Batch(kitMaterial(), shapes, pieces, { name, tint: true, cast: true, far: 60 }); b.mesh.visible = shapes.length > 0; this.scene.add(b.mesh); return b; }
 
   /** After every world build, after Oakhaven.build. On another map it only puts its things away. */
   build(w: WorldShape): void {
-    this.w = w; this.here = isDam(w); this.swings.clear(); this.rotors = []; this.needle = -1; this.speed = -1; this.spin = this.red = 0; this.power = 1; this.lift.build(this.here); this.mist.visible = this.here; this.screens.hall.visible = this.screens.mine.visible = false;
+    this.w = w; this.here = isDam(w); this.speed = -1; this.spin = this.red = 0; this.power = 1; this.lift.build(this.here); this.mist.visible = this.here; this.screens.hall.visible = this.screens.mine.visible = false;
     this.far = w.breakables.find(b => b.kind === 'shutter' && Math.abs(b.p[0] - CAGE.x) < 1 && Math.abs(b.p[2] - (CAGE.z - CAGE.long)) < 1)?.id ?? 0;
-    const still: Piece[] = [], moving: Piece[] = [], r = rng((w.seed ?? 3) ^ 0x5ea1), id = (n: Thing) => ALL.indexOf(n), put = (n: Thing, p: THREE.Vector3, yaw = 0, o: { size?: number; pitch?: number; roll?: number; open?: number; tint?: number } = {}) => { still.push({ g: id(n), at: new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch ?? 0, yaw, o.roll ?? 0, 'YXZ')), V(1, 1, 1).multiplyScalar(o.size ?? 1)), tint: new THREE.Color().setScalar(o.tint ?? 1), open: o.open ?? 0 }); };
-    const hang = (n: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, size = 1) => { this.swings.add(moving.length, p, yaw, len, heavy, size); moving.push({ g: id(n), open: 0 }); };
     if (this.here) {
       const [cold, warm, passing] = kitLight.tones.value; cold.copy(COLD); warm.copy(FILAMENT); passing.set(4.6, 2.9, 1.3); for (const b of kitLight.beacons.value) b.set(0, 0, 0, 0);
       for (const [key, name] of [['screen_hall', 'hall'], ['screen_mine', 'mine']] as const) { const l = w.landmarks.find(l => l.key === key), m = this.screens[name]; if (!l) continue; m.position.set(l.p[0] + Math.sin(l.yaw) * 0.012, l.p[1], l.p[2] + Math.cos(l.yaw) * 0.012); m.rotation.y = l.yaw; m.updateMatrix(); m.updateMatrixWorld(true); this.seat.fromArray(l.p); }
     }
+    if (this.here) void this.ensureLoaded(); this.furnish(w);
+  }
+  /** The things of the dam. Also when the models come late: it leaves alone the lift and the turbines. */
+  private furnish(w: WorldShape): void {
+    this.swings.clear(); this.rotors = []; this.needle = -1;
+    const still: Piece[] = [], moving: Piece[] = [], r = rng((w.seed ?? 3) ^ 0x5ea1), id = (n: Thing) => ALL.indexOf(n), put = (n: Thing, p: THREE.Vector3, yaw = 0, o: { size?: number; pitch?: number; roll?: number; open?: number; tint?: number } = {}) => { still.push({ g: id(n), at: new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch ?? 0, yaw, o.roll ?? 0, 'YXZ')), V(1, 1, 1).multiplyScalar(o.size ?? 1)), tint: new THREE.Color().setScalar(o.tint ?? 1), open: o.open ?? 0 }); };
+    const hang = (n: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, size = 1) => { this.swings.add(moving.length, p, yaw, len, heavy, size); moving.push({ g: id(n), open: 0 }); };
     if (this.geo && this.here) {
       const P = placesOf(w), W = Math.PI / 2;
       for (const h of P.houses) {

@@ -20,7 +20,7 @@ interface Ent { action: THREE.AnimationAction; slot: Slot; w: number; target: nu
 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion();
-const _m = new THREE.Matrix4();
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _box = new THREE.Box3();
 
 function filterClip(c: THREE.AnimationClip, bones: string[], suffix: string) {
   const set = new Set(bones);
@@ -204,8 +204,8 @@ export class CharacterAnimController {
       this.root.updateMatrixWorld(true);
       for (const [name, b] of Object.entries(this.bones)) {
         const seg = (b as THREE.Object3D).children.find(c => c.name === `seg_${name}`); if (!seg) continue;
-        const inv = new THREE.Matrix4().copy(b.matrixWorld).invert(), box = new THREE.Box3(), pts: THREE.Vector3[] = [];
-        seg.traverse(o => { if ((o as THREE.Mesh).isMesh) { const g = (o as THREE.Mesh).geometry; g.computeBoundingBox(); box.copy(g.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+        const inv = _inv.copy(b.matrixWorld).invert(), box = new THREE.Box3(), pts: THREE.Vector3[] = [];
+        seg.traverse(o => { if ((o as THREE.Mesh).isMesh) { const g = (o as THREE.Mesh).geometry; g.computeBoundingBox(); box.copy(g.boundingBox!).applyMatrix4(_m2.multiplyMatrices(inv, o.matrixWorld));
           for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)); } });
         this.segBoxes.push({ bone: b, pts });
       }
@@ -278,7 +278,6 @@ export class CharacterAnimController {
       const pq = b.parent!.getWorldQuaternion(_q2).invert();
       const ax = _v2.copy(axisW).applyQuaternion(pq).normalize();
       b.quaternion.premultiply(_q3.setFromAxisAngle(ax, ang));
-      b.updateMatrixWorld(true);
     };
     rot('spine_01', -p * AIM_SPLIT.spine_01); rot('spine_02', -p * AIM_SPLIT.spine_02);
     rot('clavicle_l', -p * AIM_SPLIT.clavicle - L); rot('clavicle_r', -p * AIM_SPLIT.clavicle - L);
@@ -288,7 +287,7 @@ export class CharacterAnimController {
   // Step C: analytic 2-bone IK of the left arm onto the weapon's leftHandGrip
   private solveLeftHand(weight: number) {
     const grip = this.weapon!.getObjectByName('leftHandGrip'); if (!grip) return;
-    this.root.updateMatrixWorld(true);
+    // No matrix pass here or after: getWorld* brings its own chain up to date, and floorClamp, next, the whole tree.
     const ua = this.bones['upperArm_l'], fa = this.bones['forearm_l'], hd = this.bones['hand_l'];
     const gp = grip.getWorldPosition(new THREE.Vector3()), hq = grip.getWorldQuaternion(new THREE.Quaternion());
     const wrist = gp.clone().sub(HOLD_L.clone().applyQuaternion(hq));
@@ -311,7 +310,6 @@ export class CharacterAnimController {
     ua.quaternion.slerp(pu.multiply(Ru), weight);
     fa.quaternion.slerp(Ru.clone().invert().multiply(Rf), weight);
     hd.quaternion.slerp(loc, weight);
-    ua.updateMatrixWorld(true);
   }
 
   // ---------- reload magazine handling ----------
@@ -350,14 +348,14 @@ export class CharacterAnimController {
   private spawnDebris(srcs: THREE.Object3D[], anchor: THREE.Object3D, vel: THREE.Vector3, cloneTree = false) {
     if (!this.scene) return;
     const g = new THREE.Group(); anchor.getWorldPosition(g.position); this.scene.add(g);
-    const inv = new THREE.Matrix4().makeTranslation(-g.position.x, -g.position.y, -g.position.z);
+    const inv = _inv.makeTranslation(-g.position.x, -g.position.y, -g.position.z);
     for (const s of srcs) {
       if (s.parent === null) { s.position.sub(g.position); g.add(s); continue; }    // already a free object (cap)
       s.updateWorldMatrix(true, true);
       s.traverseVisible(o => {
         if (!(o as THREE.Mesh).isMesh || o.name.startsWith('stump_') || o.parent?.name.startsWith('stump_')) return;
         const m = new THREE.Mesh((o as THREE.Mesh).geometry, (o as THREE.Mesh).material);
-        m.castShadow = true; new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld).decompose(m.position, m.quaternion, m.scale);
+        m.castShadow = true; _m2.multiplyMatrices(inv, o.matrixWorld).decompose(m.position, m.quaternion, m.scale);
         g.add(m);
       });
     }
@@ -368,7 +366,7 @@ export class CharacterAnimController {
     this.debris.push({ obj: g, vel: vel.clone().add(new THREE.Vector3(jitter() * 0.6, 0, jitter() * 0.6)), ang: new THREE.Vector3(jitter() * 9, jitter() * 9, jitter() * 9), sleep: false, axis });
   }
   private stepDebris(dt: number) {
-    const box = new THREE.Box3();
+    const box = _box;
     for (const d of this.debris) {
       if (d.sleep) continue;
       d.vel.y -= 9.81 * dt; d.obj.position.addScaledVector(d.vel, dt);

@@ -5,9 +5,25 @@ import { cls, h, show, text } from './dom';
 import './lane2.css';
 
 const KEY = 'horror.settings';
-export type Quality = 'low' | 'medium' | 'high';
-/** What App.ts reads for each: the highest pixel ratio it may use, and whether torch and fire cast shadows. */
-export const QUALITY: Record<Quality, { ratio: number; shadows: boolean }> = { low: { ratio: 0.75, shadows: false }, medium: { ratio: 1.1, shadows: true }, high: { ratio: 1.75, shadows: true } };
+export type Quality = 'very_low' | 'low' | 'medium' | 'high';
+/** What App.ts hands on for each. `ratio`: the highest pixel ratio it may use. */
+export interface QualitySpec {
+  ratio: number; shadows: boolean; msaa: 0 | 4;
+  /** Glow from a few plain taps, without the mip chain. */
+  fastBloom: boolean;
+  /** One projection in place of three. */
+  fastTriplanar: boolean;
+  /** Factor on every distance at which things stop being drawn. */
+  farScale: number;
+  /** The shadows of the campfire: 0 = none, n = every nth frame. */
+  fireShadowInterval: number;
+}
+export const QUALITY: Record<Quality, QualitySpec> = {
+  very_low: { ratio: 0.65, shadows: false, msaa: 0, fastBloom: true, fastTriplanar: true, farScale: 0.72, fireShadowInterval: 0 },
+  low: { ratio: 0.75, shadows: false, msaa: 0, fastBloom: true, fastTriplanar: false, farScale: 0.85, fireShadowInterval: 0 },
+  medium: { ratio: 1.1, shadows: true, msaa: 4, fastBloom: false, fastTriplanar: false, farScale: 1, fireShadowInterval: 3 },
+  high: { ratio: 1.75, shadows: true, msaa: 4, fastBloom: false, fastTriplanar: false, farScale: 1, fireShadowInterval: 3 },
+};
 const SIZES = [1, 1.25, 1.5] as const;
 
 /** Every key the game speaks of, by the position it has when nobody has changed anything. */
@@ -28,7 +44,7 @@ const OLD = 91, fromOld = (v: unknown) => { const w = between(v, 65, 100, OLD); 
 const toggle = (qa: string) => h('input', { type: 'checkbox', role: 'switch', 'data-qa': qa }), slider = (qa: string) => h('input', { type: 'range', min: 0, max: 100, step: 5, 'data-qa': qa });
 /** One of a few, as a row of buttons. */
 function choice<T>(label: string, qa: string, list: readonly (readonly [T, string])[], pick: (v: T) => void) {
-  const all = list.map(([v, t]) => ({ v, el: h('button', { type: 'button', 'data-qa': `${qa}-${t.toLowerCase()}`, onclick: () => pick(v) }, t) }));
+  const all = list.map(([v, t]) => ({ v, el: h('button', { type: 'button', 'data-qa': `${qa}-${t.toLowerCase().replace(' ', '-')}`, onclick: () => pick(v) }, t) }));
   return { root: h('div', { class: 'seg', role: 'group', 'aria-label': label }, ...all.map(a => a.el)), set: (v: T) => { for (const a of all) { cls(a.el, 'mine', a.v === v); a.el.setAttribute('aria-pressed', String(a.v === v)); } } };
 }
 
@@ -69,12 +85,12 @@ export class Settings {
   private mics = h('select', { 'data-qa': 'set-mic' }); private outs = h('select', { 'data-qa': 'set-output' }); private hold = toggle('set-ptt'); private flip = toggle('set-invert'); private woe = h('p', { role: 'status', 'data-qa': 'set-trouble' }); private pttKey = h('span');
   private speed = h('input', { type: 'range', min: 0.2, max: 3, step: 0.05, 'data-qa': 'set-sensitivity' }); private speedNum = h('output'); private wide = h('input', { type: 'range', min: NARROW, max: WIDE, step: 1, 'data-qa': 'set-fov' }); private wideNum = h('output');
   private outLabel = h('label', {}, h('b', {}, 'Output'), h('span', {}, 'Headphones or speakers.'), this.outs); private team = h('div', { hidden: true }, h('h3', {}, 'Players'), this.squad.root);
-  private look = choice<Quality>('Picture quality', 'set-quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], v => { this.quality = v; this.changed(); }); private size = choice<number>('Subtitle size', 'set-size', [[0, 'Normal'], [1, 'Large'], [2, 'Larger']], v => { this.subtitleSize = v; this.changed(); });
+  private look = choice<Quality>('Picture quality', 'set-quality', [['very_low', 'Very low'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], v => { this.quality = v; if (v === 'very_low') this.ao = 'off'; this.changed(); }); private size = choice<number>('Subtitle size', 'set-size', [[0, 'Normal'], [1, 'Large'], [2, 'Larger']], v => { this.subtitleSize = v; this.changed(); });
   private touch = choice<AoQuality>('Contact shadows', 'set-ao', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium']], v => { this.ao = v; this.changed(); });
   private caps = KEYS.map(([code, what]) => { const cap = h('kbd'), el = h('button', { type: 'button', 'data-qa': `key-${code}`, onclick: () => this.wait(this.waiting === code ? null : code) }, h('span', {}, what), cap); return { code, what, cap, el }; });
   private say = h('p', { role: 'status' });
   readonly root = h('dialog', { class: 'settings', 'data-qa': 'settings', 'aria-labelledby': 'settings-title' }, h('h2', { id: 'settings-title' }, 'Settings'),
-    h('div', { class: 'opt' }, h('b', {}, 'Picture quality'), h('span', {}, 'Low has no shadows and fewer pixels. The game lowers the resolution by itself when frames are late.'), this.look.root),
+    h('div', { class: 'opt' }, h('b', {}, 'Picture quality'), h('span', {}, 'Low has no shadows and fewer pixels, Very low is for weak laptops. The game lowers the resolution by itself when frames are late.'), this.look.root),
     h('div', { class: 'opt' }, h('b', {}, 'Contact shadows'), h('span', {}, 'Dark where things touch.'), this.touch.root),
     h('label', {}, h('b', {}, 'Volume'), h('span', {}, 'Everything you hear.'), this.loud), h('label', {}, h('b', {}, 'Voices'), h('span', {}, 'Your friends, wherever they speak from.'), this.talk),
     this.team, h('h3', {}, 'Microphone'), h('label', {}, h('b', {}, 'Microphone'), h('span', {}, 'Changes at once, nobody loses you.'), this.mics), this.outLabel, this.woe, h('label', {}, h('b', {}, 'Push to talk'), this.pttKey, this.hold),

@@ -175,8 +175,8 @@ export class Director {
   }
   private prepare(cut: Cut): Reel {
     const track = cut.snaps.flatMap(s => { const p = s.players.find(p => p.id === cut.subject); return p ? [p.p] : []; }), xs = track.map(p => p[0]), zs = track.map(p => p[2]), x = (Math.min(...xs) + Math.max(...xs)) / 2 || 0, z = (Math.min(...zs) + Math.max(...zs)) / 2 || 0, spread = track.length ? Math.max(...track.map(p => Math.hypot(p[0] - x, p[2] - z))) : 0;
-    const moment = cut.to - AFTER, list = <T>(get: (s: Snapshot) => readonly T[] | null) => { let out: readonly T[] = []; for (const s of cut.snaps) { const l = get(s); if (l && (s.tick <= moment || !out.length)) out = l; } return out; };
-    const stage = new Stage(cut.world!, x, z, Math.min(40, spread), list(s => s.breakables), list(s => s.structures));
+    const moment = cut.to - AFTER, list = <T>(out: readonly T[], get: (s: Snapshot) => readonly T[] | null) => { for (const s of cut.snaps) { const l = get(s); if (l && (s.tick <= moment || !out.length)) out = l; } return out; };
+    const stage = new Stage(cut.world!, x, z, Math.min(40, spread), list(cut.before.breakables, s => s.breakables), list(cut.before.structures, s => s.structures));
     // Who had eyes on them: whatever struck or held them last before it happened, else the nearest that was hunting them, else a friend with a gun.
     let hunter = 0, friend = 0; for (const { tick, e } of cut.events) if (tick <= moment + 3) { if ((e.kind === 'grab' || e.kind === 'grab_end') && e.target === cut.subject) hunter = e.by; else if (e.kind === 'enemy_attack' && e.target === cut.subject) hunter = e.id; else if (e.kind === 'hit_impulse' && e.target === cut.subject && e.by && e.by !== cut.subject) friend = e.by; }
     const s = this.snap(cut, moment - TICK_HZ), me = s?.players.find(p => p.id === cut.subject), there = s?.enemies ?? cut.snaps.find(k => k.tick > (s?.tick ?? 0) && k.enemies)?.enemies ?? [];

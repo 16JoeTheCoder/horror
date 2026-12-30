@@ -32,7 +32,8 @@ export class Shell {
     const site = new Site(plan); walls(site); floors(site); fixtures(site); this.root.name = 'jude_shell'; this.root.matrixAutoUpdate = false; this.cranks(site); // their plates belong to the walls, so before those are finished
     for (const [wing, parts] of site.finish()) { const g = mergeGeometries(parts)!; for (const p of parts) p.dispose(); this.add(g, `jude_${wing}`); }
     // The basement shows from the head of its stairs, the outside of the house on no screen.
-    const only = (name: string, f: (eye: THREE.PerspectiveCamera) => boolean) => { const o = this.root.getObjectByName(name) as THREE.Mesh | undefined; if (o) o.onBeforeRender = (_r, _s, eye) => o.geometry.setDrawRange(0, f(eye as THREE.PerspectiveCamera) ? Infinity : 0); };
+    // The range is put back after the draw: whoever draws the mesh without asking first (a shadow pass would) gets all of it.
+    const only = (name: string, f: (eye: THREE.PerspectiveCamera) => boolean) => { const o = this.root.getObjectByName(name) as THREE.Mesh | undefined; if (o) { o.onBeforeRender = (_r, _s, eye) => o.geometry.setDrawRange(0, f(eye as THREE.PerspectiveCamera) ? Infinity : 0); o.onAfterRender = () => o.geometry.setDrawRange(0, Infinity); } };
     only('jude_deep', e => below(e.position)); only('jude_yard', e => e.far > 60);
     this.panes(); this.hatches(site);
     const dark = new THREE.MeshBasicMaterial({ name: 'screen_off', color: 0x050807 }), flat = new THREE.PlaneGeometry(1.12, 0.63); this.own.push(dark, flat);

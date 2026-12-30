@@ -7,6 +7,7 @@ import { FILAMENT, kitLight, kitMaterial } from '../textures/kit';
 import { roofedLights } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 import { Batch, type Piece } from './Batch';
+import { Fixtures } from './Fixtures';
 import { BELFRY, thingOf, type Pane } from './Kit';
 import { bumps, loadKit, Mold, mote, type Look } from './Mold';
 import { dressed, inner, inRoom, placesOf, yawOf, zoneOf } from './Places';
@@ -21,6 +22,9 @@ const { clamp, smoothstep } = THREE.MathUtils;
 
 interface Turner { id: number; p: THREE.Vector3; yaw: number; kind: 'flywheel' | 'rod' | 'wheel' | 'rack' | 'bell' | 'rope'; k: number }
 
+/** The maps whose things these are: the dam is furnished by Blackwater.ts, all but its glass, the hill by Endless.ts. */
+const furnished = (w: WorldShape) => dressed(w) && !isDam(w) && !isHill(w);
+
 /** Things too simple for a model. */
 export function own(): Record<(typeof OWN)[number], THREE.BufferGeometry> {
   const cloth: Look = { layer: 'canvas', tint: [0.52, 0.54, 0.48] }, rope: Look = { layer: 'canvas', tint: [0.42, 0.33, 0.20] }, wood: Look = { layer: 'timber', tint: [0.42, 0.34, 0.28], lie: true }, make = (f: (m: Mold) => void) => { const m = new Mold(); f(m); return m.finish(); };
@@ -34,8 +38,7 @@ export function own(): Record<(typeof OWN)[number], THREE.BufferGeometry> {
 }
 
 export class Oakhaven {
-  /** Resolves once the models are in. A world that was built earlier is furnished then. */
-  readonly ready: Promise<void>;
+  private loading: Promise<void> | null = null;
   private geo: THREE.BufferGeometry[] | null = null; private w: WorldShape | null = null; private panes: readonly Pane[] = [];
   private still: Batch; private moving: Batch; private glass: THREE.Mesh; private fall = { value: -1 }; private time = 0;
   private swings = new Swings(); private turners: Turner[] = []; private bell = { a: 0, v: 0, rung: 0 }; private power = 0; private powerWant = 0; private spin = 0; private turned = 0; private turnWant = 0; private dark = false;
@@ -43,17 +46,28 @@ export class Oakhaven {
   constructor(private scene: THREE.Object3D) {
     this.still = this.batch('parish', [{ g: mote() }]); this.moving = this.batch('swinging', [{ g: mote() }]);
     this.glass = new THREE.Mesh(this.pane([]), glassMaterial(this.fall)); this.glass.name = 'glass'; this.glass.matrixAutoUpdate = false; scene.add(this.glass);
-    this.ready = Promise.all([loadKit('/assets/world/parish.glb'), loadKit('/assets/world/works.glb')]).then(([a, b]) => { const o = own(); this.geo = [...PARISH.map(n => a(n)), ...WORKS.map(n => b(n)), ...OWN.map(n => o[n])]; if (this.w) this.build(this.w, this.panes); });
+  }
+  /** The load that is under way or done; resolved if no map has asked for one. Asks for nothing by itself. */
+  get ready(): Promise<void> { return this.loading ?? Promise.resolve(); }
+  /** The models, fetched once, when the first map that needs them is built. A world that was built by then is furnished when they arrive. A failed load is tried again on the next call. */
+  ensureLoaded(): Promise<void> {
+    return this.loading ??= Promise.all([loadKit('/assets/world/parish.glb'), loadKit('/assets/world/works.glb')]).then(([a, b]) => { const o = own(); this.geo = [...PARISH.map(n => a(n)), ...WORKS.map(n => b(n)), ...OWN.map(n => o[n])]; if (this.w) { this.furnish(this.w); Fixtures.of(this.scene).changed(); } }) // the kept shadow maps were drawn without them
+      .catch(e => { this.loading = null; console.error('Oakhaven: models did not load', e); });
   }
   private batch(name: string, pieces: Piece[], shapes: readonly THREE.BufferGeometry[] = []) { const b = new Batch(kitMaterial(), shapes, pieces, { name, tint: true, cast: true, far: 45 }); this.scene.add(b.mesh); return b; }
 
   /** After every world build and after Kit.build, which cut the glass. */
   build(w: WorldShape, panes: readonly Pane[]): void {
-    this.w = w; this.panes = panes; this.swings.clear(); this.turners = []; this.power = this.powerWant = this.turned = this.turnWant = this.spin = 0; this.bell = { a: 0, v: 0, rung: 0 }; this.fall.value = -1; kitLight.lamps.value.set(1, 0, 1); for (const t of kitLight.tones.value) t.copy(FILAMENT); for (const b of kitLight.beacons.value) b.set(0, 0, 0, 0);
+    this.w = w; this.panes = panes; this.power = this.powerWant = this.turned = this.turnWant = this.spin = 0; this.bell = { a: 0, v: 0, rung: 0 }; this.fall.value = -1; kitLight.lamps.value.set(1, 0, 1); for (const t of kitLight.tones.value) t.copy(FILAMENT); for (const b of kitLight.beacons.value) b.set(0, 0, 0, 0);
     this.glass.geometry.dispose(); this.glass.geometry = this.pane(panes); this.glass.visible = panes.length > 0;
+    if (furnished(w)) void this.ensureLoaded(); this.furnish(w);
+  }
+  /** The things of the map. Also when the models come late: it leaves alone what the match has done since (bell, pumps, glass). */
+  private furnish(w: WorldShape): void {
+    this.swings.clear(); this.turners = [];
     const still: Piece[] = [], moving: Piece[] = [], r = rng((w.seed ?? 3) ^ 0x7a11), id = (n: Thing) => ALL.indexOf(n), put = (n: Thing, p: THREE.Vector3, yaw = 0, o: { size?: number; pitch?: number; roll?: number; open?: number; tint?: number } = {}) => { still.push({ g: id(n), at: new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch ?? 0, yaw, o.roll ?? 0, 'YXZ')), V(1, 1, 1).multiplyScalar(o.size ?? 1)), tint: new THREE.Color().setScalar(o.tint ?? 1), open: o.open ?? 0 }); };
     const hang = (n: Thing, p: THREE.Vector3, yaw: number, len: number, heavy: number, size = 1) => { this.swings.add(moving.length, p, yaw, len, heavy, size); moving.push({ g: id(n), open: 0 }); }, turn = (kind: Turner['kind'], p: THREE.Vector3, yaw: number, k = 0, open = 0) => { this.turners.push({ id: moving.length, p, yaw, kind, k }); moving.push({ g: id(kind), open }); };
-    if (this.geo && dressed(w) && !isDam(w) && !isHill(w)) { // the dam is furnished by Blackwater.ts, all but its glass, the hill by Endless.ts
+    if (this.geo && furnished(w)) {
       const P = placesOf(w);
       for (const h of P.houses) {
         const R = (x: number, y: number, z: number) => inRoom(h.room, x, z, h.ground + y), [hx, hy, hz] = h.room.half, yaw = h.room.yaw, W = Math.PI / 2;

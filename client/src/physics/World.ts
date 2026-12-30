@@ -106,16 +106,17 @@ export class Physics {
     this.acc = Math.min(this.acc + dt, 0.1);
     while (this.acc >= STEP) { this.acc -= STEP; this.world.step(); for (const f of this.onStep) f(); }
   }
+  /** One ray for every question: casting copies it, and nothing keeps it. */
+  private beam = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private aim(x: number, y: number, z: number, dx: number, dy: number, dz: number) { const r = this.beam; r.origin.x = x; r.origin.y = y; r.origin.z = z; r.dir.x = dx; r.dir.y = dy; r.dir.z = dz; return r; }
   /** Distance to the first world or prop surface along a unit direction. */
   ray(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number): number {
-    const h = this.world.castRay(new RAPIER.Ray(o, d), max, true, undefined, G_MOVE);
+    const h = this.world.castRay(this.aim(o.x, o.y, o.z, d.x, d.y, d.z), max, true, undefined, G_MOVE);
     return h ? h.timeOfImpact : max;
   }
-  private sight = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   /** Is there a wall or a closed door between o and o + d? Same filter as the server's reach and sight checks. */
   walled(o: { x: number; y: number; z: number }, dx: number, dy: number, dz: number): boolean {
-    const r = this.sight; r.origin.x = o.x; r.origin.y = o.y; r.origin.z = o.z; r.dir.x = dx; r.dir.y = dy; r.dir.z = dz;
-    return this.world.castRay(r, 1, true, undefined, G_SIGHT) !== null;
+    return this.world.castRay(this.aim(o.x, o.y, o.z, dx, dy, dz), 1, true, undefined, G_SIGHT) !== null;
   }
   dispose() { this.world.free(); }
 }
