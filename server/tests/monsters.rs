@@ -562,3 +562,136 @@ fn a_mimic_always_speaks_before_it_strikes() {
         assert!(g.count("mimic_broadcast") > 0, "case {k}, looking away {away}: it struck without a word");
     }
 }
+
+/// Gun reactions: the word is in game_design.json and the behaviour is on the host.
+#[test]
+fn a_shot_makes_a_shrieker_or_brute_charge_faster_at_the_sound() {
+    for kind in [EnemyKind::Shrieker, EnemyKind::Brute] {
+        let mut g = Game::new(1, 7, Mode::Story1);
+        clear_props(&mut g.room.sim);
+        g.place(0, 0.0, 6.0, 0.0);
+        let id = g.spawn(kind, 0.0, -14.0);
+        let from = flat(g.enemy(id).pos, g.room.sim.players[0].m.pos);
+        assert!(from > 18.0, "{kind:?} spawned {from} m away");
+        g.run(20, |_, t| InputFrame { fire: t == 1, weapon_slot: 1, pitch: 1.0, ..idle() });
+        let e = g.enemy(id);
+        assert_eq!((e.target, e.state), (1, EnemyState::Chase), "{kind:?} did not come for the shot");
+        assert!(e.react.haste > 0.0, "{kind:?} did not run faster");
+        if kind == EnemyKind::Shrieker {
+            assert_eq!(g.count("shriek"), 1, "the Shrieker did not call");
+        }
+        let start = g.enemy(id).pos;
+        let p = g.room.sim.players[0].m.pos;
+        let d0 = flat(start, p);
+        for _ in 0..30 {
+            g.step(|_| InputFrame { weapon_slot: 1, ..idle() });
+        }
+        let d1 = flat(g.enemy(id).pos, p);
+        let def = &DESIGN.enemies[&kind];
+        let accel = def.accel;
+        let hours = 1.0f32;
+        let normal = def.speed * def.speed / (2.0 * accel) + def.speed * (hours - def.speed / accel);
+        let moved = d0 - d1;
+        assert!(moved > normal * 1.1, "{kind:?} moved {moved} m in a second; a plain chase moves about {normal} m");
+    }
+}
+
+#[test]
+fn a_shot_sends_a_lurker_round_the_back_and_returns_it_behind() {
+    let mut g = Game::new(1, 7, Mode::Story1);
+    clear_props(&mut g.room.sim);
+    g.place(0, 0.0, 0.0, 0.0);
+    let id = g.spawn(EnemyKind::Lurker, 0.0, 24.0);
+    let from = flat(g.enemy(id).pos, g.room.sim.players[0].m.pos);
+    g.run(20, |_, t| InputFrame { fire: t == 1, weapon_slot: 1, pitch: 1.0, ..idle() });
+    let e = g.enemy(id);
+    assert_eq!((e.target, e.state), (1, EnemyState::Flee), "the Lurker did not leave: {:?}", e.state);
+    assert!((7.5..=14.0).contains(&e.react.circle), "it goes round in {} s", e.react.circle);
+    for _ in 0..30 {
+        g.sim_reset_hp();
+        g.step(|_| idle());
+    }
+    let away = flat(g.enemy(id).pos, g.room.sim.players[0].m.pos);
+    assert!(away > from + 1.0, "it did not leave: {from} to {away}");
+    let mut back = None;
+    for t in 0..(16.0 * TICK_HZ as f32) as usize {
+        g.sim_reset_hp();
+        g.step(|_| idle());
+        if g.room.enemies.get(id).is_none_or(|e| e.state != EnemyState::Flee) {
+            back = Some(t as f32 * DT);
+            break;
+        }
+    }
+    let at = back.expect("the Lurker never came back");
+    assert!((7.5..=15.0).contains(&at), "came back after {at} s");
+    let e = g.enemy(id);
+    assert_eq!((e.target, e.state), (1, EnemyState::Stalk));
+    assert!(!g.room.enemies.seen(&g.room.sim, e.pos), "it came back in plain sight");
+    let p = g.room.sim.players[0].m.pos;
+    assert!(e.pos.z < p.z - 3.0, "it did not come from behind: at z {:.1} for a player at {:.1}", e.pos.z, p.z);
+}
+
+#[test]
+fn a_shot_lays_a_crawler_flat_for_three_seconds_then_it_runs_fast() {
+    let mut g = Game::new(1, 7, Mode::Story1);
+    clear_props(&mut g.room.sim);
+    g.place(0, 0.0, 0.0, 0.0);
+    let id = g.spawn(EnemyKind::Crawler, 0.0, -14.0);
+    g.run(20, |_, t| InputFrame { fire: t == 1, weapon_slot: 1, pitch: 1.0, ..idle() });
+    let e = g.enemy(id);
+    assert_eq!((e.target, e.state), (1, EnemyState::Stagger), "the Crawler did not flatten: {:?}", e.state);
+    assert!(e.react.haste > 0.0);
+    let down = e.pos;
+    for _ in 0..(1.8 * TICK_HZ as f32) as usize {
+        g.sim_reset_hp();
+        g.step(|_| idle());
+    }
+    assert!((g.enemy(id).pos - down).length() < 0.05, "the Crawler moved while flat");
+    assert_eq!(g.room.sim.players[0].hp, MAX_HP);
+    let before = flat(g.enemy(id).pos, g.room.sim.players[0].m.pos);
+    for _ in 0..(1.4 * TICK_HZ as f32) as usize {
+        g.sim_reset_hp();
+        g.step(|_| idle());
+    }
+    let e = g.enemy(id);
+    assert!(e.react.haste > 0.0, "it stopped running fast at once");
+    let after = flat(e.pos, g.room.sim.players[0].m.pos);
+    assert!(before - after > 1.5, "it did not come low and fast after freezing: {before} to {after}");
+}
+
+#[test]
+fn a_host_that_ignores_guns_comes_to_a_shot_as_it_always_did() {
+    let mut g = Game::new(1, 7, Mode::Story1);
+    clear_props(&mut g.room.sim);
+    g.place(0, 0.0, 6.0, 0.0);
+    let id = g.spawn(EnemyKind::Confessor, 0.0, -16.0);
+    g.run(20, |_, t| InputFrame { fire: t == 1, weapon_slot: 1, pitch: 1.0, ..idle() });
+    let e = g.enemy(id);
+    assert_eq!((e.target, e.state), (1, EnemyState::Stalk), "an ignore host changed its ways");
+    assert_eq!(e.react.haste, 0.0, "an ignore host ran faster");
+}
+
+impl Game {
+    fn sim_reset_hp(&mut self) {
+        self.room.sim.players.iter_mut().for_each(|p| p.hp = MAX_HP);
+    }
+}
+
+/// Only the first shot of a fight surprises it: a magazine does not nail a Crawler to the ground.
+#[test]
+fn a_rifle_that_keeps_firing_does_not_hold_a_crawler_down() {
+    let mut g = Game::new(1, 7, Mode::Story1);
+    clear_props(&mut g.room.sim);
+    g.place(0, 0.0, 0.0, 0.0);
+    let id = g.spawn(EnemyKind::Crawler, 0.0, -14.0);
+    let (mut flat_t, mut last) = (0, EnemyState::Idle);
+    for t in 0..30 * 10 {
+        g.sim_reset_hp();
+        g.room.sim.players[0].mag = [30; 4].map(|n| n as _);
+        g.step(|_| InputFrame { fire: t % 6 == 1, weapon_slot: 1, pitch: 1.0, ..idle() });
+        let s = g.room.enemies.get(id).map_or(EnemyState::Dead, |e| e.state);
+        flat_t += (s == EnemyState::Stagger && last != EnemyState::Stagger) as u32;
+        last = s;
+    }
+    assert_eq!(flat_t, 1, "it lay down {flat_t} times in ten seconds of fire");
+}

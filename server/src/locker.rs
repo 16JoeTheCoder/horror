@@ -95,9 +95,9 @@ pub fn step(sim: &mut Sim, enemies: &EnemySystem) {
         }
         let p = &sim.players[i];
         // Who has no microphone still breathes: hold it while one stands outside.
-        let breath = p.no_mic && !p.holding() && enemies.list.iter().any(|e| e.hp > 0.0 && dist2(e.pos, at) < BREATH);
+        let breath = p.no_mic && !p.holding() && enemies.list.iter().any(|e| e.hp > 0.0 && e.kind != EnemyKind::Widowmaker && dist2(e.pos, at) < BREATH);
         let voice = p.voice_level > WHISPER && !p.holding() || p.gasp_t > 0.0 || breath;
-        let stare = p.input.ads && enemies.list.iter().any(|e| e.solid_here() && dist2(e.pos, at) < EYE_TO_EYE);
+        let stare = p.input.ads && enemies.list.iter().any(|e| e.solid_here() && e.kind != EnemyKind::Widowmaker && dist2(e.pos, at) < EYE_TO_EYE);
         let shows = voice || stare || p.torch.beam > 0.0 || p.torch.cranking || found;
         (sim.players[i].shows, sim.players[i].found) = (shows, Some(found));
         if gone {

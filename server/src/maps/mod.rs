@@ -195,6 +195,21 @@ pub fn terrain(map: MapId, rng: &mut Rng) -> WorldData {
 
 /// Fills the woods between the zones with rocks and trees.
 pub fn forest(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize) {
+    plant(w, rng, rocks, trees, false);
+}
+
+/// An old wood that closes over whoever walks in it: thickets and glades, giants along the paths, saplings between them. `r` and
+/// `h` say what a tree is (giant from r 0.5, young under r 0.2); `client/src/world/Forest.ts` gives each its shape.
+pub fn old_wood(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize) {
+    plant(w, rng, rocks, trees, true);
+}
+
+/// Room left between two trunks, bark to bark: the widest host fits through.
+const TRUNK_GAP: f32 = 1.75;
+/// Between two giants, middle to middle.
+const GIANT_GAP: f32 = 8.5;
+
+fn plant(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize, old: bool) {
     let zones: Vec<[f32; 3]> = w.def().zones.values().copied().collect();
     let open = std::mem::take(&mut w.open);
     let clear = |x: f32, z: f32, room: f32| {
@@ -221,6 +236,58 @@ pub fn forest(w: &mut WorldData, rng: &mut Rng, rocks: usize, trees: usize) {
         let half = if ball { [q(s); 3] } else { [q(s), q(s * rng.range(0.5, 0.9)), q(s * rng.range(0.7, 1.1))] };
         let y = w.height_at(x, z) + half[1] * 0.35;
         w.rocks.push(RockInit { kind: if ball { "ball" } else { "box" }, p: [q(x), q(y), q(z)], half, yaw: q(rng.range(0.0, std::f32::consts::TAU)) });
+    }
+    if old {
+        let turn: [f32; 3] = std::array::from_fn(|_| rng.range(0.0, std::f32::consts::TAU));
+        // -1 in a glade, 1 in the thick of it.
+        let thick = |x: f32, z: f32| ((x * 0.071 + turn[0]).sin() * (z * 0.063 + turn[1]).cos() + 0.5 * ((x + z) * 0.13 + turn[2]).sin()).clamp(-1.0, 1.0);
+        let grow = |w: &mut WorldData, x: f32, z: f32, r: f32, h: f32, gap: f32| {
+            let near = |p: &[f32; 3], room: f32| (p[0] - x).hypot(p[2] - z) < room;
+            if edge(map, x, z) > w.limit + 0.5
+                || !clear(x, z, r + 0.6)
+                || w.trees.iter().any(|t| near(&t.p, if r > 0.5 && t.r > 0.5 { GIANT_GAP } else { r + t.r + gap }))
+                || w.rocks.iter().any(|o| near(&o.p, o.half[0].max(o.half[2]) + r + 0.9))
+            {
+                return;
+            }
+            let y = w.height_at(x, z);
+            w.trees.push(TreeInit { p: [q(x), q(y), q(z)], r: q(r), h: q(h) });
+        };
+        // Giants stand over every path first, then here and there in the wood.
+        for o in &open {
+            let (dx, dz) = (o[2] - o[0], o[3] - o[1]);
+            let long = dx.hypot(dz).max(0.01);
+            for k in 0..(long / 6.0).ceil() as usize {
+                for side in [-1.0, 1.0] {
+                    let (r, t) = (rng.range(0.55, 0.95), ((k as f32 + rng.f()) * 6.0 / long).min(1.0));
+                    let off = side * (o[4] + r + rng.range(0.7, 2.6));
+                    let h = 22.0 + r * 11.0 + rng.range(0.0, 3.5);
+                    grow(w, o[0] + dx * t - dz / long * off, o[1] + dz * t + dx / long * off, r, h, 2.2);
+                }
+            }
+        }
+        for _ in 0..trees * 60 {
+            if w.trees.len() >= trees {
+                break;
+            }
+            let (x, z) = spot(rng, w.limit + 0.5);
+            let (deep, kind) = (thick(x, z), rng.f());
+            // A glade keeps one in five of what a thicket keeps.
+            if rng.f() > 0.6 + 0.4 * deep {
+                continue;
+            }
+            let (r, h) = if kind < 0.07 {
+                let r = rng.range(0.55, 0.95);
+                (r, 22.0 + r * 11.0 + rng.range(0.0, 3.5))
+            } else if kind < 0.62 {
+                let r = rng.range(0.24, 0.46);
+                (r, 7.0 + r * 26.0 + rng.range(0.0, 4.0))
+            } else {
+                (rng.range(0.10, 0.19), rng.range(4.0, 9.0))
+            };
+            grow(w, x, z, r, h, TRUNK_GAP + (0.6 - 0.6 * deep).max(0.0));
+        }
+        return;
     }
     for _ in 0..trees * 40 {
         if w.trees.len() >= trees {

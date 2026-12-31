@@ -655,6 +655,14 @@ impl Room {
                 self.sim.events.push(GameEvent::WindowCarry { target: pid, from: (at - dir).into(), to: (at + dir).into(), seconds: 3.0 });
             }
             "tape" => p.tape = 1,
+            // CS19: jaws under these feet, and an echo as soon as there is something to play.
+            "trap" => {
+                let at = p.m.pos;
+                self.sim.next_trap += 1;
+                self.sim.traps.push(toys::Trap { id: self.sim.next_trap, pos: at, yaw: 0.0, set: true, by: 0 });
+                self.sim.traps_changed = true;
+            }
+            "echo" => self.sim.tape.due(),
             "hold_door" => self.sim.hold.due = true,
             "bed" => self.watch.shift.bed_next = 0.0,
             "friendly" => {
@@ -873,6 +881,8 @@ impl Room {
         solo::measure(&mut self.sim);
         self.measured();
         self.haunts = Haunts::choose(&mut self.sim, custom);
+        // It lives off noise, and a night at the fire is nothing but gunfire: it belongs to the quiet chapters.
+        self.haunts.widow &= self.mode != Mode::Survival;
         self.scares = Scares::default();
         self.perimeter = Perimeter::start(&self.sim);
         (self.drone, self.companions) = (Drone::start(), Companions::default());

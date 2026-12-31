@@ -7,6 +7,8 @@ use crate::protocol::{ArchetypeId as A, InteractKind, MapId};
 /// The first of them is with the squad up to this many seconds later than set, the others follow.
 const FIRST: f32 = 20.0;
 const NEXT: f32 = 14.0;
+/// CS19. The Widowmaker comes this long after the first of the six, when the map has woods.
+const WIDOW_AFTER: f32 = 8.0;
 /// Further than this from every friend, a player is this much likelier to be the one.
 const RETHINK: f32 = 1.0;
 /// A hunt that catches nobody ends in smoke as well: dread needs its quiet.
@@ -118,6 +120,9 @@ pub struct Haunts {
     sent: usize,
     think: f32,
     was_dark: bool,
+    /// CS19. This match has a Widowmaker in it, and seconds of play until it comes; it is not one of the six.
+    pub widow: bool,
+    widow_next: f32,
 }
 
 impl Haunts {
@@ -126,7 +131,9 @@ impl Haunts {
         if custom {
             let mut all: Vec<A> = ALL.into_iter().filter(|a| sim.levels[*a as usize] > 0).collect();
             all.sort_by_key(|a| std::cmp::Reverse(sim.levels[*a as usize]));
-            return Haunts { pool: all, next: tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST), ..Default::default() };
+            let next = tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST);
+            let widow = crate::enemies::widow::woods(sim);
+            return Haunts { pool: all, next, widow, widow_next: next + WIDOW_AFTER, ..Default::default() };
         }
         let mut all = vec![A::Confessor, A::Spindle, A::Seamstress, A::Hollow, A::Warden];
         for i in (1..all.len()).rev() {
@@ -144,7 +151,10 @@ impl Haunts {
         {
             *last = A::FrameSkip;
         }
-        Haunts { pool: all, next: tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST), ..Default::default() }
+        // The Widowmaker is one more, and only where there are trees: the six keep their own numbers.
+        let next = tune::get(T::HaunterFirst) + sim.rng.range(0.0, FIRST);
+        let widow = crate::enemies::widow::woods(sim);
+        Haunts { pool: all, next, widow, widow_next: next + WIDOW_AFTER, ..Default::default() }
     }
 
     /// After six there are no favourites.
@@ -175,6 +185,9 @@ impl Haunts {
                 self.sent += 1;
                 self.next = self.age + NEXT;
             }
+        }
+        if self.widow && self.age >= self.widow_next && enemies.send_haunter(sim, EnemyKind::Widowmaker) {
+            self.widow = false;
         }
         enemies.haunters_return(sim, dt);
         self.think -= dt;
@@ -238,6 +251,10 @@ impl EnemySystem {
     }
 
     pub fn send_haunter(&mut self, sim: &mut Sim, kind: EnemyKind) -> bool {
+        // The Widowmaker has its own place and its own mind.
+        if kind == EnemyKind::Widowmaker {
+            return self.send_widow(sim);
+        }
         // Never a second Frame-Skip, wherever it is.
         if kind == EnemyKind::FrameSkip && self.list.iter().chain(&self.away).any(|e| e.kind == kind) {
             return true;
@@ -276,7 +293,7 @@ impl EnemySystem {
     fn pick_off(&mut self, sim: &mut Sim) {
         for k in 0..self.list.len() {
             let e = &self.list[k];
-            if !e.is_haunter() || e.guard.pid != 0 || e.perched() || !matches!(e.state, S::Idle | S::Stalk) {
+            if !e.is_haunter() || e.kind == EnemyKind::Widowmaker || e.guard.pid != 0 || e.perched() || !matches!(e.state, S::Idle | S::Stalk) {
                 continue;
             }
             // One that lies in wait is not called away.
@@ -329,10 +346,10 @@ impl EnemySystem {
         if self.in_view(sim, at + Vector::Y) || sim.players.iter().any(|p| huntable(p) && dist2(p.m.pos, at) < 2.0) {
             return false;
         }
-        let k = match (0..self.list.len()).find(|&k| { let e = &self.list[k]; e.is_haunter() && !e.haunt.masked && e.guard.pid == 0 && !e.perched() && matches!(e.state, S::Idle | S::Stalk) && !self.in_view(sim, e.pos) }) {
+        let k = match (0..self.list.len()).find(|&k| { let e = &self.list[k]; e.is_haunter() && e.kind != EnemyKind::Widowmaker && !e.haunt.masked && e.guard.pid == 0 && !e.perched() && matches!(e.state, S::Idle | S::Stalk) && !self.in_view(sim, e.pos) }) {
             Some(k) => k,
             None => {
-                let Some(k) = self.away.iter().position(|e| e.kind != EnemyKind::Hollow) else { return false };
+                let Some(k) = self.away.iter().position(|e| !matches!(e.kind, EnemyKind::Hollow | EnemyKind::Widowmaker)) else { return false };
                 let mut e = self.away.remove(k);
                 e.haunt = Haunt::of(e.kind);
                 (e.vel, e.limbs, e.sees, e.attack_cd, e.perch, e.guard) = (Vector::ZERO, 0, 0, 1.0, Perch::No, Default::default());
@@ -364,6 +381,9 @@ impl EnemySystem {
     pub(super) fn banishing(&mut self, sim: &mut Sim) {
         for k in (0..self.list.len()).rev() {
             let e = &self.list[k];
+            if e.kind == EnemyKind::Widowmaker {
+                continue;
+            }
             let Some(def) = e.haunt.def() else { continue };
             if e.state == S::Recoil && e.state_t >= def.recoil_sec {
                 let sec = sim.rng.range(def.banish_sec[0], def.banish_sec[1]) * tune::get(T::HaunterAway) * (1.6 - 0.06 * keen(sim, self.list[k].kind)).max(0.2);
@@ -377,6 +397,10 @@ impl EnemySystem {
 
     fn haunters_return(&mut self, sim: &mut Sim, dt: f32) {
         for k in (0..self.away.len()).rev() {
+            if self.away[k].kind == EnemyKind::Widowmaker {
+                self.away.remove(k);
+                continue;
+            }
             self.away[k].haunt.away_t -= dt;
             if self.away[k].haunt.away_t > 0.0 || self.list.len() >= tune::get(T::MobCap) as usize {
                 continue;
@@ -400,7 +424,7 @@ impl EnemySystem {
     /// Daylight, or something bigger has the floor.
     pub fn hush_haunters(&mut self, sim: &mut Sim) {
         for k in (0..self.list.len()).rev() {
-            if self.list[k].is_haunter() {
+            if self.list[k].is_haunter() && self.list[k].kind != EnemyKind::Widowmaker {
                 let sec = sim.rng.range(12.0, 24.0);
                 self.banish(sim, k, sec);
             }
@@ -431,6 +455,9 @@ impl EnemySystem {
             {
                 grab::release(sim, i, Some(e), g.drag, End::Saved);
             }
+            if e.kind == EnemyKind::Widowmaker {
+                e.widow.owed = 0;
+            }
             sim.events.push(GameEvent::Haunt { id: e.id, archetype: e.haunt.id.unwrap(), what: "stagger", p: e.pos.into() });
             return true;
         }
@@ -440,8 +467,10 @@ impl EnemySystem {
         if e.kind != EnemyKind::Warden {
             e.vel += Vector::new(h.dir.x, 0.0, h.dir.z).normalize_or_zero() * (h.knock * 70.0 / e.def.mass).min(5.0);
         }
-        // Now it knows who.
-        if e.grip.is_none() && !e.perched()
+        // Now it knows who. The Widowmaker has no quarry: it only answers loud things, and is a tree again.
+        if e.kind != EnemyKind::Widowmaker
+            && e.grip.is_none()
+            && !e.perched()
             && let Some(p) = sim.players.iter().find(|p| p.pid == h.by && huntable(p))
         {
             e.haunt.echo_t = 0.0;

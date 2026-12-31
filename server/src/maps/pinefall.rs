@@ -109,9 +109,50 @@ pub fn build(seed: u32) -> WorldData {
     for [x, z] in [[3.5, -28.0], [16.0, -30.5], [-12.0, -24.0]] {
         w.perches.push([x, q(w.height_at(x, z) + 2.1), z]);
     }
-    forest(&mut w, &mut rng, 130, 900);
+    old_wood(&mut w, &mut rng, 130, 1700);
+    // What the woods have kept: client/src/world/props/landmarks.ts draws them at the same places. After the forest, so that no tree moves.
+    for (x, z, yaw, half) in PROPS {
+        let y = w.height_at(x, z);
+        w.solid_box([x, y + half[1], z], half, yaw);
+    }
     w
 }
+
+type Prop = (f32, f32, f32, [f32; 3]);
+const LOG: [f32; 3] = [1.0, 0.21, 0.26];
+const POST: [f32; 3] = [0.16, 0.90, 0.16];
+const BARREL: [f32; 3] = [0.31, 0.45, 0.31];
+const CROSS: [f32; 3] = [0.44, 1.10, 0.44];
+const BONES: [f32; 3] = [0.36, 0.14, 0.32];
+const SKULL: [f32; 3] = [0.25, 0.22, 0.25];
+/// x, z, yaw, half of the box.
+const PROPS: [Prop; 21] = [
+    (-81.5, 75.5, 0.7, LOG),
+    (-76.5, 78.5, 2.2, POST),
+    (-60.0, 72.5, 1.2, POST),
+    // The well and the hand cart of the village.
+    (-42.5, 69.5, 0.35, [1.10, 1.15, 0.95]),
+    (-47.8, 61.2, 0.85, [0.62, 0.68, 1.25]),
+    (-48.6, 64.8, 0.3, BARREL),
+    (-34.0, 66.8, -0.35, CROSS),
+    (-39.0, 63.0, -1.4, POST),
+    // The boat, on its side.
+    (-32.0, 23.0, 0.55, [0.55, 0.60, 1.50]),
+    (-30.5, 51.5, 1.1, BARREL),
+    (-29.5, 48.5, 0.2, POST),
+    (10.0, 42.0, 0.4, BONES),
+    (9.4, 41.5, 1.9, SKULL),
+    (10.7, 41.4, -0.7, SKULL),
+    // The yard of the chapel.
+    (54.0, 46.0, 0.9, CROSS),
+    (52.0, 54.0, 2.7, POST),
+    (55.2, 48.0, 2.1, BONES),
+    // The yard of the pump house.
+    (-68.2, 10.2, 0.4, BARREL),
+    (-69.4, 10.9, 1.9, BARREL),
+    (-62.0, 13.5, -0.7, POST),
+    (-68.0, -62.0, 1.9, LOG),
+];
 
 fn ring_of(w: &WorldData, x: f32, z: f32) -> Vec<([f32; 3], f32)> {
     ring(w, x, z, 5.0)

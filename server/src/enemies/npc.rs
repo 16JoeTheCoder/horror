@@ -1,7 +1,10 @@
-//! People who were here before you. One waits in each chapter, comes along if you find them, and is one of two things:
-//! somebody who shuts the doors on you and calls the rest, or somebody who is eaten in front of you. Nothing they do or
-//! say tells which, and no stage needs them.
+//! People who were here before you. One to three wait on Pinefall, one on Site 09; they come along if you find them, and each is
+//! one of two things: somebody who shuts the doors on you and calls the rest, or somebody who is eaten in front of you. The way
+//! they stand and the way they walk are the only tells, and no stage needs them.
+use std::collections::VecDeque;
+
 use super::*;
+use crate::blame::{self, Stamp};
 use crate::protocol::{BreakableKind, InteractKind, MapId, NpcSnap, NpcState as N, TorchFault};
 
 const FIND: f32 = 6.0;
@@ -21,6 +24,22 @@ const RUSH: f32 = 8.5;
 const HELD: f32 = 1.7;
 const HP: f32 = 60.0;
 const SPEAK: [f32; 2] = [16.0, 34.0];
+
+/// CS19. A shot this near makes a survivor duck; a Mimic copies it this late.
+const SHOT_NEAR: f32 = 16.0;
+const MIMIC_DUCK: f32 = 0.9;
+const COWER: f32 = 3.0;
+const SHOT_FEAR: f32 = 4.0;
+/// A real one keeps this far from a set trap; a Mimic walks in your footprints.
+const TRAP_AVOID: f32 = 2.0;
+/// A real one backs off from the nearest person when afraid, this far and at most this pace over normal.
+const DRIFT: f32 = 7.0;
+/// A real one opens a shut door this close when it walks with the squad.
+const HOLD_DOOR: f32 = 2.8;
+/// A real one calls out once when a host is this near and in sight.
+const SEE_HOST: f32 = 20.0;
+/// A dying friend is heard.
+const DEATH_NOISE: f32 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Twist {
@@ -47,10 +66,25 @@ pub struct Npc {
     hp: f32,
     /// What came for them.
     by: u32,
+    /// Tells: none of this is on the wire.
+    shot_seen: u64,
+    duck_in: f32,
+    duck_from: N,
+    afraid: f32,
+    called: bool,
+    /// Where the leader's feet have been, so a Mimic steps where they stepped.
+    trail: VecDeque<P2>,
+    look_t: f32,
 }
 
 /// Who, as which character, and where they sit.
 const WHO: [(MapId, &str, u8, P2); 2] = [(MapId::Pinefall, "Wade", 2, [-48.5, 60.5]), (MapId::Site09, "Odile", 1, [-36.0, 77.0])];
+/// The three other places on Pinefall somebody is still waiting.
+const EXTRA: [(&str, u8, P2); 3] = [
+    ("Hollis", 3, [98.0, 92.5]),
+    ("Prudence", 4, [-66.5, -66.5]),
+    ("Bram", 5, [-40.0, 78.0]),
+];
 
 impl Npc {
     pub fn snap(&self) -> NpcSnap {
@@ -58,6 +92,7 @@ impl Npc {
     }
     fn set(&mut self, s: N) {
         (self.state, self.t, self.speed) = (s, 0.0, 0.0);
+        self.trail.clear();
     }
     /// A body that turned into something else leaves nothing behind.
     pub fn t_shown(&self) -> bool {
@@ -72,19 +107,39 @@ impl Npc {
 }
 
 impl EnemySystem {
-    /// One per chapter, and the seed decides what they are.
+    fn add_npc(&mut self, sim: &mut Sim, id: u32, name: &'static str, char_id: u8, at: P2, twist: Twist, with: f32) {
+        let Some([x, z]) = self.nav.nearest(at, 0) else { return };
+        let pos = Vector::new(x, sim.data.height_at(x, z), z);
+        self.npcs.push(Npc {
+            id, char_id, name, pos, yaw: 0.0, speed: 0.0, state: N::Wait, t: 0.0, twist, done: false, with, leader: 0, line: 0.0, hp: HP, by: 0,
+            shot_seen: sim.tick, duck_in: 0.0, duck_from: N::Wait, afraid: 0.0, called: false, trail: VecDeque::new(), look_t: 0.0,
+        });
+    }
+
+    /// One to three on Pinefall and one on Site 09, and the seed decides who and what they are.
     pub(super) fn settle(&mut self, sim: &mut Sim) {
         self.settled = true;
         for (map, name, char_id, at) in WHO {
             if map != sim.data.map {
                 continue;
             }
-            let Some([x, z]) = self.nav.nearest(at, 0) else { continue };
-            let id = self.next_id;
-            self.next_id = self.next_id.wrapping_add(1).max(1);
             let twist = if sim.data.seed.wrapping_mul(0x9E37_79B9) >> 31 == 0 { Twist::Betrays } else { Twist::Eaten };
             let with = sim.rng.range(WITH_YOU[0], WITH_YOU[1]);
-            self.npcs.push(Npc { id, char_id, name, pos: Vector::new(x, sim.data.height_at(x, z), z), yaw: 0.0, speed: 0.0, state: N::Wait, t: 0.0, twist, done: false, with, leader: 0, line: 0.0, hp: HP, by: 0 });
+            let id = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1).max(1);
+            self.add_npc(sim, id, name, char_id, at, twist, with);
+            if map == MapId::Pinefall {
+                let h = sim.data.seed.wrapping_mul(0x9E37_79B9) ^ 0x51ED_2701;
+                let want = 1 + ((h >> 7) % 3) as usize;
+                let start = ((h >> 11) % EXTRA.len() as u32) as usize;
+                for k in 0..want.saturating_sub(1) {
+                    let (name, char_id, at) = EXTRA[(start + k) % EXTRA.len()];
+                    let twist = if (h >> (k + 2)) & 1 == 0 { Twist::Betrays } else { Twist::Eaten };
+                    // Out of the seed alone, and out of the monsters' numbering: the rest of the match keeps its dice.
+                    let with = WITH_YOU[0] + (WITH_YOU[1] - WITH_YOU[0]) * ((h >> (16 + k * 4)) & 0xff) as f32 / 255.0;
+                    self.add_npc(sim, 900_000 + k as u32, name, char_id, at, twist, with);
+                }
+            }
         }
     }
 
@@ -103,11 +158,50 @@ impl EnemySystem {
     }
 
     fn step_npc(&mut self, sim: &mut Sim, n: &mut Npc, dt: f32) {
+        if n.state == N::Dead {
+            n.speed = 0.0;
+            return;
+        }
         let near = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| {
             let d = |p: &PlayerState| dist2(p.m.pos, n.pos) - if p.pid == n.leader { 4.0 } else { 0.0 };
             d(a).total_cmp(&d(b))
         });
         let lead = near.map(|p| (p.pid, p.m.pos));
+        let nearest_person = sim.players.iter().filter(|p| huntable(p)).min_by(|a, b| dist2(a.m.pos, n.pos).total_cmp(&dist2(b.m.pos, n.pos))).map(|p| p.m.pos);
+        n.afraid = (n.afraid - dt).max(0.0);
+        n.look_t += dt;
+
+        // A shot within reach: a real one ducks at once, a Mimic copies the others a beat later.
+        let mut shot = false;
+        for e in sim.noise.recent() {
+            if e.tick <= n.shot_seen {
+                continue;
+            }
+            if e.kind == NoiseKind::Gunshot && e.source != 0 && dist2(n.pos, Vector::from(e.pos)) < SHOT_NEAR {
+                shot = true;
+            }
+        }
+        n.shot_seen = n.shot_seen.max(sim.tick);
+        if shot && matches!(n.state, N::Wait | N::Follow) {
+            n.afraid = SHOT_FEAR;
+            n.duck_from = n.state;
+            if n.twist == Twist::Eaten {
+                n.set(N::Cower);
+            } else {
+                n.duck_in = MIMIC_DUCK;
+            }
+        }
+        if n.duck_in > 0.0 {
+            n.duck_in -= dt;
+            if n.duck_in <= 0.0 {
+                n.duck_in = 0.0;
+                if matches!(n.state, N::Wait | N::Follow) {
+                    n.duck_from = n.state;
+                    n.set(N::Cower);
+                }
+            }
+        }
+
         match n.state {
             N::Wait => {
                 if let Some((pid, at)) = lead
@@ -122,7 +216,10 @@ impl EnemySystem {
                 }
             }
             N::Follow => {
-                let Some((pid, at)) = lead else { return n.speed = 0.0 };
+                let Some((pid, at)) = lead else {
+                    n.speed = 0.0;
+                    return;
+                };
                 n.leader = pid;
                 let d = dist2(at, n.pos);
                 n.with -= if d < 14.0 { dt } else { 0.0 };
@@ -131,6 +228,22 @@ impl EnemySystem {
                     n.line = sim.rng.range(SPEAK[0], SPEAK[1]);
                     n.tell(sim, "says", if n.with < 15.0 { "close" } else { "walk" }, 0);
                 }
+                // A real one helps: it calls out once when it sees a host, and opens a shut door in the way.
+                if n.twist == Twist::Eaten {
+                    if !n.called && self.npc_sees_host(sim, n) {
+                        n.called = true;
+                        n.line = 8.0;
+                        n.tell(sim, "says", "close", 0);
+                    }
+                    self.npc_door(sim, n, pid);
+                }
+                // A Mimic treads where you trod.
+                if n.twist == Twist::Betrays && n.trail.back().is_none_or(|b| (b[0] - at.x).hypot(b[1] - at.z) > 0.4) {
+                    n.trail.push_back([at.x, at.z]);
+                    if n.trail.len() > 64 {
+                        n.trail.pop_front();
+                    }
+                }
                 // Nobody has to wait for them, and nobody sees them catch up.
                 if d > 38.0 && !self.in_view(sim, n.pos) {
                     let back = sim.players.iter().find(|p| p.pid == pid).map_or(at, |p| at - combat::aim_dir(p.m.yaw, 0.0) * 9.0);
@@ -138,10 +251,26 @@ impl EnemySystem {
                         let to = Vector::new(x, sim.data.height_at(x, z), z);
                         if !self.in_view(sim, to) && (to.y - at.y).abs() < 1.5 {
                             n.pos = to;
+                            n.trail.clear();
                         }
                     }
                 }
-                self.stroll(sim, n, (d > NEAR).then_some((at, if d > 7.0 { PACE * 1.3 } else { PACE })), dt);
+                let want = if n.twist == Twist::Eaten {
+                    if n.afraid > 0.0 && d < DRIFT {
+                        let away = Vector::new(n.pos.x - at.x, 0.0, n.pos.z - at.z).normalize_or_zero();
+                        let to = n.pos + away * 3.0;
+                        Some((to, PACE * 0.85))
+                    } else {
+                        (d > NEAR).then_some((at, if d > 7.0 { PACE * 1.3 } else { PACE }))
+                    }
+                } else {
+                    while n.trail.front().is_some_and(|p| (p[0] - n.pos.x).hypot(p[1] - n.pos.z) < 0.45) {
+                        n.trail.pop_front();
+                    }
+                    let to = n.trail.front().map_or(at, |p| Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]));
+                    (d > NEAR).then_some((to, if d > 7.0 { PACE * 1.3 } else { PACE }))
+                };
+                self.stroll(sim, n, want, dt);
                 if n.with <= 0.0 && !n.done && d < 12.0 {
                     n.done = true;
                     n.tell(sim, "says", "odd", 0);
@@ -199,11 +328,64 @@ impl EnemySystem {
             }
             // A shot, close by: down, until it is quiet again.
             N::Cower => {
-                if n.t > 3.0 {
-                    n.set(N::Follow);
+                if n.t > COWER {
+                    let back = match n.duck_from {
+                        N::Wait | N::Follow => n.duck_from,
+                        _ => N::Follow,
+                    };
+                    n.set(back);
                 }
             }
             N::Dead => {}
+        }
+
+        // The way they hold themselves: a Mimic is always turned exactly towards the nearest person; a real one breathes,
+        // looks around, and is turned a little off.
+        match n.state {
+            N::Dead | N::Held => {}
+            _ if n.twist == Twist::Betrays => {
+                if let Some(at) = nearest_person {
+                    n.yaw = heading(n.pos, at);
+                }
+            }
+            _ => {
+                let base = nearest_person.map_or(n.yaw, |at| heading(n.pos, at));
+                let swing = if n.afraid > 0.0 { 0.8 } else if n.speed < 0.5 { 0.45 } else { 0.22 };
+                let want = base + swing * (n.look_t * 1.7 + n.id as f32 * 0.7).sin();
+                n.yaw = turn(n.yaw, want, 1.0 - (-6.0 * dt).exp());
+            }
+        }
+    }
+
+    /// A real survivor helping: a host in sight is called out once.
+    fn npc_sees_host(&self, sim: &Sim, n: &Npc) -> bool {
+        let eye = n.pos + Vector::Y * 1.55;
+        self.list.iter().any(|e| {
+            e.state != S::Dead
+                && !e.disguised
+                && !e.haunt.masked
+                && e.kind != EnemyKind::Widowmaker
+                && e.state != S::Recoil
+                && dist2(e.pos, n.pos) < SEE_HOST
+                && sees(sim, eye, e.pos + Vector::Y * (e.def.height * 0.6))
+        })
+    }
+
+    /// A real survivor helping: a shut door it stands by is opened for the squad.
+    fn npc_door(&mut self, sim: &mut Sim, n: &mut Npc, _leader: u32) {
+        for k in 0..sim.breakables.len() {
+            let b = &sim.breakables[k];
+            if b.kind != BreakableKind::Door || b.on || b.locked || b.hp <= 0.0 {
+                continue;
+            }
+            let d = &sim.data.breakables[k];
+            if dist2(Vector::from(d.p), n.pos) > HOLD_DOOR {
+                continue;
+            }
+            if let Some(true) = breakables::swing(sim, k) {
+                let id = sim.breakables[k].id;
+                sim.events.push(GameEvent::Interact { id, by: 0, what: InteractKind::Door, key: "open".into() });
+            }
         }
     }
 
@@ -222,6 +404,25 @@ impl EnemySystem {
         n.speed = 0.0;
         let Some((to, pace)) = want else { return };
         let Some([x, z]) = self.nav.steer(flat(n.pos), flat(to), 0) else { return };
+        let (nx, nz) = (n.pos.x, n.pos.z);
+        let avoid = n.twist == Twist::Eaten;
+        let clear = |dx: f32, dz: f32| -> bool {
+            if !avoid {
+                return true;
+            }
+            let (px, pz) = (nx + dx * pace * dt, nz + dz * pace * dt);
+            !sim.traps.iter().any(|t| t.set && (t.pos.x - px).hypot(t.pos.z - pz) < TRAP_AVOID)
+        };
+        let dir: Option<[f32; 2]> = if clear(x, z) {
+            Some([x, z])
+        } else {
+            [0.4f32, -0.4, 0.8, -0.8, 1.2, -1.2].into_iter().find_map(|a| {
+                let (s, c) = a.sin_cos();
+                let (rx, rz) = (x * c - z * s, x * s + z * c);
+                clear(rx, rz).then_some([rx, rz])
+            })
+        };
+        let Some([x, z]) = dir else { return };
         let mut p = [n.pos.x + x * pace * dt, n.pos.z + z * pace * dt];
         self.nav.resolve(&mut p, 0.4);
         let at = Vector::new(p[0], sim.data.height_at(p[0], p[1]), p[1]);
@@ -298,12 +499,20 @@ impl EnemySystem {
         sim.events.push(GameEvent::EnemyHit { id: n.id, by: h.by, weapon: h.weapon, dmg: h.dmg, p: h.at.into(), impulse: h.dir.into(), weak: false });
         if n.hp <= 0.0 {
             n.tell(sim, "torn", "shot", h.by);
+            if n.twist == Twist::Eaten {
+                // Shooting a real one is on the bill, and the noise it makes is heard.
+                blame::note(sim, Stamp::ShotFriend, h.by, n.id, n.pos, 0.0);
+                sim.noise.push(NoiseEvent { tick: sim.tick, kind: NoiseKind::Voice, source: 0, pos: (n.pos + Vector::Y * 1.1).into(), radius: DEATH_NOISE });
+            }
             n.set(N::Dead);
         } else if n.twist == Twist::Betrays && !n.done {
             // So you knew.
             n.done = true;
             self.betray(sim, &n);
             n.set(N::Flee);
+        } else if n.twist == Twist::Eaten {
+            n.afraid = SHOT_FEAR;
+            blame::note(sim, Stamp::ShotFriend, h.by, n.id, n.pos, 0.0);
         }
         self.npcs[k] = n;
         true

@@ -142,6 +142,10 @@ pub struct Enemy {
     /// Whose body it stays near: `linger.rs`.
     pub guard: linger::Guard,
     pub haunt: haunt::Haunt,
+    /// CS19. What it remembers of the last gunshots (`react.rs`).
+    pub react: react::State,
+    /// CS19. The Widowmaker's own mind (`widow.rs`).
+    pub widow: widow::Mind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -229,13 +233,22 @@ fn heading(from: Vector, to: Vector) -> f32 {
 pub fn huntable(p: &PlayerState) -> bool {
     p.connected && p.alive() && (p.locker == 0 || p.shows)
 }
+/// Is nobody living looking at whoever this is? Dead, shut in a locker or out of view counts.
+pub(crate) fn out_of_sight(sim: &Sim, pid: u32) -> bool {
+    let Some(p) = sim.players.iter().find(|p| p.pid == pid) else { return true };
+    if !huntable(p) {
+        return true;
+    }
+    let body = p.center();
+    !sim.players.iter().filter(|q| q.pid != pid && huntable(q)).any(|q| dist2(q.m.pos, p.m.pos) < 45.0 && watched_by(q, body, 0.35) && sees(sim, q.eye(), body))
+}
 /// Nothing but terrain and scenery blocks a look.
-fn sees(sim: &Sim, from: Vector, to: Vector) -> bool {
+pub(crate) fn sees(sim: &Sim, from: Vector, to: Vector) -> bool {
     let f = QueryFilter::new().groups(groups(G_PLAYER, G_STATIC));
     sim.phys.query_pipeline_with_filter(f).cast_ray(&Ray::new(from, to - from), 1.0, true).is_none()
 }
 /// Is `at` inside the view cone of this player?
-fn watched_by(p: &PlayerState, at: Vector, cos: f32) -> bool {
+pub(crate) fn watched_by(p: &PlayerState, at: Vector, cos: f32) -> bool {
     let to = at - p.eye();
     let d = to.length();
     d > 0.01 && combat::aim_dir(p.m.yaw, p.m.pitch).dot(to) / d > cos
@@ -356,6 +369,8 @@ impl EnemySystem {
             quarry: 0,
             guard: Default::default(),
             haunt: haunt::Haunt::of(kind),
+            react: react::State { wait_at: pos, ..Default::default() },
+            widow: widow::Mind::default(),
         });
         Some(id)
     }
@@ -446,6 +461,9 @@ impl EnemySystem {
             if e.state == S::Dead {
                 continue;
             }
+            if !e.disguised && !e.perched() && e.kind != EnemyKind::Widowmaker {
+                self.react_tick(sim, e, dt);
+            }
             if e.disguised {
                 self.step_extra(sim, e, dt);
             } else if e.waits() {
@@ -471,6 +489,9 @@ impl EnemySystem {
                 if dist2(e.pos, at) < radius {
                     let lead = sim.players.iter().find(|p| p.pid == pid).map_or(at, |p| p.m.pos);
                     e.hunt(pid, lead, SCENT);
+                    if pid == 0 {
+                        e.wander_t = 20.0;
+                    }
                     e.set(S::Chase);
                 }
             }
@@ -674,7 +695,8 @@ impl EnemySystem {
                 }
             }
             S::Flee => {
-                if e.state_t >= FLEE_SEC {
+                // A Lurker that left at a shot keeps going until it has gone round the back.
+                if e.state_t >= FLEE_SEC && e.react.circle <= 0.0 {
                     e.set(if prey.is_some() { S::Stalk } else { S::Idle });
                 } else {
                     let away = heading(e.flee_from, e.pos);
@@ -755,7 +777,7 @@ impl EnemySystem {
     /// The needle: everything ordinary lets go and runs.
     fn repelled(&mut self, sim: &mut Sim) {
         let Some((at, reach, sec)) = sim.repel.take() else { return };
-        for e in self.list.iter_mut().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.is_boss() && !e.disguised && dist2(e.pos, at) < reach) {
+        for e in self.list.iter_mut().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.is_boss() && !e.disguised && e.kind != EnemyKind::Widowmaker && dist2(e.pos, at) < reach) {
             if let Some(g) = e.grip.take()
                 && let Some(i) = sim.players.iter().position(|p| p.pid == g.pid && p.grabbed_by == e.id)
             {
@@ -800,7 +822,7 @@ impl EnemySystem {
         let legs = e.lost("leg");
         let mut go = Vector::ZERO;
         if let Some((to, speed)) = want {
-            let speed = speed * haunt::haste(sim, e.kind) * tune::mob_share(e.kind, M::Speed) * tune::get(T::MobSpeed) * [1.0, 0.5, 0.25][legs.min(2)];
+            let speed = speed * haunt::haste(sim, e.kind) * tune::mob_share(e.kind, M::Speed) * tune::get(T::MobSpeed) * react::speed(e) * [1.0, 0.5, 0.25][legs.min(2)];
             if let Some([x, z]) = self.nav.steer(flat(e.pos), flat(to), Nav::size_of(e.def.radius)) {
                 let (s, c) = (e.sidestep * 1.1).sin_cos();
                 go = Vector::new(x * c + z * s, 0.0, z * c - x * s) * speed;
@@ -958,6 +980,12 @@ impl EnemySystem {
         let dmg = if boss { e.boss_dmg(name, h.dmg) } else { h.dmg * if weak { e.def.head_mult } else { 1.0 } };
         let weak = if boss { matches!(name, Some("throat" | "core")) && e.bare() } else { weak };
         if e.is_haunter() {
+            // Blows on the tree while it has somebody in its hands are what make it let go.
+            if e.kind == EnemyKind::Widowmaker
+                && let Some(g) = &mut e.grip
+            {
+                g.hurt += dmg;
+            }
             sim.events.push(GameEvent::EnemyHit { id: e.id, by: h.by, weapon: h.weapon, dmg, p: h.at.into(), impulse: [0.0; 3], weak });
             Self::wound(sim, e, &h, weak);
             return;
@@ -1223,7 +1251,7 @@ impl EnemySystem {
 
     /// Lightning beside them: every monster in reach forgets what it was doing.
     pub fn stun(&mut self, at: Vector, radius: f32) {
-        for e in self.list.iter_mut().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.disguised && !e.is_boss() && dist2(e.pos, at) < radius) {
+        for e in self.list.iter_mut().filter(|e| !matches!(e.state, S::Dead | S::Recoil) && !e.disguised && !e.is_boss() && e.kind != EnemyKind::Widowmaker && dist2(e.pos, at) < radius) {
             e.set(S::Stagger);
             e.state_t = -2.0;
         }
@@ -1285,14 +1313,14 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
     let noise = sim
         .noise
         .recent()
-        .filter(|n| n.tick > e.heard && loud(n) > 0.0 && sim.players.iter().any(|p| p.pid == n.source && huntable(p)))
+        .filter(|n| n.tick > e.heard && loud(n) > 0.0 && (n.source == 0 && matches!(n.kind, NoiseKind::Gunshot | NoiseKind::Voice) || sim.players.iter().any(|p| p.pid == n.source && huntable(p))))
         .max_by(|a, b| loud(a).total_cmp(&loud(b)))
         .copied();
     e.heard = e.heard.max(sim.tick);
 
     if let Some(n) = noise {
         let at = Vector::from(n.pos);
-        if n.kind == NoiseKind::Gunshot && react::shot(sim, e, &n) {
+        if n.kind == NoiseKind::Gunshot && react::shot(sim, e, &n, shrieks) {
             return;
         }
         if e.kind == EnemyKind::Lurker {
@@ -1303,8 +1331,18 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
                 return;
             }
         } else if !busy || e.sees == 0 && spotted.is_none() {
-            e.hunt(n.source, at, 0.0);
-            alert(sim, e, shrieks);
+            if n.source == 0 {
+                // Something out in the woods, and nobody to blame for it: it goes to the place, with no one to hunt.
+                e.hunt(0, at, 0.0);
+                e.wander_t = 20.0;
+                alert(sim, e, shrieks);
+                if e.state == S::Stalk {
+                    e.set(S::Idle);
+                }
+            } else {
+                e.hunt(n.source, at, 0.0);
+                alert(sim, e, shrieks);
+            }
         }
     }
     if let Some(i) = spotted {
