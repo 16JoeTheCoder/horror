@@ -123,6 +123,8 @@ knobs! {
     BotSlow "bot.slow" "Players" "Companions" "Slowest reaction" "s" 0.8, 0.1, 5.0, 0.05, NOW "The fastest is a bit less than half of it.";
     BotAim "bot.aim" "Players" "Companions" "How badly they aim" "°" 5.0, 0.0, 30.0, 0.5, NOW "Twice that when they are afraid.";
     BotTalk "bot.talk" "Players" "Companions" "Shortest time between two remarks" "s" 14.0, 2.0, 300.0, 1.0, NOW "They never give places or numbers.";
+    BotMap "bot.map" "Players" "Companions" "Looks at the tablet after" "s" 5.0, 1.0, 60.0, 0.5, NOW "Without having seen anybody. It shows a rough place, like yours.";
+    BotMapEvery "bot.map_every" "Players" "Companions" "And again every" "s" 3.0, 1.0, 30.0, 0.5, NOW "Rarer = they lose you more easily in the woods.";
 
     ScareMin "scare.min" "Scares" "Jump scares" "Shortest peace between two" "s" 35.0, 3.0, 600.0, 1.0, NOW "Per player.";
     ScareMax "scare.max" "Scares" "Jump scares" "Longest peace between two" "s" 60.0, 3.0, 900.0, 1.0, NOW "The real pause lies somewhere between the two.";

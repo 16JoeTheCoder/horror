@@ -282,7 +282,7 @@ async function boot() {
       else fps.snapshot(mine, world.characters);
     } else { if (document.pointerLockElement) document.exitPointerLock(); if (s.mode !== chosen) { chosen = s.mode; void (chosen === 'story2' ? blackwater : chosen === 'survival' ? endless : oakhaven).ensureLoaded(); } /* the models of the map they are about to play */ lobby.update(s, me); mods.update(s); }
     if (s.hides) lockers.hides(s.hides); if (s.bashed) breakables.bashed(s.bashed);
-    if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
+    beacons.quiet = world?.map_id === 'pinefall'; if (s.match.beacons) beacons.set(marks = s.match.beacons); if (s.match.poles) desk.poles(s.match.poles);
     if (s.match.watch) { watch = s.match.watch; jude.sync(watch, broken); judeSfx.sync(watch, broken); }
     if (s.match.scaling) { last16.scaling = s.match.scaling; tuned.alone = s.match.scaling.players === 1; }
     { const r = s.match.redline, q = r?.squad.find(q => q.id === me), gun = r?.mgs.find(m => m.operator === me), S = tuned.sector; S.on = !!r; S.burst = !!q?.burst; S.pinned = !!q?.biter || !!gun; S.arc = gun ? REDLINE.zones[gun.zone].yaw : null; }

@@ -38,6 +38,8 @@ interface Mark { key: string; p: THREE.Vector3; work: boolean; k: number; on: bo
 
 export class Beacons {
   gentle = false;
+  /** In the dark wood there is the drone and the arrow: no pillar over the trees, and the box only for somebody who is nearly there. */
+  quiet = false;
   private mesh: THREE.InstancedMesh; private marks: Mark[] = []; private t = 0;
   constructor(scene: THREE.Scene) {
     const g = new THREE.BoxGeometry(2, 2, 2), pillar = new Float32Array(MAX * 2); for (let i = 0; i < MAX; i++) pillar[i * 2 + 1] = 1; g.setAttribute('aPillar', new THREE.InstancedBufferAttribute(pillar, 1));
@@ -58,8 +60,9 @@ export class Beacons {
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i]; m.k = THREE.MathUtils.clamp(m.k + (m.on ? dt : -dt) / FADE, 0, 1); if (!m.on && m.k === 0) { this.marks.splice(i, 1); continue; }
       // At arm's length you have found it, and the box would only be in the way.
-      const near = THREE.MathUtils.smoothstep(m.p.distanceTo(eye), 0.9, 2.6), k = m.k * beat * (0.12 + 0.88 * near); _c.copy(m.work ? WORK : GO).multiplyScalar(k);
+      const near = THREE.MathUtils.smoothstep(m.p.distanceTo(eye), 0.9, 2.6), k = m.k * beat * (0.12 + 0.88 * near) * (this.quiet ? 0.8 * (1 - THREE.MathUtils.smoothstep(m.p.distanceTo(eye), 7, 13)) : 1); if (k <= 0) continue; _c.copy(m.work ? WORK : GO).multiplyScalar(k);
       this.mesh.setMatrixAt(n, _m.compose(_p.copy(m.p).setY(m.p.y + 0.12), _q, _s.setScalar(HALF * size))); this.mesh.setColorAt(n++, _c);
+      if (this.quiet) continue;
       this.mesh.setMatrixAt(n, _m.compose(_p.copy(m.p).setY(m.p.y + HALF + TALL / 2), _q, _s.set(THIN, TALL / 2, THIN))); this.mesh.setColorAt(n++, _c);
     }
     this.mesh.count = n; if (n) this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
