@@ -287,7 +287,7 @@ fn a_whole_run_lasts_about_25_minutes() {
     let min = ticks as f32 * DT / 60.0;
     println!("{min:.1} min, most alive {alive}, night {night}, dearest moment {spent}");
     assert!((18.0..=26.0).contains(&min), "{min} minutes");
-    assert!(night == DESIGN.survival.max_nights + 1 && g.room.phase == Phase::Playing && alive <= MAX_ENEMIES);
+    assert!(night == DESIGN.survival.max_nights + 1 && g.room.phase == Phase::Lobby && alive <= MAX_ENEMIES);
 }
 
 #[test]
@@ -421,9 +421,15 @@ fn the_hill_decays_and_the_real_ones_come() {
     g.room.survival.night = 6;
     g.room.survival.left = 0.2;
     let mut boss = None;
-    for _ in 0..200 {
+    for _ in 0..120 {
         wait(&mut g, 1.0, |_| Default::default());
+        if g.room.phase != Phase::Playing {
+            break;
+        }
         boss = boss.or(g.room.enemies.list.iter().find(|e| e.is_boss()).map(|e| e.kind));
+        if boss.is_some() && (g.room.sim.water - FLOOD).abs() < 0.01 {
+            break;
+        }
     }
     assert_eq!(boss, Some(EnemyKind::Abomination));
     assert!((g.room.sim.water - FLOOD).abs() < 0.01 && !shut(&g, 0), "water {}, night five opens the crypts", g.room.sim.water);

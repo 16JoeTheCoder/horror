@@ -58,6 +58,7 @@ pub fn archetype(k: EnemyKind) -> Option<A> {
         EnemyKind::FrameSkip => A::FrameSkip,
         EnemyKind::Hollow => A::Hollow,
         EnemyKind::Warden => A::Warden,
+        EnemyKind::Widowmaker => A::Widowmaker,
         _ => return None,
     })
 }
@@ -69,6 +70,7 @@ pub fn body_of(a: A) -> EnemyKind {
         A::FrameSkip => EnemyKind::FrameSkip,
         A::Hollow => EnemyKind::Hollow,
         A::Warden => EnemyKind::Warden,
+        A::Widowmaker => EnemyKind::Widowmaker,
     }
 }
 
@@ -103,6 +105,7 @@ impl Enemy {
     }
 }
 
+/// The ones that walk through walls and wards. The Widowmaker stays with its trees (`widow.rs`).
 const ALL: [A; 6] = [A::Confessor, A::Spindle, A::Seamstress, A::FrameSkip, A::Hollow, A::Warden];
 
 /// Which of them this match has, and when they come.

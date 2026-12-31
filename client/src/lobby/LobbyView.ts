@@ -10,7 +10,7 @@ import { Squad, type SquadActions } from './Squad';
 export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; start(): void; gesture(): void; /** What the next match will be. Anybody may say so. */ setMode?(m: Mode): void; /** Volumes of the others, and the host's Kick and Block. */ squad?: SquadActions }
 
 /** What a mode is, for whoever rests the mouse on it. */
-const ABOUT: Record<Mode, string> = { story1: 'Follow the notes', story2: 'Restart the dam', survival: 'Build by day, survive the night', watch: 'One watches the cameras, the others walk', lockdown: 'Three repairs, then run', zombies_redline: 'Zombies, no end' };
+const ABOUT: Record<Mode, string> = { story1: 'Escape Oakhaven. Follow the amber light', story2: 'Cross the dam and escape through the blast door', survival: 'Build by day, survive the night', watch: 'One watches the cameras, the others walk', lockdown: 'Three repairs, then run', zombies_redline: 'Zombies, no end' };
 
 export class LobbyView {
   readonly root = h('div');

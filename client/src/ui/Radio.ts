@@ -6,34 +6,31 @@ const WHO = 'Dispatch';
 /** By story stage: what the parish set says when somebody calls in it. Later calls in the same stage go on down the list, then stay on the last. */
 const SCRIPT: Record<string, readonly (readonly string[])[]> = {
   arrive: [['Pinefall guest line. Your call is recorded for quality.', 'Check-in is at three. You are early. Or you are very late.']],
-  radio: [
-    ['Dispatch. Go ahead, Oakhaven.', 'I have Oakhaven down as unoccupied. Since 1961.', 'If you are standing in water, please do not stand in water.', 'Page two. The pump house takes two fuse cores. The last crew signed for them. The last crew did not sign out.', 'One is kept under the chapel. One went to the boathouse for repair. Lift with your knees.'],
-  ],
   cores: [
-    ['Dispatch. Is this about the invoice?', 'Two cores. Chapel. Boathouse. It says here you were told.', 'It says here you said thank you.'],
+    ['Dispatch. Go ahead, Oakhaven.', 'The pump house takes two fuse cores. The last crew signed for them. The last crew did not sign out.', 'One is kept under the chapel. One went to the boathouse for repair. Lift with your knees.', 'Bring both to the pump house. Follow the amber light.'],
     ['Dispatch. The other caller already asked that.', 'He had your voice. I assumed it was you.'],
     ['Please hold.'],
   ],
   pumps: [
-    ['Dispatch. I am getting a noise complaint from your address.', 'The complainant did not leave a name. It left the noise.', 'The pumps need ninety seconds. Do not leave the pumps unattended. That is underlined.'],
+    ['Dispatch. I am getting a noise complaint from your address.', 'The complainant did not leave a name. It left the noise.', 'The pumps need forty-five seconds. Stay inside the pump house. Do not leave them unattended. That is underlined.'],
     ['Dispatch. If you can hear me over that, so can everybody.'],
   ],
-  sluice: [['Dispatch. Pumps are green on my side.', 'Turn the sluice wheel. The water goes down. What is under the water is not covered.'], ['Not covered by the policy, I mean. It is covered in mud.']],
-  cross: [
-    ['Dispatch. There is a boat at the landing. It is on the schedule.', 'Cross together, please. They count you at the other end.', 'The bell is for emergencies and Sundays.'],
+  escape: [
+    ['Dispatch. The water is going down. The causeway is the old road under it.', 'Get everyone to the boat landing. They count you at the other end.', 'Whatever walks out of the fog is not on the form. Keep moving.'],
     ['Dispatch. I have five guests on the form. I have more than five on the line.', 'Whoever is speaking, please stop repeating me.'],
   ],
 };
-/** Blackwater has no set to call from. The recorder on your chest has a receiver, and he has your number. Once per stage, unasked. */
+/** The recorder on your chest has a receiver, and Dispatch has your number. Once per stage, unasked. */
 const BRIEF: Record<string, readonly string[]> = {
-  town: ['Dispatch. Welcome to Blackwater. Company housing, no vacancies.', 'The keycard is at the foreman\'s. He will not mind. He has been told not to.'],
-  code: ['Dispatch. The morgue is shared with the chapel. Please keep the noise down for both.', 'The last shift left a log. They left it quickly.'],
-  crest: ['Dispatch. The dam is rated for vehicles, not for running.', 'If you fall, you are off company property. We checked.'],
-  breaker: ['Dispatch. The turbines are over the legal noise limit. We are contesting that.', 'Throw the breaker. Somebody please watch the cameras. Somebody else already is.'],
-  mine: ['Dispatch. It says here the hall is quiet now. It was not quiet for your benefit.', 'The timbers were inspected in 1961. Use the trolley, not your back.'],
-  lift: ['Dispatch. The cage takes thirty-five seconds and holds five. I have six on the scale.', 'Please do not lean on the doors.'],
-  blast: ['Dispatch. Night shift, roll call. Nine present. Do not answer to a number.', 'The blast door opens from the shed. Sign the waiver there.'],
-  drive: ['Dispatch. The gate is open. Your deposit is not refundable.', 'Drive. Do not stop for colleagues.'],
+  arrive: ['Dispatch. Pinefall check-in is at the cabin by the fire.', 'The ranger left a log. Read it, then follow the amber light.'],
+  cores: ['Dispatch. Two fuse cores: one under the chapel, one in the boathouse.', 'Carry both to the pump house. The amber markers show the way.'],
+  pumps: ['Dispatch. Stay inside the pump house for forty-five seconds.', 'The pumps are loud. So is everything that hears them.'],
+  escape: ['Dispatch. The way out is open. Get everyone to the marked place, together.', 'Nobody is counted twice.'],
+  town: ['Dispatch. Welcome to Blackwater. Company housing, no vacancies.', 'The keycard is at the foreman\'s. It opens the way past the morgue.'],
+  crest: ['Dispatch. The dam is rated for vehicles, not for running.', 'Cross the crest. The gatehouse is open.'],
+  breaker: ['Dispatch. The turbines are over the legal noise limit. We are contesting that.', 'Throw the breaker in the turbine hall. It opens the mine.'],
+  mine: ['Dispatch. Follow the rails to the lift. Bring the fuel core.', 'The timbers were inspected in 1961. Use the trolley, not your back.'],
+  lift: ['Dispatch. The cage takes thirty-five seconds and holds five. I have six on the scale.', 'Everyone inside, then somebody press the switch.'],
 };
 const COLD = [['Dispatch. This channel is for guests.', 'You are not on the guest list. Neither is anybody else.']] as const;
 /** The set in the camp's cabin only ever picks up the camp. */
@@ -50,7 +47,7 @@ export class Radio {
 
   /** Somebody used a radio (`interact` with what `radio`). key = its key, stage = `MatchSnap.stage` before the use counted. While he talks, he does not take another call. */
   call(key: string, stage: string): void {
-    if (this.busy) return; if (key !== 'cabin' && stage === 'cores' && !this.calls.size) stage = 'radio'; // the news of the next stage can overtake the call that brought it about
+    if (this.busy) return;
     const cabin = key === 'cabin', script = cabin ? CABIN : SCRIPT[stage] ?? COLD, id = cabin ? key : stage, n = this.calls.get(id) ?? 0; this.calls.set(id, n + 1);
     this.start(cabin ? 'Dot Halloran, recorded' : WHO, script[Math.min(n, script.length - 1)]);
   }

@@ -85,3 +85,30 @@ The best idea in the story bible is that the island learns by listening. The gam
 3. **B1, the password**: it needs nothing but voices, it can be explained in one sentence, and no other game can do it.
 4. **D2 and D5**: two small ones that make every other night more frightening.
 5. **G2**: the game is better to watch than to describe.
+
+## 8. Saved during CS19 (do not build yet)
+
+CS19 commits to **one showcase map — Chapter 1, Oakhaven** — and one super pass. These are parked here so nothing is forgotten.
+
+### Game modes
+- Solo mode is built in CS19 for every existing mode, with 0–2 companion bots. Full co-op modes stay.
+- **Drone Operator mode:** one player flies the overwatch drone as a full role; squad on the ground. More tactical, less personal horror.
+- **Two-team mode:** two squads, one drone each, competing for objectives on opposite sides of the parish.
+- **Mimic Hunt / trust mode:** survivors and Mimics in a larger social deduction loop; gunshot test as lie detector.
+- **Endless tape:** a mode where the forest replays an old squad's recording and you walk through their mistakes.
+- **Story co-op 6–8 players:** larger squad, larger maps, shared tape.
+- **Night Watch / Lockdown / Sector-9 / Gallows Hill** content passes: keep working tests, no CS19 polish time.
+- **Blackwater and other maps:** untouched in CS19, candidates for the same showcase rebuild after Chapter 1 proves the pipeline.
+
+### Monster types (beyond CS19's one new host)
+- **The Caller:** never seen clearly; copies a dead teammate's voice and walks the squad into a trap.
+- **The Tall Tree:** freezes as a trunk at the fog edge and only moves when unobserved; the origin of "trees that move a little".
+- **The Choir:** several small hosts that share one voice and one hunting direction.
+- **The Bait:** looks like a trapped, injured survivor; the scream is the lure.
+- **The Herd:** animals driven ahead of the host; harmless alone, dangerous as a stampede.
+- **Boss variants and regional hosts** for Blackwater, Gallows Hill, St. Jude and Sector-9.
+
+### Other parked ideas
+- Adaptive tape memory: voices, shot cadence, hiding places and squad passwords return later in the match; repeated tactics decay.
+- Server-side "tonight" seed, one map/one twist per day; squad dossier; persistent camps.
+- More AssetHub-driven map passes after Chapter 1.

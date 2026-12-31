@@ -11,19 +11,23 @@ macro_rules! constants {
 
 constants! {
     MAX_PLAYERS: usize = 6;
+    /// Haunters there are: the length of every list in the order of ArchetypeId.
+    ARCHETYPES: usize = 7;
+    /// Companions a room may take along (CS19).
+    MAX_BOTS: usize = 2;
     TICK_HZ: u32 = 30;
     MAP_SIZE: f32 = 100.0;
     GRID_RES: usize = 65;
     STAND_HEIGHT: f32 = 1.80;
     CROUCH_HEIGHT: f32 = 1.15;
     CAPSULE_RADIUS: f32 = 0.35;
-    WALK_SPEED: f32 = 3.6;
-    SPRINT_SPEED: f32 = 5.75;
-    CROUCH_SPEED: f32 = 2.0;
-    ADS_SPEED_MULT: f32 = 0.65;
-    ROLL_DURATION: f32 = 0.55;
-    ROLL_COOLDOWN: f32 = 0.95;
-    ROLL_SPEED: f32 = 8.5;
+    WALK_SPEED: f32 = 2.5;
+    SPRINT_SPEED: f32 = 3.9;
+    CROUCH_SPEED: f32 = 1.45;
+    ADS_SPEED_MULT: f32 = 0.55;
+    ROLL_DURATION: f32 = 0.5;
+    ROLL_COOLDOWN: f32 = 1.6;
+    ROLL_SPEED: f32 = 4.6;
     FRIENDLY_FIRE_SCALE: f32 = 0.4;
     REVIVE_HOLD_SEC: f32 = 2.5;
     REVIVE_RANGE: f32 = 2.5;
@@ -31,9 +35,9 @@ constants! {
     REVIVE_HP: f32 = 40.0;
     MAX_HP: f32 = 100.0;
     GRAVITY: f32 = 18.0;
-    JUMP_SPEED: f32 = 6.2;
+    JUMP_SPEED: f32 = 5.4;
     CLIMB_SPEED: f32 = 2.6;
-    GROUND_ACCEL: f32 = 60.0;
+    GROUND_ACCEL: f32 = 42.0;
     AIR_ACCEL: f32 = 14.0;
     DOWNED_SPEED: f32 = 0.7;
     KCC_OFFSET: f32 = 0.02;
@@ -56,7 +60,7 @@ constants! {
     JAM_DECAY: f32 = 0.14;
     JAM_IDLE_SEC: f32 = 0.22;
     JAM_DEBOUNCE_SEC: f32 = 0.04;
-    RELOAD_SEC: f32 = 1.35;
+    RELOAD_SEC: f32 = 2.2;
     /// Active reload (CS14): middle of the window as a share of the bar, its width when calm and when terrified.
     TAP_AT: f32 = 0.55;
     TAP_CALM: f32 = 0.18;
@@ -122,14 +126,14 @@ constants! {
     /// How far a haunter is heard by its own sound.
     TELL_RADIUS: f32 = 15.0;
     // CS16
-    /// Breath for running (CS16): a second of it costs 20, it waits 1.8 s and comes back in ten. Under PANT_BELOW everybody near hears it.
+    /// Breath for running (CS18): heavy, slow legs. A second costs 26, it waits 2.4 s and comes back slowly. Under PANT_BELOW everybody near hears it.
     STAMINA_MAX: f32 = 100.0;
-    STAMINA_DRAIN: f32 = 20.0;
-    STAMINA_DELAY: f32 = 1.8;
-    STAMINA_REGEN: f32 = 10.5;
+    STAMINA_DRAIN: f32 = 26.0;
+    STAMINA_DELAY: f32 = 2.4;
+    STAMINA_REGEN: f32 = 8.0;
     /// Whoever has run out needs this much before the next step.
     STAMINA_START: f32 = 10.0;
-    PANT_BELOW: f32 = 25.0;
+    PANT_BELOW: f32 = 32.0;
     CHALK_RANGE: f32 = 3.0;
     WIRE_SPAN: f32 = 3.2;
     TAPE_MAX_SEC: f32 = 10.0;

@@ -183,7 +183,8 @@ fn a_nearly_dry_squad_finds_rounds_on_the_dead() {
     g.room.sim.teleport(0, (at.into(), 0.0));
     g.room.tick();
     g.room.tick();
-    assert_eq!(g.room.sim.players[0].reserve, [24, 12, 0, 0]);
+    let w = horror_server::combat::WEAPONS;
+    assert_eq!(g.room.sim.players[0].reserve, [w[0].mag, w[1].mag, 0, 0]);
     assert!(g.room.sim.drops.is_empty());
     let mut heard = false;
     while let Ok(t) = g.rx.try_recv() {

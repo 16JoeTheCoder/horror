@@ -152,7 +152,7 @@ export class RigVoice {
 }
 
 /** Where the two of the story wait: middle of the ground, and from how far away they get up. boss.rs, maps/{pinefall,site09}.rs. */
-const LAIR: Record<string, readonly [number, number, number]> = { matriarch: [-98, -98, 41], array: [104, -110, 24] };
+const LAIR: Record<string, readonly [number, number, number]> = { story1: [-98, -98, 41], story2: [104, -110, 24] };
 const NIGHT = design.survival.night_sec, NIGHTS = design.survival.max_nights, EVERY = design.survival.boss_every, DRAIN = 20, PACE = 5.2;
 /** Seconds before it shows itself: the insects, the pressure, and nothing at all. How long nothing may last if it is late, and how far from it all this is felt. */
 const WRONG = 13, PRESS = 8.5, NOTHING = 4, LONGEST = 7.5, FELT = 110;
@@ -224,10 +224,10 @@ export class BossSfx {
 
   /** Something is on its way, and everything that lives here has known it for a while. */
   private wait(s: Snapshot, dt: number, on: boolean) {
-    const m = s.match; if (m.stage !== this.stage) { if (this.stage) this.spent = this.came = false; this.stage = m.stage; } let eta = Infinity; const lair = LAIR[m.stage];
+    const m = s.match; if (m.stage !== this.stage) { if (this.stage) this.spent = this.came = false; this.stage = m.stage; } let eta = Infinity; const lair = m.stage === 'escape' ? LAIR[s.mode] : undefined;
     if (!this.came && this.beasts.length === 0) {
       if (lair && s.mode !== 'survival') {
-        if (Math.hypot(lair[0] - this.ear.x, lair[1] - this.ear.z) < lair[2] + FELT) { let d = Infinity; for (const p of s.players) if (p.connected && !p.dead && !p.downed) d = Math.min(d, Math.hypot(p.p[0] - lair[0], p.p[2] - lair[1]) - lair[2]); eta = Math.max(0, d) / PACE; if (m.stage === 'matriarch') eta = Math.max(eta, (s.env.water - WATER_LOW) / (WATER_HIGH - WATER_LOW) * DRAIN); }
+        if (Math.hypot(lair[0] - this.ear.x, lair[1] - this.ear.z) < lair[2] + FELT) { let d = Infinity; for (const p of s.players) if (p.connected && !p.dead && !p.downed) d = Math.min(d, Math.hypot(p.p[0] - lair[0], p.p[2] - lair[1]) - lair[2]); eta = Math.max(0, d) / PACE; if (m.stage === 'escape' && s.mode === 'story1') eta = Math.max(eta, (s.env.water - WATER_LOW) / (WATER_HIGH - WATER_LOW) * DRAIN); }
       } else if (s.mode === 'survival' && m.stage === 'night' && m.night % EVERY === 0) { const all = NIGHT[0] + (NIGHT[1] - NIGHT[0]) * Math.min(1, (m.night - 1) / (NIGHTS - 1)); eta = m.timer - all / 2; if (eta < -4) eta = Infinity; }
     }
     if (eta > WRONG + 2) this.spent = false; // they turned back: it can come again

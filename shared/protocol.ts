@@ -17,20 +17,24 @@ export type ZombieState = 'prowling' | 'sound_converging' | 'enraged_sprint' | '
 export type HitZone = 'head' | 'torso' | 'leg';
 /** 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Slot 4 is empty until a shotgun is picked up. */
 export type WeaponSlot = 1 | 2 | 3 | 4;
+/** 5 = the gun hangs on its sling and both hands are free. */
+export type HandSlot = WeaponSlot | 5;
 /** Bits of PlayerSnap.atts and of every *_mods mask on a weapon. */
 export const ATT = { suppressor: 1, extmag: 2, reddot: 4, torch: 8 } as const;
 /** Bits of Snapshot.modifiers and LobbySetModifiers.mask. */
 export const MOD = { allMimics: 1, butterfingers: 2, hyperRagdoll: 4, permaStorm: 8 } as const;
 export type EnemyKind = 'shrieker' | 'lurker' | 'mimic' | 'crawler' | 'brute' | 'matriarch' | 'abomination' | ArchetypeId;
 /** The six haunters of CS15: numbers in game_design.json, names and colours in monsters.ts. */
-export type ArchetypeId = 'confessor' | 'spindle' | 'seamstress' | 'frame_skip' | 'hollow' | 'warden';
+export type ArchetypeId = 'confessor' | 'spindle' | 'seamstress' | 'frame_skip' | 'hollow' | 'warden' | 'widowmaker';
+/** CS19. What the forest has kept on its tape. */
+export type TakeKind = 'shot' | 'scream' | 'voice';
 export type ScareWindow = 'quiet_drift' | 'cctv_exit' | 'map_close' | 'quiet_door_open' | 'mid_reload_or_jam' | 'cabinet_peek' | 'dark_turnaround' | 'cold_open_sting';
 export type EnemyState = 'idle' | 'stalk' | 'chase' | 'windup' | 'attack' | 'stagger' | 'flee' | 'smash' | 'grab' | /** Shot until it hurt: 1.3 s of screaming (the Warden 4 s on its knees), then smoke. */ 'recoil' | 'dead';
 export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'bench' | 'boards';
 /** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
 export type ThrowKind = 'flare' | 'frag';
-export type NpcState = 'wait' | 'follow' | 'odd' | 'flee' | 'held' | 'dead';
+export type NpcState = 'wait' | 'follow' | 'odd' | 'flee' | 'held' | 'dead' | 'cower';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
   /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
   | 'pa'
@@ -81,7 +85,7 @@ export interface InputFrame {
   /** Pulse: 1 flare (Z), 2 frag (X). */
   throw_kind: 0 | 1 | 2;
   roll_dir: -1 | 0 | 1; // -1 left (Q), 1 right (E)
-  weapon_slot: WeaponSlot;
+  weapon_slot: HandSlot;
 }
 /** hit = 25 damage from nobody, end = finish the match, die = bleed out now, horde = fill up to MAX_ENEMIES,
  *  calm = no more automatic spawns, thunder = one noise mask, extra = a Mimic wearing you, dawn = survival's revival. */
@@ -97,6 +101,10 @@ export type ClientMsg =
   | { type: 'LobbySetMode'; mode: Mode }
   /** Anybody in the lobby. Bits that mean nothing are dropped. */
   | { type: 'LobbySetModifiers'; mask: number }
+  /** CS19. How many companions come along, 0 to MAX_BOTS. Anybody may say so; they are in `players` with `bot`. */
+  | { type: 'LobbyBots'; n: number }
+  /** CS19. Looking through the drone, or not any more. Send on change. */
+  | { type: 'Drone'; open: boolean }
   | ({ type: 'InputFrame' } & InputFrame)
   | { type: 'VoiceLevel'; level: number }
   /** Muted or micless players are easier prey for the director. */
@@ -207,6 +215,10 @@ export interface WorldInit {
 }
 export interface PlayerSnap {
   id: number; name: string; char_id: number; slot: number; ready: boolean; connected: boolean;
+  /** CS19. A companion: a body like any other, and nobody behind it. Says so in the squad list and nowhere in the world. */
+  bot: boolean;
+  /** CS19. The gun hangs on its sling, both hands are free. weapon_slot 5 puts it there; 1 to 4 or the trigger brings it back in a quarter of a second. */
+  slung: boolean;
   ack: number;
   p: Vec3; v: Vec3; yaw: number; pitch: number; height: number;
   grounded: boolean; crouch: boolean; sprint: boolean; aiming: boolean;
@@ -345,9 +357,13 @@ export interface MatchSnap {
   setup?: NightSetup;
   /** St. Jude, together with `watch`: keep the last one. */
   shift?: ShiftSnap;
+  /** CS19. The drone over the squad, five times a second: keep the last one. Never there in St. Jude and in Sector-9. */
+  drone?: DroneSnap;
   /** Sector-9. On the wire ten times a second and whenever a hand, a bite or a burst changes; `unpackSnapshot` puts the last one into the snapshots between. */
   redline?: RedlineSnap;
 }
+/** CS19. Where it hangs, how badly the picture tears 0..1, seconds until it flies again (0 = it does), battery 0..1. */
+export interface DroneSnap { p: Vec3; jam: number; down: number; battery: number }
 /** What this many players are measured by, see shared/pacing.ts. Seconds and metres. */
 export interface ScalingProfile {
   players: number; stagger_mult: number; power_drain_mult: number; dual_key_window: number;
@@ -517,6 +533,12 @@ export type GameEvent =
   | { kind: 'extra_footstep'; target: number; p: Vec3 }
   /** Something holds this door from the far side. need: how many have to push together, 0 = it has let go. cracked: it gave a hand's breadth and was slammed. */
   | { kind: 'door_hold'; door: number; need: number; cracked: boolean }
+  /** CS19. Somebody screams, and it is not their microphone. The same seed is the same scream everywhere. */
+  | { kind: 'scream'; by: number; seed: number }
+  /** CS19. The forest plays back what `by` did, from `p`. id = the monster it comes out of, 0 = none. Numbers only: the sound is in the memory of each client. */
+  | { kind: 'echo'; id: number; take: TakeKind; by: number; char_id: number; weapon: number; p: Vec3; seed: number }
+  /** CS19. A companion says something. `key`: a line the client knows. */
+  | { kind: 'callout'; by: number; key: string }
   /** A friend's gun in an empty room: as many rounds as `target` has left in the magazine. */
   | { kind: 'phantom_gunshots'; target: number; weapon: number; count: number; p: Vec3 }
   /** Something breathes on this lens. wiped: the hand went over it. face: and there it is, for a blink. */

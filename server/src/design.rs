@@ -65,6 +65,25 @@ pub struct EnemyDef {
     pub head_mult: f32,
     /// Director budget points.
     pub cost: f32,
+    /// What it does when somebody fires (`enemies/react.rs`).
+    pub gun: GunReaction,
+}
+
+/// CS19. How a host takes a gunshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GunReaction {
+    /// Comes, straight at the sound and faster.
+    Charge,
+    /// Leaves, and comes back from behind.
+    Circle,
+    /// Does not move. Later the shot, or a voice, comes back out of the woods.
+    Answer,
+    /// Flat on the ground, then low and fast.
+    Freeze,
+    /// One step nearer for every shot, and never while it is watched.
+    Step,
+    Ignore,
 }
 
 /// The haunters of CS15 do not die. Shot often enough they scream, and are gone for a while.
@@ -80,6 +99,8 @@ pub struct ArchetypeDef {
     pub recoil_sec: f32,
     /// Further than this the naked eye hardly sees it; a camera does.
     pub cctv_only_past_m: Option<f32>,
+    /// Only on maps with trees.
+    pub woods: bool,
 }
 
 /// Indexed by squad size - 1.
@@ -285,7 +306,8 @@ mod tests {
     #[test]
     fn design_parses_and_is_internally_consistent() {
         let d = &*DESIGN;
-        assert_eq!(d.enemies.len(), 13);
+        assert_eq!(d.enemies.len(), 14);
+        assert_eq!(d.archetypes.len(), crate::constants::ARCHETYPES);
         for (k, e) in &d.enemies {
             assert_eq!(e.limbs.len(), e.limb_hp.len(), "{k:?} limbs and limb_hp differ in length");
             assert!(e.height >= e.radius * 2.0, "{k:?} is not a valid capsule");

@@ -107,7 +107,7 @@ fn none(_: usize) -> InputFrame { InputFrame::default() }
 fn the_first_snapshot_is_whole() {
     for (mode, n) in [(Mode::Story1, 2), (Mode::Survival, 1), (Mode::Watch, 3)] {
         let mut g = Game::lobby(n, mode);
-        g.say(0, ClientMsg::NightSetup { custom: true, levels: [20, 0, 5, 99, 0, 10], quick: false });
+        g.say(0, ClientMsg::NightSetup { custom: true, levels: [20, 0, 5, 99, 0, 10, 0], quick: false });
         while g.c[0].1.try_recv().is_ok() {}
         g.go();
         let mut first = None;
@@ -119,7 +119,7 @@ fn the_first_snapshot_is_whole() {
         let m = &s["match"];
         assert_eq!(m["scaling"]["players"], n as u64, "{mode:?}");
         assert!(m["beacons"].is_array(), "{mode:?}: nowhere to go");
-        assert_eq!(m["setup"]["levels"], serde_json::json!([20, 0, 5, 20, 0, 10]));
+        assert_eq!(m["setup"]["levels"], serde_json::json!([20, 0, 5, 20, 0, 10, 0]));
         assert_eq!(m["poles"].is_array(), mode == Mode::Survival);
         assert_eq!(m["watch"].is_object() && m["shift"]["length"] == 1200.0, mode == Mode::Watch, "{m}");
         for k in ["marks", "wires", "breakables", "pickups", "used", "traps", "hides"] { assert!(s[k].is_array(), "{mode:?}: {k}"); }
@@ -171,10 +171,10 @@ fn walking_is_quiet_and_running_is_not() {
     let mut run = |s: bool, c: bool| { g.quiet(2.0, none); g.put(0, 20.0, 0.0, 0.0); g.quiet(1.0, way(s, c)); let p = &g.room.sim.players[0]; (steps::loudness(p), g.loudest(NoiseKind::Step)) };
     assert_eq!(run(false, true), (0.0, 0.0));
     let (walk, sprint) = (run(false, false), run(true, false));
-    assert!((walk.1 - 4.5).abs() < 0.1 && (sprint.1 - 22.0).abs() < 0.3, "{walk:?} {sprint:?}");
+    assert!((walk.1 - 3.0).abs() < 0.1 && (sprint.1 - 42.0).abs() < 0.3, "{walk:?} {sprint:?}");
     g.room.sim.players[0].m.tired = 90.0;
     g.quiet(0.8, none);
-    assert!((g.loudest(NoiseKind::Step) - 9.0).abs() < 0.3 || g.loudest(NoiseKind::Step) > 9.0);
+    assert!((g.loudest(NoiseKind::Step) - 14.0).abs() < 0.3 || g.loudest(NoiseKind::Step) > 14.0);
 }
 
 #[test]
@@ -189,11 +189,12 @@ fn five_seconds_of_running_and_then_a_breath() {
         t += 1;
         assert!(t < 300);
     }
-    assert!((4.7..5.3).contains(&(t as f32 / 30.0)), "{t} ticks");
+    let want = STAMINA_MAX / STAMINA_DRAIN;
+    assert!(((want - 0.25)..=(want + 0.25)).contains(&(t as f32 / 30.0)), "{t} ticks, wanted {want} s");
     let spent = g.room.sim.players[0].m.tired;
-    g.quiet(1.7, none);
+    g.quiet(STAMINA_DELAY - 0.3, none);
     assert!(g.room.sim.players[0].m.tired >= spent - 0.1, "too soon");
-    g.quiet(0.6, none);
+    g.quiet(1.2, none);
     assert!(g.room.sim.players[0].m.tired < spent - 1.0);
 }
 
@@ -316,7 +317,7 @@ fn six_in_the_morning_is_a_question() {
         g.quiet(0.2, none);
         assert_eq!((g.room.watch.open, g.room.watch.shift.overtime, g.room.sim.truce), (!stay, stay, false));
         if stay {
-            assert!(g.room.watch.left > 179.0 && g.room.haunts.pool.len() == 6 && g.room.sim.levels == [14; 6]);
+            assert!(g.room.watch.left > 179.0 && g.room.haunts.pool.len() == 6 && g.room.sim.levels == [14; ARCHETYPES]);
             g.room.watch.left = 0.05;
             g.quiet(0.2, none);
             assert!(g.room.watch.open);
@@ -327,11 +328,11 @@ fn six_in_the_morning_is_a_question() {
 #[test]
 fn a_night_made_to_measure() {
     let mut g = Game::lobby(2, Mode::Watch);
-    g.say(0, ClientMsg::NightSetup { custom: true, levels: [1; 6], quick: false });
-    g.say(1, ClientMsg::NightSetup { custom: true, levels: [0, 20, 3, 0, 0, 0], quick: true });
+    g.say(0, ClientMsg::NightSetup { custom: true, levels: [1; ARCHETYPES], quick: false });
+    g.say(1, ClientMsg::NightSetup { custom: true, levels: [0, 20, 3, 0, 0, 0, 0], quick: true });
     g.go();
     assert_eq!(g.room.haunts.pool, [ArchetypeId::Spindle, ArchetypeId::Seamstress]);
-    assert_eq!((g.room.watch.length, g.room.sim.levels), (600.0, [0, 20, 3, 0, 0, 0]));
+    assert_eq!((g.room.watch.length, g.room.sim.levels), (600.0, [0, 20, 3, 0, 0, 0, 0]));
 }
 
 #[test]

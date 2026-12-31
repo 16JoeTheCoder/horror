@@ -1,0 +1,17 @@
+{
+  "tag": "opt_audit",
+  "rooms": 4,
+  "players": 24,
+  "monsters_per_room": 34.5,
+  "seconds": 20,
+  "rss_mb": 42.3,
+  "tick_p50_ms": 0.625,
+  "tick_p99_ms": 2.125,
+  "tick_max_ms": 6.286,
+  "snapshots_per_sec": 30,
+  "kb_per_sec_per_player": 66,
+  "structures_per_fort": 80,
+  "max_snapshot_kb": 10.6,
+  "bad_frames": 0,
+  "matches_begun_again": 1
+}

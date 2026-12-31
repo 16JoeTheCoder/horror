@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertHardwareRenderer } from '../../scripts/gdq-render.mjs';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const out = resolve(root, 'client/qa/out');
@@ -15,11 +16,13 @@ const freePort = () => new Promise(res => { const s = createServer().listen(0, '
 
 const SOFTWARE = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render/i;
 /** Launch flags per platform, best first. The first set whose WebGL renderer is real hardware wins. */
+const GDQ_FLAGS = (process.env.GDQ_CHROMIUM_FLAGS ?? '').split(/\s+/).filter(Boolean);
 const BACKENDS = {
+  // Under scripts/gdq-render.mjs (GDQ_CLASS=webgl) the §4 hardware flags are tried first.
   // Vulkan last: headless Chromium then composites in software and copies every frame back from the GPU, 8 to 15 ms
   // on the main thread that no player pays. chrome://gpu shows it as "Compositing: Software only".
-  linux: [['--use-angle=gl-egl'], ['--use-angle=gl'], ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']],
-  win32: [['--use-angle=d3d11']], darwin: [['--use-angle=metal']],
+  linux: [...(GDQ_FLAGS.length ? [GDQ_FLAGS] : []), ['--use-angle=gl-egl'], ['--use-angle=gl'], ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']],
+  win32: [...(GDQ_FLAGS.length ? [GDQ_FLAGS] : []), ['--use-angle=d3d11']], darwin: [...(GDQ_FLAGS.length ? [GDQ_FLAGS] : []), ['--use-angle=metal']],
 }[process.platform] ?? [];
 const hasGpu = process.platform !== 'linux' || ['/dev/nvidia0', '/dev/dri/renderD128', '/dev/dxg'].some(p => existsSync(p));
 
@@ -32,12 +35,14 @@ export async function launch() {
     let browser;
     try {
       // The fake device gives WebRTC a beeping microphone.
-      browser = await chromium.launch({ headless: !process.env.HEADED, ...(preset ? { executablePath: preset } : { channel: 'chromium' }), args: ['--ignore-gpu-blocklist', '--enable-gpu', ...flags, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
-      const p = await browser.newPage(), renderer = await p.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); if (!g) return null; const e = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); });
+      browser = await chromium.launch({ headless: !process.env.HEADED, ...(preset ? { executablePath: preset } : { channel: 'chromium' }), args: ['--ignore-gpu-blocklist', '--enable-gpu', ...flags, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] }); // gdq: runs inside scripts/gdq-render.mjs job
+      const p = await browser.newPage();
+      let renderer = '';
+      try { renderer = await assertHardwareRenderer(p); } catch (e) { if (process.env.GDQ_CLASS === 'webgl') { await p.close(); await browser.close(); throw e; } }
       await p.close(); const hardware = !!renderer && !SOFTWARE.test(renderer);
       if (hardware || (!must && !flags.length)) return { browser, gpu: { renderer: renderer ?? 'none', hardware, flags } };
       tried.push(`${flags.join(' ')} -> ${renderer ?? 'no WebGL 2'}`);
-    } catch (e) { tried.push(`${flags.join(' ') || 'default flags'} -> ${e.message.split('\n')[0]}`); if (!must && !flags.length) throw e; }
+    } catch (e) { tried.push(`${flags.join(' ') || 'default flags'} -> ${e.message.split('\n')[0]}`); if (process.env.GDQ_CLASS === 'webgl') throw e; if (!must && !flags.length) throw e; }
     await browser?.close();
   }
   throw new Error(`REQUIRE_GPU=1, but no launch mode reached a hardware GPU:\n  ${tried.join('\n  ')}\nCheck nvidia-smi and vulkaninfo --summary.`);

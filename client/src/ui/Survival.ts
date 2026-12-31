@@ -30,7 +30,7 @@ export class SurvivalHud {
     const now = performance.now() / 1000, dark = m.stage === 'night', sec = Math.ceil(m.timer), a = (sec * 64 + m.enemies_left) * 64 + m.night * 2 + (dark ? 1 : 0);
     if (a !== this.a) {
       this.a = a; if (dark) reached(m.night); cls(this.when, 'soon', !dark && sec <= HURRY);
-      text(this.when, dark ? `NIGHT ${m.night}  DAWN ${clock(sec)}` : `NIGHT ${m.night} IN ${clock(sec)}`);
+      text(this.when, dark ? `NIGHT ${m.night} OF ${NIGHTS}  DAWN ${clock(sec)}` : `SURVIVE ${NIGHTS} NIGHTS — NIGHT ${m.night} IN ${clock(sec)}`);
       text(this.left, !dark ? '' : m.enemies_left === 0 ? '' : String(m.enemies_left));
     }
     if (me.scrap !== this.had) { if (this.had >= 0 && me.scrap > this.had) { this.gain = (now < this.gainTill ? this.gain : 0) + me.scrap - this.had; this.gainTill = now + FRESH; text(this.more, `+${this.gain}`); } this.had = me.scrap; }

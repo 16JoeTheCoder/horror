@@ -5,7 +5,7 @@ import type { BeaconSnap } from '../../../shared/protocol';
 
 const MAX = 24;
 /** Half the box, the pillar above it and its half width, metres. */
-const HALF = 0.62, TALL = 11, THIN = 0.16;
+const HALF = 0.7, TALL = 20, THIN = 0.24;
 /** Seconds from nothing to all of it, and back. */
 const FADE = 0.6;
 const GO = new THREE.Color(1.0, 0.52, 0.14), WORK = new THREE.Color(0.16, 0.78, 1.0);
@@ -23,13 +23,13 @@ const FRAG = /* glsl */`
 varying vec3 vColor; varying vec2 vUv; varying float vPillar, vUp, vFar;
 void main() {
   float k;
-  if ( vPillar > 0.5 ) { float x = 1.0 - abs( vUv.x * 2.0 - 1.0 ); k = 0.16 * x * x * ( 1.0 - vUp ) * ( 1.0 - vUp ) * smoothstep( 3.0, 9.0, vFar ); if ( abs( vUp - 0.5 ) > 0.4999 ) k = 0.0; }
+  if ( vPillar > 0.5 ) { float x = 1.0 - abs( vUv.x * 2.0 - 1.0 ); k = 0.34 * x * x * ( 1.0 - vUp ) * ( 1.0 - vUp ) * smoothstep( 5.0, 18.0, vFar ); if ( abs( vUp - 0.5 ) > 0.4999 ) k = 0.0; }
   else {
     // A line of the same few pixels at any distance, a soft glow beside it, and a breath of light in between.
     vec2 e = min( vUv, 1.0 - vUv ); float d = min( e.x, e.y ), w = max( fwidth( d ), 1e-4 ); k = 0.85 * ( 1.0 - smoothstep( w * 0.8, w * 2.2, d ) ) + 0.22 * exp( - d * 11.0 ) + 0.035;
   }
   // The fog takes most of it but never all.
-  gl_FragColor = vec4( vColor * k * mix( 0.24, 1.0, exp( - vFar * vFar * 0.00055 ) ), 1.0 );
+  gl_FragColor = vec4( vColor * k * mix( 0.36, 1.0, exp( - vFar * vFar * 0.00042 ) ), 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;

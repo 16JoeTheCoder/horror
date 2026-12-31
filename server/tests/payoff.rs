@@ -116,7 +116,7 @@ fn every_stamp_names_the_right_one_and_nobody_is_blamed_for_nothing() {
     // A run, and R.
     g.put(0, 0.0, -20.0);
     let run = |r| move |_: usize| InputFrame { sprint: true, move_z: 1.0, reload: r, weapon_slot: 1, ..Default::default() };
-    g.room.sim.players[0].mag[0] = 9;
+    g.room.sim.players[0].mag[0] = 5;
     for _ in 0..30 {
         g.tick(run(false));
     }

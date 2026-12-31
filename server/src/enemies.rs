@@ -6,6 +6,8 @@ mod hoard;
 pub mod linger;
 pub mod npc;
 pub mod predator;
+pub mod react;
+pub mod widow;
 
 use std::collections::HashMap;
 
@@ -306,7 +308,7 @@ impl EnemySystem {
         }
         let def = &DESIGN.enemies[&kind];
         let [x, z] = self.nav.nearest(flat(at), Nav::size_of(def.radius))?;
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
+        let squad = sim.players.iter().filter(|p| p.person()).count().clamp(1, MAX_PLAYERS);
         let sturdy = tune::mob_share(kind, M::Health) * tune::get(T::MobHealth);
         let hp = if archetype(kind).is_some() { def.hp } else { def.hp * DESIGN.scaling.hp[squad - 1] * sturdy };
         let id = self.next_id;
@@ -400,7 +402,7 @@ impl EnemySystem {
     /// The Extra puts on one player's skin and starts on their path of a minute ago. Never in a squad
     /// of two or fewer, where it would fool nobody.
     pub fn spawn_extra(&mut self, sim: &Sim, pid: u32) -> Option<u32> {
-        if sim.players.iter().filter(|p| p.connected).count() < 3 || self.list.iter().any(|e| e.disguised) {
+        if sim.players.iter().filter(|p| p.person()).count() < 3 || self.list.iter().any(|e| e.disguised) {
             return None;
         }
         sim.players.iter().find(|p| p.pid == pid && huntable(p))?;
@@ -454,6 +456,8 @@ impl EnemySystem {
                 self.step_feast(sim, e, dt);
             } else if e.is_boss() {
                 self.step_boss(sim, e, dt);
+            } else if e.kind == EnemyKind::Widowmaker {
+                self.step_widow(sim, e, dt);
             } else {
                 if (sim.tick + e.id as u64).is_multiple_of(SENSE_TICKS) {
                     sense(sim, e, &mut shrieks);
@@ -725,7 +729,7 @@ impl EnemySystem {
         if dist2(e.pos, p.m.pos) > e.def.reach * 1.2 + climb || !sees(sim, e.eye(), to) {
             return;
         }
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
+        let squad = sim.players.iter().filter(|p| p.person()).count().clamp(1, MAX_PLAYERS);
         let arms = [1.0, 0.6, 0.35][e.lost("arm").min(2)];
         let dir = combat::aim_dir(heading(e.pos, p.m.pos), 0.0);
         let dmg = e.bite() * DESIGN.scaling.dmg[squad - 1] * arms * sim.mercy;
@@ -1288,6 +1292,9 @@ fn sense(sim: &mut Sim, e: &mut Enemy, shrieks: &mut Vec<(u32, Vector, f32, u32)
 
     if let Some(n) = noise {
         let at = Vector::from(n.pos);
+        if n.kind == NoiseKind::Gunshot && react::shot(sim, e, &n) {
+            return;
+        }
         if e.kind == EnemyKind::Lurker {
             if !matches!(n.kind, NoiseKind::Melee | NoiseKind::Step) {
                 e.target = n.source;

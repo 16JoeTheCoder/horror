@@ -1,11 +1,16 @@
 // The tuning page in a real browser against a real server: opens with the key only, a turn reaches the server and survives a restart.
 // Usage: node scripts/verify/admin.mjs [folder for pictures]
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const root = resolve(import.meta.dirname, '../..'), { chromium } = createRequire(join(root, 'client/package.json'))('playwright');
+if (process.env.GDQ_CLASS !== 'webgl') {
+  const r = spawnSync(process.execPath, [join(root, 'scripts/gdq-render.mjs'), fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
+  process.exit(r.status ?? 1);
+}
 const port = 28590, url = `http://localhost:${port}/admin`, key = 'only-for-this-check', pics = process.argv[2], data = mkdtempSync(join(tmpdir(), 'horror-admin-'));
 if (pics) mkdirSync(pics, { recursive: true });
 // Whichever was built last.
@@ -15,7 +20,7 @@ const start = async () => { server = spawn(bin, { cwd: root, env: { ...process.e
 const stop = () => new Promise(r => { server.once('exit', r); server.kill('SIGKILL'); });
 let bad = 0; const check = (what, ok, got = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ' ' + JSON.stringify(got)}`); if (!ok) bad++; };
 const ask = async (h = {}, body) => { const r = await fetch(`${url}/api/${body ? 'set' : 'knobs'}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...h }, body: body && JSON.stringify(body) }); return { code: r.status, cors: r.headers.get('access-control-allow-origin'), ...await r.json() }; };
-const mine = { 'x-admin-key': key }, browser = await chromium.launch();
+const mine = { 'x-admin-key': key }, browser = await chromium.launch(); // gdq: runs inside scripts/gdq-render.mjs job
 try {
   await start();
   const no = await ask(), wrong = await ask({ 'x-admin-key': 'only-for-this-chick' }), foreign = await ask({ ...mine, origin: 'http://evil.example' }, { values: { 'mob.cap': 1 } });

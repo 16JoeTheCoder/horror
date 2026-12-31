@@ -32,7 +32,7 @@ impl Tally {
 
     /// Once per playing tick, before the events go out.
     pub fn tick(&mut self, sim: &Sim) {
-        for p in sim.players.iter().filter(|p| p.connected) {
+        for p in sim.players.iter().filter(|p| p.person()) {
             let t = self.at(p.pid);
             t.loudest = t.loudest.max(p.voice_level);
             self.of.get_mut(&p.pid).unwrap().2 += 1;
@@ -49,7 +49,7 @@ impl Tally {
                         EnemyKind::Abomination => store::ABOMINATION,
                         _ => continue,
                     };
-                    for p in sim.players.iter().filter(|p| p.connected) {
+                    for p in sim.players.iter().filter(|p| p.person()) {
                         self.badge(p.pid, bit);
                     }
                 }

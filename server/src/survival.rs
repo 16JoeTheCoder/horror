@@ -81,7 +81,7 @@ impl Survival {
     }
 
     fn squad(sim: &Sim) -> usize {
-        sim.players.iter().filter(|p| p.connected).count().max(1)
+        sim.players.iter().filter(|p| p.person()).count().max(1)
     }
 
     fn crypt(sim: &mut Sim, k: usize, open: bool) {

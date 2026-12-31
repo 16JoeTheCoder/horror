@@ -1,12 +1,14 @@
 // The night in St. Jude to order: how long it lasts, and how much each of the six wants you. Anybody in the room turns it.
-import { ARCHETYPE_IDS } from '../../../shared/monsters';
+import { ARCHETYPES, ARCHETYPE_IDS } from '../../../shared/monsters';
 import { SHIFT_QUICK, SHIFT_STANDARD } from '../../../shared/pacing';
 import type { ArchetypeId, NightSetup, Snapshot } from '../../../shared/protocol';
 import { mmss } from '../cctv/strips';
 import type { Make } from '../horror/events/types';
 import { cls, h, show, text } from './dom';
 
-const MOST = 20, NAMES: Record<ArchetypeId, string> = { confessor: 'Confessor', spindle: 'Spindle', seamstress: 'Seamstress', frame_skip: 'Frame-Skip', hollow: 'Hollow', warden: 'Warden' };
+const MOST = 20, NAMES: Record<ArchetypeId, string> = { confessor: 'Confessor', spindle: 'Spindle', seamstress: 'Seamstress', frame_skip: 'Frame-Skip', hollow: 'Hollow', warden: 'Warden', widowmaker: 'Widowmaker' };
+/** There are no trees in St. Jude. It keeps its place in the list, at 0. */
+const HERE = ARCHETYPE_IDS.filter(id => !ARCHETYPES[id].woods), fill = (f: (id: ArchetypeId, i: number) => number) => ARCHETYPE_IDS.map((id, i) => ARCHETYPES[id].woods ? 0 : f(id, i));
 /** The three that creep. The other three come straight at you. */
 const CREEP: readonly ArchetypeId[] = ['spindle', 'frame_skip', 'hollow'];
 const PRESETS: readonly [string, string, (id: ArchetypeId) => number][] = [['classic', 'Classic 5', () => 5], ['all', 'All 20', () => MOST], ['stealth', 'Stealth only', id => CREEP.includes(id) ? 12 : 0]];
@@ -14,13 +16,13 @@ const PRESETS: readonly [string, string, (id: ArchetypeId) => number][] = [['cla
 const TRUST = 1.5;
 
 export const make: Make = stage => {
-  const host = true; let now: NightSetup = { custom: false, levels: ARCHETYPE_IDS.map(() => 5), quick: false }, sent = -Infinity, drawn = '';
+  const host = true; let now: NightSetup = { custom: false, levels: fill(() => 5), quick: false }, sent = -Infinity, drawn = '';
   const send = (n: Partial<NightSetup>) => { if (!host) return; now = { ...now, ...n }; sent = performance.now(); stage.send({ type: 'NightSetup', custom: now.custom, levels: [...now.levels], quick: now.quick }); draw(); };
   const set = (i: number, v: number) => { const l = [...now.levels]; l[i] = Math.min(MOST, Math.max(0, Math.round(v) || 0)); send({ levels: l }); };
   const toggle = (qa: string, say: string, go: () => void) => h('button', { type: 'button', 'aria-pressed': 'false', 'data-qa': qa, onclick: go }, say);
   const long = [toggle('night-standard', mmss(SHIFT_STANDARD), () => send({ quick: false })), toggle('night-quick', mmss(SHIFT_QUICK), () => send({ quick: true }))], kind = [toggle('night-usual', 'Usual', () => send({ custom: false })), toggle('night-custom', 'Custom', () => send({ custom: true }))];
-  const presets = PRESETS.map(([k, say, f]) => ({ el: toggle(`preset-${k}`, say, () => send({ custom: true, levels: ARCHETYPE_IDS.map(f) })), levels: ARCHETYPE_IDS.map(f).join() }));
-  const cards = ARCHETYPE_IDS.map((id, i) => {
+  const presets = PRESETS.map(([k, say, f]) => ({ el: toggle(`preset-${k}`, say, () => send({ custom: true, levels: fill(f) })), levels: fill(f).join() }));
+  const cards = HERE.map((id, i) => {
     const field = h('input', { type: 'text', inputmode: 'numeric', maxlength: 2, 'aria-label': `${NAMES[id]}, 0 to ${MOST}`, 'data-qa': `level-${id}` }), step = (d: number) => h('button', { type: 'button', 'aria-label': `${NAMES[id]} ${d > 0 ? 'up' : 'down'}`, onclick: () => set(i, now.levels[i] + d) }, d > 0 ? '+' : '-'), less = step(-1), more = step(1), read = h('output');
     field.addEventListener('change', () => { set(i, Number(field.value)); field.value = String(now.levels[i]); }); field.addEventListener('keydown', e => { const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0; if (d) { e.preventDefault(); set(i, now.levels[i] + d); field.value = String(now.levels[i]); } });
     return { el: h('div', { class: 'who' }, h('b', {}, NAMES[id]), h('div', {}, less, field, read, more)), field, less, more, read };
@@ -36,7 +38,7 @@ export const make: Make = stage => {
   return {
     snapshot(s: Snapshot) {
       if (stage.mode !== 'lobby') return; show(el, s.mode === 'watch' || s.mode === 'lockdown'); const got = stage.setup;
-      if (got && (performance.now() - sent > TRUST * 1000)) now = { custom: got.custom, quick: got.quick, levels: ARCHETYPE_IDS.map((_, i) => got.levels[i] ?? 5) }; draw();
+      if (got && (performance.now() - sent > TRUST * 1000)) now = { custom: got.custom, quick: got.quick, levels: fill((_, i) => got.levels[i] ?? 5) }; draw();
     },
   };
 };

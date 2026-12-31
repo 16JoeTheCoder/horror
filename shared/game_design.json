@@ -2,98 +2,105 @@
   "version": 1,
   "enemies": {
     "shrieker": {
-      "name": "Shrieker Stalker", "hp": 90, "speed": 7.6, "stalk_speed": 2.4, "accel": 26, "radius": 0.38, "height": 2.05, "mass": 70,
-      "dmg": 22, "reach": 1.7, "windup": 0.42, "cooldown": 0.95, "knock": 5, "lift": 1.5,
-      "hearing": 1.35, "sight": 26, "light_aggro": 1.6, "shriek_radius": 34, "shriek_cooldown": 14, "scare": 0.55,
-      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [55, 40, 40, 45, 45], "head_mult": 2.2, "cost": 4
+      "name": "Shrieker Stalker", "hp": 90, "speed": 4.6, "stalk_speed": 1.8, "accel": 26, "radius": 0.38, "height": 2.05, "mass": 70,
+      "dmg": 28, "reach": 1.7, "windup": 0.45, "cooldown": 1.3, "knock": 5, "lift": 1.5,
+      "hearing": 1.7, "sight": 15, "light_aggro": 1.9, "shriek_radius": 38, "shriek_cooldown": 14, "scare": 0.55,
+      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [55, 40, 40, 45, 45], "head_mult": 1.7, "cost": 4, "gun": "charge"
     },
     "lurker": {
-      "name": "Whisper-Lurker", "hp": 70, "speed": 6.4, "stalk_speed": 3.1, "accel": 30, "radius": 0.34, "height": 1.7, "mass": 45,
-      "dmg": 30, "reach": 1.6, "windup": 0.3, "cooldown": 1.6, "knock": 3, "lift": 0,
-      "hearing": 0.6, "sight": 22, "light_aggro": 0.4, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.65,
-      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [40, 30, 30, 34, 34], "head_mult": 2.5, "cost": 4
+      "name": "Whisper-Lurker", "hp": 70, "speed": 3.7, "stalk_speed": 2.0, "accel": 30, "radius": 0.34, "height": 1.7, "mass": 45,
+      "dmg": 32, "reach": 1.6, "windup": 0.35, "cooldown": 1.8, "knock": 3, "lift": 0,
+      "hearing": 0.5, "sight": 20, "light_aggro": 0.5, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.65,
+      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [40, 30, 30, 34, 34], "head_mult": 1.6, "cost": 4, "gun": "circle"
     },
     "mimic": {
-      "name": "Echo Mimic", "hp": 120, "speed": 7.0, "stalk_speed": 1.9, "accel": 24, "radius": 0.36, "height": 1.85, "mass": 75,
-      "dmg": 34, "reach": 1.8, "windup": 0.36, "cooldown": 1.2, "knock": 6, "lift": 2,
-      "hearing": 1.0, "sight": 24, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.8,
-      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [70, 50, 50, 55, 55], "head_mult": 2.0, "cost": 7
+      "name": "Echo Mimic", "hp": 120, "speed": 4.0, "stalk_speed": 1.5, "accel": 24, "radius": 0.36, "height": 1.85, "mass": 75,
+      "dmg": 36, "reach": 1.8, "windup": 0.4, "cooldown": 1.5, "knock": 6, "lift": 2,
+      "hearing": 1.2, "sight": 14, "light_aggro": 1.1, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.8,
+      "limbs": ["head", "arm_l", "arm_r", "leg_l", "leg_r"], "limb_hp": [70, 50, 50, 55, 55], "head_mult": 1.5, "cost": 7, "gun": "answer"
     },
     "crawler": {
-      "name": "Swarm Crawler", "hp": 22, "speed": 6.0, "stalk_speed": 3.0, "accel": 34, "radius": 0.30, "height": 0.7, "mass": 14,
-      "dmg": 0, "reach": 1.2, "windup": 0.22, "cooldown": 0.7, "knock": 1.5, "lift": 0,
-      "hearing": 1.0, "sight": 20, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.22,
-      "limbs": ["head", "leg_l", "leg_r"], "limb_hp": [14, 10, 10], "head_mult": 2.0, "cost": 1
+      "name": "Swarm Crawler", "hp": 22, "speed": 4.6, "stalk_speed": 2.2, "accel": 34, "radius": 0.30, "height": 0.7, "mass": 14,
+      "dmg": 0, "reach": 1.2, "windup": 0.25, "cooldown": 0.9, "knock": 1.5, "lift": 0,
+      "hearing": 1.1, "sight": 11, "light_aggro": 1.1, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.22,
+      "limbs": ["head", "leg_l", "leg_r"], "limb_hp": [14, 10, 10], "head_mult": 1.5, "cost": 1, "gun": "freeze"
     },
     "brute": {
-      "name": "Siege Brute", "hp": 620, "speed": 4.2, "stalk_speed": 2.2, "accel": 10, "radius": 0.72, "height": 2.7, "mass": 320,
-      "dmg": 38, "reach": 2.6, "windup": 0.75, "cooldown": 1.8, "knock": 13, "lift": 6,
-      "hearing": 0.9, "sight": 26, "light_aggro": 1.2, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.7,
-      "limbs": ["head", "arm_l", "arm_r"], "limb_hp": [260, 200, 200], "head_mult": 1.6, "cost": 12
+      "name": "Siege Brute", "hp": 620, "speed": 2.9, "stalk_speed": 1.6, "accel": 10, "radius": 0.72, "height": 2.7, "mass": 320,
+      "dmg": 44, "reach": 2.6, "windup": 0.8, "cooldown": 2.0, "knock": 13, "lift": 6,
+      "hearing": 1.0, "sight": 16, "light_aggro": 1.3, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.7,
+      "limbs": ["head", "arm_l", "arm_r"], "limb_hp": [260, 200, 200], "head_mult": 1.3, "cost": 12, "gun": "charge"
     },
     "matriarch": {
-      "name": "Island Matriarch", "hp": 3200, "speed": 4.8, "stalk_speed": 2.8, "accel": 14, "radius": 1.1, "height": 3.9, "mass": 900,
-      "dmg": 40, "reach": 3.8, "windup": 0.95, "cooldown": 2.0, "knock": 14, "lift": 6,
-      "hearing": 1.4, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 16, "scare": 1.0,
-      "limbs": ["head", "arm_l", "arm_r", "throat"], "limb_hp": [9999, 2600, 2600, 4000], "head_mult": 1.5, "cost": 60
+      "name": "Island Matriarch", "hp": 3200, "speed": 3.2, "stalk_speed": 2.0, "accel": 14, "radius": 1.1, "height": 3.9, "mass": 900,
+      "dmg": 42, "reach": 3.8, "windup": 1.0, "cooldown": 2.2, "knock": 14, "lift": 6,
+      "hearing": 1.6, "sight": 34, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 16, "scare": 1.0,
+      "limbs": ["head", "arm_l", "arm_r", "throat"], "limb_hp": [9999, 2600, 2600, 4000], "head_mult": 1.5, "cost": 60, "gun": "ignore"
     },
     "abomination": {
-      "name": "Site-09 Abomination", "hp": 4400, "speed": 5.2, "stalk_speed": 3.0, "accel": 16, "radius": 1.2, "height": 3.6, "mass": 1100,
-      "dmg": 44, "reach": 4.0, "windup": 0.9, "cooldown": 1.8, "knock": 16, "lift": 6,
-      "hearing": 1.0, "sight": 60, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 18, "scare": 1.0,
-      "limbs": ["head", "arm_l", "arm_r", "arm_b", "core"], "limb_hp": [9999, 1800, 1800, 1800, 4000], "head_mult": 1.5, "cost": 70
+      "name": "Site-09 Abomination", "hp": 4400, "speed": 3.4, "stalk_speed": 2.0, "accel": 16, "radius": 1.2, "height": 3.6, "mass": 1100,
+      "dmg": 46, "reach": 4.0, "windup": 0.95, "cooldown": 2.0, "knock": 16, "lift": 6,
+      "hearing": 1.2, "sight": 34, "light_aggro": 1.0, "shriek_radius": 60, "shriek_cooldown": 18, "scare": 1.0,
+      "limbs": ["head", "arm_l", "arm_r", "arm_b", "core"], "limb_hp": [9999, 1800, 1800, 1800, 4000], "head_mult": 1.5, "cost": 70, "gun": "ignore"
     },
     "confessor": {
       "name": "The Confessor", "hp": 1000, "speed": 6.2, "stalk_speed": 2.6, "accel": 14, "radius": 0.4, "height": 2.4, "mass": 80,
       "dmg": 30, "reach": 1.8, "windup": 0.5, "cooldown": 1.6, "knock": 4, "lift": 0,
       "hearing": 1.8, "sight": 20, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.95,
-      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "ignore"
     },
     "spindle": {
       "name": "The Spindle", "hp": 1000, "speed": 6.6, "stalk_speed": 3.0, "accel": 34, "radius": 0.42, "height": 3.0, "mass": 60,
       "dmg": 28, "reach": 2.1, "windup": 0.4, "cooldown": 1.5, "knock": 5, "lift": 1,
       "hearing": 1.0, "sight": 26, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.95,
-      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "ignore"
     },
     "seamstress": {
       "name": "The Seamstress", "hp": 1000, "speed": 7.0, "stalk_speed": 2.4, "accel": 30, "radius": 0.38, "height": 1.9, "mass": 65,
       "dmg": 34, "reach": 1.7, "windup": 0.32, "cooldown": 1.6, "knock": 5, "lift": 1,
       "hearing": 2.2, "sight": 0, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.95,
-      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "ignore"
     },
     "frame_skip": {
       "name": "The Frame-Skip", "hp": 1000, "speed": 5.6, "stalk_speed": 3.2, "accel": 60, "radius": 0.36, "height": 2.1, "mass": 55,
       "dmg": 30, "reach": 1.7, "windup": 0.5, "cooldown": 2.0, "knock": 3, "lift": 0,
       "hearing": 0.8, "sight": 30, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 1.0,
-      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "ignore"
     },
     "hollow": {
       "name": "The Hollow", "hp": 1000, "speed": 7.2, "stalk_speed": 4.2, "accel": 26, "radius": 0.38, "height": 2.07, "mass": 75,
       "dmg": 32, "reach": 1.8, "windup": 0.36, "cooldown": 1.6, "knock": 5, "lift": 1,
       "hearing": 1.0, "sight": 26, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 0.9,
-      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "answer"
     },
     "warden": {
       "name": "The Warden", "hp": 1000, "speed": 6.1, "stalk_speed": 3.2, "accel": 10, "radius": 0.62, "height": 2.6, "mass": 300,
       "dmg": 46, "reach": 2.4, "windup": 0.8, "cooldown": 2.0, "knock": 12, "lift": 5,
       "hearing": 0.9, "sight": 24, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 1.0,
-      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "ignore"
+    },
+    "widowmaker": {
+      "name": "The Widowmaker", "hp": 1000, "speed": 5.0, "stalk_speed": 5.0, "accel": 30, "radius": 0.45, "height": 3.4, "mass": 260,
+      "dmg": 34, "reach": 5.0, "windup": 0.5, "cooldown": 4.0, "knock": 6, "lift": 3,
+      "hearing": 1.0, "sight": 0, "light_aggro": 1.0, "shriek_radius": 0, "shriek_cooldown": 0, "scare": 1.0,
+      "limbs": ["head"], "limb_hp": [1000], "head_mult": 1.0, "cost": 0, "gun": "step"
     }
   },
   "archetypes": {
-    "confessor": { "height_m": 2.4, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [24, 26], "recoil_sec": 1.3, "cctv_only_past_m": null },
-    "spindle": { "height_m": 3.0, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null },
-    "seamstress": { "height_m": 1.9, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null },
-    "frame_skip": { "height_m": 2.1, "stagger_threshold": 2.0, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 20], "recoil_sec": 1.3, "cctv_only_past_m": 12 },
-    "hollow": { "height_m": 2.07, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null },
-    "warden": { "height_m": 2.6, "stagger_threshold": 3.5, "body_dmg_mult": 0.25, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 4.0, "cctv_only_past_m": null }
+    "confessor": { "height_m": 2.4, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [24, 26], "recoil_sec": 1.3, "cctv_only_past_m": null, "woods": false },
+    "spindle": { "height_m": 3.0, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null, "woods": false },
+    "seamstress": { "height_m": 1.9, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null, "woods": false },
+    "frame_skip": { "height_m": 2.1, "stagger_threshold": 2.0, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 20], "recoil_sec": 1.3, "cctv_only_past_m": 12, "woods": false },
+    "hollow": { "height_m": 2.07, "stagger_threshold": 3.5, "body_dmg_mult": 1, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 1.3, "cctv_only_past_m": null, "woods": false },
+    "warden": { "height_m": 2.6, "stagger_threshold": 3.5, "body_dmg_mult": 0.25, "head_dmg_mult": 1.0, "banish_sec": [20, 30], "recoil_sec": 4.0, "cctv_only_past_m": null, "woods": false },
+    "widowmaker": { "height_m": 3.4, "stagger_threshold": 5.0, "body_dmg_mult": 0.5, "head_dmg_mult": 1.0, "banish_sec": [40, 60], "recoil_sec": 1.3, "cctv_only_past_m": null, "woods": true }
   },
   "boss_phases": [0.66, 0.33],
   "scaling": { "hp": [0.55, 0.8, 1.0, 1.15, 1.3, 1.42], "count": [0.4, 0.65, 0.85, 1.0, 1.15, 1.25], "dmg": [0.7, 0.85, 1.0, 1.0, 1.0, 1.0] },
   "director": {
     "calm_sec": [35, 70], "build_sec": [30, 55], "peak_sec": [22, 40], "relax_sec": [25, 45],
     "isolation_dist": 22, "min_spawn_dist": 24, "max_spawn_dist": 46,
-    "budget_calm": 3, "budget_build": 9, "budget_peak": 26,
+    "budget_calm": 2, "budget_build": 6, "budget_peak": 14,
     "blackout_on_jam_chance": 0.35, "blackout_sec": [6, 11], "blackout_cooldown": 90,
     "mimic_cooldown": [28, 55], "ammo_mercy": 0.18
   },
@@ -111,7 +118,7 @@
   "survival": {
     "day_sec": [50, 50], "night_sec": [195, 195], "max_nights": 6, "start_scrap": 12,
     "campfire_cost": [15, 30, 50], "campfire_heal": [0, 1.5, 3, 5],
-    "budget_base": 14, "budget_per_night": 13, "boss_every": 2, "bosses": ["brute", "matriarch", "abomination"],
+    "budget_base": 10, "budget_per_night": 9, "boss_every": 2, "bosses": ["brute", "matriarch", "abomination"],
     "unlock_night": { "crawler": 1, "shrieker": 1, "lurker": 2, "mimic": 3, "brute": 3 }
   },
   "vehicle": {
@@ -120,7 +127,7 @@
     "seats": [[0.4, 0.45, 0.35], [-0.4, 0.45, 0.35], [0.55, 0.55, -0.75], [-0.55, 0.55, -0.75], [0.3, 0.55, -1.35], [-0.3, 0.55, -1.35]]
   },
   "attachments": {
-    "suppressor": { "name": "Suppressor", "fits": ["ar_rust", "shotgun_pump"], "noise": 0.35, "dmg": 0.92, "spread": 1.0, "mag": 1.0, "ads_spread": 1.0, "light": 1.0 },
+    "suppressor": { "name": "Suppressor", "fits": ["ar_rust", "shotgun_pump"], "noise": 0.2, "dmg": 0.85, "spread": 1.0, "mag": 1.0, "ads_spread": 1.0, "light": 1.0 },
     "extmag": { "name": "Extended mag", "fits": ["ar_rust", "pistol_silenced"], "noise": 1.0, "dmg": 1.0, "spread": 1.05, "mag": 1.5, "ads_spread": 1.0, "light": 1.0 },
     "reddot": { "name": "Red dot", "fits": ["ar_rust", "pistol_silenced", "shotgun_pump"], "noise": 1.0, "dmg": 1.0, "spread": 1.0, "mag": 1.0, "ads_spread": 0.5, "light": 1.0 },
     "torch": { "name": "High-lumen torch", "fits": ["ar_rust", "pistol_silenced", "shotgun_pump"], "noise": 1.0, "dmg": 1.0, "spread": 1.0, "mag": 1.0, "ads_spread": 1.0, "light": 1.5 }
@@ -160,23 +167,17 @@
   "stages": {
     "story1": [
       { "key": "arrive", "zone": "camp", "objective": "Read the ranger's log in the cabin", "goal": 1, "timer": -1, "intensity": 0.15 },
-      { "key": "radio", "zone": "village", "objective": "Find the parish radio in the PA shack", "goal": 1, "timer": -1, "intensity": 0.35 },
-      { "key": "cores", "zone": "pumps", "objective": "Bring both fuse cores to the pumps", "goal": 2, "timer": -1, "intensity": 0.6 },
-      { "key": "pumps", "zone": "pumps", "objective": "Hold the pump house", "goal": 1, "timer": 90, "intensity": 0.9 },
-      { "key": "sluice", "zone": "sluice", "objective": "Turn the sluice wheel", "goal": 1, "timer": -1, "intensity": 0.5 },
-      { "key": "matriarch", "zone": "landing", "objective": "Shoot her arms, then the throat", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "cross", "zone": "landing", "objective": "Cross the causeway together", "goal": 1, "timer": -1, "intensity": 0.7 }
+      { "key": "cores", "zone": "pumps", "objective": "Carry both fuse cores to the pump house", "goal": 2, "timer": -1, "intensity": 0.5 },
+      { "key": "pumps", "zone": "pumps", "objective": "Stay in the pump house until the pumps finish", "goal": 1, "timer": 45, "intensity": 0.75 },
+      { "key": "escape", "zone": "landing", "objective": "Get everyone to the boat landing", "goal": 1, "timer": -1, "intensity": 0.6 }
     ],
     "story2": [
-      { "key": "town", "zone": "town", "objective": "Find the keycard in the foreman's house", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "code", "zone": "morgue", "objective": "Read the shift log in the morgue", "goal": 1, "timer": -1, "intensity": 0.4 },
-      { "key": "crest", "zone": "yard", "objective": "Cross the dam", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "mine", "zone": "hall", "objective": "Bring the fuel core to the lift", "goal": 1, "timer": -1, "intensity": 0.8 },
-      { "key": "lift", "zone": "spill", "objective": "All into the cage, then the switch", "goal": 1, "timer": 35, "intensity": 0.7 },
-      { "key": "array", "zone": "spill", "objective": "Shoot its arms, then the core", "goal": 1, "timer": -1, "intensity": 0.2 },
-      { "key": "blast", "zone": "spill", "objective": "Open the blast door from the shed", "goal": 1, "timer": -1, "intensity": 0.6 },
-      { "key": "drive", "zone": "exit", "objective": "Drive out through the blast door", "goal": 1, "timer": -1, "intensity": 1.0 }
+      { "key": "town", "zone": "town", "objective": "Take the keycard from the foreman's house", "goal": 1, "timer": -1, "intensity": 0.15 },
+      { "key": "crest", "zone": "yard", "objective": "Cross the dam", "goal": 1, "timer": -1, "intensity": 0.45 },
+      { "key": "breaker", "zone": "hall", "objective": "Throw the breaker in the turbine hall", "goal": 1, "timer": -1, "intensity": 0.5 },
+      { "key": "mine", "zone": "hall", "objective": "Carry the fuel core to the mine lift", "goal": 1, "timer": -1, "intensity": 0.6 },
+      { "key": "lift", "zone": "spill", "objective": "Get everyone into the lift, then start it", "goal": 1, "timer": 35, "intensity": 0.55 },
+      { "key": "escape", "zone": "exit", "objective": "Get everyone to the way out", "goal": 1, "timer": -1, "intensity": 0.8 }
     ]
   },
   "notes": {

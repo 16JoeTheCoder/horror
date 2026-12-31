@@ -65,7 +65,7 @@ export class PumpVoice {
   run(k: number) { const on = k > 0 ? 1 : 0, d = this.d; d.hum.to(on * (0.05 + 0.13 * k)); d.body.to(on * (0.10 + 0.42 * k)); d.thud.to(on * (0.5 + 2.2 * k)); d.wash.to(0.85 * k * k); d.fh.to(38 + 62 * k); d.ft.to(13 + 21 * k); d.fb.to(0.7 + 2.5 * k); }
 }
 
-const MAX = 9, EARSHOT = 60, STAGES = ['arrive', 'radio', 'cores', 'pumps', 'sluice', 'cross'], WARM = 90;
+const MAX = 9, EARSHOT = 60, STAGES = ['arrive', 'cores', 'pumps', 'escape'], WARM = 45;
 /** How near a sheet somebody has to pass, metres, and how long it hangs still again afterwards. */
 const BRUSH = 1.25, STILL = 1.1;
 interface Loop { spot: Spot; dial: Dial; at: Vec3; cut?: Dial }
@@ -121,7 +121,7 @@ export class OakhavenSfx {
     if (this.sheets.length) { for (const m of monsters) this.brush(m.x, m.y, m.z, m.speed, now, ear); for (const p of s.players) if (p.connected && !p.dead && !p.vehicle) this.brush(p.p[0], p.p[1], p.p[2], Math.hypot(p.v[0], p.v[2]), now, ear); }
   }
   private machine(m: NonNullable<typeof this.pump>, s: Snapshot, dt: number) {
-    const i = STAGES.indexOf(s.match.stage), warm = s.match.stage === 'pumps' ? 0.12 + 0.88 * Math.min(1, Math.max(0, 1 - s.match.timer / WARM)) : i > 3 ? 1 : 0;
+    const i = STAGES.indexOf(s.match.stage), warm = s.match.stage === 'pumps' ? 0.12 + 0.88 * Math.min(1, Math.max(0, 1 - s.match.timer / WARM)) : i >= 3 ? 1 : 0;
     if (s.match.stage !== this.stage) { if (s.match.stage === 'pumps') this.play('cough', m.at); this.stage = s.match.stage; }
     m.k += (warm - m.k) * Math.min(1, dt * 0.8); if (m.k < 0.004) m.k = 0; m.out.to(m.k > 0 ? 0.6 : 0); m.v.run(m.k);
     if (warm > 0 && warm < 0.55 && (this.coughT -= dt) <= 0) { this.coughT = 7 + r() * 8; this.play('cough', m.at); }

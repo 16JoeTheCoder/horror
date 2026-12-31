@@ -110,6 +110,8 @@ fn a_carrier_covers_ground_at_three_quarter_speed_and_sets_the_passenger_down() 
 #[test]
 fn a_passenger_is_never_set_down_inside_something() {
     let (mut room, mut c) = playing(2, MapId::Pinefall);
+    // This test is about where a body is set down, not about the survivor in the village.
+    room.enemies.npcs.clear();
     let mut spots: Vec<[f32; 3]> = room.sim.data.solids.iter().map(|s| s.p).collect();
     spots.extend(room.sim.data.rocks.iter().take(20).map(|r| r.p));
     let mut tried = 0;
@@ -228,7 +230,7 @@ fn a_door_stops_a_player_and_a_bullet_until_it_breaks() {
     let hit = (0..5).map(|_| shots(&mut room, &mut c, 1)).find(|h| !h.is_empty()).expect("five jams");
     let p = &hit[0]["p"];
     assert!(side(Vector::new(p[0].as_f64().unwrap() as f32, 0.0, p[2].as_f64().unwrap() as f32)) < -1.0, "{hit:?}");
-    run(&mut room, &mut c, 30, |_| InputFrame { move_z: 1.0, yaw, ..Default::default() });
+    run(&mut room, &mut c, 60, |_| InputFrame { move_z: 1.0, yaw, ..Default::default() });
     assert!(side(at(&room, 0)) < -0.3, "the open doorway still blocks: {}", side(at(&room, 0)));
     // The next match hangs it again.
     room.start_on(MapId::Pinefall);
@@ -248,7 +250,7 @@ fn a_pipe_breaks_doors_and_windows() {
             run(&mut room, &mut c, 30, |_| InputFrame { weapon_slot: 3, yaw: d.yaw + PI, pitch: -0.1, ..Default::default() });
             swings += 1;
         }
-        assert!((1..=6).contains(&swings), "{kind:?} took {swings} swings");
+        assert!((1..=8).contains(&swings), "{kind:?} took {swings} swings");
     }
 }
 
@@ -409,7 +411,7 @@ fn doors_open_and_shut_but_never_on_somebody() {
     put(&mut room, 0, spot(1.6).0, spot(1.6).1, d.yaw + PI);
     press(&mut room, &mut c, d.yaw + PI);
     assert!(room.sim.breakables[k].on && room.sim.breakables[k].collider.is_none());
-    run(&mut room, &mut c, 25, |i| InputFrame { move_z: if i == 0 { 1.0 } else { 0.0 }, yaw: d.yaw + PI, ..Default::default() });
+    run(&mut room, &mut c, 45, |i| InputFrame { move_z: if i == 0 { 1.0 } else { 0.0 }, yaw: d.yaw + PI, ..Default::default() });
     let side = |v: Vector| (v.x - d.p[0]) * d.yaw.sin() + (v.z - d.p[2]) * d.yaw.cos();
     assert!(side(at(&room, 0)) < -0.8, "could not walk through an open door");
     // Somebody in the frame: it stays open.

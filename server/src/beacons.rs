@@ -3,7 +3,7 @@ use rapier3d::prelude::Vector;
 
 use crate::director::Loot;
 use crate::maps::{endless, pinefall, site09};
-use crate::protocol::{BeaconSnap, InteractKind as I};
+use crate::protocol::{BeaconSnap, InteractKind as I, MapId};
 use crate::sim::Sim;
 
 pub type Goals = Vec<(Vector, &'static str)>;
@@ -28,19 +28,15 @@ pub fn story(sim: &Sim, stage: &str) -> Goals {
     };
     match stage {
         "arrive" => one(thing(sim, I::Note, "ranger1"), "RANGER LOG"),
-        "radio" => one(thing(sim, I::Radio, "parish"), "PARISH RADIO"),
         "cores" => load(&["core_a", "core_b"], "FUSE CORE", "PUMP HOUSE SOCKET"),
         "pumps" => one(sim.data.landmarks.iter().find(|l| l.key == "pump").map(|l| l.p.into()), "HOLD PUMP HOUSE"),
-        "sluice" => one(thing(sim, I::Gate, "sluice"), "SLUICE WHEEL"),
-        "cross" => one(spot([pinefall::CAUSEWAY[3][0], pinefall::CAUSEWAY[3][2]]), "CROSS THE CAUSEWAY"),
-        "town" => one(thing(sim, I::Keycard, "morgue"), "MORGUE KEYCARD"),
-        "code" => one(thing(sim, I::Note, "shift_c"), "SHIFT LOG"),
-        "crest" => one(spot([site09::CREST[0], site09::CREST_Z]), "CROSS THE DAM"),
+        "town" => one(thing(sim, I::Keycard, "morgue"), "FOREMAN KEYCARD"),
+        "crest" => one(spot([site09::CREST[1], site09::CREST_Z]), "CROSS THE DAM"),
         "breaker" => one(thing(sim, I::Switch, "breaker"), "TURBINE BREAKER"),
         "mine" => load(&["core_lift"], "FUEL CORE", "MINE LIFT SOCKET"),
         "lift" => one(thing(sim, I::Switch, "lift"), "MINE LIFT SWITCH"),
-        "blast" => one(thing(sim, I::Gate, "blast"), "BLAST DOOR WHEEL"),
-        "drive" => one(spot(site09::EXIT), "WAY OUT"),
+        "escape" if sim.data.map == MapId::Site09 => one(spot(site09::EXIT), "ESCAPE TOGETHER"),
+        "escape" => one(spot([pinefall::CAUSEWAY[3][0], pinefall::CAUSEWAY[3][2]]), "ESCAPE TOGETHER"),
         _ => vec![],
     }
 }

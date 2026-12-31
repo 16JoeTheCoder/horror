@@ -81,6 +81,8 @@ import { SHIFT } from './cctv/events/registry';
 import { EVENTS } from './horror/events/registry';
 import type { Feature, Stage } from './horror/events/types';
 import { make as tapeRecorder } from './tools/tape_recorder';
+import { make as drone } from './drone/Drone';
+import { make as forestTape } from './audio/tape';
 import { SCREENS } from './ui/screens';
 import { PROPS } from './world/props/registry';
 import type { ArchetypeId, BeaconSnap } from '../../shared/protocol';
@@ -144,7 +146,7 @@ const pass = new BodycamPass(renderer);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(44, 1, 0.06, 220);
 const forest = new Forest(scene); forest.build(menuWorld()); forest.setPostGraded(pass.enabled); pass.backdrop = scene; pass.contact.attach(scene);
 
-const NOTHING: readonly PickupSnap[] = [], PUMP_SEC = 90;
+const NOTHING: readonly PickupSnap[] = [], PUMP_SEC = 45;
 const HOSTS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute'] as const;
 const DEV_KEYS: [string, string][] = [['K / J', 'dev: ammo / ragdoll'], ['U / L', 'dev: take a hit / end the match'], ["/ / '", 'dev: next monster / horde'], ['O / I', 'dev: The Extra / wrong camera'], ['Y / ;', 'dev: die / stage clear'], [', / .', 'dev: lightning / blackout'], ['[ / ]', 'dev: lose a leg / other map'], ['8 / 9 / 0', 'dev: silence / something on a branch / behind a trunk']];
 
@@ -204,11 +206,11 @@ async function boot() {
   // CS16: everything new hangs on one stage. What came last stays true until something newer comes.
   const last16: { scaling: Stage['scaling']; setup: Stage['setup']; shift: Stage['shift'] } = { scaling: null, setup: null, shift: null };
   const stage: Stage = {
-    scene, camera, ui, lobby: lobby.extra, input, fps, sfx, voice, desk, assets, models, get mode() { return mode; }, get world() { return world; }, get snap() { return interp.latest ?? null; }, get phys() { return phys; }, get me() { return mode === 'playing' ? fps.me : null; }, get id() { return me; },
+    scene, camera, ui, lobby: lobby.extra, input, fps, sfx, voice, desk, assets, models, pass, forest, cut, get mode() { return mode; }, get world() { return world; }, get snap() { return interp.latest ?? null; }, get phys() { return phys; }, get me() { return mode === 'playing' ? fps.me : null; }, get id() { return me; },
     get scaling() { return last16.scaling; }, get setup() { return last16.setup; }, get shift() { return last16.shift; }, get gentle() { return settings.softFlash; },
     where: id => id === me ? fps.feet : avatars.get(id)?.holder.position ?? null, name: id => nameOf(id), send: m => net.send(m),
   };
-  const kinds: Record<string, Feature> = Object.fromEntries(Object.entries({ ...PROPS, ...EVENTS, ...SHIFT, ...SCREENS, tapeRecorder, ...Object.fromEntries(Object.entries(SOUNDS).map(([k, m]) => [`${k}Sound`, m])) }).map(([k, m]) => [k, m(stage)])); features = [...Object.values(kinds), { ...initRedlineClient(stage), update: updateRedlineClient, clear: disposeRedlineClient }];
+  const kinds: Record<string, Feature> = Object.fromEntries(Object.entries({ ...PROPS, ...EVENTS, ...SHIFT, ...SCREENS, tapeRecorder, drone, forestTape, ...Object.fromEntries(Object.entries(SOUNDS).map(([k, m]) => [`${k}Sound`, m])) }).map(([k, m]) => [k, m(stage)])); features = [...Object.values(kinds), { ...initRedlineClient(stage), update: updateRedlineClient, clear: disposeRedlineClient }];
   fps.hands.give(toys.core()); const carryView = new CarryView(fps.vm), build = new BuildMode(input, net, new Ghost(scene, structures));
   shift.onCams = desk.onCams = (a, b) => net.send({ type: 'Cctv', a, b }); desk.onFlood = cam => net.send({ type: 'Floodlight', cam }); desk.onOpen = () => map.close(); desk.onPing = () => { if (!sfx.running) return; const g = sfx.synth.gain(0.16); sfx.synth.tone(g, 'sine', 1180, 1170, 0.22, 1); setTimeout(() => g.disconnect(), 600); };
   map.onClose = () => net.send({ type: 'MapClosed' }); bar.onPing = target => net.send({ type: 'LampPing', target });
@@ -463,7 +465,7 @@ async function boot() {
       dread.update(dt, camera, fps.feet, Math.hypot(fps.me!.v[0], fps.me!.v[2]) > 0.6);
       { const c = camera.position, open = !sfx.indoors(c.x, c.y, c.z) && zoneSfx.here?.kind !== 'crypt' && zoneSfx.here?.kind !== 'cave' && zoneSfx.here?.kind !== 'waterfall', m = poses;
         dam.update(s, c, dt); gear.update(fps.me!, beamOf(fps.me!, now), flares.burning, found, c, dt); keypad.update(dt); bossSfx.update(s, m, c, dt); hillSfx.update(s, c, dt); survivors.update(npcs, dt); caption.update(dt); radio.follow(s.match.stage);
-        zoneSfx.update(c.x, c.y, c.z); oak.update(s, found, m, c, dt); engine.update(s.vehicles, c.x, c.y, c.z, dt); speakers.update(s.players, c.x, c.y, c.z); goal.update(s.match, dt, fps.alive); radio.update(dt);
+        zoneSfx.update(c.x, c.y, c.z); oak.update(s, found, m, c, dt); engine.update(s.vehicles, c.x, c.y, c.z, dt); speakers.update(s.players, c.x, c.y, c.z); goal.update(s.match, dt, fps.alive, { x: fps.feet.x, z: fps.feet.z, yaw: input.yaw, beacons: marks }); radio.update(dt);
         glass.update(dt, { rain: s.env.rain, open, spray: zoneSfx.here?.kind === 'waterfall' && !jude.here ? 1 : 0, pitch: camera.rotation.x, air: fps.me!.dead ? 0 : Math.max(fps.me!.fear, (sfx.bpm - 90) / 80, fps.me!.locker ? 0.5 : 0) }); cine.rain = glass.rain; cine.fog = glass.fog; }
       map.update({ players: s.players, me, x: fps.feet.x, z: fps.feet.z, yaw: input.yaw, beacons: marks }); beacons.update(dt, camera.position); ping.update(dt); desk.update(dt, { me: fps.me!, feet: fps.feet, camera, watch, alive: fps.alive }); bar.update(fps.me!.dead, fps.me!, spectate.watching, s.players);
       if (watch) { shift.update(dt, s.match, watch, fps.me!); judeSfx.update(dt, { camera: camera.position, ear: shift.ear, monsters: poses, players: s.players, me: fps.me! }); }
@@ -502,7 +504,7 @@ async function boot() {
   }
   /** Pumps and sluice follow the chapter, so somebody who joins late sees them as they are. */
   function machines(s: Snapshot | null) {
-    const m = s?.match, k = m ? ['pumps', 'sluice', 'cross'].indexOf(m.stage) : -1;
+    const m = s?.match, k = m ? ['pumps', 'escape'].indexOf(m.stage) : -1;
     oakhaven.pumps(k > 0 ? 1 : k === 0 ? 0.12 + 0.8 * (1 - m!.timer / PUMP_SEC) : 0); oakhaven.sluice(s ? (WATER_HIGH - s.env.water) / (WATER_HIGH - WATER_LOW) : 0);
   }
   /** 0.6 m behind the lens. Never drawn. */

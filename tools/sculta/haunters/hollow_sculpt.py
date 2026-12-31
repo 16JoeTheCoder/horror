@@ -3,6 +3,7 @@
 # Metres, Y up, the face looks along +Z, origin between the ears. Needs numpy and ffmpeg, nothing else.
 import json, multiprocessing as mp, os, struct, subprocess, sys
 import numpy as np
+GDQ_FFMPEG = {**os.environ, 'GDQ_PROJECT': 'horror', 'GDQ_CLASS': 'cpu'}
 F = np.float32
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, '../../../client/src/assets/monsters')
 V = lambda *a: np.array(a, F)
@@ -69,7 +70,7 @@ def shade(P, N, sdf):
 # ---------- files ----------
 def webp(name, img, n, size, q):
     raw = (np.clip(img, 0, 1).reshape(n, n, 3)[::-1] * 255 + .5).astype(np.uint8).tobytes(); os.makedirs(os.path.dirname(name), exist_ok=True)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{n}x{n}', '-i', '-', '-vf', f'scale={size}:{size}:flags=area', '-c:v', 'libwebp', '-quality', str(q), '-compression_level', '6', name], input=raw, check=True); print(os.path.relpath(name, HERE), os.path.getsize(name) // 1024, 'KB')
+    subprocess.run(['gdq', 'exec', 'cpu', '--', 'ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{n}x{n}', '-i', '-', '-vf', f'scale={size}:{size}:flags=area', '-c:v', 'libwebp', '-quality', str(q), '-compression_level', '6', name], input=raw, check=True, env=GDQ_FFMPEG); print(os.path.relpath(name, HERE), os.path.getsize(name) // 1024, 'KB')
 srgb = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.clip(c, 0, None) ** (1 / 2.4) - .055)
 def lines(n, m):
     """Which of the n lines of the picture are lines of the mesh: close together round the mouth and the eyes, where the surface falls off."""
@@ -101,4 +102,4 @@ def look(name, shots, size=520):
         z = eye[2] - p[:, 2]; f = size * 1.95; x = (p[:, 0] / z * f + size / 2).astype(int); y = (size / 2 - (p[:, 1] + .03) / z * f).astype(int); ok = (x >= 0) & (x < size) & (y >= 0) & (y < size) & (z > .1) & ((m * (eye - p)).sum(1) > 0); o = np.argsort(-z[ok]); img = np.zeros((size, size, 3), F); xx, yy, cc = x[ok][o], y[ok][o], out[ok][o]
         for dx, dy in ((2, 2), (2, 0), (0, 2), (1, 1), (1, 0), (0, 1), (0, 0)): img[np.minimum(yy + dy, size - 1), np.minimum(xx + dx, size - 1)] = cc
         row.append(img)
-    img = np.concatenate(row, 1); img = srgb(1 - np.exp(-img * 1.1)); raw = (np.clip(img, 0, 1) * 255).astype(np.uint8).tobytes(); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{size * len(shots)}x{size}', '-i', '-', name], input=raw, check=True)
+    img = np.concatenate(row, 1); img = srgb(1 - np.exp(-img * 1.1)); raw = (np.clip(img, 0, 1) * 255).astype(np.uint8).tobytes(); subprocess.run(['gdq', 'exec', 'cpu', '--', 'ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{size * len(shots)}x{size}', '-i', '-', name], input=raw, check=True, env=GDQ_FFMPEG)

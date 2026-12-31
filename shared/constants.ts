@@ -2,19 +2,23 @@
 // `cargo test --test constants_sync` parses this file and fails if a value drifts. Numbers only.
 // Tunables that are not needed for prediction live in shared/game_design.json.
 export const MAX_PLAYERS = 6;
+/** Haunters there are: the length of every list in the order of ArchetypeId. */
+export const ARCHETYPES = 7;
+/** Companions a room may take along (CS19). */
+export const MAX_BOTS = 2;
 export const TICK_HZ = 30;
 export const MAP_SIZE = 100.0;
 export const GRID_RES = 65;
 export const STAND_HEIGHT = 1.80;
 export const CROUCH_HEIGHT = 1.15;
 export const CAPSULE_RADIUS = 0.35;
-export const WALK_SPEED = 3.6;
-export const SPRINT_SPEED = 5.75;
-export const CROUCH_SPEED = 2.0;
-export const ADS_SPEED_MULT = 0.65;
-export const ROLL_DURATION = 0.55;
-export const ROLL_COOLDOWN = 0.95;
-export const ROLL_SPEED = 8.5;
+export const WALK_SPEED = 2.5;
+export const SPRINT_SPEED = 3.9;
+export const CROUCH_SPEED = 1.45;
+export const ADS_SPEED_MULT = 0.55;
+export const ROLL_DURATION = 0.5;
+export const ROLL_COOLDOWN = 1.6;
+export const ROLL_SPEED = 4.6;
 export const FRIENDLY_FIRE_SCALE = 0.4;
 export const REVIVE_HOLD_SEC = 2.5;
 export const REVIVE_RANGE = 2.5;
@@ -22,10 +26,10 @@ export const BLEEDOUT_SEC = 35.0;
 export const REVIVE_HP = 40.0;
 export const MAX_HP = 100.0;
 export const GRAVITY = 18.0;
-export const JUMP_SPEED = 6.2;
+export const JUMP_SPEED = 5.4;
 /** Upwards, while somebody walks into a watch platform. */
 export const CLIMB_SPEED = 2.6;
-export const GROUND_ACCEL = 60.0;
+export const GROUND_ACCEL = 42.0;
 export const AIR_ACCEL = 14.0;
 export const DOWNED_SPEED = 0.7;
 export const KCC_OFFSET = 0.02;
@@ -49,7 +53,7 @@ export const JAM_TAP = 0.075;
 export const JAM_DECAY = 0.14;
 export const JAM_IDLE_SEC = 0.22;
 export const JAM_DEBOUNCE_SEC = 0.04;
-export const RELOAD_SEC = 1.35;
+export const RELOAD_SEC = 2.2;
 /** Active reload (CS14): middle of the window as a share of the bar, its width when calm and when terrified. */
 export const TAP_AT = 0.55;
 export const TAP_CALM = 0.18;
@@ -115,14 +119,14 @@ export const POLE_FIX_SEC = 3.0;
 export const BASH_SEC = 3.5;
 export const TELL_RADIUS = 15.0;
 // ---------- CS16 ----------
-/** Breath for running (CS16): a second of it costs 20, it waits 1.8 s and comes back in ten. Under PANT_BELOW everybody near hears it. */
+/** Breath for running (CS18): heavy, slow legs. A second costs 26, it waits 2.4 s and comes back slowly. Under PANT_BELOW everybody near hears it. */
 export const STAMINA_MAX = 100.0;
-export const STAMINA_DRAIN = 20.0;
-export const STAMINA_DELAY = 1.8;
-export const STAMINA_REGEN = 10.5;
+export const STAMINA_DRAIN = 26.0;
+export const STAMINA_DELAY = 2.4;
+export const STAMINA_REGEN = 8.0;
 /** Whoever has run out needs this much before the next step. */
 export const STAMINA_START = 10.0;
-export const PANT_BELOW = 25.0;
+export const PANT_BELOW = 32.0;
 export const CHALK_RANGE = 3.0;
 export const WIRE_SPAN = 3.2;
 export const TAPE_MAX_SEC = 10.0;

@@ -2,7 +2,7 @@ import type { EnemyKind, EnemySnap, EnemyState, MgSnap, OutpostSnap, PlayerSnap,
 
 /** The server leaves out every field that is 0, false, 'none' or all zeros. Every receiver puts them back with this. */
 export const whole = (p: Partial<PlayerSnap> & Pick<PlayerSnap, 'id' | 'name' | 'p'>): PlayerSnap => ({
-  char_id: 0, slot: 0, ready: false, connected: false, ack: 0, v: [0, 0, 0], yaw: 0, pitch: 0, height: 0, grounded: false, crouch: false, sprint: false, aiming: false,
+  char_id: 0, slot: 0, ready: false, connected: false, bot: false, slung: false, ack: 0, v: [0, 0, 0], yaw: 0, pitch: 0, height: 0, grounded: false, crouch: false, sprint: false, aiming: false,
   roll_dir: 0, roll_t: 0, roll_cd: 0, roll_v: [0, 0], stagger: 0, hp: 0, downed: false, dead: false, bleedout: 0, revive: 0, reviving: false,
   weapon: 1, ammo: [0, 0], jammed: false, reload_t: 0, clear_t: 0, light: false, beam: 0, charge: 0, fault: 'none', cranking: false, voice: 0, mic: false,
   limbs: 0, fear: 0, lens: 0, mag_check: false, haunts: 0, carried_by: 0, carrying: 0, grabbed_by: 0, trip_t: 0, snare_t: 0, traps: 0, on_air: false,
@@ -13,7 +13,7 @@ export const whole = (p: Partial<PlayerSnap> & Pick<PlayerSnap, 'id' | 'name' | 
 // Types only from protocol.ts: Node runs this file as it is, for scripts/verify/bot.mjs.
 
 /** On the wire a name is its place in these lists, the order of the enums in server/src/protocol.rs. A test there compares them. */
-export const ENEMY_KINDS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute', 'matriarch', 'abomination', 'confessor', 'spindle', 'seamstress', 'frame_skip', 'hollow', 'warden'] as const satisfies readonly EnemyKind[];
+export const ENEMY_KINDS = ['shrieker', 'lurker', 'mimic', 'crawler', 'brute', 'matriarch', 'abomination', 'confessor', 'spindle', 'seamstress', 'frame_skip', 'hollow', 'warden', 'widowmaker'] as const satisfies readonly EnemyKind[];
 export const ENEMY_STATES = ['idle', 'stalk', 'chase', 'windup', 'attack', 'stagger', 'flee', 'smash', 'grab', 'recoil', 'dead'] as const satisfies readonly EnemyState[];
 export const ZOMBIE_VARIANTS = ['trench_corpse', 'cave_spelunker', 'barbed_strangler', 'gas_mask_soldier', 'turned_teammate'] as const satisfies readonly ZombieVariant[];
 export const ZOMBIE_STATES = ['prowling', 'sound_converging', 'enraged_sprint', 'lunge_bite', 'legless_crawl', 'ragdoll_dead'] as const satisfies readonly ZombieState[];

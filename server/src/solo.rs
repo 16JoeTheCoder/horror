@@ -12,7 +12,7 @@ pub const REPEL: [f32; 2] = [12.0, 6.0];
 
 /// Measures everything by the number of people who are here. True = something changed.
 pub fn measure(sim: &mut Sim) -> bool {
-    let n = sim.players.iter().filter(|p| p.connected).count().max(1);
+    let n = sim.players.iter().filter(|p| p.person()).count().max(1);
     if sim.scaling.players as usize == n {
         return false;
     }
@@ -30,13 +30,13 @@ pub fn measure(sim: &mut Sim) -> bool {
 pub fn grant(sim: &mut Sim) {
     sim.injected = false;
     let n = (sim.scaling.players == 1) as u8;
-    sim.players.iter_mut().filter(|p| p.connected).for_each(|p| p.injector = n);
+    sim.players.iter_mut().filter(|p| p.person()).for_each(|p| p.injector = n);
 }
 
 /// Can this one still get up without anybody?
 pub fn hopes(sim: &Sim, i: usize) -> bool {
     let p = &sim.players[i];
-    p.connected && p.downed && p.injector > 0 && sim.scaling.players == 1
+    p.person() && p.downed && p.injector > 0 && sim.scaling.players == 1
 }
 
 /// Called when somebody goes down.

@@ -86,7 +86,8 @@ export class Prompt {
       if (a.act === 'use' && a.at.kind === 'campfire' && match && me) {
         const need = match.goal - match.progress, give = Math.min(me.scrap, need); idle = give <= 0;
         f = need <= 0 ? 'Fire is full' : give > 0 ? `Feed fire: ${give} scrap` : `Needs ${need} scrap`;
-      } else if (a.act === 'use' && a.at.key === 'lift' && match && (match.stage !== 'lift' || (match.timer >= 0 && match.timer < CAGE))) continue; // not yet, on its way, or been
+      } else if (a.act === 'use' && a.at.key === 'lift' && match && match.stage === 'lift' && match.timer >= CAGE && match.progress < match.goal) { f = `Everyone in the cage first (${match.progress}/${match.goal})`; idle = true; }
+      else if (a.act === 'use' && a.at.key === 'lift' && match && (match.stage !== 'lift' || (match.timer >= 0 && match.timer < CAGE))) continue; // not yet, on its way, or been
       else if (a.act === 'use' && a.at.kind === 'console') { const s = lockedFor(); idle = s > 0; f = s ? `Desk is locked. ${s} s` : USE.console; key = 'KeyE'; } // the desk is not the server's
       else if (a.act === 'use' && match?.redline && NINE.has(a.at.kind)) { at9 = sector(a.at, match.redline, me); if (at9) { f = at9.say; idle = at9.idle; hold = at9.hold; } }
       else if (a.act === 'use' && a.at.kind === 'pole') { const p = this.poles.find(o => a.at.key === `pole_${o.id}`); if (p?.sabotaged) { f = USE.pole; hold = p.fix; } }

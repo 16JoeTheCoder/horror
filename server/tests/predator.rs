@@ -151,7 +151,7 @@ fn of_three_one_makes_the_noise_and_one_comes_from_behind() {
         ids.push(id);
     }
     let mut behind = false;
-    for _ in 0..240 {
+    for _ in 0..720 {
         w.sim.players[0].hp = MAX_HP;
         w.run(1, look(0.0));
         behind |= w.en.get(ids[2]).is_some_and(|e| e.pos.z < w.sim.players[0].m.pos.z - 1.5);

@@ -197,6 +197,12 @@ impl EnemySystem {
                     n.set(N::Dead);
                 }
             }
+            // A shot, close by: down, until it is quiet again.
+            N::Cower => {
+                if n.t > 3.0 {
+                    n.set(N::Follow);
+                }
+            }
             N::Dead => {}
         }
     }

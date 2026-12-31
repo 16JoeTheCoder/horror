@@ -37,21 +37,23 @@ pub struct WeaponDef {
     pub pellets: u8,
 }
 
+/// CS18: a gun is a loud, slow last resort, not a solution. Eight rounds in the rifle, six in the pistol, a two-shell
+/// shotgun, and every shot carries across the whole wood. Sector-9 keeps its own numbers through the `Rl*` knobs.
 pub const WEAPONS: [WeaponDef; 4] = [
-    WeaponDef { slot: 1, key: "ar_rust", mag: 24, reserve: 53, dmg: 62.0, speed: 95.0, interval: 0.65, auto: false, spread: 2.6, jam: 0.0, noise: 45.0, knock: 3.2, pellets: 1 },
-    WeaponDef { slot: 2, key: "pistol_silenced", mag: 12, reserve: 159, dmg: 11.0, speed: 80.0, interval: 0.16, auto: false, spread: 1.8, jam: 0.05, noise: 8.0, knock: 0.6, pellets: 1 },
-    WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 18.0, speed: 0.0, interval: 0.5, auto: true, spread: 0.0, jam: 0.0, noise: 6.0, knock: 9.0, pellets: 1 },
-    WeaponDef { slot: 4, key: "shotgun_pump", mag: 5, reserve: 25, dmg: 17.0, speed: 85.0, interval: 0.9, auto: false, spread: 4.6, jam: 0.0, noise: 55.0, knock: 1.5, pellets: 8 },
+    WeaponDef { slot: 1, key: "ar_rust", mag: 8, reserve: 16, dmg: 22.0, speed: 95.0, interval: 1.05, auto: false, spread: 3.4, jam: 0.0, noise: 70.0, knock: 2.6, pellets: 1 },
+    WeaponDef { slot: 2, key: "pistol_silenced", mag: 6, reserve: 12, dmg: 7.0, speed: 80.0, interval: 0.34, auto: false, spread: 2.4, jam: 0.05, noise: 28.0, knock: 0.5, pellets: 1 },
+    WeaponDef { slot: 3, key: "melee_pipe", mag: 0, reserve: 0, dmg: 14.0, speed: 0.0, interval: 0.65, auto: true, spread: 0.0, jam: 0.0, noise: 10.0, knock: 8.5, pellets: 1 },
+    WeaponDef { slot: 4, key: "shotgun_pump", mag: 2, reserve: 4, dmg: 6.0, speed: 85.0, interval: 1.4, auto: false, spread: 5.2, jam: 0.0, noise: 80.0, knock: 1.2, pellets: 8 },
 ];
 /// Shot loses its bite: from here on, over this many metres, down to this share.
 const SPENT: [f32; 3] = [7.0, 13.0, 0.18];
 /// Aiming a shotgun helps, but shot still spreads.
 const SHOT_ADS: f32 = 0.7;
 /// Seconds between shots: from here on the pistol jams as rarely as it can, and up to here as often.
-const JAM_CALM_SEC: f32 = 0.45;
-const JAM_RUSH_SEC: f32 = 0.18;
+const JAM_CALM_SEC: f32 = 0.75;
+const JAM_RUSH_SEC: f32 = 0.30;
 /// How far a blow on a jammed slide is heard.
-pub const JAM_NOISE: f32 = 10.0;
+pub const JAM_NOISE: f32 = 16.0;
 /// ADS removes 70 % of the spread.
 pub const ADS_SPREAD_MULT: f32 = 0.30;
 pub const MELEE_RANGE: f32 = 2.4;
@@ -129,8 +131,20 @@ pub fn step_weapon(sim: &mut Sim, i: usize, input: &InputFrame, prev: &InputFram
     }
     // One hand holds the teammate, the other the pistol.
     let slot = if p.carrying != 0 || p.core == DRUM_ID && solo { 2 } else { input.weapon_slot };
-    if (1..=4).contains(&slot) && slot as usize - 1 != p.weapon && p.owns(slot as usize - 1) {
-        p.weapon = slot as usize - 1;
+    // On its sling. Whoever pulls the trigger wants it back, and that takes a moment.
+    if slot == 5 && !p.sector && !p.jammed && p.reload_t <= 0.0 {
+        p.slung = true;
+    }
+    let draw = p.slung && ((1..=4).contains(&slot) || input.fire && !prev.fire || p.carrying != 0);
+    if p.slung && !draw {
+        (p.mag_t, p.burst_left) = (0.0, 0);
+        return;
+    }
+    if (1..=4).contains(&slot) && slot as usize - 1 != p.weapon && p.owns(slot as usize - 1) || draw {
+        p.slung = false;
+        if (1..=4).contains(&slot) && p.owns(slot as usize - 1) {
+            p.weapon = slot as usize - 1;
+        }
         p.reload_t = 0.0;
         p.clear_t = 0.0;
         p.mag_t = 0.0;

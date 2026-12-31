@@ -114,7 +114,7 @@ impl EnemySystem {
             self.list.remove(0);
         }
         let id = self.spawn(sim, kind, at)?;
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
+        let squad = sim.players.iter().filter(|p| p.person()).count().clamp(1, MAX_PLAYERS);
         let e = self.list.last_mut().unwrap();
         e.limb_hp.iter_mut().for_each(|h| *h *= DESIGN.scaling.hp[squad - 1]);
         e.boss = Boss { mv: Move::Rise, home, vent: 9.0, call: 12.0, rest: 1.5, ..Default::default() };
@@ -150,7 +150,7 @@ impl EnemySystem {
             (e.boss.call, e.boss.rest) = (0.0, 1.0);
             self.tell(sim, e.id, "phase", e.pos, phase as f32, 0.0);
             // What it was built from falls off it, and some of that is yours.
-            for k in 0..=sim.players.iter().filter(|p| p.connected).count() {
+            for k in 0..=sim.players.iter().filter(|p| p.person()).count() {
                 let a = k as f32 * 2.4;
                 let [x, z] = self.nav.nearest([e.pos.x + a.sin() * 3.0, e.pos.z + a.cos() * 3.0], 0).unwrap_or(flat(e.pos));
                 director::leave(sim, Vector::new(x, sim.data.height_at(x, z), z), director::Loot::Ammo);
@@ -391,7 +391,7 @@ impl EnemySystem {
     }
 
     fn might(sim: &Sim) -> f32 {
-        DESIGN.scaling.dmg[sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS) - 1]
+        DESIGN.scaling.dmg[sim.players.iter().filter(|p| p.person()).count().clamp(1, MAX_PLAYERS) - 1]
     }
 
     /// A fist, or a signpost out of the sky. It breaks what stands there, and no roof helps.

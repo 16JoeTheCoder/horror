@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc --noEmit",
-    "build": "vite build",
-    "smoke": "node qa/smoke.mjs",
-    "preview": "node qa/sheet.mjs",
-    "check:play": "node qa/play.mjs"
+    "typecheck": "GDQ_PROJECT=horror GDQ_CLASS=cpu gdq exec cpu -- tsc --noEmit",
+    "build": "GDQ_PROJECT=horror GDQ_CLASS=cpu gdq exec cpu -- vite build",
+    "smoke": "node ../scripts/gdq-render.mjs qa/smoke.mjs",
+    "preview": "node ../scripts/gdq-render.mjs qa/sheet.mjs",
+    "check:play": "node ../scripts/gdq-render.mjs qa/play.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

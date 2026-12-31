@@ -61,12 +61,13 @@ knobs! {
     ReviveTime "player.revive_time" "Players" "Down and back up" "Time to revive" "×" 1.0, 0.1, 4.0, 0.05, NOW "Longer = the helper kneels longer.";
     Bleedout "player.bleedout" "Players" "Down and back up" "Time before a downed player dies" "s" BLEEDOUT_SEC, 5.0, 180.0, 1.0, NOW "Counted from the moment they fall.";
     MoveSpeed "player.speed" "Players" "Body and torch" "Movement speed" "×" 1.0, 0.5, 1.6, 0.05, NOW "Walking, sprinting and crouching alike.";
-    Stamina "player.stamina" "Players" "Body and torch" "Running tires you" "×" 1.0, 0.0, 5.0, 0.05, NOW "1 = five seconds from fresh to out of breath. 0 = nobody ever tires.";
+    Stamina "player.stamina" "Players" "Body and torch" "Running tires you" "×" 1.0, 0.0, 5.0, 0.05, NOW "1 = under four seconds from fresh to out of breath. 0 = nobody ever tires.";
     InjectHp "player.inject_hp" "Players" "Alone" "Health after the injector" "HP" 55.0, 5.0, 100.0, 5.0, NOW "Only somebody who plays alone has one.";
     InjectTime "player.inject_time" "Players" "Alone" "Time to use the injector" "s" 12.0, 3.0, 120.0, 1.0, NOW "Counted from the moment they fall.";
-    StepWalk "noise.walk" "Players" "How far they are heard" "Walking" "m" 4.5, 0.0, 60.0, 0.5, NOW "Crouching is never heard.";
-    StepRun "noise.run" "Players" "How far they are heard" "Running" "m" 22.0, 0.0, 60.0, 1.0, NOW "Every monster in this circle comes to look.";
-    StepPant "noise.pant" "Players" "How far they are heard" "Panting" "m" 9.0, 0.0, 60.0, 0.5, NOW "Out of breath, standing still or not.";
+    StepWalk "noise.walk" "Players" "How far they are heard" "Walking" "m" 3.0, 0.0, 60.0, 0.5, NOW "Crouching is never heard.";
+    StepRun "noise.run" "Players" "How far they are heard" "Running" "m" 42.0, 0.0, 80.0, 1.0, NOW "A heavy run carries across the whole wood. Every monster in this circle comes to look.";
+    StepRoll "noise.roll" "Players" "How far they are heard" "Rolling" "m" 12.0, 0.0, 60.0, 0.5, NOW "A body hitting the ground.";
+    StepPant "noise.pant" "Players" "How far they are heard" "Panting" "m" 14.0, 0.0, 60.0, 0.5, NOW "Out of breath, standing still or not.";
     CanNoise "noise.cans" "Players" "How far they are heard" "Cans on a string" "m" 24.0, 0.0, 80.0, 1.0, NOW "Whoever walks into them, monsters too.";
     TapeNoise "noise.tape" "Players" "How far they are heard" "Tape recorder" "m" 22.0, 0.0, 80.0, 1.0, NOW "Every second while it plays.";
     ToyNoise "noise.toys" "Players" "How far they are heard" "Ducks, cushions and the fish" "m" 18.0, 0.0, 80.0, 1.0, NOW "Funny once.";
@@ -102,6 +103,22 @@ knobs! {
     AirFirst "haunt.air_first" "Haunters" "Stolen voices" "First after" "s" 15.0, 0.0, 300.0, 5.0, ROUND "Seconds after a death until a monster takes the dead player's voice.";
     AirLong "haunt.air_long" "Haunters" "Stolen voices" "Lasts" "s" 14.0, 0.0, 120.0, 1.0, NOW "How long the dead speak out of a monster.";
     AirGap "haunt.air_gap" "Haunters" "Stolen voices" "Pause in between" "s" 35.0, 1.0, 600.0, 5.0, NOW "Until it can happen again.";
+
+    WidowStep "widow.step" "Haunters" "Widowmaker" "Length of a step" "m" 3.0, 0.0, 12.0, 0.5, NOW "It only moves when somebody is loud: three steps for a shot, two for a scream, one for running or shouting.";
+    WidowReach "widow.reach" "Haunters" "Widowmaker" "Grabs within" "m" 5.0, 1.0, 12.0, 0.5, NOW "On the next loud thing.";
+    WidowFire "widow.fire" "Haunters" "Widowmaker" "Stays away from fire" "m" 7.0, 0.0, 30.0, 0.5, NOW "Camp fires and burning flares.";
+    TapeQuiet "tape.quiet" "Scares" "The tape" "Shortest time between two echoes" "s" 25.0, 3.0, 600.0, 1.0, NOW "The forest plays back shots, screams and voices.";
+    TapeScream "tape.scream" "Scares" "The tape" "A scream in a trap is heard" "m" 34.0, 0.0, 120.0, 1.0, NOW "It comes by itself, without a microphone.";
+    TapeFirst "tape.first" "Scares" "The tape" "Nothing is played back before" "s" 60.0, 0.0, 600.0, 5.0, NOW "Seconds from the start.";
+    DronePatience "drone.patience" "Scares" "The drone" "Safe to watch for" "s" 12.0, 0.0, 300.0, 1.0, NOW "After that, something near the squad may take it out of the air.";
+    DroneReach "drone.reach" "Scares" "The drone" "Something is near within" "m" 26.0, 0.0, 120.0, 1.0, NOW "The picture tears then. It never shows where.";
+    DroneDown "drone.down" "Scares" "The drone" "Comes back after" "s" 30.0, 1.0, 300.0, 1.0, NOW "Until then there is the paper map.";
+    SenseDark "senses.dark" "Players" "Companions" "See in the dark" "m" 7.0, 1.0, 60.0, 0.5, NOW "They know only what somebody standing there would know.";
+    SenseTorch "senses.torch" "Players" "Companions" "See in the beam of a torch" "m" 20.0, 1.0, 60.0, 0.5, NOW "Theirs, or anybody's.";
+    SenseLit "senses.lit" "Players" "Companions" "See somebody with a light" "m" 32.0, 1.0, 90.0, 0.5, NOW "A torch gives its owner away.";
+    BotSlow "bot.slow" "Players" "Companions" "Slowest reaction" "s" 0.8, 0.1, 5.0, 0.05, NOW "The fastest is a bit less than half of it.";
+    BotAim "bot.aim" "Players" "Companions" "How badly they aim" "°" 5.0, 0.0, 30.0, 0.5, NOW "Twice that when they are afraid.";
+    BotTalk "bot.talk" "Players" "Companions" "Shortest time between two remarks" "s" 14.0, 2.0, 300.0, 1.0, NOW "They never give places or numbers.";
 
     ScareMin "scare.min" "Scares" "Jump scares" "Shortest peace between two" "s" 35.0, 3.0, 600.0, 1.0, NOW "Per player.";
     ScareMax "scare.max" "Scares" "Jump scares" "Longest peace between two" "s" 60.0, 3.0, 900.0, 1.0, NOW "The real pause lies somewhere between the two.";
@@ -254,7 +271,7 @@ fn mobs() -> Vec<Knob> {
             None => add("health", "Health", "For a squad of three. Smaller squads meet weaker ones, larger squads stronger ones.", "HP", d.hp, 1.0, if boss { 20000.0 } else { 3000.0 }, if boss { 50.0 } else { 1.0 }, NEXT),
         }
         add("damage", "Damage per hit", "A player has 100 HP.", "HP", d.dmg, 0.0, 200.0, 1.0, NOW);
-        add("speed", "Running speed", "A player sprints at about 6 m/s.", "m/s", d.speed, 0.5, 15.0, 0.1, NOW);
+        add("speed", "Running speed", "A player runs at about 4 m/s, and not for long.", "m/s", d.speed, 0.5, 15.0, 0.1, NOW);
     }
     list
 }

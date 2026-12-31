@@ -15,7 +15,7 @@ pub fn loudness(p: &PlayerState) -> f32 {
         return 0.0;
     }
     let moving = p.m.grounded && p.m.vel.x.hypot(p.m.vel.z) > MOVING;
-    let feet = if !moving || p.m.crouched() { 0.0 } else if p.running() { tune::get(T::StepRun) } else { tune::get(T::StepWalk) };
+    let feet = if p.m.roll_t > 0.0 { tune::get(T::StepRoll) } else if !moving || p.m.crouched() { 0.0 } else if p.running() { tune::get(T::StepRun) } else { tune::get(T::StepWalk) };
     let lungs = if STAMINA_MAX - p.m.tired < PANT_BELOW && !p.holding() { tune::get(T::StepPant) } else { 0.0 };
     feet.max(lungs)
 }

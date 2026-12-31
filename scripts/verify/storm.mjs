@@ -34,8 +34,8 @@ try {
   const fire = () => game(() => window.__game.forest.fireLight.intensity), lit = await fire(); await dev('blackout'); check('a blackout puts the camp fire out', await until(async () => await fire() < lit * 0.15, 2500), `${r2(lit)} to ${r2(await fire())}`); await sleep(500); await a.screenshot({ path: shot('blackout') });
 
   // --- mercy ammo ---
-  await game(() => { const g = window.__game; g.input.yaw = Math.atan2(-g.fps.feet.x, -g.fps.feet.z) + 1.2; }); await sleep(250); await dev('drop'); check('an ammo box lies on the ground', await until(() => game(() => (window.__game.snap.pickups ?? []).length > 0))); await sleep(400); await a.screenshot({ path: shot('ammo') });
-  await k.down('KeyW'); check('  and walking over it fills the reserve', await until(async () => (await me(a)).ammo[1] >= 24, 5000)); await k.up('KeyW');
+  await game(() => { const g = window.__game; g.input.yaw = Math.atan2(-g.fps.feet.x, -g.fps.feet.z) + 1.2; }); await sleep(250); await dev('drop'); check('an ammo box lies on the ground', await until(() => game(() => window.__game.drops.mesh.count > 0))); await sleep(400); await a.screenshot({ path: shot('ammo') });
+  await k.down('KeyW'); check('  and walking over it fills the reserve', await until(async () => (await me(a)).ammo[1] >= 6, 5000)); await k.up('KeyW');
   check('the fire comes back', await until(async () => await fire() > lit * 0.6, 14000));
 
   // --- the height of it ---

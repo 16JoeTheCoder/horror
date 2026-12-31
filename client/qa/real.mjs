@@ -18,5 +18,5 @@ check('guests get the click-to-play overlay', await pages[1].isVisible('.resume'
 await pages[1].click('.resume'); await sleep(500); check('clicking it locks and hides it', await pages[1].evaluate(() => document.pointerLockElement?.id === 'view' && document.querySelector('.resume').hidden));
 await a.screenshot({ path: `${out}/real_1.png` }); await a.mouse.move(640, 360); for (let i = 1; i <= 20; i++) await a.mouse.move(640 + i * 20, 360 - i * 3); await sleep(400); await a.screenshot({ path: `${out}/real_2_after_mouse_right.png` });
 await a.keyboard.down('KeyW'); await sleep(900); await a.keyboard.up('KeyW'); await a.mouse.down(); await sleep(350); await a.mouse.up(); await sleep(150); await a.screenshot({ path: `${out}/real_3_walked_and_fired.png` });
-const mag = +(await a.textContent('.ammo b')); check('firing spends ammo', mag < 24, mag);
+const mag = +(await a.textContent('.ammo b')); check('firing spends ammo', mag < 8, mag);
 check('zero console errors', q.errors.length === 0, q.errors.slice(0, 4).join(' | ')); await q.close(); process.exit(failed ? 1 : 0);

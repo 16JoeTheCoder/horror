@@ -12,34 +12,37 @@ cs="${1:-CS00}"; tag="$(echo "$cs" | tr 'A-Z' 'a-z')"
 card="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1)" || card=""
 if [ -z "${REQUIRE_GPU:-}" ]; then if [ -n "$card" ] && [ -z "${CI:-}" ]; then REQUIRE_GPU=1; else REQUIRE_GPU=0; fi; fi
 export REQUIRE_GPU
+export GDQ_PROJECT="${GDQ_PROJECT:-horror}"
+cpu() { GDQ_PROJECT=horror GDQ_CLASS=cpu gdq exec cpu -- "$@"; }
+webgl() { GDQ_PROJECT=horror GDQ_CLASS=webgl node scripts/gdq-render.mjs "$@"; }
 logs="qa/logs/$tag"; rm -rf "$logs"; mkdir -p "$logs"
 declare -A status; order=(rust typescript assets runtime monsters storm world survival dread maps audio admin budget)
 
 rust() (
   set -e; cd server
-  cargo check --all-targets --message-format short 2>&1 | tee check.tmp
+  cpu cargo check --all-targets --message-format short 2>&1 | tee check.tmp
   # Cargo replays cached warnings, so this also catches warnings from earlier builds.
   if grep -qE '(^|: )warning' check.tmp; then rm -f check.tmp; echo "WARNINGS ARE ERRORS"; exit 1; fi
   rm -f check.tmp
   # Separate target profiles, so these two do not wait for each other.
-  cargo build --release >release.tmp 2>&1 & rel=$!
-  ../scripts/verify/rust_tests.sh 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
+  cpu cargo build --release >release.tmp 2>&1 & rel=$!
+  cpu bash ../scripts/verify/rust_tests.sh 2>&1 || { wait $rel; rm -f release.tmp; exit 1; }
   wait $rel || { cat release.tmp; rm -f release.tmp; exit 1; }
   rm -f release.tmp
 )
-typescript() ( set -e; cd client; [ -d node_modules ] || npm ci --no-audit --no-fund; npx tsc --noEmit; npm run build )
-assets() ( node scripts/verify/assets.mjs )
-runtime() ( node scripts/verify/runtime.mjs "$tag" )
-monsters() ( node scripts/verify/monsters.mjs "$tag" )
-storm() ( node scripts/verify/storm.mjs "$tag" )
-world() ( node scripts/verify/world.mjs "$tag" )
-survival() ( node scripts/verify/survival.mjs "$tag" )
-dread() ( node scripts/verify/dread.mjs "$tag" )
+typescript() ( set -e; cd client; [ -d node_modules ] || cpu npm ci --no-audit --no-fund; npm run typecheck; npm run build )
+assets() ( cpu node scripts/verify/assets.mjs )
+runtime() ( webgl scripts/verify/runtime.mjs "$tag" )
+monsters() ( webgl scripts/verify/monsters.mjs "$tag" )
+storm() ( webgl scripts/verify/storm.mjs "$tag" )
+world() ( webgl scripts/verify/world.mjs "$tag" )
+survival() ( webgl scripts/verify/survival.mjs "$tag" )
+dread() ( webgl scripts/verify/dread.mjs "$tag" )
 # Sector-9 (CS17) has its own script and its six pictures.
-maps() ( node scripts/verify/maps.mjs "$tag"; a=$?; node client/qa/cs17.mjs; b=$?; node client/qa/cs175.mjs; c=$?; [ $a = 0 ] && [ $b = 0 ] && [ $c = 0 ] )
-audio() ( node scripts/verify/audio.mjs )
-budget() ( node scripts/verify/budget.mjs "$tag" )
-admin() ( node scripts/verify/admin.mjs )
+maps() ( webgl scripts/verify/maps.mjs "$tag"; a=$?; webgl client/qa/cs17.mjs; b=$?; webgl client/qa/cs175.mjs; c=$?; [ $a = 0 ] && [ $b = 0 ] && [ $c = 0 ] )
+audio() ( webgl scripts/verify/audio.mjs )
+budget() ( cpu node scripts/verify/budget.mjs "$tag" )
+admin() ( webgl scripts/verify/admin.mjs )
 
 # A part that passed with exactly these inputs is not run again. FORCE=1 runs everything.
 stamps=qa/logs/stamps; mkdir -p "$stamps"
@@ -61,7 +64,7 @@ gate_run() {
   echo "$rc $((SECONDS - t0))" >"$logs/$1.rc"; return $rc
 }
 
-if [ ! -d client/node_modules ]; then (cd client && npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
+if [ ! -d client/node_modules ]; then (cd client && cpu npm ci --no-audit --no-fund) >"$logs/npm.log" 2>&1; fi
 for g in rust typescript assets; do gate $g & done; wait
 if [ "$(cut -d' ' -f1 "$logs/rust.rc")$(cut -d' ' -f1 "$logs/typescript.rc")" = "00" ]; then for g in runtime monsters storm world survival maps; do gate $g; done # each of them measures 60 fps, so each has the graphics card alone
   gate dread & gate audio & wait # dread times nothing by frames, sound is rendered offline

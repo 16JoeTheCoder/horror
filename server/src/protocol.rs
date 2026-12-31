@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::characters::CharacterDef;
 use crate::combat::WeaponDef;
+use crate::constants::ARCHETYPES;
 
 fn r3<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
     // Through f64 so 0.1 prints as 0.1, and never emit NaN/inf (JSON null would crash clients).
@@ -64,7 +65,7 @@ pub struct InputFrame {
     pub throw_kind: u8,
     /// -1 left, 0 none, 1 right.
     pub roll_dir: i8,
-    /// 1 rifle, 2 pistol, 3 pipe, 4 shotgun. Anything else keeps the current weapon.
+    /// 1 rifle, 2 pistol, 3 pipe, 4 shotgun, 5 slung: both hands free. Anything else keeps what is held.
     pub weapon_slot: u8,
 }
 
@@ -95,6 +96,10 @@ pub enum ClientMsg {
     LobbyStartMatch,
     LobbySetMode { mode: Mode },
     LobbySetModifiers { mask: u8 },
+    /// CS19. How many companions come along, 0 to 2. Anybody may say so.
+    LobbyBots { n: u8 },
+    /// CS19. Looking through the drone, or not any more.
+    Drone { open: bool },
     InputFrame(InputFrame),
     VoiceLevel { level: u8 },
     MicState { on: bool },
@@ -111,7 +116,7 @@ pub enum ClientMsg {
     /// Host only.
     HostMod { id: u32, block: bool },
     /// Host only, in the lobby: how fierce each of the six is on a custom night (0 = stays away, 20), and a shift of ten minutes instead of twenty.
-    NightSetup { custom: bool, levels: [u8; 6], quick: bool },
+    NightSetup { custom: bool, levels: [u8; ARCHETYPES], quick: bool },
     /// Which of the three excuses offered.
     Excuse { pick: u8 },
     /// At six in the morning: stay for three more minutes, or leave.
@@ -158,15 +163,17 @@ wire_enum! {
     ZombieVariant { TrenchCorpse, CaveSpelunker, BarbedStrangler, GasMaskSoldier, TurnedTeammate }
     ZombieState { Prowling, SoundConverging, EnragedSprint, LungeBite, LeglessCrawl, RagdollDead }
     HitZone { Head, Torso, Leg }
-    EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination, Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden }
+    EnemyKind { Shrieker, Lurker, Mimic, Crawler, Brute, Matriarch, Abomination, Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden, Widowmaker }
     /// The six haunters of CS15.
-    ArchetypeId { Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden }
+    ArchetypeId { Confessor, Spindle, Seamstress, FrameSkip, Hollow, Warden, Widowmaker }
+    /// CS19. What the forest has kept on its tape.
+    TakeKind { Shot, Scream, Voice }
     ScareWindow { QuietDrift, CctvExit, MapClose, QuietDoorOpen, MidReloadOrJam, CabinetPeek, DarkTurnaround, ColdOpenSting }
     EnemyState { Idle, Stalk, Chase, Windup, Attack, Stagger, Flee, Smash, Grab, Recoil, Dead }
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
-    NpcState { Wait, Follow, Odd, Flee, Held, Dead }
+    NpcState { Wait, Follow, Odd, Flee, Held, Dead, Cower }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole, Duck, Cushion, Fish, RedButton, Bed, LiftButton, Mg, Med, AmmoCrate, FloodSwitch, ClaymoreSwitch }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
@@ -349,6 +356,12 @@ pub struct PlayerSnap {
     pub ready: bool,
     #[serde(skip_serializing_if = "zero")]
     pub connected: bool,
+    /// CS19. A companion: a body like any other, and nobody behind it.
+    #[serde(skip_serializing_if = "zero")]
+    pub bot: bool,
+    /// CS19. The gun hangs on its sling, both hands are free.
+    #[serde(skip_serializing_if = "zero")]
+    pub slung: bool,
     /// Last InputFrame.seq applied; the client replays everything newer.
     #[serde(skip_serializing_if = "zero")]
     pub ack: u32,
@@ -662,9 +675,25 @@ pub struct MatchSnap {
     /// What St. Jude has in store tonight, with `watch`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shift: Option<ShiftSnap>,
+    /// CS19. The drone over the squad, five times a second. Left out in between, indoors and in St. Jude.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drone: Option<DroneSnap>,
     /// Sector-9, in every snapshot there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redline: Option<RedlineSnap>,
+}
+
+/// CS19. Where the drone hangs, how badly the picture tears (0..1), seconds until it flies again (0 = it does), and its battery 0..1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct DroneSnap {
+    #[serde(serialize_with = "r3a")]
+    pub p: [f32; 3],
+    #[serde(serialize_with = "r2")]
+    pub jam: f32,
+    #[serde(serialize_with = "r2")]
+    pub down: f32,
+    #[serde(serialize_with = "r2")]
+    pub battery: f32,
 }
 
 /// CS16. `server/src/pacing.rs` and `shared/pacing.ts` hold the same three.
@@ -689,7 +718,7 @@ pub struct ScalingProfile {
 pub struct NightSetup {
     pub custom: bool,
     /// In the order of ArchetypeId.
-    pub levels: [u8; 6],
+    pub levels: [u8; ARCHETYPES],
     pub quick: bool,
 }
 /// Times are seconds left; -1 = not now.
@@ -992,7 +1021,7 @@ pub struct TaskSnap {
 
 impl Default for MatchSnap {
     fn default() -> Self {
-        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None, scaling: None, setup: None, shift: None, redline: None }
+        MatchSnap { stage: String::new(), objective: String::new(), progress: 0, goal: 0, timer: -1.0, elapsed: 0.0, night: 0, campfire: 0, enemies_left: 0, boss_hp: -1.0, opening: 0.0, film: 0, watch: None, beacons: None, poles: None, scaling: None, setup: None, shift: None, drone: None, redline: None }
     }
 }
 
@@ -1239,6 +1268,21 @@ pub enum GameEvent {
     },
     /// Something holds this door. `cracked`: it gave a hand's breadth and was slammed again. `need` = how many have to push, 0 = it has let go.
     DoorHold { door: u32, need: u8, cracked: bool },
+    /// CS19. Somebody screams, and it is not their microphone. The same seed is the same scream everywhere.
+    Scream { by: u32, seed: u32 },
+    /// CS19. The forest plays back what `by` did, from `p`. `id` = the monster it comes out of, 0 = none. Numbers only: each client has its own memory of the sound.
+    Echo {
+        id: u32,
+        take: TakeKind,
+        by: u32,
+        char_id: u8,
+        weapon: u8,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+        seed: u32,
+    },
+    /// CS19. A companion says something. `key` is a line the client knows.
+    Callout { by: u32, key: &'static str },
     /// A friend's gun in an empty room, as many rounds as `target` has left.
     PhantomGunshots {
         target: u32,

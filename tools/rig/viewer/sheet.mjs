@@ -1,8 +1,12 @@
 // node sheet.mjs out.png "view" clip:t1,t2,... [clip:...]   (solo clip poses, overlays on)
-import chromium from '@sparticuz/chromium'; import puppeteer from 'puppeteer-core'; import fs from 'fs'; import { execSync } from 'child_process';
+import chromium from '@sparticuz/chromium'; import puppeteer from 'puppeteer-core'; import fs from 'fs'; import { execSync, spawnSync } from 'node:child_process';
 const [outPng, view, ...specs] = process.argv.slice(2);
 const tmp = '/tmp/sheet'; fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
-const b = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: [...chromium.args, '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'], headless: true });
+if (process.env.GDQ_CLASS !== 'webgl') {
+  const r = spawnSync(process.execPath, [new URL('../../../scripts/gdq-render.mjs', import.meta.url).pathname, new URL(import.meta.url).pathname, ...process.argv.slice(2)], { stdio: 'inherit' });
+  process.exit(r.status ?? 1);
+}
+const b = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: [...chromium.args, '--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--disable-software-rasterizer'], headless: true }); // gdq: runs inside scripts/gdq-render.mjs job
 const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.setViewport({ width: 700, height: 760 });
 await p.goto('file://' + (process.env.VIEWER || new URL('../dist/viewer.html', import.meta.url).pathname)); await p.waitForFunction('window.QA_ready', { timeout: 60000 });

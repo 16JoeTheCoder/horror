@@ -13,7 +13,7 @@ import { newMount, type Mount } from './Poses';
 const DELAY = 0.1, KEEP = 24, JUMP = 9, UP = new THREE.Vector3(0, 1, 0);
 /** What comes off, in this order, and which way it flies: left, up, forward of the body (m/s). */
 const TORN: readonly (readonly [string, number, number, number])[] = [['upperArm_l', 5, 3, 1], ['thigh_r', -4, 2, -2], ['neck', 0, 5, -3]];
-const ACTS = { wait: 'huddle', follow: 'nervous', odd: 'odd', flee: null, held: null, dead: 'lie' } as const;
+const ACTS = { wait: 'huddle', follow: 'nervous', odd: 'odd', flee: null, held: null, dead: 'lie', cower: 'huddle' } as const;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), clamp = THREE.MathUtils.clamp, wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** The part of RagdollSystem that takes a body apart. */
 export type Flesh = Pick<RagdollSystem, 'sever' | 'spawn' | 'remove' | 'blood'>;
@@ -57,7 +57,7 @@ export class Npcs {
   private spawn(v: NpcSnap): Unit {
     const avatar = new Avatar(this.assets, -5000 - v.id, v.char_id); avatar.holder.name = `npc_${v.id}`; this.scene.add(avatar.holder); this.parts.adopt(avatar.holder);
     // A player who does nothing at all. Weapon 0 is no slot: the hands stay empty.
-    const snap: PlayerSnap = { id: v.id, name: v.name, char_id: v.char_id, slot: 0, ready: false, connected: true, ack: 0, p: [0, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, height: 1.8, grounded: true, crouch: false, sprint: false, aiming: false, roll_dir: 0, roll_t: 0, roll_cd: 0, roll_v: [0, 0], stagger: 0, hp: 60, downed: false, dead: false, bleedout: 0, revive: 0, reviving: false,
+    const snap: PlayerSnap = { id: v.id, name: v.name, char_id: v.char_id, slot: 0, ready: false, connected: true, bot: false, slung: false, ack: 0, p: [0, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, height: 1.8, grounded: true, crouch: false, sprint: false, aiming: false, roll_dir: 0, roll_t: 0, roll_cd: 0, roll_v: [0, 0], stagger: 0, hp: 60, downed: false, dead: false, bleedout: 0, revive: 0, reviving: false,
       weapon: 0 as WeaponSlot, ammo: [0, 0], jammed: false, reload_t: 0, clear_t: 0, light: false, beam: 0, charge: 0, fault: 'none', cranking: false, voice: 0, mic: false, limbs: 0, fear: 0, lens: 0, mag_check: false, haunts: 0, carried_by: 0, carrying: 0, grabbed_by: 0, trip_t: 0, snare_t: 0, traps: 0, on_air: false, core: 0, locker: 0, propped: 0, vehicle: 0, seat: 0, scrap: 0, nades: [0, 0], atts: 0, has_shotgun: false, no_mic: false, radio_off: false, breath: 0, holding: false, ping_cd: 0, tired: 0, rest_t: 0, injector: 0, chalk: 0, wires: 0, tape: 0, badge: 'none', frost: 0 };
     return { avatar, snap, hold: newMount(), held: 0, doll: null, seen: this.frame, now: v };
   }

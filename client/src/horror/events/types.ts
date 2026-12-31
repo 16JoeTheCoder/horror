@@ -5,9 +5,12 @@ import type { Sfx } from '../../audio/Sfx';
 import type { VoiceChat } from '../../audio/VoiceChat';
 import type { SecurityDesk } from '../../cctv/SecurityDesk';
 import type { CharacterAssets } from '../../entities/Characters';
+import type { BodycamPass } from '../../fps/BodycamPass';
 import type { FpsController } from '../../fps/FpsController';
 import type { Input } from '../../fps/Input';
 import type { Physics } from '../../physics/World';
+import type { Forest } from '../../world/Forest';
+import type { FeedCut } from '../../fx/FeedCut';
 import type { ArchetypeId } from '../../../../shared/protocol';
 import type { ArchetypeModel } from '../types';
 
@@ -21,6 +24,8 @@ export interface Stage {
   readonly lobby: HTMLElement;
   readonly input: Input; readonly fps: FpsController; readonly sfx: Sfx; readonly voice: VoiceChat; readonly desk: SecurityDesk;
   readonly assets: CharacterAssets; readonly models: Record<ArchetypeId, ArchetypeModel>;
+  /** CS19. The lens everything is drawn through, the ground and its lamps, and the tear in the picture. */
+  readonly pass: BodycamPass; readonly forest: Forest; readonly cut: FeedCut;
   readonly mode: 'menu' | 'lobby' | 'playing';
   readonly world: WorldInit | null; readonly snap: Snapshot | null; readonly phys: Physics | null;
   /** The own player, null outside a match. */

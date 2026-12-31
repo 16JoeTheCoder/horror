@@ -142,7 +142,7 @@ async fn two_clients_lobby_match_move_crouch_roll_reconnect() {
     a.until("playing", |v| v["phase"] == "playing").await;
 
     let p0 = a.play(3, json!({})).await;
-    let p1 = a.play(15, json!({ "move_z": 1.0 })).await;
+    let p1 = a.play(24, json!({ "move_z": 1.0 })).await;
     let moved = (p1["p"][0].as_f64().unwrap() - p0["p"][0].as_f64().unwrap()).hypot(p1["p"][2].as_f64().unwrap() - p0["p"][2].as_f64().unwrap());
     assert!(moved > 1.5, "moved {moved}");
     let c = a.play(6, json!({ "crouch": true })).await;
@@ -154,7 +154,7 @@ async fn two_clients_lobby_match_move_crouch_roll_reconnect() {
         assert_eq!(r["roll_dir"], json!(dir));
         let after = a.play(14, json!({ "roll_dir": dir })).await;
         assert_eq!(after["roll_dir"], json!(0), "cooldown ignored");
-        a.play(15, json!({})).await;
+        a.play(55, json!({})).await;
     }
 
     // Reconnect with the same identity.

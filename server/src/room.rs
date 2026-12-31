@@ -19,6 +19,8 @@ use crate::blame;
 use crate::highlights::Highlights;
 use crate::memory;
 use crate::cue;
+use crate::companion::{self, Companions};
+use crate::drone::Drone;
 use crate::store::{self, Profile, Store};
 use crate::watch::Watch;
 use crate::tally::Tally;
@@ -39,7 +41,7 @@ use crate::sim::Sim;
 use crate::story::{self, Story};
 use crate::comedy::{self, Comedy};
 use crate::uncanny::{self, Uncanny};
-use crate::{collapse, locker, rails, solo, tools, toys, trip, tune, vehicle};
+use crate::{collapse, locker, rails, senses, solo, tape, tools, toys, trip, tune, vehicle};
 use crate::world::lobby_slot;
 
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
@@ -140,6 +142,10 @@ pub struct Room {
     setup_changed: bool,
     comedy: Comedy,
     uncanny: Uncanny,
+    pub drone: Drone,
+    pub companions: Companions,
+    /// How many of them the room has asked for.
+    bots: usize,
     /// Whose voice is strange until the end of the next match.
     badge: (u32, VoiceBadge),
 }
@@ -193,6 +199,9 @@ impl Room {
             setup_changed: false,
             comedy: Comedy::default(),
             uncanny: Uncanny::default(),
+            drone: Drone::start(),
+            companions: Companions::default(),
+            bots: 0,
             badge: (0, VoiceBadge::None),
         }
     }
@@ -216,12 +225,11 @@ impl Room {
             p.pid
         } else {
             if self.sim.players.len() >= MAX_PLAYERS {
-                return Err(JoinError::Full);
+                // People come first.
+                let Some(bot) = self.sim.players.iter().rev().find(|p| p.bot).map(|p| p.pid) else { return Err(JoinError::Full) };
+                self.dismiss(bot);
             }
-            let players = &self.sim.players;
-            let char_id = (0..MAX_PLAYERS as u8).find(|c| !players.iter().any(|p| p.char_id == *c)).unwrap_or(0);
-            // Centre of the campfire semicircle first, so small squads stay in frame.
-            let slot = [2, 3, 1, 4, 0, 5].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
+            let (char_id, slot) = self.seat();
             let pid = self.next_pid;
             self.next_pid += 1;
             self.sim.add_player(pid, id.auth_id, id.name, char_id, slot, lobby_slot(slot));
@@ -243,6 +251,43 @@ impl Room {
         self.empty_since = None;
         self.pick_host();
         Ok(pid)
+    }
+
+    /// A character and a place by the fire that nobody has.
+    fn seat(&self) -> (u8, u8) {
+        let players = &self.sim.players;
+        let char_id = (0..MAX_PLAYERS as u8).find(|c| !players.iter().any(|p| p.char_id == *c)).unwrap_or(0);
+        // Centre of the campfire semicircle first, so small squads stay in frame.
+        let slot = [2, 3, 1, 4, 0, 5].into_iter().find(|s| !players.iter().any(|p| p.slot == *s)).unwrap_or(0);
+        (char_id, slot)
+    }
+
+    /// As many companions as asked for, as long as nobody needs the place. None of them goes down into Sector-9.
+    fn company(&mut self) {
+        let want = if self.sector() { 0 } else { self.bots };
+        let have: Vec<u32> = self.sim.players.iter().filter(|p| p.bot).map(|p| p.pid).collect();
+        for pid in have.iter().skip(want) {
+            self.dismiss(*pid);
+        }
+        for _ in have.len()..want {
+            if self.sim.players.len() >= MAX_PLAYERS {
+                break;
+            }
+            let (char_id, slot) = self.seat();
+            let pid = self.next_pid;
+            self.next_pid += 1;
+            let names = &companion::NAMES;
+            let first = self.sim.data.seed as usize;
+            let name = (0..names.len()).map(|k| names[(first + k) % names.len()]).find(|n| !self.sim.players.iter().any(|p| p.name == *n)).unwrap_or(names[0]);
+            // Not a login: no client can send a space.
+            self.sim.add_player(pid, format!("bot {pid}"), name.into(), char_id, slot, lobby_slot(slot));
+            self.sim.players.last_mut().unwrap().bot = true;
+        }
+    }
+
+    fn dismiss(&mut self, pid: u32) {
+        self.companions.minds.remove(&pid);
+        self.sim.remove_player(pid);
     }
 
     /// The whole world, to one client. Private: it carries that player's `auth_id`.
@@ -311,7 +356,7 @@ impl Room {
 
     fn pick_host(&mut self) {
         if !self.conns.contains_key(&self.host) {
-            self.host = self.sim.players.iter().filter(|p| p.connected).map(|p| p.pid).min().unwrap_or(0);
+            self.host = self.sim.players.iter().filter(|p| p.person()).map(|p| p.pid).min().unwrap_or(0);
         }
     }
 
@@ -324,6 +369,9 @@ impl Room {
 
     /// Puts one player's part of this match into their profile. `end`: the match is over, and won or not.
     fn settle(&mut self, pid: u32, end: Option<bool>) {
+        if self.sim.players.iter().any(|p| p.pid == pid && p.bot) {
+            return;
+        }
         let badge = match self.mode {
             Mode::Story1 => store::CHAPTER1,
             Mode::Story2 => store::CHAPTER2,
@@ -359,8 +407,12 @@ impl Room {
             ClientMsg::JoinRoom { .. } => {}
             ClientMsg::LobbySelectChar { char_id } => {
                 let valid = (char_id as usize) < CHARACTERS.len();
-                if lobby && valid && !self.sim.players.iter().any(|p| p.char_id == char_id) {
-                    self.sim.players[i].char_id = char_id;
+                if lobby && valid && !self.sim.players.iter().any(|p| p.char_id == char_id && !p.bot) {
+                    let mine = std::mem::replace(&mut self.sim.players[i].char_id, char_id);
+                    // A companion wears what is left.
+                    if let Some(b) = self.sim.players.iter_mut().find(|p| p.bot && p.char_id == char_id) {
+                        b.char_id = mine;
+                    }
                 }
             }
             ClientMsg::LobbyToggleReady => {
@@ -382,6 +434,17 @@ impl Room {
             ClientMsg::LobbySetModifiers { mask } => {
                 if lobby {
                     self.modifiers = mask & (MOD_VOICES | MOD_JAMS | MOD_RUDE | MOD_STORM);
+                }
+            }
+            ClientMsg::LobbyBots { n } => {
+                if lobby {
+                    self.bots = (n as usize).min(MAX_BOTS);
+                    self.company();
+                }
+            }
+            ClientMsg::Drone { open } => {
+                if !lobby {
+                    self.drone.watch(pid, open);
                 }
             }
             ClientMsg::RedlineRifle { burst, laser } => {
@@ -484,6 +547,10 @@ impl Room {
         let Some(i) = self.sim.index(pid) else { return };
         if block {
             self.blocked.insert(self.sim.players[i].auth_id.clone());
+        }
+        if self.sim.players[i].bot {
+            self.bots = self.bots.saturating_sub(1);
+            return self.dismiss(pid);
         }
         self.settle(pid, None);
         if let Some(c) = self.conns.remove(&pid) {
@@ -749,6 +816,7 @@ impl Room {
         self.down_t = 0.0;
         self.load(MapId::Camp);
         self.sim.reset();
+        self.company();
         self.send_world_to_all();
     }
 
@@ -773,6 +841,7 @@ impl Room {
     }
 
     pub fn start_match(&mut self) {
+        self.company();
         self.tally = Tally::default();
         // Before `start_on`: it sends the first snapshot of the match, and the client chooses film or no film by that one.
         if self.films && !self.sector() {
@@ -806,6 +875,7 @@ impl Room {
         self.haunts = Haunts::choose(&mut self.sim, custom);
         self.scares = Scares::default();
         self.perimeter = Perimeter::start(&self.sim);
+        (self.drone, self.companions) = (Drone::start(), Companions::default());
         (self.beacons, self.hides) = (vec![], vec![]);
         for i in 0..self.sim.players.len() {
             self.sim.respawn(i);
@@ -874,10 +944,11 @@ impl Room {
         self.raise("dawn");
     }
 
-    /// Nobody connected is standing. Story starts the stage again, survival ends the run.
+    /// Nobody is standing. A companion alone does not carry on, but it may still reach somebody who is only down. Story starts the stage again, survival ends the run.
     fn check_wipe(&mut self) {
-        let mut here = (0..self.sim.players.len()).filter(|&i| self.sim.players[i].connected).peekable();
-        if here.peek().is_none() || here.any(|i| self.sim.players[i].alive() || solo::hopes(&self.sim, i)) {
+        let helped = self.sim.players.iter().any(|p| p.bot && p.alive()) && self.sim.players.iter().any(|p| p.person() && p.downed && !p.dead);
+        let mut here = (0..self.sim.players.len()).filter(|&i| self.sim.players[i].person()).peekable();
+        if helped || here.peek().is_none() || here.any(|i| self.sim.players[i].alive() || solo::hopes(&self.sim, i)) {
             self.down_t = 0.0;
             return;
         }
@@ -925,6 +996,7 @@ impl Room {
             if solo::measure(&mut self.sim) {
                 self.measured();
             }
+            self.accompany();
             self.sim.step(DT);
             if self.sector() {
                 self.redline.hits(&mut self.sim);
@@ -935,6 +1007,10 @@ impl Room {
             }
             crate::throw::choke(&mut self.sim, &self.enemies, DT);
             toys::step(&mut self.sim, &mut self.enemies, DT);
+            tape::step(&mut self.sim, &self.enemies, DT);
+            if Drone::flies(self.sim.data.map) {
+                self.drone.tick(&mut self.sim, &self.enemies, DT);
+            }
             rails::step(&mut self.sim, &self.enemies, DT);
             collapse::step(&mut self.sim, &self.enemies, DT);
             locker::step(&mut self.sim, &self.enemies);
@@ -942,7 +1018,14 @@ impl Room {
             if self.mode == Mode::Survival {
                 self.director.score(&mut self.sim, &self.enemies, self.survival.mood(), self.survival.dark, DT);
                 match self.survival.tick(&mut self.sim, &mut self.enemies, DT) {
-                    Some(Turn::Dawn) => self.dawn(),
+                    Some(Turn::Dawn) => {
+                        self.dawn();
+                        // Six nights lived: the hill is done. Whoever stays for a seventh does so in the lobby's memory.
+                        if self.survival.won() {
+                            self.end_match(true);
+                            return true;
+                        }
+                    }
                     _ => {}
                 }
             } else if self.sector() {
@@ -971,8 +1054,9 @@ impl Room {
             if self.director.on && !self.sector() {
                 let dark = self.mode != Mode::Survival || self.survival.dark;
                 self.haunts.tick(&mut self.sim, &mut self.enemies, dark, DT);
-                // In a night made to measure the scares go by its average.
-                let keen = self.sim.levels.iter().map(|l| *l as f32).sum::<f32>() / 60.0;
+                // In a night made to measure the scares go by its average. Whoever stays in the woods does not count.
+                let of: Vec<f32> = crate::design::DESIGN.archetypes.iter().filter(|(_, d)| !d.woods).map(|(a, _)| self.sim.levels[*a as usize] as f32).collect();
+                let keen = of.iter().sum::<f32>() / (10.0 * of.len() as f32);
                 self.scares.tick(&mut self.sim, &self.enemies, &self.haunts.pool, keen, DT);
             }
             let haunted = self.director.on && !self.sector();
@@ -1007,6 +1091,17 @@ impl Room {
         (self.sim.kit.marks_changed, self.sim.kit.wires_changed) = (false, false);
         (self.beacons_changed, self.hides_changed, self.setup_changed) = (false, false, false);
         true
+    }
+
+    /// What the companions make out, and what they do about it. They look around one after the other, six times a second each.
+    fn accompany(&mut self) {
+        let turn: Vec<usize> = (0..self.sim.players.len()).filter(|&i| self.sim.players[i].bot && (self.sim.tick + self.sim.players[i].pid as u64 * 2).is_multiple_of(5)).collect();
+        if !self.sim.players.iter().any(|p| p.bot) {
+            return;
+        }
+        let seen = turn.into_iter().map(|i| (self.sim.players[i].pid, senses::scan(&mut self.sim, &self.enemies, i))).collect();
+        let stage = if self.mode == Mode::Survival { if self.survival.dark { "night" } else { "day" }.to_owned() } else if self.night_shift() { "watch".into() } else { self.story.snap().stage };
+        self.companions.tick(&mut self.sim, &mut self.enemies.nav, &seen, &self.beacons, &stage, DT);
     }
 
     /// Takes out of the snapshot for everybody what they all have already. Never out of the one for a newcomer.
@@ -1071,7 +1166,7 @@ impl Room {
         }
         let m = if self.mode == Mode::Survival { self.survival.snap(&self.sim, &self.enemies) } else if self.sector() { MatchSnap { stage: "redline".into(), redline: Some(self.redline.snap(&self.sim)), ..Default::default() } } else if self.night_shift() { self.watch.snap(&self.sim, &self.enemies, whole) } else { self.story.snap() };
         let full = whole || self.clock.is_multiple_of(TICK_HZ as u64);
-        MatchSnap { scaling: full.then_some(self.sim.scaling), setup: full.then_some(self.setup), elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || full).then(|| self.beacons.clone()), poles: (!self.sim.data.cameras.is_empty() && (whole || self.clock.is_multiple_of(10))).then(|| self.perimeter.snap(&self.sim)), ..m }
+        MatchSnap { scaling: full.then_some(self.sim.scaling), setup: full.then_some(self.setup), elapsed: self.sim.tick as f32 * DT, boss_hp: self.enemies.boss_hp(), opening: self.opening, film: self.film, beacons: (self.beacons_changed || full).then(|| self.beacons.clone()), drone: (Drone::flies(self.sim.data.map) && (whole || self.clock.is_multiple_of(6))).then(|| self.drone.snap()), poles: (!self.sim.data.cameras.is_empty() && (whole || self.clock.is_multiple_of(10))).then(|| self.perimeter.snap(&self.sim)), ..m }
     }
 
     pub fn snapshot(&self, all_props: bool) -> Snapshot {

@@ -253,7 +253,7 @@ impl Watch {
             slam_t: sim.rng.range(70.0, 240.0),
             press_t: PRESS,
             bodies,
-            squad: sim.players.iter().filter(|p| p.connected).count().max(1),
+            squad: sim.players.iter().filter(|p| p.person()).count().max(1),
             ..Default::default()
         };
         // The wings stand open. What leads out, and into the vault, does not.
@@ -319,7 +319,7 @@ impl Watch {
     }
 
     pub fn tick(&mut self, sim: &mut Sim, enemies: &mut EnemySystem, dt: f32) -> Option<Turn> {
-        self.squad = self.squad.max(sim.players.iter().filter(|p| p.connected).count());
+        self.squad = self.squad.max(sim.players.iter().filter(|p| p.person()).count());
         self.pressed(sim, enemies);
         self.current(sim, dt);
         self.cranks(sim, dt);
@@ -1050,7 +1050,7 @@ impl Watch {
         if self.open && !self.escape {
             return;
         }
-        let squad = sim.players.iter().filter(|p| p.connected).count().clamp(1, MAX_PLAYERS);
+        let squad = sim.players.iter().filter(|p| p.person()).count().clamp(1, MAX_PLAYERS);
         let k = self.pace();
         let rate = (0.07 + 0.11 * k) * tune::get(T::JudeCrowd) * DESIGN.scaling.count[squad - 1] * if self.out { 1.5 } else { 1.0 } * if self.open || self.shift.overtime { 2.2 } else { 1.0 };
         self.credit = (self.credit + rate * dt).min(8.0);

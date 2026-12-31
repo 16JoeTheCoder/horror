@@ -108,13 +108,13 @@ fn a_crate_counts_and_the_next_fall_waits() {
 fn reloading_at_a_run_drops_what_is_left_and_it_can_be_picked_up() {
     let mut sim = alone();
     sim.players[0].refill();
-    sim.players[0].mag[0] = 11;
+    sim.players[0].mag[0] = 5;
     let spare = sim.players[0].reserve[0];
     let run = InputFrame { move_z: 1.0, sprint: true, yaw: std::f32::consts::PI, weapon_slot: 1, ..Default::default() };
     hold(&mut sim, &run, 15);
     hold(&mut sim, &InputFrame { reload: true, ..run.clone() }, 1);
     assert_eq!(sim.players[0].mag[0], 0);
-    assert_eq!(sim.drops.iter().map(|d| d.what).collect::<Vec<_>>(), [Loot::Mag { weapon: 0, rounds: 11 }]);
+    assert_eq!(sim.drops.iter().map(|d| d.what).collect::<Vec<_>>(), [Loot::Mag { weapon: 0, rounds: 5 }]);
     let at = sim.drops[0].pos;
     hold(&mut sim, &run, 20);
     hold(&mut sim, &InputFrame { weapon_slot: 1, ..Default::default() }, 60);
@@ -123,7 +123,7 @@ fn reloading_at_a_run_drops_what_is_left_and_it_can_be_picked_up() {
     sim.players[0].m.pos = at;
     let e = hold(&mut sim, &InputFrame { weapon_slot: 1, ..Default::default() }, 2);
     assert!(e.iter().any(|e| matches!(e, GameEvent::Pickup { item: PickupKind::Mag, .. })));
-    assert_eq!(sim.players[0].reserve[0], spare - full + 11);
+    assert_eq!(sim.players[0].reserve[0], spare - full + 5);
     assert!(sim.drops.is_empty());
 }
 

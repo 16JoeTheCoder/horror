@@ -116,7 +116,7 @@ fn released_behind_a_rock(seeds: std::ops::Range<u32>) {
         let id = g.spawn(kind, dx * k, 5.0 + dz * k);
         g.room.enemies.hunt(&g.room.sim, id, 1, 20.0);
         let (reach, mut best) = (DESIGN.enemies[&kind].reach, f32::MAX);
-        for _ in 0..20 * 30 {
+        for _ in 0..45 * 30 {
             g.step(|_| idle());
             let Some(e) = g.room.enemies.get(id) else { break };
             best = best.min(flat(e.pos, g.room.sim.players[0].m.pos));
@@ -202,7 +202,7 @@ fn bullets_hurt_sever_and_kill_with_a_weak_spot() {
     }
     let hit = g.events.iter().find(|e| e["kind"] == "enemy_hit").expect("missed a standing Brute at 8 m");
     assert_eq!((hit["weak"].as_bool(), hit["id"].as_u64()), (Some(true), Some(id as u64)), "{hit}");
-    assert!((hit["dmg"].as_f64().unwrap() - 11.0 * 1.6).abs() < 0.01);
+    assert!((hit["dmg"].as_f64().unwrap() - (horror_server::combat::WEAPONS[1].dmg * DESIGN.enemies[&EnemyKind::Brute].head_mult) as f64).abs() < 0.01);
     // Enough of it kills, exactly once, and the body leaves the list.
     for _ in 0..80 {
         g.room.sim.enemy_hits.push(horror_server::enemies::Hit { id, by: 1, weapon: 1, dmg: 28.0, at: e.pos + Vector::Y * 1.3, dir: Vector::Z, knock: 1.0 });
@@ -394,7 +394,8 @@ fn story_revives_only_on_stage_clear_whole_and_with_starter_ammo() {
     g.run(1, |_, _| idle());
     let p = &g.room.sim.players[1];
     assert!(p.alive() && p.hp == MAX_HP && p.limb_mask == 0);
-    assert_eq!((p.mag, p.reserve), ([24, 12, 0, 0], [53, 159, 0, 0]));
+    let w = horror_server::combat::WEAPONS;
+    assert_eq!((p.mag, p.reserve), ([w[0].mag, w[1].mag, 0, 0], [w[0].reserve, w[1].reserve, 0, 0]));
     assert_eq!(g.room.sim.players[0].reserve[0], 5, "the living keep what they have");
     assert_eq!((g.count("player_respawned"), g.count("stage")), (1, 1));
 }

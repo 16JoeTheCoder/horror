@@ -163,7 +163,7 @@ export class FpsController {
 
     this.stride += m.grounded && !rolling && this.alive ? speed * dt : 0; if (this.stride > (low ? 1.5 : 2.1)) { this.stride = 0; this.steps ^= 1; this.hooks.step(); }
     this.load += ((me.carrying && this.alive ? 1 : 0) - this.load) * (1 - Math.exp(-6 * dt)); // somebody on the shoulder: deeper steps and a lean from foot to foot
-    const gait = m.grounded && this.alive ? Math.min(1, speed / 5) * (1 - this.ads * 0.8) : 0, run = gait > 0 ? THREE.MathUtils.smoothstep(speed, 4.1, 5.5) : 0; this.run += (run - this.run) * (1 - Math.exp(-5 * dt));
+    const gait = m.grounded && this.alive ? Math.min(1, speed / 4) * (1 - this.ads * 0.8) : 0, run = gait > 0 ? THREE.MathUtils.smoothstep(speed, 2.6, 3.7) : 0; this.run += (run - this.run) * (1 - Math.exp(-5 * dt));
     // The eye is lowest when a foot lands (`hooks.step`) and hangs over the foot that carries: a brisk walk is mostly the first, a sprint throws the whole chest from side to side.
     const calm = this.calm ? 0 : 1, foot = (this.steps + Math.min(1, this.stride / (low ? 1.5 : 2.1))) * Math.PI, bob = Math.abs(Math.sin(foot)) * (0.020 + 0.022 * this.run) * gait * (1 + 1.1 * this.load) * (this.calm ? 0.35 : 1), rock = Math.cos(foot) * gait * calm, shift = rock * (0.007 + 0.024 * this.run);
     const lean = this.load * (0.016 + 0.017 * gait * Math.sin(foot)) - rock * (0.0022 + 0.0105 * this.run), nod = Math.sin(foot * 2 + 0.6) * gait * calm * (0.0012 + 0.0052 * this.run);

@@ -403,7 +403,7 @@ fn a_faster_reload() {
         panic!("never full");
     };
     let (plain, none) = run(999);
-    let (good, ok) = run(22);
+    let (good, ok) = run(36);
     let (bad, jam) = run(8);
     assert_eq!((none, ok, jam), (None, Some(0), Some(1)));
     assert!((good as f32 / plain as f32 - TAP_AT).abs() < 0.06, "{good} of {plain}");

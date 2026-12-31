@@ -60,6 +60,8 @@ impl Game {
     /// Shoots one round of `slot` at a monster this far away. What it lost, whether it lost a part, and pellets in the air.
     fn shoot(&mut self, slot: u8, dist: f32) -> (f32, bool, usize) {
         self.room.enemies.clear();
+        let p = &mut self.room.sim.players[0];
+        (p.mag[SHOTGUN], p.reserve[SHOTGUN]) = (WEAPONS[SHOTGUN].mag, WEAPONS[SHOTGUN].reserve);
         self.put(0, 0.0, 0.0);
         for _ in 0..30 {
             self.tick(|_| InputFrame { weapon_slot: slot, ..Default::default() });
@@ -82,7 +84,7 @@ impl Game {
 }
 
 #[test]
-fn a_shotgun_tears_things_off_up_close_and_only_stings_far_away() {
+fn a_shotgun_hurts_up_close_and_only_stings_far_away() {
     let mut g = Game::new(1);
     let w = &WEAPONS[SHOTGUN];
     assert_eq!((w.slot, w.pellets), (4, 8));
@@ -92,7 +94,9 @@ fn a_shotgun_tears_things_off_up_close_and_only_stings_far_away() {
     let near: Vec<_> = (0..12).map(|_| g.shoot(4, 2.0)).collect();
     let far: Vec<_> = (0..12).map(|_| g.shoot(4, 20.0)).collect();
     println!("near {near:?}\nfar {far:?}");
-    assert!(near.iter().filter(|n| n.1).count() >= 9);
+    // CS18: a shotgun at arm's length hurts more than one at twenty metres, and neither kills a Shrieker outright.
+    let hurt = |v: &Vec<(f32, bool, usize)>| v.iter().map(|n| n.0).sum::<f32>() / v.len() as f32;
+    assert!(hurt(&near) > hurt(&far) * 2.0, "near {:?}, far {:?}", hurt(&near), hurt(&far));
     assert!(far.iter().all(|f| f.0 < DESIGN_HP() && !f.1));
     assert!(far.iter().any(|f| f.2 == 8), "eight pellets at once");
 }
@@ -130,9 +134,10 @@ fn parts_go_on_the_gun_they_fit_and_a_suppressor_lets_it_sleep() {
         p.fit(1);
         assert_eq!(p.atts, want);
     }
-    assert!(!p.wants(Loot::Part(1)) && p.cap(0) == 36);
+    let full = (WEAPONS[0].mag as f32 * 1.5).round() as u16;
+    assert!(!p.wants(Loot::Part(1)) && p.cap(0) == full);
     p.refill();
-    assert_eq!((p.mag[0], p.mag[SHOTGUN]), (36, 0));
+    assert_eq!((p.mag[0], p.mag[SHOTGUN]), (full, 0));
 }
 
 #[test]
@@ -154,11 +159,11 @@ fn everything_lies_where_somebody_can_get_it() {
 
 #[test]
 fn a_shout_far_away_comes_out_of_your_pocket() {
-    // Two people 46 m apart, and one Shrieker beside the silent one.
+    // Two people 70 m apart (out of earshot of a shout), and one Shrieker beside the silent one.
     let run = |walkie: bool| {
         let mut g = Game::new(2);
         g.put(0, 0.0, 0.0);
-        g.put(1, 46.0, 0.0);
+        g.put(1, 70.0, 0.0);
         g.say(0, ClientMsg::Radio { on: walkie });
         for _ in 0..5 {
             g.tick(|_| Default::default());

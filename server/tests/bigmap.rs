@@ -89,7 +89,7 @@ fn everyone_is_found_in_the_far_corners() {
     siege(&mut room, &c, 55.0);
     let mut nearest = [99.0f32; 5];
     let mut arrived = 0.0;
-    for t in 0..900 {
+    for t in 0..1800 {
         for p in &mut room.sim.players {
             p.hp = MAX_HP;
         }

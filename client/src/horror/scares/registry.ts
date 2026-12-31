@@ -7,5 +7,6 @@ import { scare as seamstress } from './seamstress';
 import { scare as frameSkip } from './frame_skip';
 import { scare as hollow } from './hollow';
 import { scare as warden } from './warden';
+import { scare as widowmaker } from './widowmaker';
 
-export const SCARES: Record<ArchetypeId, ScareScript> = { confessor, spindle, seamstress, frame_skip: frameSkip, hollow, warden };
+export const SCARES: Record<ArchetypeId, ScareScript> = { confessor, spindle, seamstress, frame_skip: frameSkip, hollow, warden, widowmaker };

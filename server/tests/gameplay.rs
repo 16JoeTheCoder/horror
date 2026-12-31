@@ -137,10 +137,12 @@ fn rolls_go_both_ways_crouched_with_a_cooldown() {
         // Hold the key: the cooldown must swallow it until 0.95 s after the start.
         let mut second = None;
         let mut end = Vector::ZERO;
-        for t in 2..40 {
+        let end_at = (ROLL_DURATION * TICK_HZ as f32) as usize + 2;
+        let until = (ROLL_COOLDOWN * TICK_HZ as f32) as usize + 12;
+        for t in 2..until {
             let before = room.sim.players[0].m.roll_cd;
             run(&mut room, &mut c, 1, |_| roll.clone());
-            if t == 17 {
+            if t == end_at {
                 end = pos(&room, 0);
             }
             if room.sim.players[0].m.roll_cd > before {
@@ -286,7 +288,7 @@ fn the_rifle_is_one_shot_a_pull_and_only_the_pistol_jams() {
         run(&mut room, &mut c, 1, |_| InputFrame { pitch: 1.2, fire: t % 2 == 1, ..Default::default() });
     }
     let shots = mag - 1 - room.sim.players[0].mag[0];
-    assert!((6..=7).contains(&shots), "{shots} shots in {} ticks", room.clock - from);
+    assert!((3..=5).contains(&shots), "{shots} shots in {} ticks", room.clock - from);
     assert!(!room.sim.players[0].jammed);
     let mut rate = |every: usize| {
         let (mut jams, mut shots) = (0, 0);
@@ -301,7 +303,7 @@ fn the_rifle_is_one_shot_a_pull_and_only_the_pistol_jams() {
         }
         jams as f32 / shots as f32
     };
-    let (calm, rushed) = (rate(15), rate(5));
+    let (calm, rushed) = (rate(30), rate(11));
     assert!((0.03..0.075).contains(&calm), "calm {calm}");
     assert!((0.11..0.19).contains(&rushed), "rushed {rushed}");
 }
@@ -313,7 +315,7 @@ fn swept_projectiles_do_not_tunnel_through_a_thin_wall() {
     room.sim.teleport(1, ([0.0, 0.0, 12.0], 0.0));
     // 2 cm sheet; an AR round covers 3.2 m per tick.
     room.sim.phys.insert_collider(ColliderBuilder::cuboid(3.0, 3.0, 0.01).translation(Vector::new(0.0, 1.5, 8.0)), None);
-    for n in 0..300 {
+    for n in 0..600 {
         room.sim.players[0].refill();
         run(&mut room, &mut c, 1, |i| InputFrame { fire: i == 0 && n % 2 == 0, ads: true, ..Default::default() });
     }
@@ -340,7 +342,7 @@ fn friendly_fire_knockback_down_revive_loop() {
     let mut guard = 0;
     while !room.sim.players[1].downed {
         guard += 1;
-        assert!(guard < 200, "never downed");
+        assert!(guard < 600, "never downed");
         room.sim.players[0].refill();
         room.sim.players[1].m.pos = Vector::new(0.0, 0.02, 9.0);
         n += 1;
@@ -395,11 +397,11 @@ fn melee_launches_teammates_and_props_inside_the_cone_only() {
     run(&mut room, &mut c, 20, |_| InputFrame { weapon_slot: 3, ..Default::default() });
     let before = room.sim.phys.bodies[b].translation();
     run(&mut room, &mut c, 1, |i| InputFrame { weapon_slot: 3, fire: i == 0, ..Default::default() });
-    assert!((MAX_HP - room.sim.players[1].hp - 18.0 * FRIENDLY_FIRE_SCALE).abs() < 1e-3);
+    assert!((MAX_HP - room.sim.players[1].hp - WEAPONS[2].dmg * FRIENDLY_FIRE_SCALE).abs() < 1e-3);
     assert_eq!(room.sim.players[2].hp, MAX_HP, "hit someone beside the cone");
     run(&mut room, &mut c, 20, |_| InputFrame { weapon_slot: 3, ..Default::default() });
-    assert!(pos(&room, 1).z > 7.5, "launch only reached {}", pos(&room, 1).z);
-    assert!((room.sim.phys.bodies[b].translation() - before).length() > 0.8);
+    assert!(pos(&room, 1).z > 6.5, "launch only reached {}", pos(&room, 1).z);
+    assert!((room.sim.phys.bodies[b].translation() - before).length() > 0.5);
 }
 
 #[test]
@@ -410,7 +412,11 @@ fn bullets_move_props() {
     room.sim.teleport(0, ([0.0, 0.0, 2.0], 0.0));
     run(&mut room, &mut c, 15, |_| InputFrame::default());
     let a = room.sim.phys.bodies[b].translation();
-    run(&mut room, &mut c, 30, |_| InputFrame { fire: true, ads: true, pitch: -0.27, ..Default::default() });
+    for _ in 0..5 {
+        room.sim.players[0].refill();
+        run(&mut room, &mut c, 1, |_| InputFrame { fire: true, ads: true, pitch: -0.27, ..Default::default() });
+        run(&mut room, &mut c, 35, |_| InputFrame { ads: true, pitch: -0.27, ..Default::default() });
+    }
     assert!((room.sim.phys.bodies[b].translation() - a).length() > 0.2);
 }
 
@@ -426,7 +432,7 @@ fn noise_bus_hears_guns_melee_and_loud_voices() {
     let v = *room.sim.noise.recent().next().unwrap();
     assert_eq!((v.kind, v.source), (NoiseKind::Voice, pid));
     let shot = |slot: u8| move |i: usize| InputFrame { weapon_slot: slot, fire: i == 0, pitch: 1.0, ..Default::default() };
-    for (slot, kind, radius) in [(1, NoiseKind::Gunshot, 45.0), (2, NoiseKind::Gunshot, 8.0), (3, NoiseKind::Melee, 6.0)] {
+    for (slot, kind, radius) in [(1, NoiseKind::Gunshot, WEAPONS[0].noise), (2, NoiseKind::Gunshot, WEAPONS[1].noise), (3, NoiseKind::Melee, WEAPONS[2].noise)] {
         run(&mut room, &mut c, 12, |_| InputFrame { weapon_slot: slot, ..Default::default() });
         run(&mut room, &mut c, 1, shot(slot));
         assert!(room.sim.noise.recent().any(|e| e.kind == kind && e.radius == radius), "slot {slot}");

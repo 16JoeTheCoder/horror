@@ -72,10 +72,10 @@ try {
   // --- shooting them: hits, limbs, corpses, and never more than six simulated bodies ---
   const fight = await game(async () => {
     const g = window.__game, t0 = performance.now(); let live = 0, corpses = 0, worst = 0, k = 0;
-    while (performance.now() - t0 < 8000) {
+    while (performance.now() - t0 < 16000) {
       const f = g.camera.position; let best = null, bd = 1e9; for (const m of g.interp.enemies) { const d = Math.hypot(m.p[0] - f.x, m.p[2] - f.z); if (d < bd) { bd = d; best = m; } }
       if (best) { const y = best.p[1] + (best.kind === 'crawler' ? 0.3 : 1.2) - f.y; g.input.yaw = Math.atan2(best.p[0] - f.x, best.p[2] - f.z); g.input.pitch = Math.atan2(y, bd); }
-      if (k++ % 20 === 0) { g.net.send({ type: 'DevAction', kind: 'ammo' }); } g.input.fire = k % 4 < 2; // the rifle wants the trigger pulled for every round
+      if (k++ % 20 === 0) { g.net.send({ type: 'DevAction', kind: 'ammo' }); g.net.send({ type: 'DevAction', kind: 'heal' }); } g.input.fire = k % 12 < 6; // a slow trigger, so the single-shot rifle fires and releases
       await new Promise(requestAnimationFrame); live = Math.max(live, g.dolls.live); corpses = Math.max(corpses, g.dolls.corpses); worst = Math.max(worst, g.renderer.info.render.calls);
     }
     g.input.fire = false; return { live, corpses, worst, dolls: g.dolls.dolls.size };

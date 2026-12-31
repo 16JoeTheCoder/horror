@@ -82,6 +82,10 @@ pub struct PlayerState {
     pub ready: bool,
     pub connected: bool,
     pub disconnected_tick: u64,
+    /// CS19. A companion (`companion.rs`): everything a player is, except a person. Nothing is measured by them.
+    pub bot: bool,
+    /// The gun hangs on its sling.
+    pub slung: bool,
 
     pub queue: VecDeque<InputFrame>,
     pub budget: u32,
@@ -210,6 +214,10 @@ pub struct PlayerState {
 }
 
 impl PlayerState {
+    /// Somebody at a keyboard. What the night is measured by, who the room belongs to, who has to be there to leave.
+    pub fn person(&self) -> bool {
+        self.connected && !self.bot
+    }
     /// Running now, and not only holding the key.
     pub fn running(&self) -> bool {
         self.m.rest >= STAMINA_DELAY
@@ -270,6 +278,8 @@ impl PlayerState {
             slot: self.slot,
             ready: self.ready,
             connected: self.connected,
+            bot: self.bot,
+            slung: self.slung,
             ack: self.ack,
             p: [m.pos.x, m.pos.y, m.pos.z],
             v: [m.vel.x, m.vel.y, m.vel.z],
@@ -428,10 +438,12 @@ pub struct Sim {
     /// Nothing that hunts hurts anybody.
     pub truce: bool,
     /// How keen each of the six is, in the order of ArchetypeId. 10 = as designed.
-    pub levels: [u8; 6],
+    pub levels: [u8; ARCHETYPES],
     /// Whoever has not said a word for minutes.
     pub quietest: u32,
     pub kit: crate::tools::Kit,
+    /// CS19. What the forest has heard, see `tape.rs`.
+    pub tape: crate::tape::Tape,
     /// The door that something holds shut, see `uncanny.rs`.
     pub hold: crate::uncanny::Hold,
     /// The old radio, while there is one: where, playing, and how far down its tape is, 0..1.
@@ -454,7 +466,7 @@ impl Sim {
         let mut noise = NoiseEventBus::default();
         noise.zones = data.zones.clone();
         let sea = data.sea;
-        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, mercy: 1.0, bashed: HashMap::new(), glare: vec![], forced: HashMap::new(), flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0, scaling: crate::pacing::scaling(3), injected: false, repel: None, truce: false, levels: [10; 6], quietest: 0, kit: Default::default(), hold: Default::default(), radio: None };
+        let mut sim = Sim { data, phys, players: vec![], props, projectiles: vec![], next_projectile: 1, events: vec![], noise, water: sea, thrown: vec![], next_thrown: 0, trolleys: vec![], cracks: vec![], turbines: false, lift: -1.0, core_homes: vec![], causes: vec![], memory: Default::default(), hitter: 0, mods: 0, revive_sec: REVIVE_HOLD_SEC, raise_dead: false, cues: vec![], back: None, mask_t: 0.0, mercy: 1.0, bashed: HashMap::new(), glare: vec![], forced: HashMap::new(), flash_t: 0.0, drops: vec![], litter: vec![], traps: vec![], next_trap: 0, traps_changed: true, next_drop: 0, drops_changed: true, breakables, structures: vec![], carts: vec![], next_cart: 1, next_structure: 0, structures_changed: true, structures_worn: false, layout: 0, fire_tier: 0, fire_bank: 0, breakables_changed: true, used: BTreeSet::new(), used_changed: true, bag: BTreeSet::new(), targets: vec![], enemy_hits: vec![], threats: vec![], rng, tick: 0, scaling: crate::pacing::scaling(3), injected: false, repel: None, truce: false, levels: [10; ARCHETYPES], tape: Default::default(), quietest: 0, kit: Default::default(), hold: Default::default(), radio: None };
         for (at, yaw) in sim.data.clone().carts.iter() {
             vehicle::spawn(&mut sim, (*at).into(), *yaw);
         }
@@ -484,6 +496,8 @@ impl Sim {
             ready: false,
             connected: true,
             disconnected_tick: 0,
+            bot: false,
+            slung: false,
             queue: VecDeque::new(),
             budget: 0,
             starved: 0,
@@ -712,6 +726,7 @@ impl Sim {
             self.add_player(p.pid, p.auth_id, p.name, p.char_id, p.slot, world::lobby_slot(p.slot));
             let n = self.players.last_mut().unwrap();
             n.connected = p.connected;
+            n.bot = p.bot;
             n.disconnected_tick = p.disconnected_tick;
             n.voice_level = p.voice_level;
             n.mic = p.mic;

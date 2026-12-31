@@ -4,6 +4,7 @@
 # Metres, Y up, the face looks along +Z: the way three.js wants it. Atlas 1024: the face above, three strips below (skin, cloth, wet).
 import json, os, struct, subprocess, tempfile
 import numpy as np
+GDQ_FFMPEG = {**os.environ, 'GDQ_PROJECT': 'horror', 'GDQ_CLASS': 'cpu'}
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ASSETS = os.path.join(HERE, '../../../client/src/assets/monsters')
 W = 1024; FACE_H = 800
@@ -244,7 +245,7 @@ def strips(skin, cloth, wet):
         x, y = np.meshgrid(np.arange(lo, hi) / PER_M[name], np.arange(FACE_H, W) / PER_M[name]); c, h, r = fn(x, y); gy, gx = np.gradient(h, 1 / PER_M[name]); col[:, lo:hi] = c; n[:, lo:hi] = unit(np.stack([-gx, -gy, np.ones_like(gx)], -1)); rough[:, lo:hi] = r
     return col, n, rough, np.ones((H, W))
 def webp(path, a, q):
-    a = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8); h, w = a.shape[:2]; subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-i', '-', '-c:v', 'libwebp', '-quality', str(q), '-compression_level', '6', path], input=a.tobytes(), check=True)
+    a = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8); h, w = a.shape[:2]; subprocess.run(['gdq', 'exec', 'cpu', '--', 'ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-i', '-', '-c:v', 'libwebp', '-quality', str(q), '-compression_level', '6', path], input=a.tobytes(), check=True, env=GDQ_FFMPEG)
 half = lambda a: (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) / 4
 def maps(id, face, below, q=(80, 88, 78)):
     col, n, r, ao = [np.concatenate([a, b]) for a, b in zip(face, below)]; d = os.path.join(ASSETS, id); os.makedirs(d, exist_ok=True)

@@ -230,6 +230,12 @@ fn chaos(seed: u32, rounds: usize) -> Tally {
             }
         }
         g.run(((DRAG_SEC + 0.5) * TICK_HZ as f32) as usize);
+        // A second, brief grab may start just as the window ends; let it finish too.
+        let mut extra = 0;
+        while g.count("grab_end") < g.count("grab") && extra < ((DRAG_SEC + 1.0) * TICK_HZ as f32) as usize {
+            g.run(1);
+            extra += 1;
+        }
         let (grabs, ends) = (g.count("grab"), g.count("grab_end"));
         assert_eq!(grabs, ends, "seed {seed} round {round} trouble {trouble}: {grabs} grabs, {ends} ends");
         let sim = &g.room.sim;

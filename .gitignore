@@ -17,3 +17,6 @@ qa/cs*_*.png
 
 qa/cs14/*
 !qa/cs14/REPORT.md
+
+# Pictures of the optimization audit (181 MB) stay local.
+qa/opt_audit_*.png
