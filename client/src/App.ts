@@ -209,7 +209,7 @@ async function boot() {
   // CS16: everything new hangs on one stage. What came last stays true until something newer comes.
   const last16: { scaling: Stage['scaling']; setup: Stage['setup']; shift: Stage['shift'] } = { scaling: null, setup: null, shift: null };
   const stage: Stage = {
-    scene, camera, ui, lobby: lobby.extra, input, fps, sfx, voice, desk, assets, models, pass, forest, cut, get mode() { return mode; }, get world() { return world; }, get snap() { return interp.latest ?? null; }, get phys() { return phys; }, get me() { return mode === 'playing' ? fps.me : null; }, get id() { return me; },
+    scene, camera, ui, lobby: lobby.extra, input, fps, sfx, voice, desk, assets, models, pass, forest, cut, dread, get mode() { return mode; }, get world() { return world; }, get snap() { return interp.latest ?? null; }, get phys() { return phys; }, get me() { return mode === 'playing' ? fps.me : null; }, get id() { return me; },
     get scaling() { return last16.scaling; }, get setup() { return last16.setup; }, get shift() { return last16.shift; }, get gentle() { return settings.softFlash; },
     where: id => id === me ? fps.feet : avatars.get(id)?.holder.position ?? null, name: id => nameOf(id), send: m => net.send(m),
   };
@@ -389,7 +389,7 @@ async function boot() {
       }
       case 'dead_air': voice.deadAir(e.target, e.monster); break;
       case 'lamp_flicker': ping.start(e.p, e.seconds); sfx.play('signal', new THREE.Vector3(...e.p)); break;
-      case 'scare_cue': if (e.target === me && fps.alive) scares.play(e.archetype, e.seed); break;
+      case 'scare_cue': break; // horror/events/ambush.ts
       case 'scare': if (e.target === me && fps.alive) dread.scare(e.what, e.side); break;
       case 'silence': if (e.target === me) dread.silence(e.seconds); break;
       case 'perch_drop': perches.drop(e.p); dread.bark(e.p); break;
@@ -582,7 +582,7 @@ async function boot() {
   let last = performance.now();
   renderer.setAnimationLoop(() => { const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000); last = t; adapt(dt); frame(dt); });
   // Warm the shaders while the title card is up, so START MATCH does not hitch.
-  fps.vm.setCharacter(0); pass.warm(fps.vm.scene, fps.vm.camera); pass.warm(scene, camera);
+  fps.vm.setCharacter(0); pass.warm(fps.vm.scene, fps.vm.camera); haunters.warm(renderer, () => pass.warm(scene, camera));
 
   if (qa) Object.assign(window, { __qaAoMode: (m: AoMode) => pass.contact.show(m), __qaAoStats: () => pass.contact.stats(), __qaTriggerScare: (id: ArchetypeId, pauseAtMs?: number) => scares.play(id, 7, pauseAtMs), __qaAuditScareAudio: auditScareAudio, __qaAuditNormalizer: auditNormalizer, __qaSetJammed: (on: boolean) => net.send({ type: 'DevAction', kind: on ? 'jam' : 'unjam' }), __game: { features: kinds, stage, haunters, scares, map, beacons, desk, bar, models, jude, surplus, judeSfx, shift, watch: () => watch, cold, tape, director, shelf, lie, debrief, record, mods, crt, trophies, bossSfx, hillSfx, survivors, caption,
     get mode() { return mode; }, get snap() { return interp.latest; }, get me() { return me; }, set cam(c: typeof qaCam) { qaCam = c; }, set qaFear(f: number | null) { qaFear = f; }, still, input, fps, voice, pass, sfx, spectate, assets, cine, draw, mates, avatars, active, monsters, npcs, hoard, disguise, storm, sky, drops, bolt, stormSfx, score, fx, hud: () => hud, settings, parts, cut, growl, mimic, interp, camera, forest, scene, renderer, get dolls() { return dolls; }, get phys() { return phys; }, get world() { return world; }, get used() { return used; }, get broken() { return broken; }, get debris() { return debris; }, get built() { return built; }, structures, endless, build, survivalHud, wouldBuild, landmarks, breakables, prompt, note, worldSfx, dread, perches, arcs, nape, carryView, net, zoneSfx, oak, engine, speakers, goal, radio, glass, mules, snares, finds, grabs, zones, water, oakhaven, dam, gear, flares, motes, blast, cctv, keypad, torchMood, blackwater, lockers, trolleys, rockfall, THREE,

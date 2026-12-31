@@ -15,7 +15,7 @@ const AIR: Record<ZoneKind, Air> = {
   dam: { fog: [0.62, 1.24, 1.30], thick: 0.90, dome: 1.05, tint: [0.80, 1.10, 1.10], moon: 1 }, turbine: { fog: [0.36, 0.98, 0.95], thick: 0.94, dome: 0.42, tint: [0.75, 1.10, 1.06], moon: 0 }, mine: { fog: [0.42, 0.56, 0.48], thick: 1.10, dome: 0.26, tint: [0.92, 1.05, 1], moon: 0 },
 };
 /** What a whole map has of the haze. Gallows Hill is a wide bare yard round one fire: from one side of it the other must still be there. St. Jude is all corridors, 20 to 30 m long. */
-const MAPS: Partial<Record<MapId, number>> = { endless: 0.80, st_jude: 1.03, site09: 0.97 };
+const MAPS: Partial<Record<MapId, number>> = { endless: 0.76, st_jude: 0.74, site09: 0.97 };
 export const ZONE_KINDS = Object.keys(AIR) as ZoneKind[];
 /** What Forest.ts multiplies its night with. `still` = nothing changed since the last frame. */
 export const air = { fog: [1, 1, 1] as Vec3, thick: 1, dome: 1, tint: [1, 1, 1] as Vec3, moon: 1, still: true };

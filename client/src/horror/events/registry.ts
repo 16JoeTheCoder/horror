@@ -7,5 +7,7 @@ import { make as safeRadio } from './safe_radio';
 import { make as injector } from './injector';
 import { make as blink } from './blink';
 import { make as lateTape } from './late_tape';
+import { make as ambush } from './ambush';
+import { make as eyes } from './eyes';
 
-export const EVENTS: Record<string, Make> = { lensBreath, doorHold, windowCarry, safeRadio, injector, blink, lateTape };
+export const EVENTS: Record<string, Make> = { lensBreath, doorHold, windowCarry, safeRadio, injector, blink, lateTape, ambush, eyes };

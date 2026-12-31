@@ -38,10 +38,10 @@ const stock = new Map<ArchetypeId, AudioBuffer[]>(); let busy: Promise<void> | n
 export function prepareStings(): Promise<void> { return busy ??= (async () => { for (const seed of [7, 1986]) for (const id of ARCHETYPE_IDS) { const b = await make(id, seed, null), l = stock.get(id); if (l) l.push(b); else stock.set(id, [b]); await new Promise(r => setTimeout(r, 0)); } })().catch(() => {}); }
 
 /** Plays the sting of `id` now, in the ear and not in the world. */
-export function playSting(sfx: Sfx, id: ArchetypeId, seed: number, clip: AudioBuffer | null): void {
+export function playSting(sfx: Sfx, id: ArchetypeId, seed: number, clip: AudioBuffer | null, from = 0): void {
   if (!sfx.running) return; const c = sfx.ctx, t0 = c.currentTime, ready = clip ? undefined : stock.get(id); sfx.lead(t0, 0.9);
   // With a teammate's voice in it, it has to be made now. What that takes is skipped, so that picture and sound stay together.
-  const go = (b: AudioBuffer) => { const s = c.createBufferSource(), late = Math.max(0, c.currentTime - t0); s.buffer = b; s.connect(sfx.bus.loud); s.onended = () => s.disconnect(); if (late < 0.4) s.start(0, late); };
+  const go = (b: AudioBuffer) => { const s = c.createBufferSource(), late = Math.max(0, c.currentTime - t0); s.buffer = b; s.connect(sfx.bus.loud); s.onended = () => s.disconnect(); if (late < 0.4) s.start(0, late + from); };
   if (ready?.length) go(ready[Math.abs(Math.floor(seed)) % ready.length]); else void make(id, seed, clip).then(go).catch(() => {});
 }
 

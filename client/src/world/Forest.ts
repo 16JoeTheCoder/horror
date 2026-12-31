@@ -23,27 +23,31 @@ import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks,
 
 /** Night air, as the bare canvas shows it and as the graded pass needs it. A cold blue-grey haze, lighter than a trunk in
  *  shadow: trees and monsters read as black shapes against it at 10 to 30 m, brighter towards the moon and near the ground. */
-const NIGHT = 0x141a26, GRADED = new THREE.Color(0.030, 0.041, 0.066);
-/** FogExp2 of the night: at ground level two thirds of a trunk is gone by 15 m, a tenth at 27 m; above the low fog, 0.046. Zones.ts has the factors. */
-const THICK = 0.046;
+const NIGHT = 0x0d1118, GRADED = new THREE.Color(0.0150, 0.0198, 0.0300);
+/** FogExp2 of the night: at ground level half of a trunk is gone by 8 m and all but a twentieth by 17 m. Zones.ts has the factors, the banks below open and close it. */
+const THICK = 0.071;
+/** How much further the haze closes in: with the tension of the match, and while something holds its breath (`hold`). It swells by itself, slower than anyone notices. */
+const CLOSE = 0.30, HELD = 0.38, SWELL = 0.13;
+/** Banks of haze that drift through the wood. xy = how far they have drifted, z = their own slow turning, w = how much of them there is. */
+const bank = new THREE.Vector4(0, 0, 0, 1);
 /** What the open sky has over the air, linear. */
-const GLOW = new THREE.Color(0.004, 0.005, 0.009);
+const GLOW = new THREE.Color(0.003, 0.004, 0.007);
 /** Direction from the eye towards the moon: the haze is brightest there, and the light of the night comes from it. */
 export const MOON_DIR = new THREE.Vector3(-0.62, 0.25, -0.745).normalize();
 /** Peak colour the haze takes on towards the moon, linear. Fades to nothing towards dawn. */
-const MOON_HAZE = new THREE.Color(0.085, 0.105, 0.140);
+const MOON_HAZE = new THREE.Color(0.046, 0.056, 0.074);
 export const moonDir = { value: MOON_DIR }, moonHaze = { value: MOON_HAZE };
 /** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
-const MOON = { color: new THREE.Color(0x9aa6f2), power: 0.52, at: MOON_DIR.clone().multiplyScalar(84) };
+const MOON = { color: new THREE.Color(0x9aa6f2), power: 0.44, at: MOON_DIR.clone().multiplyScalar(84) };
 const BOLT = new THREE.Color(0xdfe6ff), BOLT_POWER = 3.6;
 /** What a full flash adds to the haze and the open sky, linear. */
 const HAZE = new THREE.Color(0.052, 0.070, 0.120);
 /** Skylight at night, and the dawn: the one warm, clean light in the game (STORY_BIBLE.md). `haze` is linear for the graded
  *  picture, `raw` the same for the bare canvas. The sun stands where the clouds glow (Sky.ts). */
-const DOME = { sky: new THREE.Color(0x7482d6), ground: new THREE.Color(0x3a3358), power: 0.54 };
+const DOME = { sky: new THREE.Color(0x7482d6), ground: new THREE.Color(0x3a3358), power: 0.44 };
 export const SUN = new THREE.Vector3(46, 15, -24), DAWN_HAZE = new THREE.Color(0.50, 0.275, 0.135);
 /** The sky's own gradient, shared between the dome and the fog so distant trees fade into exactly the sky behind them. */
-const fogSky = { uFogZenith: { value: new THREE.Vector3(0.0075, 0.0115, 0.026) }, uFogDawnHaze: { value: new THREE.Vector3().fromArray(DAWN_HAZE.toArray()) }, uFogDawnUp: { value: new THREE.Vector3(0.085, 0.185, 0.330) }, uFogDawnSun: { value: new THREE.Vector3(1.0, 0.46, 0.16) }, uFogDawnDir: { value: SUN.clone().normalize() }, uFogDay: weather.day };
+const fogSky = { uFogZenith: { value: new THREE.Vector3(0.0042, 0.0062, 0.0125) }, uFogDawnHaze: { value: new THREE.Vector3().fromArray(DAWN_HAZE.toArray()) }, uFogDawnUp: { value: new THREE.Vector3(0.085, 0.185, 0.330) }, uFogDawnSun: { value: new THREE.Vector3(1.0, 0.46, 0.16) }, uFogDawnDir: { value: SUN.clone().normalize() }, uFogDay: weather.day };
 const DAWN = { sun: new THREE.Color(1.0, 0.60, 0.28), power: 5.6, sky: new THREE.Color(1.0, 0.82, 0.74), ground: new THREE.Color(0.40, 0.27, 0.20), dome: 1.75, haze: DAWN_HAZE, raw: new THREE.Color(0.62, 0.42, 0.28), thick: 0.013, sec: 4 };
 /** The graves that open by themselves lie open. Endless.ts decides when. */
 export const unrest = { open: false };
@@ -56,30 +60,42 @@ const EMBER = 0.045, FIRE_HOT = new THREE.Color(0xffa662), FIRE_LOW = new THREE.
 /** Density by the height of what is seen: a quarter more near the ground and in trenches, all of it gone at 1.8 m, a little cleaner above.
  *  Deeper than six metres nothing changes: Blackwater lies at -18 as a whole. In the
  *  shared chunk and not material by material: half of them have a hook of their own, and a body must not fade otherwise than the wall behind it. */
-const LOW_FOG = /* glsl */`float fogLow() { return fogDensity * mix( 1.0, mix( 1.38, 0.86, smoothstep( 0.5, 2.2, vFogY ) ), smoothstep( -6.0, -4.5, vFogY ) ); }
+const BANKS = /* glsl */`uniform vec4 fogBank;
+// 0 = a gap, 1 = the middle of a bank. A few sines folded into each other: no texture unit, no seam, and it never repeats where anyone could see it.
+float fogWisp( vec3 p ) {
+  vec2 q = p.xz * 0.40 + fogBank.xy; q += 1.1 * vec2( sin( q.y * 0.83 + fogBank.z ), sin( q.x * 0.71 - fogBank.z * 0.8 ) );
+  float n = sin( q.x + 1.3 * sin( q.y * 0.6 ) ) * sin( q.y * 1.1 + p.y * 0.35 ) + 0.55 * sin( q.x * 2.3 + fogBank.z * 1.7 + p.y * 0.9 ) * sin( q.y * 2.7 - p.y * 0.6 );
+  return smoothstep( -0.85, 0.95, n );
+}
+// What hangs in the first metres along a look: what it hides, and how pale the haze behind it is. The sky dome asks the same, so the two never part.
+float fogVeil( vec3 r, float d ) { return 0.45 * fogWisp( cameraPosition + r * min( d * 0.5, 5.0 ) ) + 0.55 * fogWisp( cameraPosition + r * min( d, 12.5 ) ); }
+float fogPale( float veil, float up ) { return 1.0 + fogBank.w * ( 1.15 * veil - 0.62 ) * ( 1.0 - smoothstep( 0.10, 0.55, up ) ); }`;
+const LOW_FOG = BANKS + /* glsl */`
+float fogLow() { return fogDensity * mix( 1.0, mix( 1.42, 0.98, smoothstep( 0.5, 2.2, vFogY ) ), smoothstep( -6.0, -4.5, vFogY ) ); }
 // Far things do not fade to one flat colour: they fade into the very sky behind them, which is the horizon haze low down and the zenith overhead, with the moon's scatter. Same terms as the sky dome so a tree at 100% fog matches the sky it stands against.
-vec3 fogAir() {
-  vec3 r = normalize( ( vec4( normalize( vFogView ), 0.0 ) * viewMatrix ).xyz ); float up = clamp( r.y, 0.0, 1.0 );
+vec3 fogAir( vec3 r ) {
+  float up = clamp( r.y, 0.0, 1.0 );
   vec3 night = mix( fogColor, uFogZenith, pow( up, 0.55 ) ); float m = max( dot( r, fogMoonDir ), 0.0 );
   night += fogMoon * ( pow( m, 5.0 ) * 0.26 + pow( m, 40.0 ) * 0.42 + pow( m, 360.0 ) * 0.42 ); night = mix( night, fogColor, smoothstep( 0.0, -0.06, r.y ) );
   float s = max( dot( r, uFogDawnDir ), 0.0 );
   vec3 dawn = mix( uFogDawnHaze, uFogDawnUp, smoothstep( 0.02, 0.50, r.y ) ) + uFogDawnSun * ( 0.40 * pow( s, 5.0 ) + 1.6 * pow( s, 60.0 ) + 9.0 * smoothstep( 0.9982, 0.9992, s ) );
-  float open = clamp( dot( fogColor, vec3( 0.3333 ) ) / 0.046, 0.0, 1.0 );
+  float open = clamp( dot( fogColor, vec3( 0.3333 ) ) / 0.0216, 0.0, 1.0 );
   return mix( fogColor, mix( night, dawn, uFogDay ), open );
 }
-vec3 fogTint() { return fogAir() * ( 1.0 + 0.55 * vFogMist ) + vec3( 0.010, 0.013, 0.019 ) * vFogMist; }`;
+vec3 fogTint( vec3 r, float veil ) { return fogAir( r ) * fogPale( veil, r.y ) * ( 1.0 + 0.55 * vFogMist ) + vec3( 0.010, 0.013, 0.019 ) * vFogMist; }`;
 // The same haze with a floor of fog under it: each ray counts how much of it runs through the low, thick part, and that part is paler.
 THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; varying vec3 vFogView; uniform vec2 fogMist;');
 THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z; vFogView = mvPosition.xyz;
 	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vFogY = fogY; vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
 THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; varying vec3 vFogView; uniform vec3 fogMoonDir, fogMoon, uFogZenith, uFogDawnHaze, uFogDawnUp, uFogDawnSun, uFogDawnDir; uniform float uFogDay;').replace('uniform float fogDensity;', `uniform float fogDensity;\n${LOW_FOG}`);
 // Colour goes before shape does: half of it is lost to the haze a little ahead of the rest. Here and not in the bodycam pass, which knows no distances.
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogLow() * fogLow() * vFogDepth * vFogDepth )').replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', /* glsl */`float fogK = 1.0;
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogThick * fogThick * vFogDepth * vFogDepth )').replace('float fogFactor', `vec3 fogRay = normalize( ( vec4( vFogView, 0.0 ) * viewMatrix ).xyz ); float fogVeiled = fogVeil( fogRay, length( vFogView ) ), fogThick = fogLow() * ( 1.0 + fogBank.w * ( 1.05 * fogVeiled - 0.45 ) );
+	float fogFactor`).replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', /* glsl */`float fogK = 1.0;
 #ifdef FOLIAGE
   fogK = 0.86;
 #endif
-gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.62 * fogFactor ), fogTint() * fogK, fogFactor );`);
-for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) Object.assign(s.uniforms, { fogMist: { value: mist }, fogMoonDir: moonDir, fogMoon: moonHaze, ...fogSky });
+gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.62 * fogFactor ), fogTint( fogRay, fogVeiled ) * fogK, fogFactor );`);
+for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) Object.assign(s.uniforms, { fogMist: { value: mist }, fogBank: { value: bank }, fogMoonDir: moonDir, fogMoon: moonHaze, ...fogSky });
 /** Practical glows: camera-facing additive quads, one instanced draw call for every lantern, candle and the fire. */
 const glowU = { uDensity: { value: THICK } };
 const glowMat = new THREE.ShaderMaterial({ uniforms: glowU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
@@ -95,6 +111,7 @@ const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THR
 const DOME_VERT = /* glsl */`varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`;
 const DOME_FRAG = /* glsl */`
 uniform vec3 uHorizon, uZenith, uMoonDir, uMoonGlow, uDawnHaze, uDawnUp, uDawnSun, uDawnDir; uniform float uDay; varying vec3 vDir;
+${BANKS}
 void main() {
   vec3 d = normalize( vDir ); float up = clamp( d.y, 0.0, 1.0 );
   vec3 night = mix( uHorizon, uZenith, pow( up, 0.55 ) );
@@ -103,7 +120,7 @@ void main() {
   night = mix( night, uHorizon, smoothstep( 0.0, -0.06, d.y ) );
   float s = max( dot( d, uDawnDir ), 0.0 );
   vec3 dawn = mix( uDawnHaze, uDawnUp, smoothstep( 0.02, 0.50, d.y ) ) + uDawnSun * ( 0.40 * pow( s, 5.0 ) + 1.6 * pow( s, 60.0 ) + 9.0 * smoothstep( 0.9982, 0.9992, s ) );
-  gl_FragColor = vec4( mix( night, dawn, uDay ), 1.0 );
+  gl_FragColor = vec4( mix( night, dawn, uDay ) * fogPale( fogVeil( d, 1000.0 ), d.y ), 1.0 );
 }`;
 /** The moon's face: sharp limb, cold white light, grey-blue maria and a handful of pale craters. */
 function moonFace(): THREE.CanvasTexture {
@@ -165,7 +182,7 @@ export class Forest {
   private key = { color: MOON.color.clone(), power: MOON.power, at: MOON.at.clone() }; private air = new THREE.Color(NIGHT); private graded = false;
   private day = 0; private dayWant = 0; private stars!: THREE.PointsMaterial; private disc!: THREE.Mesh; private halo!: THREE.Sprite; private moonMat!: THREE.MeshBasicMaterial; private domeMat!: THREE.ShaderMaterial; private blaze = 1;
   /** Night sky dome: a cold gradient from the haze at the horizon to the zenith, the moon's scattered light, and dawn in the same colours as Sky.ts. */
-  private skyU = { uHorizon: { value: new THREE.Color() }, uZenith: fogSky.uFogZenith, uMoonDir: moonDir, uMoonGlow: moonHaze, uDay: weather.day, uDawnHaze: fogSky.uFogDawnHaze, uDawnUp: fogSky.uFogDawnUp, uDawnSun: fogSky.uFogDawnSun, uDawnDir: fogSky.uFogDawnDir };
+  private skyU = { uHorizon: { value: new THREE.Color() }, fogBank: { value: bank }, uZenith: fogSky.uFogZenith, uMoonDir: moonDir, uMoonGlow: moonHaze, uDay: weather.day, uDawnHaze: fogSky.uFogDawnHaze, uDawnUp: fogSky.uFogDawnUp, uDawnSun: fogSky.uFogDawnSun, uDawnDir: fogSky.uFogDawnDir };
   /** Patches of ground over the late graves: whole, and with the hole in them. */
   private turf: { b: Batch; shut: number[]; open: number[] } | null = null; private opened = false;
   heights: number[] = [];
@@ -229,6 +246,20 @@ export class Forest {
     m.position.set(x, Math.max(30, Math.hypot(x, z) * 0.62), z); m.color.lerpColors(this.key.color, BOLT, light); m.intensity = this.key.power + BOLT_POWER * light * zoneAir.moon; this.haze(light);
   }
 
+  /** 0..1, App.ts writes it: the tension of the match. The haze comes closer, slowly, and goes again; it never says from where. */
+  close = 0;
+  /** 0..1: something holds its breath. The banks stop where they are and the haze draws in within a second (horror/events/ambush.ts). */
+  hold = 0;
+  private thick = THICK; private near = 0; private held = 0; private swell = Math.random() * 600;
+  /** Every frame: the banks drift and the air opens and closes. Only numbers in uniforms, nothing is compiled again. */
+  private breathe(dt: number) {
+    const still = 1 - 0.96 * this.held, k = weather.day.value, u = this.swell += dt; this.near += (this.close - this.near) * (1 - Math.exp(-dt / 5)); this.held += (this.hold - this.held) * (1 - Math.exp(-dt / (this.hold > this.held ? 0.55 : 1.6)));
+    bank.x += dt * 0.085 * still; bank.y += dt * 0.050 * still; bank.z += dt * 0.105 * still; bank.w = (1 - 0.7 * k) * (0.30 + 0.70 * zoneAir.moon);
+    // Two slow waves that never meet twice: 47 and 81 seconds.
+    const swell = SWELL * (0.6 * Math.sin(u * 0.1337) + 0.4 * Math.sin(u * 0.0776 + 1)) * bank.w;
+    (this.scene.fog as THREE.FogExp2).density = this.thick * (1 + (1 - k) * (swell + (CLOSE * this.near + HELD * this.held) * (0.35 + 0.65 * zoneAir.moon)));
+  }
+
   /** How much light the sky gives where the camera is, 1 = a normal night in the open. For lighting/NightAir.ts. */
   get skylight() { return this.dome.intensity / DOME.power; }
   /** Any daylight: the haze is thin then and hides nothing that is left out at a distance. */
@@ -240,24 +271,27 @@ export class Forest {
     const d = this.day, k = d * d * (3 - 2 * d), key = this.key, lerp = THREE.MathUtils.lerp; weather.day.value = k;
     key.color.copy(MOON.color); key.at.copy(MOON.at); this.air.copy(this.calm); this.dome.color.copy(DOME.sky); this.dome.groundColor.copy(DOME.ground);
     if (k > 0) { key.color.lerp(DAWN.sun, k); key.at.lerp(SUN, k); this.air.lerp(this.graded ? DAWN.haze : DAWN.raw, k); this.dome.color.lerp(DAWN.sky, k); this.dome.groundColor.lerp(DAWN.ground, k); }
-    key.power = k > 0 ? lerp(MOON.power, DAWN.power, k) : MOON.power; this.dome.intensity = k > 0 ? lerp(DOME.power, DAWN.dome, k) : DOME.power; (this.scene.fog as THREE.FogExp2).density = k > 0 ? lerp(THICK, DAWN.thick, k) : THICK;
+    key.power = k > 0 ? lerp(MOON.power, DAWN.power, k) : MOON.power; this.dome.intensity = k > 0 ? lerp(DOME.power, DAWN.dome, k) : DOME.power; this.thick = k > 0 ? lerp(THICK, DAWN.thick, k) : THICK;
     // The place the camera is in (Zones.ts): below ground there is no moon and the haze is its own.
-    key.power *= zoneAir.moon; this.air.r *= zoneAir.fog[0]; this.air.g *= zoneAir.fog[1]; this.air.b *= zoneAir.fog[2]; const c = this.dome.color; c.setRGB(c.r * zoneAir.tint[0], c.g * zoneAir.tint[1], c.b * zoneAir.tint[2]); this.dome.intensity *= zoneAir.dome; (this.scene.fog as THREE.FogExp2).density *= zoneAir.thick;
+    key.power *= zoneAir.moon; this.air.r *= zoneAir.fog[0]; this.air.g *= zoneAir.fog[1]; this.air.b *= zoneAir.fog[2]; const c = this.dome.color; c.setRGB(c.r * zoneAir.tint[0], c.g * zoneAir.tint[1], c.b * zoneAir.tint[2]); this.dome.intensity *= zoneAir.dome; this.thick *= zoneAir.thick;
     // The moon goes down behind the trees while the stars fade, and its light on the haze goes with it.
-    this.stars.opacity = 0.78 * (1 - k); moonHaze.value.copy(MOON_HAZE).multiplyScalar(1 - k);
+    this.stars.opacity = 0.30 * (1 - k); moonHaze.value.copy(MOON_HAZE).multiplyScalar(1 - k);
     if (!this.lit) { this.moon.color.copy(key.color); this.moon.intensity = key.power; this.moon.position.copy(key.at); this.haze(0); }
   }
 
   /** The player's own torch fails: 0 = steady, 1 = goes out between flickers, 3 to 6 of them a second. It keeps the last value, so call it every frame or on every change.
    *  With Reduced flashes it only sags, once and slowly, to 40% and comes back when k returns to 0. */
-  torchStrobe(k: number) { this.strobe = THREE.MathUtils.clamp(k, 0, 1); }
+  torchStrobe(k: number) { this.strobe = Math.max(THREE.MathUtils.clamp(k, 0, 1), this.falter); }
+  /** 0..1, written by horror/events/ambush.ts: the least the torch falters by, and how far it is out altogether. */
+  falter = 0; out = 0; private gone = 0;
   private failing(dt: number): number {
     const k = this.strobe; this.sag = THREE.MathUtils.clamp(this.sag + (this.gentle && k > 0 ? dt : -dt) / 1.4, 0, 1);
     if (this.gentle || k <= 0) { this.beat = this.dark = 0; if (this.gentle) this.lamp = 1; } // the switch itself must not flash either
     else if ((this.beat -= dt) <= 0) { this.beat = 0.167 + 0.166 * Math.random(); this.dark = this.beat * (0.35 + 0.3 * Math.random()); this.low = 1 - k * (0.72 + 0.28 * Math.random()); }
     // A filament cools and heats: no edge is one frame hard.
     const to = this.beat > 0 && this.beat <= this.dark ? this.low : 1; this.lamp += (to - this.lamp) * (1 - Math.exp(-(to < this.lamp ? 42 : 30) * dt));
-    return this.lamp * (1 - 0.6 * this.sag * this.sag * (3 - 2 * this.sag));
+    this.gone += (this.out - this.gone) * (1 - Math.exp(-(this.gentle ? 3 : this.out > this.gone ? 26 : 40) * dt));
+    return (1 - 0.985 * this.gone) * this.lamp * (1 - 0.6 * this.sag * this.sag * (3 - 2 * this.sag));
   }
 
   /** Power cut: the fire collapses to embers in a third of a second and catches again within one. Torches are the players' own. */
@@ -533,7 +567,7 @@ export class Forest {
     const r = rng(3), pos: number[] = [], R = 156;
     for (let i = 0; i < 900; i++) { const a = r() * 6.283, y = 0.05 + r() * 0.95, h = Math.sqrt(1 - y * y); pos.push(Math.cos(a) * h * R, y * R, Math.sin(a) * h * R); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const stars = new THREE.Points(g, this.stars = new THREE.PointsMaterial({ color: 0xcdd8ff, size: 1.5, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.78, depthWrite: false }));
+    const stars = new THREE.Points(g, this.stars = new THREE.PointsMaterial({ color: 0xcdd8ff, size: 1.5, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.30, depthWrite: false }));
     stars.renderOrder = -5;
     // The moon itself: a plane facing the eye, bright enough to bloom in the bodycam pass, with its maria painted in.
     this.moonMat = new THREE.MeshBasicMaterial({ map: moonFace(), color: new THREE.Color(2.0, 2.1, 2.4), transparent: true, depthWrite: false, fog: false });
@@ -615,11 +649,11 @@ export class Forest {
     { const k = weather.day.value, fade = Math.max(0, 1 - k * 1.4), mp = _skyP.copy(MOON_DIR).multiplyScalar(184); mp.y -= 150 * k;
       this.disc.position.copy(mp); this.disc.quaternion.setFromUnitVectors(Z_AXIS, _skyN.copy(mp).negate().normalize());
       this.halo.position.copy(mp).multiplyScalar(0.982);
-      this.moonMat.opacity = Math.min(1, fade * 2.2); this.disc.visible = this.halo.visible = fade > 0.004; (this.halo.material as THREE.SpriteMaterial).opacity = 0.8 * fade; }
+      this.moonMat.opacity = Math.min(0.72, fade * 2.2); this.disc.visible = this.halo.visible = fade > 0.004; (this.halo.material as THREE.SpriteMaterial).opacity = 0.55 * fade; }
     if (this.turf && unrest.open !== this.opened) { this.opened = unrest.open; for (const i of this.turf.open) this.turf.b.mesh.setVisibleAt(i, this.opened); for (const i of this.turf.shut) this.turf.b.mesh.setVisibleAt(i, !this.opened); }
     this.moveProps(dt); // Twice the clumps inside 14 m, the base density in the ring out to 26 m, none beyond.
     for (const o of this.grass) { const d2 = (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2; o.m.visible = d2 < 19.4 * 19.4; if (o.m.visible) o.m.count = d2 < 7.6 * 7.6 ? o.full : o.half; }
-    if (this.day !== this.dayWant) { const step = dt / DAWN.sec; this.day = this.day < this.dayWant ? Math.min(this.dayWant, this.day + step) : Math.max(this.dayWant, this.day - step); this.daylight(); } else if (!zoneAir.still) this.daylight();
+    if (this.day !== this.dayWant) { const step = dt / DAWN.sec; this.day = this.day < this.dayWant ? Math.min(this.dayWant, this.day + step) : Math.max(this.dayWant, this.day - step); this.daylight(); } else if (!zoneAir.still) this.daylight(); this.breathe(dt);
     this.power = THREE.MathUtils.clamp(this.power + (this.powered ? dt / RELIGHT_SEC : -dt / DARK_SEC), 0, 1); const on = this.power * this.power * (3 - 2 * this.power);
     const f = 0.86 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3 + 1) * 0.045 + Math.sin(t * 29.7) * 0.035;
     // A bigger fire is a stronger, higher and further light, never another one. All factors are 1 for the story's fire.

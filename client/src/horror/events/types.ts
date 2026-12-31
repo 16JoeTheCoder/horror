@@ -1,6 +1,7 @@
 // Frozen by MAIN in CS16 (phase 0): how a feature of this checkstone hangs in the game. App.ts makes every one once and calls it; nobody else wires anything.
 import type * as THREE from 'three';
 import type { ClientMsg, GameEvent, NightSetup, PlayerSnap, ScalingProfile, ServerMsg, ShiftSnap, Snapshot, WorldInit } from '../../../../shared/protocol';
+import type { Dread } from '../../audio/Dread';
 import type { Sfx } from '../../audio/Sfx';
 import type { VoiceChat } from '../../audio/VoiceChat';
 import type { SecurityDesk } from '../../cctv/SecurityDesk';
@@ -26,6 +27,8 @@ export interface Stage {
   readonly assets: CharacterAssets; readonly models: Record<ArchetypeId, ArchetypeModel>;
   /** CS19. The lens everything is drawn through, the ground and its lamps, and the tear in the picture. */
   readonly pass: BodycamPass; readonly forest: Forest; readonly cut: FeedCut;
+  /** The woods falling silent, and one small thing behind you. */
+  readonly dread: Dread;
   readonly mode: 'menu' | 'lobby' | 'playing';
   readonly world: WorldInit | null; readonly snap: Snapshot | null; readonly phys: Physics | null;
   /** The own player, null outside a match. */

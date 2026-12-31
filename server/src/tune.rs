@@ -126,10 +126,10 @@ knobs! {
     BotMap "bot.map" "Players" "Companions" "Looks at the tablet after" "s" 5.0, 1.0, 60.0, 0.5, NOW "Without having seen anybody. It shows a rough place, like yours.";
     BotMapEvery "bot.map_every" "Players" "Companions" "And again every" "s" 3.0, 1.0, 30.0, 0.5, NOW "Rarer = they lose you more easily in the woods.";
 
-    ScareMin "scare.min" "Scares" "Jump scares" "Shortest peace between two" "s" 35.0, 3.0, 600.0, 1.0, NOW "Per player.";
-    ScareMax "scare.max" "Scares" "Jump scares" "Longest peace between two" "s" 60.0, 3.0, 900.0, 1.0, NOW "The real pause lies somewhere between the two.";
+    ScareMin "scare.min" "Scares" "Jump scares" "Shortest peace between two" "s" 28.0, 3.0, 600.0, 1.0, NOW "Per player.";
+    ScareMax "scare.max" "Scares" "Jump scares" "Longest peace between two" "s" 75.0, 3.0, 900.0, 1.0, NOW "The real pause lies somewhere between the two.";
     ScareChance "scare.chance" "Scares" "Jump scares" "Likelihood" "×" 1.0, 0.0, 4.0, 0.05, NOW "0 = no jump scares. Doors, screens, reloads and sudden turns can all bring one.";
-    ScareQuiet "scare.quiet" "Scares" "Jump scares" "Also after this much quiet" "s" 12.0, 1.0, 300.0, 1.0, NOW "Without a shot, a wound or a chase.";
+    ScareQuiet "scare.quiet" "Scares" "Jump scares" "Also after this much quiet" "s" 9.0, 1.0, 300.0, 1.0, NOW "Without a shot, a wound or a chase.";
     OddGap "scare.odd" "Scares" "Small things" "Time between them" "×" 1.0, 0.1, 10.0, 0.1, NOW "Extra footsteps, far shots, breath on the lens, held doors. Lower = more of it.";
     PaGap "scare.pa" "Scares" "Small things" "The company speaks at most every" "s" 50.0, 5.0, 600.0, 5.0, NOW "Only while somebody is very afraid.";
     RadioLong "scare.radio" "Scares" "Small things" "The old radio plays for" "s" 52.0, 5.0, 300.0, 1.0, NOW "Nothing comes nearer than 8 metres until it stops.";

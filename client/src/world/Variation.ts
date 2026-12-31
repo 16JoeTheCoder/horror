@@ -138,7 +138,9 @@ export function planWoods(w: WorldShape, wild: (x: number, z: number) => number)
       if (w.indoors.some(o => outside(o, x, z) < 1)) continue;
       // A low, continuous, uneven tree line rising from just behind the rim: no giants, bases at shore level so no card floats.
       void cls; const tall = 8 + h1 * 6 + row * 2.5, wide = 0.54 * tall + h2 * 0.8, yBase = heightAt(w, x * 0.978, z * 0.978) - 0.3;
-      ring.push({ x, y: yBase, z, crown: h3 < 0.14 ? 24 : h2 < 0.55 ? 22 : 23, yaw: h1 * 6.283, wide, tall, tone: new THREE.Color().setRGB(0.8 + 0.2 * h1, 0.9, 0.95 + 0.1 * h2).multiplyScalar(0.7 + 0.25 * h3) });
+      // Where the edge is a cliff they stand on top of it, at the very rim: at its foot half of every card would stick in the rock.
+      const top = Math.max(heightAt(w, x, z), heightAt(w, clamp(x * 1.03, -half, half), clamp(z * 1.03, -half, half))), cliff = w.map_id !== 'pinefall' && top - yBase > 1.5;
+      ring.push({ x, y: cliff ? top - 0.4 : yBase, z, crown: h3 < 0.14 ? 24 : h2 < 0.55 ? 22 : 23, yaw: h1 * 6.283, wide, tall, tone: new THREE.Color().setRGB(0.8 + 0.2 * h1, 0.9, 0.95 + 0.1 * h2).multiplyScalar(0.7 + 0.25 * h3) });
     }
     // One fallen giant caught in its neighbours, only for the look (no collider).
     const cards: Record<string, [number, number, number, number]> = { pinefall: [-58, 60.5, 2.2, 0.62], site09: [-68, 78.5, 0.7, 0.58], endless: [26, 17, 1.9, 0.56] };

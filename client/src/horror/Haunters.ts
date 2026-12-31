@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { ArchetypeId, GameEvent } from '../../../shared/protocol';
 import { TELL_RADIUS } from '../../../shared/constants';
-import { isArchetype } from '../../../shared/monsters';
+import { ARCHETYPE_IDS, isArchetype } from '../../../shared/monsters';
 import type { Sfx } from '../audio/Sfx';
 import { VOICES } from '../audio/scares/registry';
 import { Spot } from '../audio/Synth';
@@ -19,6 +19,15 @@ export class Haunters {
   readonly smoke: Smoke; private ctx: BodyCtx = { dt: 0, time: 0, eye: new THREE.Vector3(), gentle: false };
   constructor(private scene: THREE.Scene, readonly models: Record<ArchetypeId, ArchetypeModel>, private sfx: Sfx) { this.smoke = new Smoke(scene); }
 
+  /** While the title card is up: one body of each kind goes through `compile` with the lights and the haze of the world, and its maps to the card.
+   *  Without it the first one to step out of the woods held the picture for up to 0.9 s. */
+  warm(renderer: THREE.WebGLRenderer, compile: () => void) {
+    const all = ARCHETYPE_IDS.map(k => ({ k, b: this.take(k) })); compile();
+    for (const { k, b } of all) {
+      b.root.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (!m) return; for (const one of Array.isArray(m) ? m : [m]) for (const v of Object.values(one)) if (v instanceof THREE.Texture && v.image) renderer.initTexture(v); });
+      this.scene.remove(b.root); const l = this.idle.get(k); if (l) l.push(b); else this.idle.set(k, [b]);
+    }
+  }
   /** Every frame, after the camera is final. */
   sync(poses: readonly MonsterPose[], eye: THREE.Vector3, dt: number) {
     const c = this.ctx; c.dt = dt; c.time += dt; c.eye.copy(eye); c.gentle = this.gentle; this.run++;

@@ -15,9 +15,11 @@ import type { ArchetypeModel, ScareAct, ScareScript, ScareView } from '../types'
 import { SCARES } from './registry';
 
 /** Degrees the picture opens by when it strikes, on top of the lens the player has chosen. */
-const PUNCH = 20, { clamp, smoothstep } = THREE.MathUtils, DEG = Math.PI / 180;
+const PUNCH = 27, { clamp, smoothstep } = THREE.MathUtils, DEG = Math.PI / 180;
 /** Nearer than this the light burns a hole into the chin. */
 const CHIN_MIN = 0.34;
+/** After a run-up (events/ambush.ts) the slow opening of a scare is wasted time: ms at which it starts then, and the stretch at its height that goes by at DWELL speed. */
+const HARD = 225, HARD_CUT = 500, HEIGHT = [380, 560] as const, DWELL = 0.42;
 interface Ready { script: ScareScript; act: ScareAct }
 
 export class ScareDriver {
@@ -28,7 +30,7 @@ export class ScareDriver {
   clip: () => AudioBuffer | null = () => null;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(settings.lens, 1, 0.05, 20);
-  private acts = new Map<ArchetypeId, Ready>(); private now: ArchetypeId | null = null; private seed = 0; private ms = -1; private hold: number | null = null; private left = 0;
+  private acts = new Map<ArchetypeId, Ready>(); private now: ArchetypeId | null = null; private seed = 0; private ms = -1; private hold: number | null = null; private left = 0; private hard = false;
   private readonly view: ScareView = { fov: 68, roll: 0, pitch: 0, yaw: 0, shake: 0, dark: 0, chin: { color: 0xffffff, intensity: 0, x: 0, y: 0, z: 0 } };
   private chin = new THREE.PointLight(0xffffff, 0, 6, 2); private night: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private cold: ArchetypeId[] = [...ARCHETYPE_IDS]; private stamp: THREE.WebGLRenderTarget | null = null;
@@ -47,9 +49,10 @@ export class ScareDriver {
   /** The one that plays now. */
   get active(): ArchetypeId | null { return this.now; }
   /** pauseAt: for checks, stands still at that many ms until `clear`, and makes no sound. */
-  play(id: ArchetypeId, seed: number, pauseAt?: number): void {
+  play(id: ArchetypeId, seed: number, pauseAt?: number, hard = false): void {
     this.clear(); const r = this.acts.get(id); if (!r) return; this.now = id; this.seed = seed; this.ms = -1; this.hold = pauseAt === undefined ? null : clamp(pauseAt, 0, r.script.ms); r.act.root.visible = true; document.body.classList.add('scared');
-    if (this.hold === null) playSting(this.sfx, id, seed, this.clip());
+    this.hard = hard; const from = hard ? id === 'frame_skip' ? HARD_CUT : HARD : 0; if (hard) this.ms = from;
+    if (this.hold === null) playSting(this.sfx, id, seed, this.clip(), from / 1000);
   }
   /** Only the face, silent and still, for `sec` seconds: what a wiped lens uncovers. Not while a real one plays. */
   glimpse(id: ArchetypeId, seed: number, sec: number): void { if (this.now) return; this.play(id, seed, 300); this.left = sec; }
@@ -58,7 +61,7 @@ export class ScareDriver {
     const c = this.camera; if (!this.now) return; const r = this.acts.get(this.now)!;
     // The first picture is always the first millisecond, however long the frame before it was.
     if (this.left > 0 && (this.left -= dt) <= 0) { this.clear(); return; }
-    this.ms = this.hold ?? (this.ms < 0 ? 0 : this.ms + dt * 1000); if (this.hold === null && this.ms >= r.script.ms) { this.clear(); return; }
+    this.ms = this.hold ?? (this.ms < 0 ? 0 : this.ms + Math.min(dt, 0.1) * 1000 * (this.hard && this.ms > HEIGHT[0] && this.ms < HEIGHT[1] ? DWELL : 1)); if (this.hold === null && this.ms >= r.script.ms) { this.clear(); return; }
     this.pose(r, this.ms, aspect); const v = this.view, s = v.shake, t = this.ms / 1000, p = this.seed % 17, wave = (a: number, b: number) => Math.sin(t * a + p) * 0.6 + Math.sin(t * b + p * 2.3) * 0.4;
     c.position.set(s * 0.016 * wave(173, 291), s * 0.016 * wave(197, 263), 0); c.rotation.set(s * 0.022 * wave(151, 239), s * 0.022 * wave(181, 307), s * 0.05 * wave(127, 211));
     if (c.fov !== v.fov || c.aspect !== aspect) { c.fov = v.fov; c.aspect = aspect; c.updateProjectionMatrix(); }
