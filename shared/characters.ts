@@ -22,7 +22,6 @@ export interface CharacterDef {
   slot: 0 | 1 | 2 | 3 | 4 | 5;
   displayName: string;
   role: string;
-  /** The courier wears the night-shift model in other colours (Characters.ts). */
   skin: `skins/${SkinId}.glb`;
   perks: CharacterPerks;
   perkText: string;
@@ -55,7 +54,7 @@ export const CHARACTERS: Readonly<Record<SkinId, CharacterDef>> = {
     perkText: '+20% roll distance and faster roll cooldown, but squeaky dress shoes: +15% walk noise',
   },
   courier: {
-    id: 'courier', slot: 5, displayName: 'Dee', role: 'Parcel courier', skin: 'skins/nightshift.glb',
+    id: 'courier', slot: 5, displayName: 'Dee', role: 'Parcel courier', skin: 'skins/courier.glb',
     perks: { jamClearSpeed: 1.15, reviveSpeed: 1.10, sprintStamina: 1.10 },
     perkText: '+15% jam clearing, +10% revive speed and sprint stamina',
   },

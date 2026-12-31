@@ -21,7 +21,7 @@ export function applySkin(rigRoot: Object3D, skinScenes: Record<string, Object3D
   }
 }
 
-/** Clothes of whoever has no model of their own, by the last word of the material's name. Dee: a teal parcel jacket, dark trousers, orange shoes, red-brown hair. */
+/** Recolour helper for a character sharing another's model (unused now that every squad member has a model). */
 const DYES: Record<string, Record<string, number>> = { courier: { shirt: 0x1f6f78, pants: 0x2b3140, shoes: 0xd9641e, hair: 0x5a2413, skin: 0x8a5a3c, red: 0xf2b233 } };
 /** The same model in other colours, under the name of the one who wears it. Geometry stays shared. */
 export function dyed(scene: Object3D, id: string): Object3D {
