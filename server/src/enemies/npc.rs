@@ -5,7 +5,8 @@ use std::collections::VecDeque;
 
 use super::*;
 use crate::blame::{self, Stamp};
-use crate::protocol::{BreakableKind, InteractKind, MapId, NpcSnap, NpcState as N, TorchFault};
+use crate::tune::{self, T};
+use crate::protocol::{Aboard, BreakableKind, InteractKind, MapId, NpcSnap, NpcState as N, TorchFault};
 
 const FIND: f32 = 6.0;
 /// Seconds they walk with you before it happens.
@@ -41,6 +42,22 @@ const SEE_HOST: f32 = 20.0;
 /// A dying friend is heard.
 const DEATH_NOISE: f32 = 24.0;
 
+/// A person answers the same every time. What only looks like one makes it up again, this often.
+const FACTS: [&str; 4] = ["fact0", "fact1", "fact2", "fact3"];
+const LIE: f32 = 0.6;
+/// Caught out this often, it stops pretending within so many seconds.
+const CAUGHT: u8 = 2;
+const HURRY: f32 = 12.0;
+const ANSWER_NOISE: f32 = 11.0;
+/// At the end of a gun: how near, and inside which cosine.
+const AIMED: f32 = 7.0;
+const AIM_CONE: f32 = 0.985;
+/// Left standing and out of sight for this long, this far away: one of the two is not where you left it.
+const ALONE: f32 = 25.0;
+const ALONE_FAR: f32 = 18.0;
+/// Whoever is this near to the squad when it leaves comes along.
+const ABOARD: f32 = 9.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Twist {
     Betrays,
@@ -60,7 +77,8 @@ pub struct Npc {
     pub twist: Twist,
     /// Already happened, or was prevented.
     done: bool,
-    with: f32,
+    /// Seconds beside you until it happens. Never, for some.
+    pub with: f32,
     leader: u32,
     line: f32,
     hp: f32,
@@ -75,6 +93,14 @@ pub struct Npc {
     /// Where the leader's feet have been, so a Mimic steps where they stepped.
     trail: VecDeque<P2>,
     look_t: f32,
+    /// What it says when somebody asks, how soon again, and how often it said something else before.
+    fact: usize,
+    ask_cd: f32,
+    answered: bool,
+    lies: u8,
+    /// Seconds somebody has aimed at it, and seconds it stood alone.
+    aimed: f32,
+    alone: f32,
 }
 
 /// Who, as which character, and where they sit.
@@ -98,6 +124,10 @@ impl Npc {
     pub fn t_shown(&self) -> bool {
         self.t < 900.0
     }
+    /// Somebody can ask it something, or tell it to come.
+    pub fn talks(&self) -> bool {
+        matches!(self.state, N::Follow | N::Stay)
+    }
     pub fn there(&self) -> bool {
         self.state != N::Dead
     }
@@ -107,12 +137,19 @@ impl Npc {
 }
 
 impl EnemySystem {
-    fn add_npc(&mut self, sim: &mut Sim, id: u32, name: &'static str, char_id: u8, at: P2, twist: Twist, with: f32) {
+    fn add_npc(&mut self, sim: &mut Sim, id: u32, name: &'static str, char_id: u8, at: P2, twist: Twist, mut with: f32) {
         let Some([x, z]) = self.nav.nearest(at, 0) else { return };
         let pos = Vector::new(x, sim.data.height_at(x, z), z);
+        // Some have all the time in the world: a person who only wants to get out, or something that wants to come along.
+        let h = (sim.data.seed ^ (char_id as u32).wrapping_mul(0x5851_F42D)).wrapping_mul(0x9E37_79B9);
+        if (h >> 13) & 1 == 0 {
+            with = f32::INFINITY;
+        }
+        let fact = (h >> 19) as usize % FACTS.len();
         self.npcs.push(Npc {
             id, char_id, name, pos, yaw: 0.0, speed: 0.0, state: N::Wait, t: 0.0, twist, done: false, with, leader: 0, line: 0.0, hp: HP, by: 0,
             shot_seen: sim.tick, duck_in: 0.0, duck_from: N::Wait, afraid: 0.0, called: false, trail: VecDeque::new(), look_t: 0.0,
+            fact, ask_cd: 0.0, answered: false, lies: 0, aimed: 0.0, alone: 0.0,
         });
     }
 
@@ -152,6 +189,9 @@ impl EnemySystem {
             n.t += dt;
             self.step_npc(sim, n, dt);
         }
+        sim.asked.clear();
+        sim.folk.clear();
+        sim.folk.extend(all.iter().filter(|n| n.talks()).map(|n| (n.id, n.pos)));
         // What is left of them lies there for a while.
         all.retain(|n| n.there() || n.t < 90.0);
         self.npcs = all;
@@ -182,7 +222,7 @@ impl EnemySystem {
             }
         }
         n.shot_seen = n.shot_seen.max(sim.tick);
-        if shot && matches!(n.state, N::Wait | N::Follow) {
+        if shot && matches!(n.state, N::Wait | N::Follow | N::Stay) {
             n.afraid = SHOT_FEAR;
             n.duck_from = n.state;
             if n.twist == Twist::Eaten {
@@ -195,14 +235,48 @@ impl EnemySystem {
             n.duck_in -= dt;
             if n.duck_in <= 0.0 {
                 n.duck_in = 0.0;
-                if matches!(n.state, N::Wait | N::Follow) {
+                if matches!(n.state, N::Wait | N::Follow | N::Stay) {
                     n.duck_from = n.state;
                     n.set(N::Cower);
                 }
             }
         }
 
+        n.ask_cd = (n.ask_cd - dt).max(0.0);
+        if let Some(by) = sim.asked.iter().find(|a| a.1 == n.id).map(|a| a.0) {
+            self.asked(sim, n, by);
+        }
+        if n.state == N::Follow {
+            let held_up = sim.players.iter().any(|p| {
+                let to = n.pos + Vector::Y * 1.2 - p.eye();
+                let d = to.length().max(0.01);
+                p.person() && huntable(p) && p.input.ads && !p.slung && d < AIMED && combat::aim_dir(p.m.yaw, p.m.pitch).dot(to) / d > AIM_CONE && sees(sim, p.eye(), n.pos + Vector::Y * 1.2)
+            });
+            n.aimed = if held_up { n.aimed + dt } else { 0.0 };
+            if n.aimed >= tune::get(T::SurvivorAim) {
+                (n.aimed, n.alone) = (0.0, 0.0);
+                n.tell(sim, "says", "stay", 0);
+                n.set(N::Stay);
+            }
+        }
+
         match n.state {
+            N::Stay => {
+                n.speed = 0.0;
+                let far = nearest_person.is_none_or(|p| dist2(p, n.pos) > ALONE_FAR);
+                n.alone = if far && !self.in_view(sim, n.pos) { n.alone + dt } else { 0.0 };
+                // A person is still there when you come back.
+                if n.twist == Twist::Betrays && n.alone > ALONE {
+                    if let Some(id) = self.spawn(sim, EnemyKind::Mimic, n.pos)
+                        && let Some((pid, _)) = lead
+                    {
+                        self.hunt(sim, id, pid, 30.0);
+                    }
+                    n.t = 999.0;
+                    n.state = N::Dead;
+                    return;
+                }
+            }
             N::Wait => {
                 if let Some((pid, at)) = lead
                     && dist2(at, n.pos) < FIND
@@ -330,7 +404,7 @@ impl EnemySystem {
             N::Cower => {
                 if n.t > COWER {
                     let back = match n.duck_from {
-                        N::Wait | N::Follow => n.duck_from,
+                        N::Wait | N::Follow | N::Stay => n.duck_from,
                         _ => N::Follow,
                     };
                     n.set(back);
@@ -429,6 +503,54 @@ impl EnemySystem {
         n.speed = dist2(at, n.pos) / dt;
         n.yaw = turn(n.yaw, x.atan2(z), 1.0 - (-8.0 * dt).exp());
         n.pos = at;
+    }
+
+    /// F. Somebody told to stay comes along again; anybody else is asked the one thing they should know.
+    fn asked(&mut self, sim: &mut Sim, n: &mut Npc, by: u32) {
+        if n.state == N::Stay {
+            n.leader = by;
+            n.line = 8.0;
+            n.tell(sim, "says", "walk", by);
+            return n.set(N::Follow);
+        }
+        if n.state != N::Follow || n.ask_cd > 0.0 {
+            return;
+        }
+        n.ask_cd = tune::get(T::SurvivorAsk);
+        n.line = n.line.max(12.0);
+        // The first answer is always a good one: there is nothing yet to hold it against.
+        if n.twist == Twist::Betrays && n.answered && sim.rng.f() < LIE {
+            n.fact = (n.fact + 1 + (sim.rng.f() * 2.99) as usize) % FACTS.len();
+            n.lies += 1;
+            if n.lies >= CAUGHT {
+                (n.done, n.with) = (false, n.with.min(HURRY));
+            }
+        }
+        n.answered = true;
+        n.tell(sim, "says", FACTS[n.fact], by);
+        combat::make_noise(sim, NoiseKind::Voice, by, n.pos, ANSWER_NOISE);
+    }
+
+    /// Who steps on the boat with them.
+    pub fn aboard(&self, sim: &Sim) -> Vec<Aboard> {
+        let near = |n: &Npc| sim.players.iter().any(|p| p.person() && p.alive() && dist2(p.m.pos, n.pos) < ABOARD);
+        let coming = |n: &Npc| matches!(n.state, N::Follow | N::Cower | N::Odd);
+        self.npcs.iter().filter(|n| coming(n) && near(n)).map(|n| Aboard { char_id: n.char_id, name: n.name, real: n.twist == Twist::Eaten }).collect()
+    }
+
+    /// What came along on the boat gets off as well. False = nowhere to do that unseen: ask again.
+    pub fn disembark(&mut self, sim: &mut Sim) -> bool {
+        let Some((pid, at)) = sim.players.iter().find(|p| p.person() && huntable(p)).map(|p| (p.pid, p.m.pos)) else { return false };
+        let turn = sim.rng.range(0.0, std::f32::consts::TAU);
+        let spot = (0..24).find_map(|k| {
+            let (a, r) = (turn + k as f32 * 2.399, 22.0 + (k % 5) as f32 * 4.0);
+            let [x, z] = self.nav.nearest([at.x + a.sin() * r, at.z + a.cos() * r], 0)?;
+            let to = Vector::new(x, sim.data.height_at(x, z), z);
+            (dist2(to, at) > 16.0 && !self.in_view(sim, to) && self.nav.steer([x, z], flat(at), 0).is_some()).then_some(to)
+        });
+        let Some(id) = spot.and_then(|to| self.spawn(sim, EnemyKind::Mimic, to)) else { return false };
+        self.hunt(sim, id, pid, 60.0);
+        true
     }
 
     /// Every door round them falls shut and stays shut, every lamp stutters, and everything within hearing knows.

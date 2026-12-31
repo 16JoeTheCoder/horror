@@ -40,6 +40,7 @@ use crate::survival::{Survival, Turn};
 use crate::sim::Sim;
 use crate::story::{self, Story};
 use crate::comedy::{self, Comedy};
+use crate::signal::Signals;
 use crate::uncanny::{self, Uncanny};
 use crate::{collapse, locker, rails, senses, solo, tape, tools, toys, trip, tune, vehicle};
 use crate::world::lobby_slot;
@@ -47,6 +48,8 @@ use crate::world::lobby_slot;
 pub type Outbox = mpsc::Sender<Utf8Bytes>;
 pub const OUTBOX_CAP: usize = 256;
 const RETAIN_TICKS: u64 = 10 * 60 * TICK_HZ as u64;
+/// This long into the next chapter, what came along on the boat gets off.
+const STOWAWAY: f32 = 50.0;
 const EMPTY_TICKS: u64 = 60 * TICK_HZ as u64;
 /// A full, busy room costs about 6 % of a laptop core and 2 MB (client/qa/load.mjs), so CPU, not
 /// memory, is the limit in a 1-CPU container. Override with MAX_ROOMS.
@@ -142,6 +145,12 @@ pub struct Room {
     setup_changed: bool,
     comedy: Comedy,
     uncanny: Uncanny,
+    signals: Signals,
+    /// Who came along on the last boat: people, who left something behind for the next chapter, and what was not one.
+    pub saved: u32,
+    pub stowaways: u32,
+    /// Seconds until the next of those gets off.
+    stow_t: f32,
     pub drone: Drone,
     pub companions: Companions,
     /// How many of them the room has asked for.
@@ -199,6 +208,10 @@ impl Room {
             setup_changed: false,
             comedy: Comedy::default(),
             uncanny: Uncanny::default(),
+            signals: Signals::default(),
+            saved: 0,
+            stowaways: 0,
+            stow_t: 0.0,
             drone: Drone::start(),
             companions: Companions::default(),
             bots: 0,
@@ -809,8 +822,14 @@ impl Room {
         let (totals, awards) = (self.tally.totals(), self.tally.awards());
         let elapsed = self.sim.tick as f32 * DT;
         let bill = self.comedy.bill();
+        let story = matches!(self.mode, Mode::Story1 | Mode::Story2);
+        let aboard = if won && story { self.enemies.aboard(&self.sim) } else { vec![] };
+        if story {
+            self.saved = aboard.iter().filter(|a| a.real).count() as u32;
+            self.stowaways = aboard.len() as u32 - self.saved;
+        }
         self.badge = self.comedy.badge(&mut self.sim);
-        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1, redline: self.sector().then(|| self.redline.end()) });
+        self.broadcast(&ServerMsg::MatchEnd { won, mode: self.mode, elapsed, night: self.survival.night, awards: &awards, totals: &totals, bill: &bill, badge: self.badge.0, voice: self.badge.1, aboard: &aboard, redline: self.sector().then(|| self.redline.end()) });
         self.phase = Phase::Lobby;
         self.opening = 0.0;
         for pid in self.sim.players.iter().map(|p| p.pid).collect::<Vec<_>>() {
@@ -896,6 +915,13 @@ impl Room {
         tools::start(&mut self.sim);
         self.comedy = Comedy::start(&mut self.sim);
         self.uncanny = Uncanny::start(&mut self.sim);
+        self.signals = Signals::default();
+        self.stow_t = STOWAWAY;
+        if matches!(self.mode, Mode::Story1 | Mode::Story2) {
+            for _ in 0..std::mem::take(&mut self.saved) {
+                director::thanks(&mut self.sim);
+            }
+        }
         if self.mode == Mode::Survival {
             self.survival.start(&mut self.sim);
         } else if self.sector() {
@@ -1071,6 +1097,15 @@ impl Room {
             }
             let haunted = self.director.on && !self.sector();
             self.uncanny.tick(&mut self.sim, &mut self.enemies, haunted, DT);
+            if self.stowaways > 0 && haunted && !self.night_shift() && self.mode != Mode::Survival {
+                self.stow_t -= DT;
+                if self.stow_t <= 0.0 {
+                    let off = self.enemies.disembark(&mut self.sim);
+                    self.stowaways -= off as u32;
+                    self.stow_t = if off { STOWAWAY * 2.0 } else { 3.0 };
+                }
+            }
+            self.signals.tick(&mut self.sim, &mut self.enemies, haunted, DT);
             tools::watch(&mut self.sim, &self.enemies, DT);
             self.perimeter.tick(&mut self.sim, &self.enemies, &self.redline.list, DT);
             self.point();

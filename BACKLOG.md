@@ -112,3 +112,6 @@ CS19 commits to **one showcase map — Chapter 1, Oakhaven** — and one super p
 - Adaptive tape memory: voices, shot cadence, hiding places and squad passwords return later in the match; repeated tactics decay.
 - Server-side "tonight" seed, one map/one twist per day; squad dossier; persistent camps.
 - More AssetHub-driven map passes after Chapter 1.
+- **Decoy recorder:** throw the cassette recorder; it plays a shot or a voice out of the tape a few seconds later. Hosts answer it, the Widowmaker walks to it, a Mimic learns it. (Cans and the PA desk already do half of this.)
+- **It is counting (D3)** and **the empty night (D2):** both still among the best cheap ones, neither built.
+- **Built in CS19 out of this list:** two flashes of the torch (B2), your own bodycam a little late (D5), and a seat on the boat for survivors: ask them the one question, stop them at gunpoint, take them along and see who got off.

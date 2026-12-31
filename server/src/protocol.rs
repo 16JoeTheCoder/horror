@@ -173,7 +173,7 @@ wire_enum! {
     BuildKind { Barricade, Spikes, Platform, Floodlight, Bench, Boards }
     BreakableKind { Door, Floodlight, Fusebox, Window, Support, Rockfall, Shutter, Drum }
     ThrowKind { Flare, Frag }
-    NpcState { Wait, Follow, Odd, Flee, Held, Dead, Cower }
+    NpcState { Wait, Follow, Odd, Flee, Held, Dead, Cower, Stay }
     InteractKind { Note, Fuse, FuseSlot, Switch, Gate, Radio, FlareBox, Keycard, Terminal, Campfire, Pa, Locker, Door, Seat, Crank, Console, Pole, Duck, Cushion, Fish, RedButton, Bed, LiftButton, Mg, Med, AmmoCrate, FloodSwitch, ClaymoreSwitch }
     ZoneKind { Forest, Village, Chapel, Crypt, Trench, Cave, Waterfall, Dam, Turbine, Mine }
     TorchFault { None, Dim, Flicker, Dead }
@@ -1025,6 +1025,14 @@ impl Default for MatchSnap {
     }
 }
 
+/// A survivor who left with the squad, or something that did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Aboard {
+    pub char_id: u8,
+    pub name: &'static str,
+    pub real: bool,
+}
+
 /// Somebody who was here before you. What they are is not on the wire.
 #[derive(Debug, Clone, Serialize)]
 pub struct NpcSnap {
@@ -1283,6 +1291,13 @@ pub enum GameEvent {
     },
     /// CS19. A companion says something. `key` is a line the client knows.
     Callout { by: u32, key: &'static str },
+    /// CS19. Two quick presses of the torch: "here". `by` = who, 0 = nobody. `n` = how often it goes off and on.
+    Blink {
+        by: u32,
+        n: u8,
+        #[serde(serialize_with = "r3a")]
+        p: [f32; 3],
+    },
     /// A friend's gun in an empty room, as many rounds as `target` has left.
     PhantomGunshots {
         target: u32,
@@ -1667,6 +1682,8 @@ pub enum ServerMsg<'a> {
     /// Everything that happened in one tick, in order.
     Events { list: &'a [GameEvent] },
     MatchEnd { won: bool, mode: Mode, elapsed: f32, night: u32, awards: &'a [Award], totals: &'a [PlayerTotals], bill: &'a [BillItem], badge: u32, voice: VoiceBadge,
+        /// CS19. Who came along on the boat. `real` is told here for the first time.
+        aboard: &'a [Aboard],
         /// Sector-9 only.
         redline: Option<RedlineEnd> },
     Profile { stats: &'a Lifetime, badges: &'a [String], unlocked: u8 },

@@ -38,6 +38,7 @@ pub mod redline;
 pub mod room;
 pub mod scare;
 pub mod senses;
+pub mod signal;
 pub mod sim;
 pub mod solo;
 pub mod store;

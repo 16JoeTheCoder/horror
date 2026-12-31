@@ -292,6 +292,16 @@ pub fn leave(sim: &mut Sim, pos: Vector, what: Loot) {
     sim.drops_changed = true;
 }
 
+/// Somebody you got out has left something by the start of the next chapter.
+pub fn thanks(sim: &mut Sim) {
+    let Some(at) = sim.players.first().map(|p| p.m.pos) else { return };
+    let (a, r) = (sim.rng.range(0.0, std::f32::consts::TAU), 2.4);
+    let (x, z) = (at.x + a.sin() * r, at.z + a.cos() * r);
+    let y = sim.data.height_at(x, z);
+    leave(sim, Vector::new(x, y, z), Loot::Scrap(40));
+    leave(sim, Vector::new(x + 0.5, y, z), Loot::Torch);
+}
+
 /// Mercy ammo, scrap and lost magazines: walk over them.
 pub fn drops(sim: &mut Sim, dt: f32) {
     let mercy = ammo_share(sim) < DESIGN.director.ammo_mercy;

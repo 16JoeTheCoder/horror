@@ -34,7 +34,7 @@ export type BuildKind = 'barricade' | 'spikes' | 'platform' | 'floodlight' | 'be
 /** support holds a tunnel, rockfall is a tunnel that is open until it is not, shutter opens by the story only, drum explodes. */
 export type BreakableKind = 'door' | 'floodlight' | 'fusebox' | 'window' | 'support' | 'rockfall' | 'shutter' | 'drum';
 export type ThrowKind = 'flare' | 'frag';
-export type NpcState = 'wait' | 'follow' | 'odd' | 'flee' | 'held' | 'dead' | 'cower';
+export type NpcState = 'wait' | 'follow' | 'odd' | 'flee' | 'held' | 'dead' | 'cower' | /** Told to stand there, at the end of a gun. */ 'stay';
 export type InteractKind = 'note' | 'fuse' | 'fuse_slot' | 'switch' | 'gate' | 'radio' | 'flare_box' | 'keycard' | 'terminal' | 'campfire'
   /** PA desk: hold F and your live voice leaves every landmark with the key `speaker`. */
   | 'pa'
@@ -183,6 +183,8 @@ export interface CharacterInit {
 export interface ZoneInit { key: string; kind: ZoneKind; p: Vec3; half: Vec3; yaw: number; mask: number }
 export interface TrapSnap { id: number; p: Vec3; yaw: number; /** Jaws open. */ set: boolean }
 /** Somebody who was here before you. What they are is not on the wire. */
+/** A survivor who left with the squad, or something that did. */
+export interface Aboard { char_id: number; name: string; real: boolean }
 export interface NpcSnap { id: number; char_id: number; name: string; p: Vec3; yaw: number; state: NpcState; speed: number }
 export interface ThrownSnap { id: number; kind: ThrowKind; p: Vec3; fuse: number }
 /** core: a fuse core lies in it. */
@@ -539,6 +541,8 @@ export type GameEvent =
   | { kind: 'echo'; id: number; take: TakeKind; by: number; char_id: number; weapon: number; p: Vec3; seed: number }
   /** CS19. A companion says something. `key`: a line the client knows. */
   | { kind: 'callout'; by: number; key: string }
+  /** Two quick presses of the torch: "here". by = who, 0 = nobody. n = how often it goes off and on. p = where the light is. */
+  | { kind: 'blink'; by: number; n: number; p: Vec3 }
   /** A friend's gun in an empty room: as many rounds as `target` has left in the magazine. */
   | { kind: 'phantom_gunshots'; target: number; weapon: number; count: number; p: Vec3 }
   /** Something breathes on this lens. wiped: the hand went over it. face: and there it is, for a blink. */
@@ -643,7 +647,7 @@ export type ServerMsg =
   /** Everything that happened in one tick, in order. Never empty. */
   | { type: 'Events'; list: GameEvent[] }
   /** Match over; a lobby WorldInit follows. */
-  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[]; /** What the company wants for it. */ bill: BillItem[]; /** Who died most, 0 = nobody, and what that does to their voice in the next match. */ badge: number; voice: VoiceBadge; /** Sector-9 only. */ redline: RedlineEnd | null }
+  | { type: 'MatchEnd'; won: boolean; mode: Mode; elapsed: number; night: number; awards: Award[]; totals: PlayerTotals[]; /** What the company wants for it. */ bill: BillItem[]; /** Who died most, 0 = nobody, and what that does to their voice in the next match. */ badge: number; voice: VoiceBadge; /** Who came along on the boat. `real` is told here for the first time. */ aboard: Aboard[]; /** Sector-9 only. */ redline: RedlineEnd | null }
   /** Private to its owner, after join and after each match. */
   | { type: 'Profile'; stats: Lifetime; badges: string[]; unlocked: number }
   /** What the owner has turned on `/admin`, as far as a client has to reckon with it. `intervals` by weapon slot - 1. */

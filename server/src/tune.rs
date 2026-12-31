@@ -110,6 +110,10 @@ knobs! {
     TapeQuiet "tape.quiet" "Scares" "The tape" "Shortest time between two echoes" "s" 25.0, 3.0, 600.0, 1.0, NOW "The forest plays back shots, screams and voices.";
     TapeScream "tape.scream" "Scares" "The tape" "A scream in a trap is heard" "m" 34.0, 0.0, 120.0, 1.0, NOW "It comes by itself, without a microphone.";
     TapeFirst "tape.first" "Scares" "The tape" "Nothing is played back before" "s" 60.0, 0.0, 600.0, 5.0, NOW "Seconds from the start.";
+    BlinkLearn "blink.learn" "Scares" "Torch signals" "It has learnt them after" "×" 3.0, 0.0, 50.0, 1.0, NOW "Two quick presses of the torch say: here. After so many, something in the wood answers as well.";
+    BlinkGap "blink.gap" "Scares" "Torch signals" "Shortest time between two false answers" "s" 75.0, 5.0, 900.0, 5.0, NOW "It answers a signal, never by itself.";
+    SurvivorAsk "survivor.ask" "Players" "Survivors" "Answers again after" "s" 6.0, 0.0, 120.0, 0.5, NOW "A person tells you the same thing every time.";
+    SurvivorAim "survivor.aim" "Players" "Survivors" "Stands still at the end of a gun after" "s" 1.2, 0.1, 10.0, 0.1, NOW "Aim at them, close. F takes them along again.";
     DronePatience "drone.patience" "Scares" "The drone" "Safe to watch for" "s" 12.0, 0.0, 300.0, 1.0, NOW "After that, something near the squad may take it out of the air.";
     DroneReach "drone.reach" "Scares" "The drone" "Something is near within" "m" 26.0, 0.0, 120.0, 1.0, NOW "The picture tears then. It never shows where.";
     DroneDown "drone.down" "Scares" "The drone" "Comes back after" "s" 30.0, 1.0, 300.0, 1.0, NOW "Until then there is the paper map.";

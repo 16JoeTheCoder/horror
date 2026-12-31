@@ -53,6 +53,7 @@ fn half_of_them_betray_you_and_half_are_eaten_and_nobody_is_shut_in() {
         for seed in 1..9 {
             let mut w = World::new(map, seed, &[at, [at[0] + 1.5, at[1]]]);
             w.tick(|_| InputFrame { yaw: std::f32::consts::PI, ..Default::default() });
+            w.en.npcs[0].with = w.en.npcs[0].with.min(60.0);
             let twist = w.en.npcs[0].twist;
             twists[(twist == Twist::Eaten) as usize] += 1;
             let mut far: f32 = 0.0;
@@ -94,6 +95,7 @@ fn a_brute_shot_dead_in_time_lets_go_and_a_shot_at_a_traitor_ends_the_act() {
         let mut w = World::new(MapId::Pinefall, seed, &[[-46.0, 64.0]]);
         w.tick(|_| Default::default());
         let twist = w.en.npcs[0].twist;
+        w.en.npcs[0].with = w.en.npcs[0].with.min(60.0);
         for _ in 0..60 {
             w.tick(|_| InputFrame { yaw: std::f32::consts::PI, ..Default::default() });
         }
@@ -413,4 +415,105 @@ fn real_ones_call_out_once_open_a_door_and_shooting_them_is_on_the_bill() {
     w.tick(|_| InputFrame::default());
     assert_eq!(w.en.npcs[0].state, NpcState::Flee);
     assert!(w.log.iter().any(|e| matches!(e, GameEvent::Npc { id, what: "turns", .. } if *id == n.id)));
+}
+
+/// Wade, two metres in front of the first player, who looks at them.
+fn face_to_face(twist: Twist) -> World {
+    let mut w = World::new(MapId::Pinefall, 3, &[[-46.0, 64.0]]);
+    w.tick(|_| Default::default());
+    w.en.npcs.truncate(1);
+    w.en.npcs[0].twist = twist;
+    w.en.npcs[0].with = f32::INFINITY;
+    for _ in 0..90 {
+        w.tick(|_| InputFrame { yaw: std::f32::consts::PI, ..Default::default() });
+    }
+    assert_eq!(w.en.npcs[0].state, NpcState::Follow);
+    w
+}
+fn towards(w: &World) -> f32 {
+    let (a, b) = (w.sim.players[0].m.pos, w.en.npcs[0].pos);
+    (b.x - a.x).atan2(b.z - a.z)
+}
+/// Asks once and waits until they would answer again.
+fn ask(w: &mut World) -> Vec<&'static str> {
+    let from = w.log.len();
+    for t in 0..8 * TICK_HZ {
+        w.sim.players[0].hp = MAX_HP;
+        let yaw = towards(w);
+        w.tick(|_| InputFrame { yaw, revive: t == 2, ..Default::default() });
+    }
+    w.log[from..].iter().filter_map(|e| match e { GameEvent::Npc { what: "says", key, .. } if key.starts_with("fact") => Some(*key), _ => None }).collect()
+}
+
+/// The one question. A person never changes the answer; what only looks like one does, sooner or later, and does not like to be caught.
+#[test]
+fn a_person_answers_the_same_every_time_and_a_mimic_does_not() {
+    for twist in [Twist::Eaten, Twist::Betrays] {
+        let mut w = face_to_face(twist);
+        let mut said = vec![];
+        for _ in 0..12 {
+            if w.en.npcs.first().is_none_or(|n| n.state != NpcState::Follow) {
+                break;
+            }
+            said.extend(ask(&mut w));
+        }
+        let kinds: std::collections::BTreeSet<_> = said.iter().collect();
+        if twist == Twist::Eaten {
+            assert_eq!((said.len(), kinds.len()), (12, 1), "{said:?}");
+        } else {
+            assert!(kinds.len() > 1, "{said:?}");
+            for _ in 0..25 * TICK_HZ {
+                w.sim.players[0].hp = MAX_HP;
+                w.tick(|_| Default::default());
+            }
+            assert_eq!(w.heard("turns"), 1, "it was caught twice and went on pretending: {said:?}");
+        }
+    }
+}
+
+/// Aim at them and they stay. F and they come along. Left alone, only a person is still there.
+#[test]
+fn at_gunpoint_they_stay_and_only_a_person_is_still_there_afterwards() {
+    for twist in [Twist::Eaten, Twist::Betrays] {
+        let mut w = face_to_face(twist);
+        w.sim.players[0].slung = false;
+        for _ in 0..3 * TICK_HZ {
+            let yaw = towards(&w);
+            let (p, n) = (w.sim.players[0].eye(), w.en.npcs[0].pos + Vector::Y * 1.2);
+            let pitch = ((n.y - p.y) / (n.x - p.x).hypot(n.z - p.z)).atan();
+            w.tick(|_| InputFrame { yaw, pitch, ads: true, ..Default::default() });
+        }
+        assert_eq!(w.en.npcs[0].state, NpcState::Stay);
+        let mut far = w.en.npcs[0].clone();
+        assert!(ask(&mut w).is_empty());
+        assert_eq!(w.en.npcs[0].state, NpcState::Follow, "F did not take them along again");
+        // Out of sight.
+        far.pos = w.en.npcs[0].pos;
+        w.en.npcs[0] = far;
+        let (x, z) = (-92.0, 84.0);
+        let at = Vector::new(x, w.sim.data.height_at(x, z) + 0.03, z);
+        w.sim.players[0].m.pos = at;
+        w.sim.phys.step();
+        for _ in 0..40 * TICK_HZ {
+            w.sim.players[0].hp = MAX_HP;
+            w.tick(|_| Default::default());
+        }
+        let there = w.en.npcs.first().is_some_and(|n| n.state == NpcState::Stay);
+        assert_eq!(there, twist == Twist::Eaten);
+        assert_eq!(w.en.list.iter().any(|e| e.kind == EnemyKind::Mimic), twist == Twist::Betrays);
+    }
+}
+
+#[test]
+fn whoever_stands_with_the_squad_comes_along_and_what_came_along_gets_off_again() {
+    for twist in [Twist::Eaten, Twist::Betrays] {
+        let w = face_to_face(twist);
+        let aboard = w.en.aboard(&w.sim);
+        assert_eq!(aboard.iter().map(|a| (a.name, a.real)).collect::<Vec<_>>(), [("Wade", twist == Twist::Eaten)]);
+    }
+    let mut w = World::new(MapId::Site09, 3, &[[-37.0, 73.0]]);
+    w.tick(|_| Default::default());
+    assert!((0..20).any(|_| w.en.disembark(&mut w.sim)), "it never found a place to get off");
+    let e = w.en.list.iter().find(|e| e.kind == EnemyKind::Mimic).unwrap();
+    assert!((e.pos - w.sim.players[0].m.pos).length() > 15.0);
 }

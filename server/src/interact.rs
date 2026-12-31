@@ -22,6 +22,10 @@ use crate::world::{G_PLAYER, G_STATIC, groups};
 /// A hinge carries this far.
 const DOOR_NOISE: f32 = 7.0;
 
+/// How straight you look at somebody to speak to them, and how many metres they stand back behind everything else (`Reach.ts`).
+const PERSON_FACE: f32 = 0.9;
+const PERSON_LAST: f32 = 2.6;
+
 /// Gone or fixed after the first use; everything else can be used again.
 fn single(kind: InteractKind) -> bool {
     use InteractKind::*;
@@ -43,6 +47,8 @@ pub enum Use {
     Core(usize),
     /// The trolley, to put a core in or take it out.
     Trolley(usize),
+    /// A survivor, by number: ask, or take along.
+    Person(u32),
     Leave,
 }
 
@@ -90,9 +96,16 @@ pub fn nearest(sim: &Sim, i: usize) -> Option<Use> {
         let at = rails::at(&sim.data.rails[t.line], t.s).0 + Vector::Y * 0.7;
         reach(at).map(|r| (Use::Trolley(k), r))
     });
+    // They walk close behind you: whatever else is in reach is meant first, and only a look at them means them.
+    let folk = sim.folk.iter().filter_map(|&(id, feet)| {
+        let at = feet + Vector::Y * 1.4;
+        let to = at - eye;
+        let d = reach(at).filter(|d| look.dot(to) / d.max(0.01) > PERSON_FACE)?;
+        Some((Use::Person(id), d + PERSON_LAST))
+    });
     // Arms full: only a pump takes what is in them, and an elbow opens a door.
     let pump = |u: &Use| matches!(u, Use::Door(_) | Use::Trolley(_)) || matches!(u, Use::Thing(k) if core_slot(&sim.data.interacts[*k]));
-    things.chain(doors).chain(seats).chain(traps).chain(cores).chain(trolleys).filter(|u| p.core == 0 || pump(&u.0)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+    things.chain(doors).chain(seats).chain(traps).chain(cores).chain(trolleys).chain(folk).filter(|u| p.core == 0 || pump(&u.0)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
 }
 
 /// Called after every input was applied, in player order, so of two who press together the first gets it.
@@ -136,6 +149,12 @@ pub fn step(sim: &mut Sim) {
             Some(Use::Core(k)) => {
                 if sim.players[i].carrying == 0 {
                     story::take_core(sim, i, k);
+                }
+                continue;
+            }
+            Some(Use::Person(id)) => {
+                if sim.players[i].carrying == 0 {
+                    sim.asked.push((by, id));
                 }
                 continue;
             }
