@@ -28,6 +28,16 @@ export class Haunters {
       this.scene.remove(b.root); const l = this.idle.get(k); if (l) l.push(b); else this.idle.set(k, [b]);
     }
   }
+  /** Frames until their shadows are drawn once, unseen: `compile` knows nothing of the programs of the shadow pass. In the menu, well before a match. */
+  private cold = 20;
+  settle(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+    if (this.cold <= 0 || --this.cold > 0) return;
+    const all = ARCHETYPE_IDS.map(k => ({ k, b: this.take(k) })), culled: THREE.Object3D[] = [], lamps: THREE.LightShadow[] = [], stamp = new THREE.WebGLRenderTarget(4, 4), was = renderer.getRenderTarget();
+    for (const { b } of all) b.root.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } }); this.scene.traverse(o => { const s = (o as THREE.SpotLight).shadow; if (s && o.castShadow) { lamps.push(s); s.needsUpdate = true; } });
+    renderer.setRenderTarget(stamp); renderer.render(this.scene, camera); renderer.setRenderTarget(was); stamp.dispose();
+    for (const o of culled) o.frustumCulled = true; for (const s of lamps) s.needsUpdate = true; // and once more without them
+    for (const { k, b } of all) { this.scene.remove(b.root); const l = this.idle.get(k); if (l) l.push(b); else this.idle.set(k, [b]); }
+  }
   /** Every frame, after the camera is final. */
   sync(poses: readonly MonsterPose[], eye: THREE.Vector3, dt: number) {
     const c = this.ctx; c.dt = dt; c.time += dt; c.eye.copy(eye); c.gentle = this.gentle; this.run++;

@@ -23,6 +23,8 @@ const NOW: readonly ScareWindow[] = ['cctv_exit', 'map_close', 'cabinet_peek', '
 const ROLL: readonly Kind[] = ['rush', 'relight', 'feint', 'rush', 'hush', 'rush', 'feint', 'relight', 'rush', 'feint', 'hush', 'rush', 'relight', 'feint', 'rush', 'strike'];
 /** It is as tall as a tree and stands among them: it neither runs nor waits in front of a lens. */
 const STANDS: ArchetypeId = 'widowmaker';
+/** The trench has its own dead and one lamp more than anywhere else, which would compile every one of these bodies again. */
+const OWN = 'redline_sector9';
 /** Metres at which it may step out, nearest first refused; metres a second; metres at which the picture is its face. */
 const FAR = 13, LEAST = 6.5, STALK = 1.5, RUN = 17, REACH = 1.7;
 /** One in so many scares comes back a second time, while the first one still rings. */
@@ -76,7 +78,7 @@ export const make: Make = stage => {
 
   const begin = (id: ArchetypeId, window: ScareWindow, seed: number, force?: Kind) => {
     let kind = force ?? (NOW.includes(window) ? 'strike' : ROLL[(seed >>> 7) % ROLL.length]); if (!force && kind === last && kind !== 'rush') kind = 'rush';
-    if (kind === 'rush' && id === STANDS) kind = 'hush';
+    if (kind === 'rush' && id === STANDS || stage.world?.map_id === OWN && (kind === 'rush' || kind === 'relight')) kind = 'hush';
     if (kind === 'strike') { last = kind; strike(id, seed, false); return; }
     gone(); last = kind; plan = { kind, id, seed, t: 0, at: 1.9 + (seed >>> 11) % 20 / 10, step: 0, side: seed & 4 ? 1 : -1 }; dread.silence(9);
   };
@@ -110,7 +112,7 @@ export const make: Make = stage => {
       if (leaving) { move(dt, -leaving); leaving = Math.min(9, leaving + dt * 2.5); } else pose.speed = 0; const d = face(dt);
       if (d > 21 || d < 5 || stood > 24) { gone(); wait = COMPANY[0] + Math.random() * (COMPANY[1] - COMPANY[0]); } return;
     }
-    if ((wait -= dt) > 0) return; wait = 4; shot = false; const side = Math.random() < 0.5 ? -1 : 1; if (!place(side * (0.75 + Math.random() * 0.35), 13.5, 9.5)) return; // just outside the picture: it was there before you turned
+    if (stage.world?.map_id === OWN || (wait -= dt) > 0) return; wait = 4; shot = false; const side = Math.random() < 0.5 ? -1 : 1; if (!place(side * (0.75 + Math.random() * 0.35), 13.5, 9.5)) return; // just outside the picture: it was there before you turned
     const list = ARCHETYPE_IDS.filter(k => k !== STANDS && k !== 'spindle'); appear(list[Math.floor(Math.random() * list.length)]);
   };
 

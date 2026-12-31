@@ -490,7 +490,7 @@ async function boot() {
     if (mode === 'playing' && s && jude.here) jude.update(dt, { camera, feet: fps.feet, blackout: env.blackout || !!watch && (watch.flags & 1) > 0, players: s.players, bodies });
     parts.update(); if (mode === 'playing' && jude.here) jude.feeds(dt, shift.cams);
     if (mode === 'playing') desk.feeds(dt); scares.update(dt, camera.aspect); if (mode === 'playing' && fps.me?.dead) haunters.lens(true);
-    nightAir.power(forest.skylight); scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
+    haunters.settle(renderer, camera); nightAir.power(forest.skylight); scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
   }
   /** Monsters, The Extra and the voices that come out of them. After the ragdolls, before the camera is final. */
   function hosted(s: Snapshot, poses: readonly MonsterPose[], dt: number) {

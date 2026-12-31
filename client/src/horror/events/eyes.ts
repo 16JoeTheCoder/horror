@@ -22,7 +22,7 @@ export const make: Make = stage => {
   const m = new THREE.InstancedMesh(g, mat, PAIRS), at = new THREE.Matrix4(), c = new THREE.Color(), look = new THREE.Vector3(), to = new THREE.Vector3(); m.name = 'eyes'; m.frustumCulled = false; m.renderOrder = 3; m.setColorAt(0, c.setScalar(0)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.visible = false; stage.scene.add(m);
 
   const settle = (p: Pair) => {
-    const phys = stage.phys, eye = stage.camera.position; p.next = 2 + r() * 6; if (!phys || air.moon < 0.9 || stage.forest.bright) return;
+    const phys = stage.phys, eye = stage.camera.position; p.next = 2 + r() * 6; if (!phys || stage.world?.map_id === 'redline_sector9' || air.moon < 0.9 || stage.forest.bright) return;
     const a = Math.atan2(look.x, look.z) + (r() - 0.5) * 2.6, d = NEAR + 3 + r() * (FAR - NEAR - 3), x = eye.x + Math.sin(a) * d, z = eye.z + Math.cos(a) * d, fall = phys.ray({ x, y: eye.y + 5, z }, DOWN, 12); if (fall >= 12 || fall < 0.2) return;
     // Mostly low, like something that hunts at night. Now and then at the height of a man, and once in a while higher than that.
     const k = r(), up = k < 0.62 ? 0.35 + r() * 0.4 : k < 0.9 ? 1.45 + r() * 0.35 : 2.6 + r() * 0.9; p.x = x; p.z = z; p.y = eye.y + 5 - fall + up; if (phys.walled(eye, x - eye.x, p.y - eye.y, z - eye.z)) return;

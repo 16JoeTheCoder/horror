@@ -92,6 +92,7 @@ export class ScareDriver {
   /** One face a frame while nobody is scared yet: programs, maps and geometry go to the card through a stamp of 4 by 4 pixels, so the first scare does not stutter. */
   private warm(renderer: THREE.WebGLRenderer, id: ArchetypeId) {
     const r = this.acts.get(id)!, to = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel(); this.stamp ??= new THREE.WebGLRenderTarget(4, 4); r.act.root.visible = this.night.visible = true; this.pose(r, 280, 16 / 9);
-    renderer.setRenderTarget(this.stamp); renderer.render(this.scene, this.camera); renderer.setRenderTarget(to, face, mip); r.act.root.visible = this.night.visible = false; if (!this.cold.length) { this.stamp.dispose(); this.stamp = null; }
+    const later: THREE.Object3D[] = []; r.act.root.traverse(o => { if (!o.visible) { later.push(o); o.visible = true; } }); // what only shows for a moment later on, like the ash of the Confessor
+    renderer.setRenderTarget(this.stamp); renderer.render(this.scene, this.camera); renderer.setRenderTarget(to, face, mip); for (const o of later) o.visible = false; r.act.root.visible = this.night.visible = false; if (!this.cold.length) { this.stamp.dispose(); this.stamp = null; }
   }
 }
