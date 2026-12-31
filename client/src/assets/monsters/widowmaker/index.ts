@@ -31,10 +31,10 @@ const STEP: readonly (readonly number[])[] = [
 // ---------- the body's one material: scanned pine bark, wet hide, eyes, void ----------
 const SCANS = '/assets/world/scans/';
 type BarkMaps = { a: THREE.Texture; n: THREE.Texture; r: THREE.Texture };
-async function barkMaps(): Promise<BarkMaps | null> {
-  const load = async (file: string, srgb: boolean) => new Promise<THREE.Texture>((res, rej) => new THREE.TextureLoader().load(SCANS + file, t => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; res(t); }, undefined, rej));
-  try { const [a, n, r] = await Promise.all([load('bark_albedo.webp', true), load('bark_normal.webp', false), load('bark_hr.webp', false)]); return { a, n, r }; }
-  catch { const flat = (r: number, g: number, b: number) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }; return { a: flat(86, 66, 48), n: flat(128, 128, 255), r: flat(150, 200, 0) }; }
+async function barkMaps(): Promise<BarkMaps> {
+  // A missing bark file is an error on the console, never a silent flat colour: the body must wear the forest's own scan.
+  const load = async (file: string, srgb: boolean) => new Promise<THREE.Texture>((res, rej) => new THREE.TextureLoader().load(SCANS + file, t => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; res(t); }, undefined, e => { console.error('Widowmaker: missing bark scan ' + file, e); rej(e); }));
+  const [a, n, r] = await Promise.all([load('bark_ta.webp', true), load('bark_tn.webp', false), load('bark_tr.webp', false)]); return { a, n, r };
 }
 const BODY_F = /* glsl */`
 varying vec3 vRest; varying vec3 vRestN; varying vec4 vPaint; varying vec3 vFin; varying vec2 vBarkUv;
@@ -51,7 +51,7 @@ void surface( out vec3 alb ) {
   vec3 c = vPaint.rgb * vPaint.rgb, p = vRest; int k = int( vFin.z * 255.0 + 0.5 ); bRough = vPaint.a; bBump = vec3( 0.0 );
   if ( k == 7 ) { alb = vec3( 0.0 ); bRough = 1.0; return; }
   if ( k == 0 ) { // bark: the same scan the pines round it are drawn with, one shade under them, creases darker
-    alb = texture2D( barkA, vBarkUv ).rgb * ( 0.28 + 0.58 * vFin.y ) * 0.72 + vec3( 0.003, 0.004, 0.002 ) * smoothstep( 0.55, 0.9, hills( p * 9.0 ).w );
+    alb = texture2D( barkA, vBarkUv ).rgb * vec3( 0.90, 0.95, 1.02 ) * ( 0.34 + 0.60 * vFin.y ) * 0.135 + vec3( 0.001, 0.0015, 0.001 ) * smoothstep( 0.55, 0.9, hills( p * 9.0 ).w );
     bRough = clamp( 0.70 + 0.35 * texture2D( barkR, vBarkUv ).g, 0.3, 1.0 ); return;
   }
   if ( k == 5 ) { // wet hide stretched over the timber: veins, mottle, shine
@@ -91,7 +91,7 @@ function embers(n: number, px: number): THREE.Points {
   const p = new THREE.Points(g, new THREE.PointsMaterial({ size: px, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false })); p.name = 'embers'; p.frustumCulled = false; return p;
 }
 /** Colour of a splitting fibre `t` 0..1 into its burning, times how bright. */
-export function ember(c: THREE.BufferAttribute, i: number, t: number, v: number): void { const k = v * (1 - t * t); c.setXYZ(i, 3.4 * k, 1.35 * k * (1 - 0.55 * t), 0.32 * k * (1 - t) * (1 - t)); }
+export function ember(c: THREE.BufferAttribute, i: number, t: number, v: number): void { const k = v * (1 - t * t); c.setXYZ(i, 1.9 * k, 1.05 * k * (1 - 0.4 * t), 0.50 * k * (1 - t) * (1 - t)); }
 
 /** Turns both eyes (their bones' rest look direction is +Z, out of the face) towards a world point, within what lids allow. */
 const _h = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1);
@@ -108,9 +108,11 @@ function aimEyes(p: Puppet, head: THREE.Object3D, target: THREE.Vector3, rate: n
 export async function load(): Promise<ArchetypeModel> {
   const bark = await barkMaps();
   const [src, look, gltf] = await Promise.all([scene(bodyUrl), skin(colUrl, norUrl, ormUrl), new GLTFLoader().loadAsync(faceUrl)]), size = sizeOf(src);
+  // The atlas is written with v = 0 in its first row, the shared loader turns pictures over: turn these back.
+  for (const t of [look.map, look.normal, look.orm]) { t.flipY = false; t.needsUpdate = true; }
   const faceGeo = (gltf.scene.getObjectByName('face') as THREE.Mesh).geometry; faceGeo.morphTargetsRelative = true;
   const make = (near: boolean) => {
-    const d = dials(), body = SkeletonUtils.clone(src), p = new Puppet(body), m = treeMaterial(d, size, bark!), fm = faceMaterial(look, d);
+    const d = dials(), body = SkeletonUtils.clone(src), p = new Puppet(body), m = treeMaterial(d, size, bark), fm = faceMaterial(look, d);
     // double-sided: the mouth sac and the raw edges behind the lips are looked into from the front; its own program name
     fm.side = THREE.DoubleSide; fm.name = 'face_wide';
     const f = new THREE.Mesh(faceGeo, fm); f.name = 'face'; f.scale.setScalar(FACE_SCALE); f.position.set(0, 0, FACE_Z); f.rotation.z = FACE_TILT; f.castShadow = !near; f.receiveShadow = !near; f.updateMorphTargets();
@@ -188,7 +190,7 @@ export async function load(): Promise<ArchetypeModel> {
         dispose() { m.dispose(); fm.dispose(); fly.geometry.dispose(); (fly.material as THREE.Material).dispose(); },
       };
     },
-    close() { return closeRig(faceGeo, look, bark!); },
+    close() { return closeRig(faceGeo, look, bark); },
   };
 }
 
@@ -204,8 +206,8 @@ function buildHood(): THREE.BufferGeometry {
   const NU = 40, NV = 9, pos: number[] = [], idx: number[] = [];
   for (let j = 0; j < NV; j++) { const v = j / (NV - 1); for (let i = 0; i < NU; i++) {
     const a = i / NU * Math.PI * 2, fold = 1 + 0.10 * Math.sin(3 * a + 1.2) * v + 0.05 * Math.sin(7 * a + v * 4) * v;
-    const rx = mix(0.080, 0.62, Math.pow(v, 0.85)) * fold, ry = mix(0.128, 0.70, Math.pow(v, 0.85)) * fold;
-    pos.push(Math.cos(a) * rx, -0.007 + Math.sin(a) * ry, 0.070 - 0.46 * Math.pow(v, 1.15) - 0.02 * Math.sin(5 * a + 2) * v);
+    const rx = mix(0.089, 0.64, Math.pow(v, 0.85)) * fold, ry = mix(0.133, 0.72, Math.pow(v, 0.85)) * fold;
+    pos.push(Math.cos(a) * rx, -0.004 + Math.sin(a) * ry, 0.076 - 0.46 * Math.pow(v, 1.15) - 0.02 * Math.sin(5 * a + 2) * v);
   } }
   for (let j = 0; j < NV - 1; j++) for (let i = 0; i < NU; i++) { const a = j * NU + i, b = j * NU + (i + 1) % NU, c = b + NU, d = a + NU; idx.push(a, b, c, a, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -245,15 +247,15 @@ function closeRig(faceGeo: THREE.BufferGeometry, look: Awaited<ReturnType<typeof
   const d = dials(), fm = faceMaterial(look, d); fm.side = THREE.DoubleSide; fm.name = 'face_wide';
   const it = new THREE.Group(), headBone = new THREE.Bone(); headBone.name = 'head'; it.add(headBone);
   const face = new THREE.Mesh(faceGeo, fm); face.name = 'face'; face.frustumCulled = false; face.updateMorphTargets(); it.add(face);
-  const hoodMat = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.93, metalness: 0, side: THREE.DoubleSide }); hoodMat.name = 'wm_hood';
+  const hoodMat = new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.74, metalness: 0, side: THREE.DoubleSide }); hoodMat.name = 'wm_hood';
   const hood = new THREE.Mesh(buildHood(), hoodMat); hood.frustumCulled = false; it.add(hood);
   const back = new THREE.Mesh(new THREE.CircleGeometry(0.26, 20), new THREE.MeshBasicMaterial({ color: 0x020304 })); back.position.set(0, -0.01, -0.07); back.frustumCulled = false; it.add(back);
   const eyeMat = new THREE.MeshStandardMaterial({ map: eyeTexture(), roughness: 0.10, metalness: 0 }); eyeMat.name = 'wm_eye';
   const eyeGeo = new THREE.SphereGeometry(ERAD, 20, 14);
   const mkEye = (name: string, pos: THREE.Vector3) => { const g = new THREE.Group(); g.name = name; g.position.copy(pos); const m = new THREE.Mesh(eyeGeo, eyeMat); m.frustumCulled = false; g.add(m); it.add(g); return g; };
   const eyeL = mkEye('eyeL', EL), eyeR = mkEye('eyeR', ERV);
-  const handMat = new THREE.MeshStandardMaterial({ color: 0x18120c, roughness: 0.74, metalness: 0 }); handMat.name = 'wm_hand';
-  const handL = buildHand(handMat, 1), handR = buildHand(handMat, -1); handL.visible = handR.visible = false; it.add(handL, handR);
+  const handMat = new THREE.MeshStandardMaterial({ color: 0x140e0a, roughness: 0.64, metalness: 0 }); handMat.name = 'wm_hand';
+  const handL = buildHand(handMat, 1), handR = buildHand(handMat, -1); handL.scale.setScalar(1 / 2.4); handR.scale.setScalar(1 / 2.4); handL.visible = handR.visible = false; it.add(handL, handR);
   it.userData = { puppet: new Puppet(it), face, dials: d, nose: NOSE_U.clone(), hood, eyeL, eyeR, handL, handR } satisfies WidowClose;
   return it;
 }

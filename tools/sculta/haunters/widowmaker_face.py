@@ -48,7 +48,7 @@ def lid_angle(eye):
     rel = eye - C; return math.atan2(rel[0], rel[2]), math.asin(rel[1] / np.linalg.norm(rel))
 LON_L, LAT_L = lid_angle(EL); LON_R, LAT_R = lid_angle(ER_)
 EYE_L_AP = (.128, .098)   # the left eye's lid is pulled back: an opening wider than the ball
-EYE_R_AP = (.108, .082)   # the right one is swollen to a slit
+EYE_R_AP = (.120, .094)   # the right one is swollen to a slit
 
 def meat(p):
     q = p.copy(); q[:, 0] += .0026 * np.sin(q[:, 1] * 24 + .8); s = L(q); r = R(q)
@@ -106,9 +106,9 @@ def scar(p): return np.maximum(*[step(-chain(p + V(1, 0, 0) * (.002 * noise(p, 1
 def paint(P, N, ao):
     s = L(P); r = R(P); x, y, z = P.T; w = fbm(P, 60, 4); f = noise(P, 800, 3)
     # Waxy corpse-hide: tallow yellow-grey, not white, not pink.
-    c = V(.232, .206, .152) * (1 + .30 * w + .08 * f)[:, None]
+    c = V(.205, .182, .132) * (1 + .32 * w + .08 * f)[:, None]
     blotch = step(fbm(P, 25, 3, 8), -.05, .6); c = c * (1 + blotch[:, None] * V(.02, -.13, -.10))
-    waxy = step(fbm(P * V(1, .7, 1), 13, 3, 31), .10, .8); c = c * (1 - .30 * waxy)[:, None] + V(.275, .256, .190) * (.30 * waxy)[:, None]
+    waxy = step(fbm(P * V(1, .7, 1), 13, 3, 31), .10, .8); c = c * (1 - .30 * waxy)[:, None] + V(.236, .218, .160) * (.30 * waxy)[:, None]
     vein = ridge(P, 40, 21, .05) * step(fbm(P, 20, 2, 5), .0, .5); c = c * (1 - vein[:, None] * V(.34, .36, .22))
     # Mould and wet dark bark-grime where the tree holds it: all round the rim, and up the creases.
     rr = np.sqrt((x / .086) ** 2 + ((y + .006) / .120) ** 2)
@@ -116,10 +116,12 @@ def paint(P, N, ao):
     c = c * (1 - .86 * rim)[:, None] + (V(.042, .046, .030) * (1 + .5 * noise(P * V(1, .3, 1), 300, 3))[:, None]) * (.86 * rim)[:, None]
     mould = step(fbm(P * V(1, 1.3, 1), 30, 3, 17), .10, .78) * (.35 + .65 * rim)
     c = c * (1 - .55 * mould)[:, None] + V(.070, .088, .050) * (.55 * mould)[:, None]
-    sc = scar(P); c = c * (1 - .62 * sc)[:, None] + V(.26, .145, .115) * (.62 * sc)[:, None]
+    dirt = step(fbm(P * V(1, 1.1, 1), 21, 4, 61), .10, .70) * (.45 + .25 * step(z, .05, .08))
+    c = c * (1 - .42 * dirt)[:, None] + V(.105, .095, .068) * (.42 * dirt)[:, None]
+    sc = scar(P); c = c * (1 - .62 * sc)[:, None] + V(.25, .140, .112) * (.62 * sc)[:, None]
     # Left eye: the rim of the welt raw, wet, a little blood dried under it.
     rimL = step(-np.linalg.norm((s - V(EX, EY, .082)) * V(1, 1.1, .7), axis=1), -.033, -.016) * (x > 0)
-    c = c * (1 - rimL[:, None] * V(.34, .52, .56)); ro = .40 + .12 * w + .08 * f
+    c = c * (1 - rimL[:, None] * V(.34, .52, .56)); ro = .64 + .10 * w + .06 * f
     rawL = step(-np.linalg.norm((s - V(EX, EY, .070)) * V(.95, 1.1, .8), axis=1), -.0235, -.0185) * (x > 0) * step(z, .058, .076)
     c = c * (1 - rawL)[:, None] + V(.19, .060, .052) * (.85 * rawL)[:, None]; ro = ro * (1 - rawL) + .14 * rawL
     # Right eye: bruised purple-grey, the fold scarred pale, the slit dark.
@@ -140,7 +142,7 @@ def paint(P, N, ao):
     run = np.zeros(len(P), F)
     for oo, t, l in ((-.008, .0026, -.085), (-.004, .0032, -.110), (.002, .0016, -.060)): dx = np.abs(x - oo - .003 * noise(np.stack([y * 0 + oo, y, np.sign(x)], 1).astype(F), 60, 4)); wd = (.55 + .9 * step(noise(np.stack([y * 0 + oo * 90, y, np.sign(x) * 3], 1).astype(F), 85, 6), -.6, .7)); run = np.maximum(run, step(-dx, -t * 1.25 * wd, -t * .5 * wd) * step(y, l, l + .012) * step(-y, -.010, .002) * step(z, .025, .040))
     c = c * (1 - .82 * run)[:, None] + V(.125, .022, .018) * (.82 * run)[:, None]
-    ro = ro * (1 - .5 * (mould + tear + run + rim)) + .10 * (tear + run) + .42 * rim + .62 * mould
+    ro = ro * (1 - .5 * (mould + tear + run + rim)) + .10 * (tear + run) + .45 * rim + .62 * mould
     # Grime sitting in the creases: nasolabial, under both eyes, across the brow, the temples.
     crease = np.maximum.reduce([
         line(s[:, 0], P[:, 1], [(.020, -.027), (.034, -.045), (.045, -.066)], .0036, .0024),
@@ -152,7 +154,7 @@ def paint(P, N, ao):
     # Lips: grey-mauve, dry, cracked, dark at the seam.
     lip = np.maximum(step(-np.linalg.norm((P - V(0, -.0625, .0805)) * V(.86, 1.55, .5), axis=1), -.0365, -.0295), 0) * step(z, .044, .060) * step(z, .081, .090)
     lipc = V(.120, .102, .090) * (1 + .30 * noise(P * V(1, .2, 1), 700, 5) + .25 * w)[:, None] * V(1, .92, .88)
-    c = c * (1 - .88 * lip[:, None]) + lipc * (.88 * lip[:, None]); ro = ro * (1 - lip) + .36 * lip
+    c = c * (1 - .88 * lip[:, None]) + lipc * (.88 * lip[:, None]); ro = ro * (1 - lip) + .26 * lip
     crack = step(noise(P * V(1.2, .25, 1), 520, 6), .30, .70) * lip; c = c * (1 - .6 * crack)[:, None]
     edge2 = lip * step(-np.abs(y + .0625) - .0045, -.003, .004); c = c * (1 - .5 * edge2)[:, None]
     # Hair: wet, matted, short; a lock plastered over the shut eye.
@@ -162,7 +164,7 @@ def paint(P, N, ao):
     lock = np.maximum(line(x, y, [(-.020, .062), (-.028, .044), (-.038, .030)], .0040, .0018), line(x, y, [(-.036, .056), (-.048, .040), (-.052, .026)], .0032, .0012)) * step(z, .060, .072)
     lock = np.clip(lock * (.55 + .7 * step(noise(P * V(1.6, .18, 1), 1500, 3), -.4, .5)), 0, 1)
     hm = np.clip(scalp * (.40 + .60 * strand) + lock, 0, 1)
-    c = c * (1 - .86 * hm)[:, None] + V(.030, .024, .018) * (.86 * hm)[:, None]; ro = ro * (1 - hm) + .40 * hm
+    c = c * (1 - .86 * hm)[:, None] + V(.030, .024, .018) * (.86 * hm)[:, None]; ro = ro * (1 - hm) + .58 * hm
     stub = step(-y, .055, .085) * step(noise(P, 1300, 4), -.1, .6) * step(z, .0, .04); c *= (1 - .45 * stub)[:, None]
     c *= (.24 + .76 * ao)[:, None] ** V(.85, 1.2, 1.25)
     # Deep inside the eye sockets and the mouth seam: dark.

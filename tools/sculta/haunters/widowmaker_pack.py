@@ -24,7 +24,7 @@ def bone_like(d): return d['name'].split('_')[0] in ('hips', 'spine', 'head', 'u
 for r in J['scenes'][J.get('scene', 0)]['nodes']: walk(r, np.eye(4), -1)
 P, Nn, paint, fin, joint, T = np.concatenate(P), np.concatenate(Nn), np.concatenate(paint), np.concatenate(fin), np.concatenate(joint), np.concatenate(tris)
 # Bark coordinates: cylindrical around the trunk's upright, and around each limb's own axis, at the scan's 0.7 m tile.
-BARK_TILE = 0.7; trunk_names = ('hips', 'spine', 'spine_r', 'spine_02', 'head', 'head_lid_l', 'head_lid_r', 'head_eye_l', 'head_eye_r')
+BARK_TILE = 1.2; trunk_names = ('hips', 'spine', 'spine_r', 'spine_02', 'head', 'head_lid_l', 'head_lid_r', 'head_eye_l', 'head_eye_r')
 child_of = {}
 for j, (nm, par, at) in enumerate(bones):
     if par >= 0 and par not in child_of: child_of[par] = j
@@ -43,12 +43,12 @@ for j, (nm, par, at) in enumerate(bones):
     if not m.any(): continue
     q = P[m]
     if nm in trunk_names or nm not in [b[0] for b in bones if b[0] not in trunk_names]:
-        ang = np.arctan2(q[:, 0], q[:, 2]); UV[m, 0] = ang / (2 * np.pi) * 2.0; UV[m, 1] = q[:, 1] / BARK_TILE
+        ang = np.arctan2(q[:, 0], q[:, 2]); UV[m, 0] = ang / (2 * np.pi) + 0.5 * (j % 3); UV[m, 1] = q[:, 1] / BARK_TILE
     else:
         if j in axis_of: p0, a = axis_of[j]
         elif par in axis_of: p0, a = axis_of[par]
         else:
-            ang = np.arctan2(q[:, 0], q[:, 2]); UV[m, 0] = ang / (2 * np.pi) * 2.0; UV[m, 1] = q[:, 1] / BARK_TILE; continue
+            ang = np.arctan2(q[:, 0], q[:, 2]); UV[m, 0] = ang / (2 * np.pi) + 0.5 * (j % 3); UV[m, 1] = q[:, 1] / BARK_TILE; continue
         helper = np.array([0.0, 1.0, 0.0]) if abs(a[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
         e1 = np.cross(a, helper); e1 /= np.linalg.norm(e1); e2 = np.cross(a, e1)
         rel = q - p0; t = rel @ a; rv = rel - t[:, None] * a
