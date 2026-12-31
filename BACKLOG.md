@@ -116,6 +116,19 @@ CS19 commits to **one showcase map — Chapter 1, Oakhaven** — and one super p
 - **It is counting (D3)** and **the empty night (D2):** both still among the best cheap ones, neither built.
 - **Built in CS19 out of this list:** two flashes of the torch (B2), your own bodycam a little late (D5), and a seat on the boat for survivors: ask them the one question, stop them at gunpoint, take them along and see who got off.
 
+### How to make it scarier (brainstorm at the end of CS19, best first)
+Built already: a run-up before every scare, a feint, something that runs out of the haze, a figure that withdraws when looked at, eyes in the torch, haze that closes in with the tension.
+- **It is counting.** Once a match a voice very far off counts down from the number of players alive. It is right every time. Nothing happens at zero.
+- **One too many.** For a few seconds the drone and the map show one more of you than there are. Everybody turns round.
+- **Your laugh.** After three minutes of joking the wood laughs back, with a laugh it made itself and never with a recording.
+- **The torch you left.** A dropped or dead player's torch switches on by itself, far off, and points at you.
+- **The empty night.** One match in eight nothing scares anybody for six minutes. The seventh minute pays for it.
+- **Footprints.** Your own trail in the mud, and beside it a second one that starts in the middle.
+- **It has learned the door.** Whoever hides twice in the same place finds it occupied.
+- **A radio that answers.** Dispatch reacts to something you did ten seconds before you do it.
+- **Something slow.** One thing per match that only ever walks, always towards the same player, and is never mentioned.
+- **The haze remembers.** For a moment a bank holds the shape of whoever has just walked through it.
+
 ### Left over from CS19
 - **People look like wood toys** beside everything else now: the character bodies are the next thing to rebuild. They were off limits in CS19 (`client/public/assets/characters/**`).
 - **Surfaces that still look cheap:** stained glass is flat, plaster and timber fronts are large and clean, the tiles of St. Jude are too clean, hazard stripes are flat, the Mule is too red, the dawn of Camp Endless is flat, far cliffs are stretched, a few rocks show their facets.

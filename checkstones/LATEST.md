@@ -1,6 +1,6 @@
-# LATEST: CS17.5 built
+# LATEST: CS19 built
 
-1. Read `CHECKSTONE_17_5.md` (contact shadows) and `CHECKSTONE_17.md` (Sector-9: rules, numbers, gaps). Gate: `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS17_5`.
+1. Read `CHECKSTONE_19.md` (Pinefall: what is in, numbers, what nobody has checked). Gate: `REQUIRE_GPU=1 scripts/verify_checkstone.sh CS19`.
 2. The optimization pass (`AUDIT_REPORT.md`, branch `feat/opt-audit`) waits for the browser gate. Ideas are in `BACKLOG.md`.
 3. Work in `~/Documents/horror` itself, never in a worktree under /tmp. Save with a commit and a push at every milestone.
 4. Going live is done by the owner's deployment agent, with `DEPLOYMENT.md` as its prompt.
@@ -23,6 +23,8 @@
 - [x] CS16 Pacing, solo and duo, stamina, St. Jude events, comedy, field tools
 - [x] CS17 Redline Sector-9, fewer words, the picture
 - [x] CS17.5 Contact shadows at half resolution
+- [x] CS18 Slow, quiet, clear
+- [x] CS19 The forest keeps a tape: Pinefall, companions, the drone, the haze, run-ups before scares
 
 Additions 1 to 5 and owner amendments 2026-12-22/23 are approved and in the plan. Later ideas live in the section 5 backlog. The owner settled the death rule: no timer, see `CHECKSTONE_03.md`.
-Gate: `scripts/verify_checkstone.sh CS17_5` must exit 0. Workers: `worker-a`, `worker-b`, `playtester`.
+Gate: `scripts/verify_checkstone.sh CS19` must exit 0. Workers: `worker-a`, `worker-b`, `playtester`.
