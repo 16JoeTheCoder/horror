@@ -17,8 +17,8 @@ export interface Place { kind: LandmarkKind; x: number; z: number; yaw: number; 
 /** Where each prop stands on Pinefall. Keep in step with the collider table in the hand-back. */
 export const PLACES: readonly Place[] = [
   // Clearing and the way out
-  { kind: 'log', x: -81.5, z: 75.5, yaw: 0.7 },
-  { kind: 'lantern', x: -76.5, z: 78.5, yaw: 2.2, roll: 0.07, pitch: -0.03 },
+  { kind: 'log', x: -83.0, z: 77.0, yaw: 0.7 },
+  { kind: 'lantern', x: -80.5, z: 78.5, yaw: 2.2, roll: 0.07, pitch: -0.03 },
   { kind: 'lantern', x: -60.0, z: 72.5, yaw: 1.2, roll: -0.06, pitch: 0.04 },
   // Village street
   { kind: 'well', x: -42.5, z: 69.5, yaw: 0.35, roll: 0.045, pitch: 0.025 },
@@ -27,21 +27,21 @@ export const PLACES: readonly Place[] = [
   { kind: 'cross', x: -34.0, z: 66.8, yaw: -0.35, roll: 0.11, pitch: -0.04 },
   { kind: 'lantern', x: -39.0, z: 63.0, yaw: -1.4, roll: 0.09, pitch: 0.03 },
   // Quay and boathouse
-  { kind: 'boat', x: -32.0, z: 23.0, yaw: 0.55, roll: 1.15, pitch: 0.04 },
+  { kind: 'boat', x: -30.5, z: 45.5, yaw: 0.55, roll: 1.15, pitch: 0.04 },
   { kind: 'barrel', x: -30.5, z: 51.5, yaw: 1.1 },
   { kind: 'lantern', x: -29.5, z: 48.5, yaw: 0.2, roll: -0.08, pitch: -0.04 },
   // Trench mouth, yard and ossuary way
-  { kind: 'bones', x: 10.0, z: 42.0, yaw: 0.4 },
-  { kind: 'skull', x: 9.4, z: 41.5, yaw: 1.9, pitch: -0.25 },
-  { kind: 'skull', x: 10.7, z: 41.4, yaw: -0.7, pitch: 0.15 },
+  { kind: 'bones', x: -49.5, z: 47.0, yaw: 0.4 },
+  { kind: 'skull', x: -50.1, z: 46.6, yaw: 1.9, pitch: -0.25 },
+  { kind: 'skull', x: -48.9, z: 46.5, yaw: -0.7, pitch: 0.15 },
   { kind: 'cross', x: 54.0, z: 46.0, yaw: 0.9, roll: -0.10, pitch: 0.05 },
-  { kind: 'lantern', x: 52.0, z: 54.0, yaw: 2.7, roll: 0.12, pitch: -0.04 },
+  { kind: 'lantern', x: 52.8, z: 49.6, yaw: 2.7, roll: 0.12, pitch: -0.04 },
   { kind: 'bones', x: 55.2, z: 48.0, yaw: 2.1 },
   // Pump house yard and causeway
   { kind: 'barrel', x: -68.2, z: 10.2, yaw: 0.4, roll: -0.05, pitch: 0.04 },
   { kind: 'barrel', x: -69.4, z: 10.9, yaw: 1.9, roll: 0.04, pitch: 0.03 },
   { kind: 'lantern', x: -62.0, z: 13.5, yaw: -0.7, roll: -0.07, pitch: 0.05 },
-  { kind: 'log', x: -68.0, z: -62.0, yaw: 1.9 },
+  { kind: 'log', x: -64.0, z: -61.0, yaw: 1.9 },
 ];
 
 const WOOD: Look = { layer: 'timber', tint: [0.46, 0.40, 0.34], lie: true };

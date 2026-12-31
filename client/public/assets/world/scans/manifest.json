@@ -339,20 +339,20 @@
    },
    "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
    "grade": {
-    "luma": 0.36,
-    "sat": 0.66,
-    "contrast": 0.86,
+    "luma": 0.35,
+    "sat": 0.33,
+    "contrast": 0.84,
     "tint": [
-     0.93,
-     0.98,
+     0.96,
+     0.95,
      1.0
     ],
     "normal": 0.92
    },
    "files": {
-    "ka": 94276,
+    "ka": 86050,
     "kd": 152072,
-    "ta": 54360,
+    "ta": 50538,
     "tn": 38856,
     "tr": 39844
    },

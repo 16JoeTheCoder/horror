@@ -34,7 +34,7 @@ GRADE = {
     'masonry':   dict(luma=0.38, sat=0.52, contrast=0.86, tint=(0.93, 0.97, 1.00), normal=0.90),
     'metal':     dict(luma=0.28, sat=0.48, contrast=0.88, tint=(0.93, 0.97, 1.01), normal=0.90),
     'plaster':   dict(luma=0.44, sat=0.45, contrast=0.82, tint=(0.93, 0.98, 0.97), normal=0.90),
-    'rock':      dict(luma=0.36, sat=0.66, contrast=0.86, tint=(0.93, 0.98, 1.00), normal=0.92),
+    'rock':      dict(luma=0.35, sat=0.33, contrast=0.84, tint=(0.96, 0.95, 1.00), normal=0.92),
     'slate':     dict(luma=0.24, sat=0.48, contrast=0.86, tint=(0.89, 0.94, 1.00), normal=0.88),
     'tile':      dict(luma=0.46, sat=0.24, contrast=0.70, tint=(0.90, 0.96, 0.95), normal=0.80),
     'timber':    dict(luma=0.29, sat=0.58, contrast=0.96, tint=(0.93, 0.97, 1.01), normal=0.92),
