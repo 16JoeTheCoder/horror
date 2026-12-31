@@ -181,7 +181,7 @@ Tri triTerrain( vec3 w ) {
   vec2 b = texture2D( triNormal, p ).xy * 2.0 - 1.0;
   vec2 fineUv = p * 2.3; float tuft = texture2D( triRough, fineUv ).r; vec2 mb = texture2D( triNormal, fineUv ).xy * 2.0 - 1.0;
   float moss = smoothstep( 0.40, 0.56, vMix.x + ( wide.r - 0.38 ) * 1.1 + ( hr.r - 0.38 ) * 0.5 );
-  Tri t; t.albedo = mix( dirt, mossColor * ( 0.35 + 1.6 * tuft ), moss ) * ( 0.7 + 0.65 * wide.r );
+  Tri t; t.albedo = mix( dirt, mossColor * ( 0.35 + 0.95 * tuft ), moss ) * ( 0.7 + 0.65 * wide.r );
   b = mix( b, mb * 0.65, moss ); t.bump = vec3( b.x, 0.0, b.y ); t.hr = vec2( hr.r, mix( 0.62 + 0.38 * hr.g, 1.0, moss ) ); // leaves are damp, not polished: only the hollows shine
   Tri s = triSample( rockAlbedo, rockNormal, rockRough, rockRepeat, w );
   // Rain fills the hollows: dark, flat and glossy. Ground between them only darkens.
@@ -236,7 +236,7 @@ function make(kind: PbrKind, o: TriOptions, terrain: boolean): THREE.MeshStandar
   };
   if (terrain) {
     const r = textures('rock'), s = 0.55 / KIND.rock.tile;
-    Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x474f37) }, uTide: weather.tide, uPools: weather.pools, kitLamps: kitLight.lamps, kitTones: kitLight.tones });
+    Object.assign(uniforms, { rockAlbedo: { value: r.albedo }, rockNormal: { value: r.normal }, rockRough: { value: r.rough }, rockRepeat: { value: new THREE.Vector2(s, s) }, mossColor: { value: new THREE.Color(0x3f4735) }, uTide: weather.tide, uPools: weather.pools, kitLamps: kitLight.lamps, kitTones: kitLight.tones });
   }
   link(kind, uniforms, ['triAlbedo', 'triNormal', 'triRough']);
   if (terrain) link('rock', uniforms, ['rockAlbedo', 'rockNormal', 'rockRough']);

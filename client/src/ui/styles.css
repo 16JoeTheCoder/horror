@@ -348,3 +348,5 @@ body:has(#ui.atdesk) #labels { visibility: hidden; } #ui.atdesk > :not(.fulldesk
 .roomcode + .crew:not(:hover, :focus-within) { background: none; border-color: transparent; } .roomcode + .crew:not(:hover, :focus-within) > div > :is(input, output, button) { opacity: 0; }
 .monitor .life, .monitor.bad .life { grid-template-columns: 1fr; } .monitor .track { height: 5px; } .monitor.bad .track { height: 7px; }
 .debrief summary { cursor: pointer; color: var(--dim); } .downed > span:empty { display: none; }
+/* A face in the lens: for that second there is nothing else in the picture. */
+body.scared #ui :is(.hud, .goal, .strips, .said, .radio) { visibility: hidden; }

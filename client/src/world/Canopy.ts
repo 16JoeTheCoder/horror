@@ -160,9 +160,27 @@ function twigs(ctx: CanvasRenderingContext2D, ox: number, oy: number, seed: numb
   ctx.restore();
 }
 
-/** A solid body under a silhouette card so the far tree reads as one dark shape, not a net of thin strokes. */
-function body(ctx: CanvasRenderingContext2D, ox: number, oy: number, pts: [number, number][], fill: string) {
-  ctx.save(); ctx.beginPath(); ctx.rect(ox + 1, oy + 1, PX - 2, PX - 2); ctx.clip(); ctx.translate(ox, oy); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+/** What fills a silhouette card so that the far tree is one dark shape and not a net of thin strokes: tiers of drooping boughs inside the outline, never its smooth edge. */
+function body(ctx: CanvasRenderingContext2D, ox: number, oy: number, pts: [number, number][], fill: string, r: () => number) {
+  const span = (y: number): [number, number] => {
+    let lo = 999, hi = -999;
+    for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; if ((y0 <= y) === (y1 <= y)) continue; const x = x0 + (x1 - x0) * (y - y0) / (y1 - y0); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    return [lo, hi];
+  };
+  const top = Math.min(...pts.map(p => p[1])), bottom = Math.max(...pts.map(p => p[1]));
+  ctx.save(); ctx.beginPath(); ctx.rect(ox + 1, oy + 1, PX - 2, PX - 2); ctx.clip(); ctx.translate(ox, oy); ctx.fillStyle = fill;
+  for (let y = top + 3; y < bottom - 6; y += 5 + r() * 3) {
+    const [lo, hi] = span(y); if (hi <= lo) continue; const mid = (lo + hi) / 2, half = (hi - lo) / 2;
+    for (const side of [-1, 1]) {
+      // One bough in five is missing, some reach well past the rest: gaps of sky are what makes it a tree.
+      if (r() < 0.2 && half > 14) continue;
+      const len = half * (0.5 + r() * 0.95), drop = 3 + len * (0.18 + r() * 0.22), x = mid + side * len;
+      ctx.beginPath(); ctx.moveTo(mid - side * 3, y - 6 - r() * 5); ctx.quadraticCurveTo(mid + side * len * 0.6, y - 1, x, y + drop);
+      for (let k = 1; k <= 4; k++) { const t = 1 - k / 5; ctx.lineTo(mid + side * len * (t + 0.05), y + drop * t + 5 + r() * 5); ctx.lineTo(mid + side * len * t, y + drop * t + 1 + r() * 2); }
+      ctx.lineTo(mid - side * 3, y + 7); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 /** Far silhouette of a tree: trunk and crown as one dark shape in the fog. kind: 0 fir, 1 pine, 2 giant, 3 dead, 4 young. */
 function silhouette(ctx: CanvasRenderingContext2D, ox: number, oy: number, seed: number, kind: 0 | 1 | 2 | 3 | 4) {
@@ -171,8 +189,8 @@ function silhouette(ctx: CanvasRenderingContext2D, ox: number, oy: number, seed:
   if (kind === 0) shape.push([tip, top], [tip + 26, top + 52], [cx + lean * 0.5 + 86, 150], [cx + 96, 214], [cx + 30, 246], [cx - 34, 248], [cx - 96, 214], [cx + lean * 0.5 - 86, 150], [tip - 28, top + 52]);
   else if (kind === 1) shape.push([tip, top + 6], [tip + 30, top + 44], [cx + 30 + lean * 0.6, 104], [cx + 62, 124], [cx + 40, 152], [cx + 98, 182], [cx + 34, 214], [cx + 22 + lean * 0.2, 252], [cx - 24 + lean * 0.2, 252], [cx - 38, 212], [cx - 96, 190], [cx - 42, 158], [cx - 58, 128], [cx - 28 + lean * 0.6, 104], [tip - 32, top + 44]);
   else if (kind === 2) shape.push([tip, top + 4], [tip + 44, top + 48], [cx + lean * 0.6 + 108, 108], [cx + 120, 150], [cx + 86, 186], [cx + 30, 204], [cx + 24, 254], [cx - 26, 254], [cx - 32, 204], [cx - 92, 188], [cx - 122, 150], [cx - 108, 106], [cx + lean * 0.6 - 44, top + 48]);
-  for (const p of shape) p[0] = 128 + (p[0] - 128) * 0.72;
-  if (kind <= 2) body(ctx, ox, oy, shape, 'rgb(19,27,24)');
+  for (const p of shape) p[0] = 128 + (p[0] - 128) * 0.8;
+  if (kind <= 2) body(ctx, ox, oy, shape, 'rgb(19,27,24)', r2);
   const pal = kind === 3 ? DEAD : SIL;
   if (kind === 3) deadBranches(ctx, ox, oy, seed, { limbs: 9, reach: 96, pal: DEAD, lean: Math.round(lean) });
   else if (kind === 4) { conifer(ctx, ox, oy, seed, { maxL: 66, tiers: 6, droop: 6, taper: 0.8, ragged: 0.6, gap: 0.3, hw: 0.15, pal: SIL, lean: Math.round(lean), bottomY: 248 }); }
@@ -181,7 +199,6 @@ function silhouette(ctx: CanvasRenderingContext2D, ox: number, oy: number, seed:
     conifer(ctx, ox, oy, seed, { maxL: 100, tiers: kind === 0 ? 18 : kind === 2 ? 12 : 10, droop: kind === 0 ? 18 : 9, taper: kind === 0 ? 0.84 : 0.74, ragged: 0.35, gap: 0.08, hw: kind === 2 ? 0.17 : 0.15, pal: SIL, lean: Math.round(lean * 0.8), up: kind === 1 ? 0.1 : 0, topY: top + 2 });
     if (kind === 2) { ctx.save(); ctx.beginPath(); ctx.rect(ox + 1, oy + 1, PX - 2, PX - 2); ctx.clip(); ctx.translate(ox, oy); ctx.fillStyle = pal.wood; ctx.beginPath(); ctx.moveTo(cx - trunkW, 256); ctx.lineTo(cx + trunkW, 256); ctx.lineTo(tip + 3, top + 10); ctx.lineTo(tip - 3, top + 10); ctx.closePath(); ctx.fill(); ctx.restore(); }
   }
-  void r2;
 }
 /** Hanging moss: tattered grey-green ribbons that drift in the wind. */
 function hanging(ctx: CanvasRenderingContext2D, ox: number, oy: number, seed: number) {

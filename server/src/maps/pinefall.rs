@@ -118,6 +118,11 @@ pub fn build(seed: u32) -> WorldData {
     w
 }
 
+/// Where the props stand, in the order of the client's table. For the test that holds the two together.
+pub fn props() -> impl Iterator<Item = [f32; 2]> {
+    PROPS.iter().map(|p| [p.0, p.1])
+}
+
 type Prop = (f32, f32, f32, [f32; 3]);
 const LOG: [f32; 3] = [1.0, 0.21, 0.26];
 const POST: [f32; 3] = [0.16, 0.90, 0.16];

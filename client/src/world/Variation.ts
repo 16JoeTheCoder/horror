@@ -88,7 +88,7 @@ export function planWoods(w: WorldShape, wild: (x: number, z: number) => number)
     leanAng = Math.min(leanAng, maxLean);
     const bend = Math.tan(leanAng) * h0 / r0, yaw = leanAng > 0.001 ? Math.atan2(-leanDir[1], leanDir[0]) : h1 * 6.283;
     if (cls === 'giant') {
-      design = Math.floor(h1 * 3) % 3; trunk = design; midStem = 3 + (design % 2); crown = design; midCrown = 21; farCrown = 21; wide = (0.50 + 0.10 * h2) * h0;
+      design = Math.floor(h1 * 3) % 3; trunk = design; midStem = 3 + (design % 2); crown = design; midCrown = 14 + (design % 2); farCrown = 22; wide = (0.50 + 0.10 * h2) * h0;
       stats.trees.giant++;
     } else if (cls === 'grown') {
       design = perch || hung ? 1 : Math.floor(h1 * 5) % 5;
@@ -136,8 +136,9 @@ export function planWoods(w: WorldShape, wild: (x: number, z: number) => number)
     for (const [row, e] of [[0, limit + 1.7], [1, limit + 4.1]] as const) for (let i = 0; i < N; i++) {
       const a = (i + row * 0.5 + (r() - 0.5) * 0.6) / N * 6.283, ca = Math.cos(a), sa = Math.sin(a), rr = e / Math.pow(Math.abs(ca) ** 4 + Math.abs(sa) ** 4, 0.25), x = clamp(ca * rr, -half, half), z = clamp(sa * rr, -half, half), h1 = r(), h2 = r(), h3 = r(), cls = h3 < 0.3 ? 1 : 0;
       if (w.indoors.some(o => outside(o, x, z) < 1)) continue;
-      const tall = cls ? 15 + h1 * 8 : 10 + h1 * 6, wide = (cls ? 0.66 : 0.58) * tall + h2 * 1.5;
-      ring.push({ x, y: heightAt(w, x, z) - 0.4, z, crown: cls ? 21 : h2 < 0.55 ? 22 : 23, yaw: h1 * 6.283, wide, tall, tone: new THREE.Color().setRGB(0.8 + 0.2 * h1, 0.9, 0.95 + 0.1 * h2).multiplyScalar(0.7 + 0.25 * h3) });
+      // A low, continuous, uneven tree line rising from just behind the rim: no giants, bases at shore level so no card floats.
+      void cls; const tall = 8 + h1 * 6 + row * 2.5, wide = 0.54 * tall + h2 * 0.8, yBase = heightAt(w, x * 0.978, z * 0.978) - 0.3;
+      ring.push({ x, y: yBase, z, crown: h3 < 0.14 ? 24 : h2 < 0.55 ? 22 : 23, yaw: h1 * 6.283, wide, tall, tone: new THREE.Color().setRGB(0.8 + 0.2 * h1, 0.9, 0.95 + 0.1 * h2).multiplyScalar(0.7 + 0.25 * h3) });
     }
     // One fallen giant caught in its neighbours, only for the look (no collider).
     const cards: Record<string, [number, number, number, number]> = { pinefall: [-58, 60.5, 2.2, 0.62], site09: [-68, 78.5, 0.7, 0.58], endless: [26, 17, 1.9, 0.56] };
@@ -237,8 +238,8 @@ export function trunks(): THREE.BufferGeometry[] {
   // Giants, near: 12 sides, buttressed roots like fingers, thick broken stubs only above 8 m (y > 0.33 at h 24).
   for (let v = 0; v < 3; v++) {
     const b = buf(), seed = 410 + v * 17, r = rng(seed), tint = taperTint('giant', 0, seed), ys = [0, 0.004, 0.0085, 0.012, 0.03, 0.08, 0.16, 0.28, 0.42, 0.56, 0.7, 0.84, 0.94, 0.985];
-    const rad = trunkRings(b, { seed, sides: 12, ys, top: 0.99, taper: 0.60, wobble: 0.7, tint }); rootFins(b, r, 6 + (v % 2), 2.05 + 0.15 * v, 0.0088, tint(0.004));
-    const limbCol = tint(0.5); for (let i = 0; i < 5; i++) { const y = 0.36 + r() * 0.38, az = r() * 6.283; limbAt(b, r, 0, y, rad(y), az, 1.6 + r() * 3.2, (r() - 0.3) * 0.05, 0.26 + r() * 0.16, limbCol, 0.6); }
+    const rad = trunkRings(b, { seed, sides: 10, ys, top: 0.99, taper: 0.60, wobble: 0.7, tint }); rootFins(b, r, 6 + (v % 2), 2.05 + 0.15 * v, 0.0088, tint(0.004));
+    const limbCol = tint(0.5); for (let i = 0; i < 4; i++) { const y = 0.36 + r() * 0.38, az = r() * 6.283; limbAt(b, r, 0, y, rad(y), az, 1.6 + r() * 3.2, (r() - 0.3) * 0.05, 0.26 + r() * 0.16, limbCol, 0.6); }
     out.push(finish(b));
   }
   // Giants, mid: 7 sides, fewer rings, 3 root fins, 2 stubs.
@@ -300,7 +301,7 @@ export function trunks(): THREE.BufferGeometry[] {
   // Young, near: thin trunks, dead lower twigs that scratch at the lens.
   for (let v = 0; v < 2; v++) {
     const b = buf(), seed = 720 + v * 29, r = rng(seed), tint = taperTint('young', 0, seed), rad = trunkRings(b, { seed, sides: 6, ys: [0, 0.008, 0.03, 0.12, 0.28, 0.48, 0.7, 0.9, 1], top: 1, taper: 0.45, wobble: 1.1, tint });
-    const nT = 11 + v * 3; for (let i = 0; i < nT; i++) { const y = 0.2 + r() * 0.3, az = r() * 6.283; limbAt(b, r, 0, y, rad(y), az, 2.4 + r() * 2.4, (r() - 0.25) * 0.05, 0.09 + r() * 0.04, tint(y), 0.35); }
+    const nT = 9 + v * 2; for (let i = 0; i < nT; i++) { const y = 0.2 + r() * 0.3, az = r() * 6.283; limbAt(b, r, 0, y, rad(y), az, 2.4 + r() * 2.4, (r() - 0.25) * 0.05, 0.09 + r() * 0.04, tint(y), 0.35); }
     out.push(finish(b));
   }
   // Young, mid: a stick.
@@ -378,19 +379,19 @@ export function crowns(): THREE.BufferGeometry[] {
     cardCrown('giantRoof', { from: 0.53, rot: 0.15, planes: 4, fan: 'fan', skirts: [0.04, 0.2, 0.38], fanHalf: 0.45 }),
     cardCrown('firRagged', { from: 0.56, rot: 0.9, planes: 4, fan: 'fanSparse', skirts: [0.04, 0.2, 0.38], fanHalf: 0.45 }),
     cardCrown('pineWide', { from: 0.5, rot: 1.5, planes: 4, fan: 'fan', skirts: [0.04, 0.18, 0.36], fanHalf: 0.46 }),
-    // grown: dense fir down to the ground
-    cardCrown('firDense', { from: 0.045, rot: 0.3, fan: 'fan', skirts: [0.0, 0.1, 0.24, 0.42], fanHalf: 0.46 }),
-    cardCrown('firRagged', { from: 0.06, rot: 1.2, fan: 'fanSparse', skirts: [0.0, 0.11, 0.26, 0.44], fanHalf: 0.47 }),
-    // grown: high pine with hanging moss
-    cardCrown('pineFull', { from: 0.5, rot: 0.4, fan: 'fan', fanY: 0.1, moss: true }),
-    cardCrown('pineSparse', { from: 0.56, rot: 1.3, fan: 'fanSparse', fanY: 0.1 }),
+    // grown: dense fir down to the ground (four upright cards, no horizontal whorls low down: those read as planks at eye level)
+    cardCrown('firDense', { from: 0.045, rot: 0.3, planes: 4 }),
+    cardCrown('firRagged', { from: 0.06, rot: 1.2, planes: 4 }),
+    // grown: high pine with hanging moss (whorls high up, where they give volume from below)
+    cardCrown('pineFull', { from: 0.5, rot: 0.4, planes: 3, fan: 'fan', fanY: 0.1, moss: true }),
+    cardCrown('pineSparse', { from: 0.56, rot: 1.3, planes: 3, fan: 'fanSparse', fanY: 0.1 }),
     // grown: half dead (live boughs on one side, bare arms on the other)
-    cardCrown('halfDead', { from: 0.28, rot: 0.2, fan: 'fanSparse', fanY: 0.1 }),
+    cardCrown('halfDead', { from: 0.28, rot: 0.2, planes: 4 }),
     // grown: snag cards (bare limbs); 8 and 9, then young crowns 10-11, double crowns 12-13
     cardCrown('deadFull', { from: 0.2, rot: 0.4, planes: 2 }),
     cardCrown('deadSparse', { from: 0.3, rot: 1.5, planes: 2 }),
-    cardCrown('youngTop', { from: 0.4, rot: 0.3, planes: 2, fan: 'fanSparse', fanY: 0.08 }),
-    cardCrown('youngTop', { from: 0.46, rot: 1.2, planes: 2 }),
+    cardCrown('youngTop', { from: 0.4, rot: 0.3, planes: 3 }),
+    cardCrown('youngTop', { from: 0.46, rot: 1.2, planes: 3 }),
     doubleCrown('firDense', 0.3), doubleCrown('pineFull', 1.1),
     // mid detail crowns: 14-20
     mid('giantRoof', 0.56, 0.2, 3), mid('firRagged', 0.57, 0.9, 3),
@@ -399,7 +400,7 @@ export function crowns(): THREE.BufferGeometry[] {
     far('silGiant', 0.2), far('silPine', 0.5), far('silFir', 0.8), far('silDead', 1.1), far('silYoung', 0.4),
     // undergrowth: 26-31
     fernShape('fernA', 0.0, 21, 7), fernShape('fernB', 0.7, 22, 8), fernShape('fernA', 1.3, 23, 6),
-    cardCrown('sapling', { from: 0.03, fan: 'fanSparse', rot: 0.6, fanY: 0.26, fanHalf: 0.3 }), cardCrown('sapling', { from: 0.05, fan: 'fanSparse', rot: 1.7, fanY: 0.24, fanHalf: 0.28 }),
+    cardCrown('sapling', { from: 0.03, rot: 0.6, planes: 3 }), cardCrown('sapling', { from: 0.05, rot: 1.7, planes: 3 }),
     cardCrown('twig', { from: 0.03, planes: 2, rot: 0.2 }, false),
   ];
 }
@@ -411,7 +412,7 @@ export function silhouettes(): THREE.BufferGeometry[] { return crowns().slice(21
 export function stone(o: RockInit, i: number, seed: number): THREE.BufferGeometry {
   const r = rng(Math.imul(seed ^ 0x2f, 31) + i * 131 + 7), family = rockFamily(o)!, [hx, hy, hz] = o.half; let g: THREE.BufferGeometry;
   if (family === 'boulder') {
-    g = new THREE.IcosahedronGeometry(hx, 3); const p = g.attributes.position, cuts = 9 + Math.floor(r() * 12);
+    g = new THREE.IcosahedronGeometry(hx, 2); const p = g.attributes.position, cuts = 9 + Math.floor(r() * 12);
     for (let k = 0; k < cuts; k++) { const y = r() * 1.7 - 0.7, a = r() * 6.283, s = Math.sqrt(Math.max(0, 1 - y * y)); shave(p, _s.set(Math.cos(a) * s, y, Math.sin(a) * s), hx * (0.92 + r() * 0.05)); }
   } else if (family === 'slab') {
     const beds = hy > 0.45 ? 4 : 3, parts: THREE.BufferGeometry[] = []; let y = -hy; for (let b = 0; b < beds; b++) {
@@ -432,7 +433,7 @@ export function stone(o: RockInit, i: number, seed: number): THREE.BufferGeometr
   const warm = r(), tone = 0.74 + r() * 0.36, moss = r() < 0.3 ? 0 : 0.35 + r() * 0.65, turn = r() * 6.283, f = g.index ? g.toNonIndexed() : g; if (f !== g) g.dispose(); f.deleteAttribute('uv'); f.computeVertexNormals(); const p = f.attributes.position, n = f.attributes.normal, a = new Float32Array(p.count * 3);
   for (let v = 0; v < p.count; v++) {
     const x = p.getX(v), y = p.getY(v), z = p.getZ(v), k = tone * (0.68 + 0.32 * clamp(y / hy + 0.8, 0, 1)) * (beds && Math.abs(n.getY(v)) < 0.5 && isFoot(p, v) ? 0.55 : 1), spots = 0.5 + 0.5 * Math.sin(x * 4.3 + i) * Math.sin(z * 3.9 + y * 2.7 + i * 2), m = moss * smoothstep(n.getY(v) * 0.8 + 0.25 * (n.getX(v) * Math.cos(turn) + n.getZ(v) * Math.sin(turn)) + spots * 0.55, 0.45, 0.95);
-    _c.setRGB(lerp(0.96, 1.08, warm) * lerp(1, 0.66, m), lerp(1, 1.0, warm) * lerp(1, 0.74, m), lerp(1.06, 0.90, warm) * lerp(1, 0.52, m)).multiplyScalar(k); _c.toArray(a, v * 3);
+    _c.setRGB(lerp(0.96, 1.08, warm) * lerp(1, 0.62, m), lerp(1, 1.0, warm) * lerp(1, 0.60, m), lerp(1.06, 0.90, warm) * lerp(1, 0.50, m)).multiplyScalar(k); _c.toArray(a, v * 3);
   }
   f.setAttribute('color', new THREE.BufferAttribute(a, 3)); return f;
 }
@@ -441,7 +442,7 @@ function shave(p: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, d: T
 
 /** All pebbles as one geometry in world space, 20 triangles each. */
 export function pebbleMesh(list: readonly Pebble[]): THREE.BufferGeometry | null {
-  if (!list.length) return null; const unit = new THREE.IcosahedronGeometry(1, 0), n = unit.attributes.position.count, src = unit.attributes.position, pos = new Float32Array(list.length * n * 3), col = new Float32Array(list.length * n * 3);
+  if (!list.length) return null; const unit = new THREE.OctahedronGeometry(1, 0), n = unit.attributes.position.count, src = unit.attributes.position, pos = new Float32Array(list.length * n * 3), col = new Float32Array(list.length * n * 3);
   list.forEach((o, i) => { _m.compose(_a.set(o.x, o.y, o.z), _q.setFromEuler(o.turn), o.size); for (let v = 0; v < n; v++) { const k = (i * n + v) * 3; _p.fromBufferAttribute(src, v).applyMatrix4(_m); pos[k] = _p.x; pos[k + 1] = _p.y; pos[k + 2] = _p.z; o.tone.toArray(col, k); } });
   unit.dispose(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
 }

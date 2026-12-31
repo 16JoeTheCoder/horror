@@ -57,6 +57,9 @@ const BARK: Look = { layer: 'bark', tint: [0.68, 0.62, 0.56] };
 // 1900 K flame: warm orange, dimmed so it glows ember-bright instead of burning out to white.
 const GLOW: Look = { layer: 'canvas', tint: [1.0, 0.42, 0.10], glow: 0.5 };
 
+/** The collider of one of these: it is drawn here, and nobody else has to guess what it might be. */
+export const isProp = (w: WorldShape, s: { p: readonly number[] }) => w.map_id === 'pinefall' && PLACES.some(o => Math.hypot(o.x - s.p[0], o.z - s.p[2]) < 0.05);
+
 const hash = (n: number) => { const t = Math.sin(n * 127.1 + 11.7) * 43758.5453; return t - Math.floor(t); };
 
 function bytes(b64: string): Uint8Array { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }

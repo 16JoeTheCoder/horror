@@ -189,3 +189,14 @@ fn string_enums_match() {
         assert_eq!(got, want, "{name}: left is TypeScript, right is Rust");
     }
 }
+
+/// The props of Pinefall are drawn from a table in the client and bumped into from one in the server.
+#[test]
+fn every_prop_of_pinefall_stands_where_it_is_drawn() {
+    let src = read("../client/src/world/props/landmarks.ts");
+    let table = src.split("export const PLACES").nth(1).unwrap().split("\n];").next().unwrap();
+    let field = |l: &str, k: &str| l.split(&format!(" {k}: ")).nth(1).and_then(|r| r.split([',', ' ', '}']).next()).and_then(|n| n.parse::<f32>().ok());
+    let drawn: Vec<[f32; 2]> = table.lines().filter(|l| l.contains("kind:")).map(|l| [field(l, "x").unwrap(), field(l, "z").unwrap()]).collect();
+    let boxes: Vec<[f32; 2]> = horror_server::maps::pinefall::props().collect();
+    assert!(drawn.len() > 15 && drawn == boxes, "drawn {drawn:?}\nsolid {boxes:?}");
+}

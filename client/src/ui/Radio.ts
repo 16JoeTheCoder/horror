@@ -22,7 +22,7 @@ const SCRIPT: Record<string, readonly (readonly string[])[]> = {
 };
 /** The recorder on your chest has a receiver, and Dispatch has your number. Once per stage, unasked. */
 const BRIEF: Record<string, readonly string[]> = {
-  arrive: ['Dispatch. Pinefall check-in is at the cabin by the fire.', 'The ranger left a log. Read it, then follow the amber light.'],
+  arrive: ['Dispatch. Pinefall check-in is at the cabin by the fire.', 'The ranger left a log. Read it, then go where the amber arrow points.'],
   cores: ['Dispatch. Two fuse cores: one under the chapel, one in the boathouse.', 'Carry both to the pump house. The amber markers show the way.'],
   pumps: ['Dispatch. Stay inside the pump house for forty-five seconds.', 'The pumps are loud. So is everything that hears them.'],
   escape: ['Dispatch. The way out is open. Get everyone to the marked place, together.', 'Nobody is counted twice.'],

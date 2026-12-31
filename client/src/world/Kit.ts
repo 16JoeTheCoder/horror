@@ -10,6 +10,7 @@ import { bumps, mote, Mold, warp, type Look, type RGB } from './Mold';
 import { dressed, inner, inRoom, lampLight, placesOf, yawOf, zoneOf, type HouseAt, type HouseKind, type Places, type Way } from './Places';
 import { dead, farmRoom, hill, hillOf, isStone, isTower, raised, vault } from './Hill';
 import { COAL, dam, onCrest, rooms, strata } from './Dam';
+import { isProp } from './props/landmarks';
 import { bigOf, CAGE, dug, fitted, flush, heightAt, isDam, isHill, landAt, outside, rng, type WorldShape } from './terrain';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = V(), _p = V();
@@ -51,7 +52,7 @@ const STYLE: Record<HouseKind, Style> = {
   bunker: { out: { layer: 'concrete', tint: [0.66, 0.72, 0.70] }, in: { layer: 'concrete', tint: [0.78, 0.84, 0.82] }, trim: { layer: 'concrete', tint: [0.46, 0.50, 0.50] }, siding: 'plain', roof: { ...SLATE, tint: [0.5, 0.5, 0.5] }, ridge: 0.9, along: 'x', sag: 0, flat: true },
   wheelhouse: { out: wood(0.44, 0.46, 0.46), in: wood(0.72, 0.68, 0.60), trim: wood(0.30, 0.29, 0.28), siding: 'boards', foot: 0.9, footLook: STONE, roof: { ...SLATE, tint: [0.72, 0.84, 0.78] }, ridge: 1.9, along: 'z', sag: 0.14 },
 };
-const SOIL: Look = { layer: 'ground', tint: [0.62, 0.54, 0.44], gloss: 0.12 }, TURF: Look = { layer: 'ground', tint: [0.42, 1.10, 0.66] }, FOOT: Look = { layer: 'rock', tint: [0.40, 0.46, 0.34] }, ROCK: Look = { layer: 'rock', tint: [0.60, 0.50, 0.44], gloss: 0.25 }, WET: Look = { layer: 'rock', tint: [0.50, 0.46, 0.45], gloss: 0.6 }, PLANK: Look = wood(0.52, 0.43, 0.34), DUCK: Look = wood(0.58, 0.50, 0.40), SHEET: Look = { layer: 'corrugate', tint: [0.50, 0.56, 0.54] }, BONES: Look = { layer: 'ossuary', tint: [1, 0.96, 0.88] };
+const SOIL: Look = { layer: 'ground', tint: [0.62, 0.54, 0.44], gloss: 0.12 }, TURF: Look = { layer: 'ground', tint: [0.52, 0.66, 0.40] }, FOOT: Look = { layer: 'rock', tint: [0.40, 0.46, 0.34] }, ROCK: Look = { layer: 'rock', tint: [0.60, 0.50, 0.44], gloss: 0.25 }, WET: Look = { layer: 'rock', tint: [0.50, 0.46, 0.45], gloss: 0.6 }, PLANK: Look = wood(0.52, 0.43, 0.34), DUCK: Look = wood(0.58, 0.50, 0.40), SHEET: Look = { layer: 'corrugate', tint: [0.50, 0.56, 0.54] }, BONES: Look = { layer: 'ossuary', tint: [1, 0.96, 0.88] };
 /** Panes of the chapel. World space, falls once (Oakhaven.ts). */
 export interface Pane { tris: number[]; color: RGB }
 /** Where the bell hangs over the flat roof of the chapel, and how far along the nave: Oakhaven.ts hangs it there. */
@@ -72,7 +73,7 @@ export class Kit {
     if (dressed(w) && w.map_id !== 'st_jude') { // St. Jude dresses its own walls: world/jude
       const homes = this.p.houses.map(h => ({ h, m: new Mold() })), rest: SolidInit[] = [];
       for (const s of w.solids) {
-        if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what) || fitted(w, s)) continue;
+        if (s.shape !== 'box' || bigOf(s) || flush(s)) continue; const what = thingOf(s); if (furniture(what) || fitted(w, s) || isProp(w, s)) continue;
         const o = homes.find(o => outside(o.h.room, s.p[0], s.p[2]) < 0.45 && s.p[1] > o.h.ground - 0.5);
         if (!o) { rest.push(s); continue; }
         if (o.h.kind === 'farm' && s.half[1] > 0.15 && s.half[1] < 0.7 && Math.min(s.half[0], s.half[2]) > 0.2) raised(o.m, s, poseOf(s)); else if (what === 'pew') this.pew(o.m, s); else if (what === 'altar') this.altar(o.m, s); else if (what === 'loft') this.loft(o.m, s); else if (s.half[1] < 0.101 && Math.min(s.half[0], s.half[2]) > 1.5) this.roof(o.m, o.h, s); else this.panel(o.m, o.h, s);

@@ -48,7 +48,7 @@ export class ScareDriver {
   get active(): ArchetypeId | null { return this.now; }
   /** pauseAt: for checks, stands still at that many ms until `clear`, and makes no sound. */
   play(id: ArchetypeId, seed: number, pauseAt?: number): void {
-    this.clear(); const r = this.acts.get(id); if (!r) return; this.now = id; this.seed = seed; this.ms = -1; this.hold = pauseAt === undefined ? null : clamp(pauseAt, 0, r.script.ms); r.act.root.visible = true;
+    this.clear(); const r = this.acts.get(id); if (!r) return; this.now = id; this.seed = seed; this.ms = -1; this.hold = pauseAt === undefined ? null : clamp(pauseAt, 0, r.script.ms); r.act.root.visible = true; document.body.classList.add('scared');
     if (this.hold === null) playSting(this.sfx, id, seed, this.clip());
   }
   /** Only the face, silent and still, for `sec` seconds: what a wiped lens uncovers. Not while a real one plays. */
@@ -78,7 +78,7 @@ export class ScareDriver {
     if (this.now) { renderer.clearDepth(); renderer.render(this.scene, this.camera); return; }
     if (this.cold.length) this.warm(renderer, this.cold.pop()!);
   }
-  clear(): void { if (this.now) this.acts.get(this.now)!.act.root.visible = false; this.now = null; this.left = 0; this.hold = null; this.ms = -1; this.night.visible = false; this.chin.intensity = 0; }
+  clear(): void { if (this.now) { this.acts.get(this.now)!.act.root.visible = false; document.body.classList.remove('scared'); } this.now = null; this.left = 0; this.hold = null; this.ms = -1; this.night.visible = false; this.chin.intensity = 0; }
 
   private pose(r: Ready, ms: number, aspect: number) {
     const v = this.view, up = 1 - (1 - clamp((ms - 120) / 260, 0, 1)) ** 3, back = smoothstep(ms, 570, 800);

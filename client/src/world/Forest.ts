@@ -76,7 +76,7 @@ THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replac
 // Colour goes before shape does: half of it is lost to the haze a little ahead of the rest. Here and not in the bodycam pass, which knows no distances.
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogLow() * fogLow() * vFogDepth * vFogDepth )').replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', /* glsl */`float fogK = 1.0;
 #ifdef FOLIAGE
-  fogK = 0.82;
+  fogK = 0.86;
 #endif
 gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.62 * fogFactor ), fogTint() * fogK, fogFactor );`);
 for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) Object.assign(s.uniforms, { fogMist: { value: mist }, fogMoonDir: moonDir, fogMoon: moonHaze, ...fogSky });
@@ -175,7 +175,7 @@ export class Forest {
   private calm = new THREE.Color(NIGHT); private lit = false;
   /** 1 = powered, 0 = blackout. */
   private power = 1; private powered = true;
-  private world = new THREE.Group(); private batches: Batch[] = []; private grass: { m: THREE.InstancedMesh; x: number; z: number }[] = [];
+  private world = new THREE.Group(); private batches: Batch[] = []; private grass: { m: THREE.InstancedMesh; x: number; z: number; full: number; half: number }[] = [];
   /** Everything of the campfire but its light, which others look up in world space. `hearth` is where it burns. */
   private fire = new THREE.Group(); private hearth = new THREE.Vector3(); private burning = true;
   private flames!: THREE.Mesh; private flameBase!: Float32Array;
@@ -273,7 +273,11 @@ export class Forest {
     const f = w.landmarks.find(l => l.key === 'campfire'); this.burning = !!f; this.fire.visible = this.burning; if (f) this.hearth.fromArray(f.p); this.fire.position.copy(this.hearth); this.fireLight.position.copy(this.hearth).y += 1.15;
     this.lights = collectLights(w, this.hearth, this.burning);
     this.buildTerrain(w); this.buildTrees(w); this.buildRocks(w); this.buildCasters(); this.buildGrass(w); this.buildPracticals();
-    const marks = landmarkBatch(w); if (marks) { this.batches.push(marks); this.world.add(marks.mesh); }
+    const marks = landmarkBatch(w); if (marks) {
+      // The props are one merged piece spanning the whole map: they cast torch shadows, but the fire's six cube faces would draw every prop on every face.
+      const cull = marks.mesh.onBeforeShadow; marks.mesh.onBeforeShadow = (r, o, c, light, g, d, gr) => { if (this.isFire(light)) Batch.skip(marks.mesh); else cull.call(marks.mesh, r, o, c, light, g, d, gr); };
+      this.batches.push(marks); this.world.add(marks.mesh);
+    }
   }
 
   private buildTerrain(w: WorldShape) {
@@ -455,7 +459,7 @@ export class Forest {
     // A clump: six thin tapered blades bent outwards, one quad per half, dark at the root and paler at the tip.
     const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [], r = rng(311), BLADES = 8;
     for (let b = 0; b < BLADES; b++) {
-      const a = b / BLADES * 6.283 + r() * 0.9, rad = 0.04 + r() * 0.15, bx = Math.cos(a) * rad, bz = Math.sin(a) * rad, lean = 0.20 + r() * 0.42, az = a + (r() - 0.5) * 1.3, h = 0.17 + r() * 0.23, w = 0.0068 + r() * 0.0052;
+      const a = b / BLADES * 6.283 + r() * 0.9, rad = 0.04 + r() * 0.2, bx = Math.cos(a) * rad, bz = Math.sin(a) * rad, lean = 0.20 + r() * 0.42, az = a + (r() - 0.5) * 1.3, h = 0.12 + r() * 0.34, w = 0.0068 + r() * 0.0052;
       const dx = Math.cos(az), dz = Math.sin(az), sx = -dz, sz = dx, base = pos.length / 3;
       for (let k = 0; k < 3; k++) {
         const t = [0, 0.56, 1][k], out = lean * (k === 0 ? 0 : k === 1 ? 0.34 : 1), ww = k === 0 ? w : k === 1 ? w * 0.6 : 0.0012, g = [0.38, 0.68, 0.98][k], py = h * t * (k === 2 ? 0.96 : 1), px = bx + dx * out, pz = bz + dz * out;
@@ -466,7 +470,7 @@ export class Forest {
     const clump = new THREE.BufferGeometry(); clump.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); clump.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); clump.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); clump.setIndex(idx);
     // By the moss mask of the terrain shader: on mossy wild ground, thickest on the verges of paths, never on the path or under a roof.
     const reach = w.map_size / 2 - 5.5, CHUNK = 9, step = 2.1, n = Math.floor(reach / step), cells = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>(), r2 = rng(21);
-    for (let iz = -n; iz < n; iz++) for (let ix = -n; ix < n; ix++) for (let k = 0; k < 8; k++) {
+    for (let iz = -n; iz < n; iz++) for (let ix = -n; ix < n; ix++) for (let k = 0; k < 16; k++) {
       const x = (ix + r2()) * step, z = (iz + r2()) * step, s = r2(), h = r2(), hu = r2(), tone = r2(), keep = r2();
       if (Math.max(Math.abs(x), Math.abs(z)) > reach) continue;
       if (this.burning && Math.hypot(x - this.hearth.x, z - this.hearth.z) < 7.5) continue;
@@ -474,7 +478,7 @@ export class Forest {
       const road = THREE.MathUtils.smoothstep(roadDist(w, x, z), 1.5, 3.0); if (road < 0.02) continue;
       const wildness = this.wild(w, x, z), moss = THREE.MathUtils.smoothstep(wildness * (0.5 + 0.25 * h) - 0.75 * (1 - road), 0.40, 0.56);
       if (moss <= 0.02) continue;
-      const edge = road < 0.92 ? 1 : 0; if (keep > moss * (0.55 + 0.5 * edge)) continue;
+      const edge = road < 0.92 ? 1 : 0; if (keep > moss * (0.50 + 0.45 * edge)) continue;
       if ((w.indoors.length > 0 && w.indoors.some(o => outside(o, x, z) < 0.5)) || barren(w, x, z) || pitAt(w, x, z, 0.1)) continue;
       if (w.solids.some(o => o.shape === 'box' && o.half[1] > 0.15 && Math.abs(x - o.p[0]) < o.half[0] + 0.1 && Math.abs(z - o.p[2]) < o.half[2] + 0.1)) continue;
       const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`; let l = cells.get(key); if (!l) cells.set(key, l = []);
@@ -482,7 +486,7 @@ export class Forest {
       l.push({ m: new THREE.Matrix4().compose(_p.set(x, heightAt(w, x, z) - 0.02, z), _q.setFromAxisAngle(UP, tone * 6.28), _s.set(sc * (0.85 + 0.3 * s), sc, sc * (0.85 + 0.3 * s))), c: new THREE.Color().setHSL(0.205 + hu * 0.085, 0.26 + 0.14 * hu, 0.062 + 0.058 * tone) });
     }
     // One instanced call per 9 m chunk; only chunks whose far corner is inside 26 m are drawn, so a blade is a pixel and nothing beyond the fog edge costs a frame.
-    for (const [key, l] of cells) { const [i, k] = key.split(',').map(Number), m = new THREE.InstancedMesh(clump, grass, l.length); l.forEach((o, q) => { m.setMatrixAt(q, o.m); m.setColorAt(q, o.c); }); m.name = 'grass'; m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m); this.grass.push({ m, x: (i + 0.5) * CHUNK, z: (k + 0.5) * CHUNK }); }
+    for (const [key, l] of cells) { const [i, k] = key.split(',').map(Number), m = new THREE.InstancedMesh(clump, grass, l.length); l.forEach((o, q) => { m.setMatrixAt(q, o.m); m.setColorAt(q, o.c); }); m.name = 'grass'; m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m); this.grass.push({ m, x: (i + 0.5) * CHUNK, z: (k + 0.5) * CHUNK, full: l.length, half: Math.ceil(l.length * 0.5) }); }
   }
 
   /** One instanced draw call for every practical glow, plus two slots the fire flickers. */
@@ -613,7 +617,8 @@ export class Forest {
       this.halo.position.copy(mp).multiplyScalar(0.982);
       this.moonMat.opacity = Math.min(1, fade * 2.2); this.disc.visible = this.halo.visible = fade > 0.004; (this.halo.material as THREE.SpriteMaterial).opacity = 0.8 * fade; }
     if (this.turf && unrest.open !== this.opened) { this.opened = unrest.open; for (const i of this.turf.open) this.turf.b.mesh.setVisibleAt(i, this.opened); for (const i of this.turf.shut) this.turf.b.mesh.setVisibleAt(i, !this.opened); }
-    this.moveProps(dt); for (const o of this.grass) o.m.visible = (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2 < 19.4 * 19.4;
+    this.moveProps(dt); // Twice the clumps inside 14 m, the base density in the ring out to 26 m, none beyond.
+    for (const o of this.grass) { const d2 = (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2; o.m.visible = d2 < 19.4 * 19.4; if (o.m.visible) o.m.count = d2 < 7.6 * 7.6 ? o.full : o.half; }
     if (this.day !== this.dayWant) { const step = dt / DAWN.sec; this.day = this.day < this.dayWant ? Math.min(this.dayWant, this.day + step) : Math.max(this.dayWant, this.day - step); this.daylight(); } else if (!zoneAir.still) this.daylight();
     this.power = THREE.MathUtils.clamp(this.power + (this.powered ? dt / RELIGHT_SEC : -dt / DARK_SEC), 0, 1); const on = this.power * this.power * (3 - 2 * this.power);
     const f = 0.86 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3 + 1) * 0.045 + Math.sin(t * 29.7) * 0.035;
