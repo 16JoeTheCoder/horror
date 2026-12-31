@@ -5,7 +5,7 @@ import { filter, noiseBuffer, shaper, Synth } from '../Synth';
 /** Length of the tape that is played back, of the ring that records it, and of the pieces around it. */
 export const CLIP_SEC = 5, RING_SEC = 6, RELAY_SEC = 0.065, SILENCE_SEC = 2, RETURN_SEC = 1;
 /** How far the live world goes down while the tape plays, and how far it is turned away when the tape ends. */
-export const DUCK_DB = 5, DUCK = Math.pow(10, -DUCK_DB / 20), LEFT = 1 / 3;
+export const DUCK_DB = 9, DUCK = Math.pow(10, -DUCK_DB / 20), LEFT = 0.55;
 /** From the relay click to the live world being back to where it was. */
 export const TOTAL_SEC = RELAY_SEC + CLIP_SEC + SILENCE_SEC + RETURN_SEC;
 

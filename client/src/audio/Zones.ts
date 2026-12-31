@@ -70,7 +70,7 @@ export class ZoneSfx {
   still = false; mute = false; dull = 0; press = 0;
   /** StJude.ts: the moment before a blow, in the booth. */
   hold = false; private jude = false;
-  constructor(private sfx: Sfx) { sfx.listener.gain.disconnect(); this.mix = new ZoneMix(sfx.ctx, sfx.listener.gain, sfx.bus, sfx.outside); }
+  constructor(private sfx: Sfx) { sfx.mixIn.disconnect(); this.mix = new ZoneMix(sfx.ctx, sfx.mixIn, sfx.bus, sfx.outside); }
   build(zones: readonly ZoneInit[]) { this.zones = zones; this.here = null; this.jude = zones.some(z => z.key === 'autopsy'); }
   /** Every frame of a match, with the ear. */
   update(x: number, y: number, z: number): void { this.here = zoneAt(this.zones, x, y, z); const k = this.here?.kind ?? 'forest', ward = !this.jude ? undefined : this.here ? WARDS[this.here.key] : this.sfx.indoors(x, y, z) ? PASSAGE : undefined; this.mix.set(ward ?? (k === 'turbine' && this.still ? 'still' : k), Math.max(this.dull, this.press), this.mute || this.hold); }

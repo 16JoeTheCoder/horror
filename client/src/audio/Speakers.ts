@@ -28,7 +28,7 @@ export class Speakers {
   }
   build(landmarks: readonly LandmarkInit[]) {
     this.clear(); for (const p of this.poles) { p.delay.disconnect(); p.spot.panner.disconnect(); this.into.disconnect(p.delay); } this.poles = []; const c = this.sfx.ctx;
-    for (const l of landmarks) if (l.key === 'speaker') { const delay = c.createDelay(1), spot = new Spot(c, this.sfx.listener.getInput(), REF, 1, MAX); spot.move(...l.p); this.into.connect(delay).connect(spot.panner); this.poles.push({ x: l.p[0], y: l.p[1], z: l.p[2], delay, time: new Dial(c, delay.delayTime, 0.25, 0.004), spot }); }
+    for (const l of landmarks) if (l.key === 'speaker') { const delay = c.createDelay(1), spot = new Spot(c, this.sfx.mixIn, REF, 1, MAX); spot.move(...l.p); this.into.connect(delay).connect(spot.panner); this.poles.push({ x: l.p[0], y: l.p[1], z: l.p[2], delay, time: new Dial(c, delay.delayTime, 0.25, 0.004), spot }); }
   }
   /** Every frame. Cheap while nobody is on the air. */
   update(players: readonly PlayerSnap[], x: number, y: number, z: number): void {

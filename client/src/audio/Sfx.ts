@@ -130,6 +130,8 @@ export class Sfx {
   static readonly CALM = 0.3;
   /** The master bus. Zones.ts puts its rooms in front of it, and what drowns everything else goes straight in. */
   readonly bus: Bus;
+  /** CS19. Everything the listener hears before zones: the listener gain is the sound-effects bus, voices join here. */
+  readonly mixIn: GainNode;
   /** Whether a place lies between four walls. WorldSfx knows the buildings and fills it in. */
   indoors: (x: number, y: number, z: number) => boolean = () => false;
   /** Own footsteps so far. Dread's follower listens to them. */
@@ -150,7 +152,7 @@ export class Sfx {
   private started = false; private ledTill = 0;
   constructor() {
     this.top = this.ctx.createGain(); this.top.connect(this.ctx.destination); const bus = this.bus = master(this.ctx, this.top); this.noise = noiseBuffer(this.ctx); this.synth = new Synth(this.ctx, this.listener.getInput(), bus.loud);
-    this.listener.gain.disconnect(); this.listener.gain.connect(bus.mix);
+    this.mixIn = this.ctx.createGain(); this.listener.gain.disconnect(); this.listener.gain.connect(this.mixIn); this.mixIn.connect(bus.mix);
     this.beds = this.ctx.createGain(); this.outside = this.ctx.createGain(); const calm = this.ctx.createGain(); calm.gain.value = Sfx.CALM; this.beds.connect(this.outside); this.outside.connect(calm).connect(this.listener.getInput()); this.under = this.ctx.createGain(); this.under.connect(this.beds);
     const chirp = this.ctx.createGain(); chirp.gain.value = 0; chirp.connect(this.beds); this.night = new Insects(this.ctx, chirp); this.insects = new Dial(this.ctx, chirp.gain, 1.5, 0.002); this.insects.to(NIGHT);
   }
