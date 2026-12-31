@@ -11,6 +11,24 @@ type Key = 'hello' | 'walk' | 'close' | 'odd' | 'thanks';
 interface Person { voice: Speaker; lines: Record<Key, readonly string[]> }
 /** By char_id. Written for STORY_BIBLE.md: dry, ordinary, never explaining. */
 export const PEOPLE: Record<number, Person> = {
+  3: { voice: { hz: 92, size: 0.94, breath: 0.38, rough: 0.5, rate: 0.82, flat: 0.35 }, lines: { // Hollis, under the chapel. Kept the bones in order
+    hello: ['Mind your feet. They are in order down here.', 'I heard boots and thought, that is too many for one person. Good.', 'Hollis. I do the bones. Somebody has to put the names back.', 'You can lower that. There is nobody behind me. I checked twice.'],
+    walk: ['There was one more skull this morning. I count them every morning.', 'The chapel bell has no rope. You will want to know that later.', 'I used to talk to them. Lately I let them finish.', 'It is louder up here. I had forgotten wind.', 'Same path out as in. That is not true of every night.'],
+    close: ['Quiet now. Let it think we are furniture.', 'I put my hand on the wall and the wall was warm.', 'That was not one of ours.', 'Walk as if you were carrying something heavy. It helps.'],
+    odd: ['Ah. So that is where the other one belongs.', 'I have miscounted. Give me a moment.', 'You go on. I will just put this right.', 'I never asked how many you were when you came.'],
+    thanks: ['I had already chosen a shelf.', 'That is the second time today. Thank you for this one.', 'I will remember which of you that was.', 'My hands are steady. Look. They should not be.'] } },
+  4: { voice: { hz: 201, size: 1.12, breath: 0.26, rough: 0.16, rate: 1.08, flat: 0.15 }, lines: { // Prudence, at the landing. Waits for a boat
+    hello: ['Are you the boat? No. You do not look like the boat.', 'Prudence. I have a ticket. I have shown it to everyone who came by.', 'Do not stand so near the water. It is not the depth.', 'Oh, a light. I had one. I lent it to someone who looked like me.'],
+    walk: ['They said one hour. I have been very good about it.', 'The water went down on Tuesday and there were steps.', 'My sister is on the other side. She waves whenever I do.', 'I packed for a weekend. I have four left shoes.', 'Keep talking, please. It does not matter what about.'],
+    close: ['Something stopped when we stopped.', 'Do not wave at it. It learned that from me.', 'Is that rain? Please say it is rain.', 'Nobody run. I ran last time.'],
+    odd: ['That is my boat. You cannot see it from there.', 'She has stopped waving.', 'Hold my ticket. I shall not need it on the way.', 'I have been trying to tell you something for a while now.'],
+    thanks: ['I screamed, did I not? I am so sorry.', 'You came back. Nobody comes back.', 'I still have the ticket. Look. Not even wet.', 'I would like to stand in the middle from now on.'] } },
+  5: { voice: { hz: 128, size: 1.04, breath: 0.2, rough: 0.28, rate: 1.0, flat: 0.3 }, lines: { // Bram, at the clinic. The night porter
+    hello: ['Clinic is closed. That was a joke. Please come in.', 'Bram, night porter. Nobody relieved me, so it is still night.', 'If you are bleeding, use the left door. If it is not yours, the right.', 'Three beds, no patients. I still hear one of them turn over.'],
+    walk: ['I locked up. I have the keys. I heard it open behind us anyway.', 'They sent a doctor. Then the doctor sent for a doctor.', 'I have not slept. I have been told that I have.', 'There is coffee in the back. I would not.', 'My name is on the list twice. Different handwriting.'],
+    close: ['That is not how a person breathes. I would know.', 'Lights low. It comes to the ward that is lit.', 'Give it a minute. Most things pass in a minute.', 'I have wheeled that one out before.'],
+    odd: ['Somebody is ringing for me.', 'That is my signature. I never signed that.', 'You should all lie down. You look tired.', 'Visiting hours are over, I am afraid.'],
+    thanks: ['I shall need to write that down.', 'I have done that for others. It is worse from underneath.', 'No, no, I can walk. I always say that.', 'I owe you a coffee. Not that coffee.'] } },
   2: { voice: { hz: 104, size: 0.98, breath: 0.32, rough: 0.35, rate: 0.90, flat: 0.25 }, lines: { // Wade, Pinefall. He did the boats
     hello: ['Oh, good. People. I had stopped listening for people.', 'Don\'t shine that at me. Thank you. How many of you are there? No, don\'t count out loud.', 'You\'re late. That\'s all right. I didn\'t tell anybody when.', 'I\'m Wade. I do the boats. There\'s one boat. There was one boat.', 'Is it still Thursday? Don\'t worry about it.'],
     walk: ['I keep counting our footsteps. I get a different number.', 'My shoes are dry. I only noticed now.', 'There was a radio in there. It knew my name. I left it on, so it has company.', 'You walk like you know where you\'re going. I\'ll walk like that too.', 'I had a dog. Somebody out here still calls him.'],
