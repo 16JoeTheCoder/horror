@@ -85,7 +85,8 @@ export class Storm {
     // Phases are integrated, so a rising wind speeds the trees up without making them jump.
     s.set(x * inv, z * inv, (s.z + dt * (0.5 + 1.3 * k)) % 62.8318531, (s.w + dt * (1.2 + 2.6 * k)) % 62.8318531);
     // Soaks within seconds, dries within a minute. Whoever joins mid-storm finds it wet already.
-    this.wet = this.wet < 0 ? env.rain : this.wet + (env.rain - this.wet) * (1 - Math.exp(-dt / (env.rain > this.wet ? 5 : 25))); weather.wet.value = this.wet;
+    // A night in the backwoods is never dry: the ground keeps a base wetness (damp hollows, glossy mud) even when it is not raining.
+    this.wet = this.wet < 0 ? env.rain : this.wet + (env.rain - this.wet) * (1 - Math.exp(-dt / (env.rain > this.wet ? 5 : 25))); weather.wet.value = Math.max(0.55, this.wet);
     const u = this.u, v = u.uVel.value.set(x * 0.55, -FALL, z * 0.55), f = u.uFall.value.addScaledVector(v, dt); f.set(f.x % BOX.x, f.y % BOX.y, f.z % BOX.z);
     this.geo.instanceCount = env.rain < 0.01 ? 0 : Math.ceil(DROPS * Math.min(1, env.rain) ** 1.3);
     this.flicker(camera, dt);

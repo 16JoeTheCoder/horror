@@ -2,6 +2,8 @@
 // a shadow; the three nearest others are real too; the rest are cones of lit air. A torch that changes from one kind to the other is faded over.
 import * as THREE from 'three';
 import { Cones } from './Cones';
+import { gobo } from './Gobo';
+import { softShadows } from './SoftShadows';
 
 /** cone and soft: half angle in radians and penumbra. peak: 25% less in the middle than the old spot. fall: just below zero makes up for the haze,
  *  what stands 12 m away is as bright as what stands 3 m away. */
@@ -15,10 +17,17 @@ const AIR = 9, GLOW = 0.055, BESIDE = 0.3;
 /** Seconds to fade one over; metres a light may be further away than another before it loses its place. */
 const FADE = 0.3, STICK = 1.5;
 
+/** What the glass in front of it takes away on average. */
+const GLASS = 1.5, NEAR = 0.3;
+softShadows(NEAR, BEAM.cone);
+/** Held light bleaches a face at arm's length: a camera closes its eye there. Torches are the only lights whose fall is below zero, which is how the shader knows them. */
+{ const c = THREE.ShaderChunk, from = 'if ( cutoffDistance > 0.0 ) {'; if (!c.lights_pars_begin.includes(from)) throw new Error('three.js has moved its falloff');
+  c.lights_pars_begin = c.lights_pars_begin.replace(from, `if ( decayExponent < 0.0 ) distanceFalloff *= 0.42 + 0.58 * smoothstep( 0.6, 6.5, lightDistance );\n\t${from}`); }
+
 export function torchLights(): THREE.SpotLight[] {
   return Array.from({ length: BEAM.lights }, (_, i) => {
     const s = new THREE.SpotLight(TORCH, 0, BEAM.reach, BEAM.cone, BEAM.soft, BEAM.fall); s.position.set(0, -50, 0); s.target.position.set(0, -50, 1);
-    if (i === 0) { s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.camera.near = 0.3; s.shadow.camera.far = BEAM.reach; s.shadow.bias = -0.002; } return s;
+    if (i === 0) { s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.camera.near = NEAR; s.map = gobo(); s.shadow.camera.far = BEAM.reach; s.shadow.bias = -0.002; } return s;
   });
 }
 
@@ -47,6 +56,6 @@ export class Torches {
     for (const b of o) this.cones.put(b.at, b.dir, AIR, BEAM.cone * 0.62, this.air.copy(b.color).multiplyScalar(1 / TORCH.r), GLOW * b.power / 95 * (1 - (1 - BESIDE) * b.k)); this.cones.end();
   }
   private shine(slot: number, b: Beam, k: number) {
-    const l = this.lights[slot]; l.intensity = b.power * k; l.distance = b.reach; l.color.copy(b.color); l.position.copy(b.at); l.target.position.copy(b.at).addScaledVector(b.dir, 5); l.target.updateMatrixWorld();
+    const l = this.lights[slot]; l.intensity = b.power * k; l.distance = b.reach; l.color.copy(b.color); if (slot === 0) l.color.multiplyScalar(GLASS); l.position.copy(b.at); l.target.position.copy(b.at).addScaledVector(b.dir, 5); l.target.updateMatrixWorld();
   }
 }

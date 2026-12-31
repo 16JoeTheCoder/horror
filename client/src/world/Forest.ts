@@ -10,22 +10,31 @@ import { pbr } from '../textures/pbr';
 import { terrainMaterial, triMaterial } from '../textures/triplanar';
 import { addSway, mist, swayDepth, weather, type SwayShape } from '../textures/weather';
 import { Batch, shortened } from './Batch';
+import { collectLights, type LightPoint } from './Beats';
+import { landmarkBatch } from './props/landmarks';
+import { canopyAtlas } from './Canopy';
+import { kitLight } from '../textures/kit';
 import { CRYPT, hillOf, isStone, pitAt, type Pit } from './Hill';
 import { furniture, thingOf } from './Kit';
 import { lampLight, placesOf, zoneOf } from './Places';
 import { air as zoneAir } from './Zones';
 import { barren, bigOf, CAGE, drowned, dug, flush, heightAt, isDam, isHill, onDam, outside, rng, roadDist, woods, type WorldShape } from './terrain';
-import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks, type Woods } from './Variation';
+import { crownMatrix, crowns, pebbleMesh, planWoods, stone, trunkMatrix, trunks, type TreeClass, type Woods } from './Variation';
 
-/** Night air, as the bare canvas shows it and as the graded pass needs it. Nearly black, but a shade above the
- *  dark side of a trunk: near trees stand out against the haze between the far ones, also where no sky shows. */
-const NIGHT = 0x04060d, GRADED = new THREE.Color(0.0043, 0.0060, 0.0138);
-/** FogExp2 of the night: 60% of a trunk is left at 11 m, a sixth at 21 m, 4% at 28 m. A torch reads as far as that and no further. Zones.ts has the factors. */
-const THICK = 0.063;
-/** What the open sky has over the air, linear: just enough that trees and cliffs stand out against it with the torch off. */
-const GLOW = new THREE.Color(0.0026, 0.0036, 0.0080);
+/** Night air, as the bare canvas shows it and as the graded pass needs it. A cold blue-grey haze, lighter than a trunk in
+ *  shadow: trees and monsters read as black shapes against it at 10 to 30 m, brighter towards the moon and near the ground. */
+const NIGHT = 0x141a26, GRADED = new THREE.Color(0.030, 0.041, 0.066);
+/** FogExp2 of the night: at ground level two thirds of a trunk is gone by 15 m, a tenth at 27 m; above the low fog, 0.046. Zones.ts has the factors. */
+const THICK = 0.046;
+/** What the open sky has over the air, linear. */
+const GLOW = new THREE.Color(0.004, 0.005, 0.009);
+/** Direction from the eye towards the moon: the haze is brightest there, and the light of the night comes from it. */
+export const MOON_DIR = new THREE.Vector3(-0.62, 0.25, -0.745).normalize();
+/** Peak colour the haze takes on towards the moon, linear. Fades to nothing towards dawn. */
+const MOON_HAZE = new THREE.Color(0.085, 0.105, 0.140);
+export const moonDir = { value: MOON_DIR }, moonHaze = { value: MOON_HAZE };
 /** The moon in calm weather. Lightning borrows this light and gives it back exactly like this. */
-const MOON = { color: new THREE.Color(0x8b98f0), power: 0.44, at: new THREE.Vector3(-30, 50, -40) };
+const MOON = { color: new THREE.Color(0x9aa6f2), power: 0.52, at: MOON_DIR.clone().multiplyScalar(84) };
 const BOLT = new THREE.Color(0xdfe6ff), BOLT_POWER = 3.6;
 /** What a full flash adds to the haze and the open sky, linear. */
 const HAZE = new THREE.Color(0.052, 0.070, 0.120);
@@ -33,6 +42,8 @@ const HAZE = new THREE.Color(0.052, 0.070, 0.120);
  *  picture, `raw` the same for the bare canvas. The sun stands where the clouds glow (Sky.ts). */
 const DOME = { sky: new THREE.Color(0x7482d6), ground: new THREE.Color(0x3a3358), power: 0.54 };
 export const SUN = new THREE.Vector3(46, 15, -24), DAWN_HAZE = new THREE.Color(0.50, 0.275, 0.135);
+/** The sky's own gradient, shared between the dome and the fog so distant trees fade into exactly the sky behind them. */
+const fogSky = { uFogZenith: { value: new THREE.Vector3(0.0075, 0.0115, 0.026) }, uFogDawnHaze: { value: new THREE.Vector3().fromArray(DAWN_HAZE.toArray()) }, uFogDawnUp: { value: new THREE.Vector3(0.085, 0.185, 0.330) }, uFogDawnSun: { value: new THREE.Vector3(1.0, 0.46, 0.16) }, uFogDawnDir: { value: SUN.clone().normalize() }, uFogDay: weather.day };
 const DAWN = { sun: new THREE.Color(1.0, 0.60, 0.28), power: 5.6, sky: new THREE.Color(1.0, 0.82, 0.74), ground: new THREE.Color(0.40, 0.27, 0.20), dome: 1.75, haze: DAWN_HAZE, raw: new THREE.Color(0.62, 0.42, 0.28), thick: 0.013, sec: 4 };
 /** The graves that open by themselves lie open. Endless.ts decides when. */
 export const unrest = { open: false };
@@ -45,17 +56,73 @@ const EMBER = 0.045, FIRE_HOT = new THREE.Color(0xffa662), FIRE_LOW = new THREE.
 /** Density by the height of what is seen: a quarter more near the ground and in trenches, all of it gone at 1.8 m, a little cleaner above.
  *  Deeper than six metres nothing changes: Blackwater lies at -18 as a whole. In the
  *  shared chunk and not material by material: half of them have a hook of their own, and a body must not fade otherwise than the wall behind it. */
-const LOW_FOG = /* glsl */`float fogLow() { return fogDensity * mix( 1.0, mix( 1.25, 0.95, smoothstep( 0.6, 1.8, vFogY ) ), smoothstep( -6.0, -4.5, vFogY ) ); }`;
+const LOW_FOG = /* glsl */`float fogLow() { return fogDensity * mix( 1.0, mix( 1.38, 0.86, smoothstep( 0.5, 2.2, vFogY ) ), smoothstep( -6.0, -4.5, vFogY ) ); }
+// Far things do not fade to one flat colour: they fade into the very sky behind them, which is the horizon haze low down and the zenith overhead, with the moon's scatter. Same terms as the sky dome so a tree at 100% fog matches the sky it stands against.
+vec3 fogAir() {
+  vec3 r = normalize( ( vec4( normalize( vFogView ), 0.0 ) * viewMatrix ).xyz ); float up = clamp( r.y, 0.0, 1.0 );
+  vec3 night = mix( fogColor, uFogZenith, pow( up, 0.55 ) ); float m = max( dot( r, fogMoonDir ), 0.0 );
+  night += fogMoon * ( pow( m, 5.0 ) * 0.26 + pow( m, 40.0 ) * 0.42 + pow( m, 360.0 ) * 0.42 ); night = mix( night, fogColor, smoothstep( 0.0, -0.06, r.y ) );
+  float s = max( dot( r, uFogDawnDir ), 0.0 );
+  vec3 dawn = mix( uFogDawnHaze, uFogDawnUp, smoothstep( 0.02, 0.50, r.y ) ) + uFogDawnSun * ( 0.40 * pow( s, 5.0 ) + 1.6 * pow( s, 60.0 ) + 9.0 * smoothstep( 0.9982, 0.9992, s ) );
+  float open = clamp( dot( fogColor, vec3( 0.3333 ) ) / 0.046, 0.0, 1.0 );
+  return mix( fogColor, mix( night, dawn, uFogDay ), open );
+}
+vec3 fogTint() { return fogAir() * ( 1.0 + 0.55 * vFogMist ) + vec3( 0.010, 0.013, 0.019 ) * vFogMist; }`;
 // The same haze with a floor of fog under it: each ray counts how much of it runs through the low, thick part, and that part is paler.
-THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; uniform vec2 fogMist;');
-THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z;
+THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; varying vec3 vFogView; uniform vec2 fogMist;');
+THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', /* glsl */`vFogDepth = - mvPosition.z; vFogView = mvPosition.xyz;
 	{ float fogY = cameraPosition.y + dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ); vFogY = fogY; vec3 fogK = clamp( ( fogMist.y - vec3( cameraPosition.y, 0.5 * ( cameraPosition.y + fogY ), fogY ) ) * 0.25, 0.0, 1.0 ); vFogMist = fogMist.x * dot( fogK, vec3( 0.25, 0.5, 0.25 ) ); vFogDepth *= 1.0 + vFogMist; }`);
-THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY;').replace('uniform float fogDensity;', `uniform float fogDensity;\n${LOW_FOG}`);
+THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth, vFogMist, vFogY; varying vec3 vFogView; uniform vec3 fogMoonDir, fogMoon, uFogZenith, uFogDawnHaze, uFogDawnUp, uFogDawnSun, uFogDawnDir; uniform float uFogDay;').replace('uniform float fogDensity;', `uniform float fogDensity;\n${LOW_FOG}`);
 // Colour goes before shape does: half of it is lost to the haze a little ahead of the rest. Here and not in the bodycam pass, which knows no distances.
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogLow() * fogLow() * vFogDepth * vFogDepth )').replace('mix( gl_FragColor.rgb, fogColor, fogFactor )', 'mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * fogFactor ), fogColor * ( 1.0 + 0.5 * vFogMist ) + vec3( 0.0085, 0.0100, 0.0112 ) * vFogMist, fogFactor )');
-for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) s.uniforms.fogMist = { value: mist };
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('exp( - fogDensity * fogDensity * vFogDepth * vFogDepth )', 'exp( - fogLow() * fogLow() * vFogDepth * vFogDepth )').replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', /* glsl */`float fogK = 1.0;
+#ifdef FOLIAGE
+  fogK = 0.82;
+#endif
+gl_FragColor.rgb = mix( mix( gl_FragColor.rgb, vec3( dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.62 * fogFactor ), fogTint() * fogK, fogFactor );`);
+for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) Object.assign(s.uniforms, { fogMist: { value: mist }, fogMoonDir: moonDir, fogMoon: moonHaze, ...fogSky });
+/** Practical glows: camera-facing additive quads, one instanced draw call for every lantern, candle and the fire. */
+const glowU = { uDensity: { value: THICK } };
+const glowMat = new THREE.ShaderMaterial({ uniforms: glowU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
+  vertexShader: /* glsl */`varying vec2 vUv; varying vec3 vColor; varying float vFogD;
+    void main() { vec4 c = modelViewMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ); float size = length( instanceMatrix[ 0 ].xyz ); c.xy += position.xy * size; vUv = uv; vColor = instanceColor; vFogD = - c.z; gl_Position = projectionMatrix * c; }`,
+  fragmentShader: /* glsl */`uniform float uDensity; varying vec2 vUv; varying vec3 vColor; varying float vFogD;
+    void main() { vec2 d = vUv * 2.0 - 1.0; float r = length( d ); float halo = pow( max( 0.0, 1.0 - r ), 3.0 ), core = exp( - r * r * 95.0 );
+      float shape = ( halo * 0.22 + core * 2.6 ) * smoothstep( 1.0, 0.84, r ); float fogF = exp( - uDensity * uDensity * vFogD * vFogD * 0.55 );
+      gl_FragColor = vec4( vColor * shape * ( 0.28 + 0.72 * fogF ), 1.0 ); }` });
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere();
+const UP = new THREE.Vector3(0, 1, 0), _f = new THREE.Frustum(), _ball = new THREE.Sphere(), Z_AXIS = new THREE.Vector3(0, 0, 1), _skyP = new THREE.Vector3(), _skyN = new THREE.Vector3();
+/** Sky dome: the haze at the horizon to a cold zenith, the moon's light scattered across it, and dawn in the colours of Sky.ts. */
+const DOME_VERT = /* glsl */`varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`;
+const DOME_FRAG = /* glsl */`
+uniform vec3 uHorizon, uZenith, uMoonDir, uMoonGlow, uDawnHaze, uDawnUp, uDawnSun, uDawnDir; uniform float uDay; varying vec3 vDir;
+void main() {
+  vec3 d = normalize( vDir ); float up = clamp( d.y, 0.0, 1.0 );
+  vec3 night = mix( uHorizon, uZenith, pow( up, 0.55 ) );
+  float m = max( dot( d, normalize( uMoonDir ) ), 0.0 );
+  night += uMoonGlow * ( pow( m, 5.0 ) * 0.26 + pow( m, 40.0 ) * 0.42 + pow( m, 360.0 ) * 0.42 );
+  night = mix( night, uHorizon, smoothstep( 0.0, -0.06, d.y ) );
+  float s = max( dot( d, uDawnDir ), 0.0 );
+  vec3 dawn = mix( uDawnHaze, uDawnUp, smoothstep( 0.02, 0.50, d.y ) ) + uDawnSun * ( 0.40 * pow( s, 5.0 ) + 1.6 * pow( s, 60.0 ) + 9.0 * smoothstep( 0.9982, 0.9992, s ) );
+  gl_FragColor = vec4( mix( night, dawn, uDay ), 1.0 );
+}`;
+/** The moon's face: sharp limb, cold white light, grey-blue maria and a handful of pale craters. */
+function moonFace(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d')!, r = rng(91);
+  const g = x.createRadialGradient(128, 128, 8, 128, 128, 124); g.addColorStop(0, '#ffffff'); g.addColorStop(0.80, '#f3f6ff'); g.addColorStop(0.93, '#cfd9f3'); g.addColorStop(0.972, '#8e9dc6'); g.addColorStop(1, 'rgba(90,104,140,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(128, 128, 124, 0, 7); x.fill();
+  x.save(); x.beginPath(); x.arc(128, 128, 121, 0, 7); x.clip();
+  for (let i = 0; i < 26; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 102, s = 8 + r() * 26, gx = 128 + Math.cos(a) * d, gy = 128 + Math.sin(a) * d, gr = x.createRadialGradient(gx, gy, 0, gx, gy, s); gr.addColorStop(0, `rgba(128,141,174,${0.10 + r() * 0.14})`); gr.addColorStop(1, 'rgba(128,141,174,0)'); x.fillStyle = gr; x.beginPath(); x.arc(gx, gy, s, 0, 7); x.fill(); }
+  for (let i = 0; i < 44; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 110, s = 1 + r() * 3.2, gx = 128 + Math.cos(a) * d, gy = 128 + Math.sin(a) * d; x.fillStyle = `rgba(110,123,158,${0.10 + r() * 0.16})`; x.beginPath(); x.arc(gx, gy, s, 0, 7); x.fill(); }
+  x.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+/** Its halo: a broad icy scatter that fades without a hard edge. */
+function haloFace(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d')!, g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, 'rgba(232,240,255,0.95)'); g.addColorStop(0.09, 'rgba(176,198,255,0.50)'); g.addColorStop(0.26, 'rgba(116,142,226,0.19)'); g.addColorStop(0.56, 'rgba(66,88,158,0.065)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 
 function tint(g: THREE.BufferGeometry, f: (x: number, y: number, z: number, out: THREE.Color) => void) {
   const p = g.attributes.position, a = new Float32Array(p.count * 3);
@@ -72,12 +139,15 @@ function place(g: THREE.BufferGeometry, m: THREE.Matrix4, shade = 1) {
 
 // Crown and trunk have the same shape in metres above the root, so they bend together.
 const CROWN: SwayShape = { base: 0, height: 11, amp: 1.05, flutter: 0.05 }, TRUNK: SwayShape = { base: 0, height: 11, amp: 1.05, flutter: 0 };
-// Foliage is plain Lambert and lives as long as the page, like the shared pbr() materials.
-const needles = addSway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), CROWN);
+// Foliage is plain Lambert with the painted branch atlas, alpha-tested, and lives as long as the page like the shared pbr() materials.
+const needles = new THREE.MeshLambertMaterial({ map: canopyAtlas(), vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.42 });
+// Cards are lit from above on both faces, like grass: the default flip would turn half of every crown black.
+needles.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n#define FOLIAGE').replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;'); };
+needles.customProgramCacheKey = () => 'needles'; addSway(needles, CROWN);
 const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
 // Blades are lit from above on both faces. The default flip would turn every second blade black.
 grass.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;'); };
-grass.customProgramCacheKey = () => 'grass'; addSway(grass, { base: 0, height: 0.34, amp: 0.15, flutter: 0.02 });
+grass.customProgramCacheKey = () => 'grass'; addSway(grass, { base: 0, height: 0.42, amp: 0.10, flutter: 0.03 });
 const crownDepth = swayDepth(CROWN), trunkDepth = swayDepth(TRUNK);
 
 // An InstancedMesh or BatchedMesh with a count of 0 issues no draw call: that is how parts sit out a pass below.
@@ -93,7 +163,9 @@ export class Forest {
   readonly moon = new THREE.DirectionalLight(MOON.color, MOON.power); private dome = new THREE.HemisphereLight(DOME.sky, DOME.ground, DOME.power);
   /** Moon and air without lightning: equal to MOON and `calm` at night, the sun and its haze at dawn. */
   private key = { color: MOON.color.clone(), power: MOON.power, at: MOON.at.clone() }; private air = new THREE.Color(NIGHT); private graded = false;
-  private day = 0; private dayWant = 0; private stars!: THREE.PointsMaterial; private disc!: THREE.Mesh; private blaze = 1;
+  private day = 0; private dayWant = 0; private stars!: THREE.PointsMaterial; private disc!: THREE.Mesh; private halo!: THREE.Sprite; private moonMat!: THREE.MeshBasicMaterial; private domeMat!: THREE.ShaderMaterial; private blaze = 1;
+  /** Night sky dome: a cold gradient from the haze at the horizon to the zenith, the moon's scattered light, and dawn in the same colours as Sky.ts. */
+  private skyU = { uHorizon: { value: new THREE.Color() }, uZenith: fogSky.uFogZenith, uMoonDir: moonDir, uMoonGlow: moonHaze, uDay: weather.day, uDawnHaze: fogSky.uFogDawnHaze, uDawnUp: fogSky.uFogDawnUp, uDawnSun: fogSky.uFogDawnSun, uDawnDir: fogSky.uFogDawnDir };
   /** Patches of ground over the late graves: whole, and with the hole in them. */
   private turf: { b: Batch; shut: number[]; open: number[] } | null = null; private opened = false;
   heights: number[] = [];
@@ -112,6 +184,12 @@ export class Forest {
   /** Solids that never move, gathered for the shadow passes. Sorted by distance from the fire. */
   private casters: { g: THREE.BufferGeometry; d: number }[] = [];
   private t = 0; private frame = 0;
+  /** Trees of the map and their LOD bookkeeping (one instance each in the stem and crown batches). */
+  private trees: { x: number; y: number; z: number; cls: TreeClass; stem: number; crown: number; ns: number; ms: number; nc: number; mc: number; fc: number; lod: number; thin: boolean }[] = [];
+  private treeStems: THREE.BatchedMesh | null = null; private treeTops: THREE.BatchedMesh | null = null;
+  private sproutIds: number[] = []; private thinCrowns = false; private lodAt = { x: 1e9, z: 1e9, y: 1e9 };
+  /** Practicals of the map: their glow sprites and the pools they paint on the ground. */
+  private lights: LightPoint[] = []; private glow: THREE.InstancedMesh | null = null; private glowBase: THREE.Color[] = [];
   /** For photosensitive players. App sets Storm.gentle, which passes it on. */
   gentle = false;
   /** The failing torch: how badly (0..1), seconds left of this flicker and of its dark part, how dark that is, and what the filament gives now. */
@@ -141,6 +219,7 @@ export class Forest {
   private haze(k: number) {
     const c = (this.scene.fog as THREE.FogExp2).color.copy(this.air); k *= zoneAir.moon; if (k > 0) { c.r += HAZE.r * k; c.g += HAZE.g * k; c.b += HAZE.b * k; }
     const s = (this.scene.background as THREE.Color).copy(c), n = 1 - weather.day.value; s.r += GLOW.r * n; s.g += GLOW.g * n; s.b += GLOW.b * n;
+    this.skyU.uHorizon.value.copy(c);
   }
 
   /** Lightning, driven by Storm every frame: the moon light turns to come from `at` as seen from `eye`. 0 restores the calm night exactly. */
@@ -150,6 +229,8 @@ export class Forest {
     m.position.set(x, Math.max(30, Math.hypot(x, z) * 0.62), z); m.color.lerpColors(this.key.color, BOLT, light); m.intensity = this.key.power + BOLT_POWER * light * zoneAir.moon; this.haze(light);
   }
 
+  /** How much light the sky gives where the camera is, 1 = a normal night in the open. For lighting/NightAir.ts. */
+  get skylight() { return this.dome.intensity / DOME.power; }
   /** Any daylight: the haze is thin then and hides nothing that is left out at a distance. */
   get bright() { return this.day > 0; }
   /** 0 = night, 1 = dawn. Call it with the same value as often as you like: the light takes four seconds to get there. */
@@ -162,8 +243,8 @@ export class Forest {
     key.power = k > 0 ? lerp(MOON.power, DAWN.power, k) : MOON.power; this.dome.intensity = k > 0 ? lerp(DOME.power, DAWN.dome, k) : DOME.power; (this.scene.fog as THREE.FogExp2).density = k > 0 ? lerp(THICK, DAWN.thick, k) : THICK;
     // The place the camera is in (Zones.ts): below ground there is no moon and the haze is its own.
     key.power *= zoneAir.moon; this.air.r *= zoneAir.fog[0]; this.air.g *= zoneAir.fog[1]; this.air.b *= zoneAir.fog[2]; const c = this.dome.color; c.setRGB(c.r * zoneAir.tint[0], c.g * zoneAir.tint[1], c.b * zoneAir.tint[2]); this.dome.intensity *= zoneAir.dome; (this.scene.fog as THREE.FogExp2).density *= zoneAir.thick;
-    // The moon goes down behind the trees while the stars fade.
-    this.stars.opacity = 0.75 * (1 - k); this.disc.position.y = 46 - 90 * k;
+    // The moon goes down behind the trees while the stars fade, and its light on the haze goes with it.
+    this.stars.opacity = 0.78 * (1 - k); moonHaze.value.copy(MOON_HAZE).multiplyScalar(1 - k);
     if (!this.lit) { this.moon.color.copy(key.color); this.moon.intensity = key.power; this.moon.position.copy(key.at); this.haze(0); }
   }
 
@@ -186,11 +267,13 @@ export class Forest {
     // Every material in here is shared and outlives the world: free only geometry and instance buffers.
     for (const b of this.batches) b.dispose(); this.batches.length = 0;
     this.world.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose(); } });
-    this.grass.length = 0; this.world.clear(); this.props.clear(); this.propList.length = 0; this.propMesh = [this.propPool(crate(), 8), this.propPool(barrel(), 8)];
+    this.grass.length = 0; this.world.clear(); this.props.clear(); this.propList.length = 0; this.propMesh = [this.propPool(crate(), 8), this.propPool(barrel(), 8)]; this.glow = null;
     this.heights = w.heights; woods.trees = w.trees;
     // A map without a fire keeps the light, at zero: the light count never changes.
     const f = w.landmarks.find(l => l.key === 'campfire'); this.burning = !!f; this.fire.visible = this.burning; if (f) this.hearth.fromArray(f.p); this.fire.position.copy(this.hearth); this.fireLight.position.copy(this.hearth).y += 1.15;
-    this.buildTerrain(w); this.buildTrees(w); this.buildRocks(w); this.buildCasters(); this.buildGrass(w);
+    this.lights = collectLights(w, this.hearth, this.burning);
+    this.buildTerrain(w); this.buildTrees(w); this.buildRocks(w); this.buildCasters(); this.buildGrass(w); this.buildPracticals();
+    const marks = landmarkBatch(w); if (marks) { this.batches.push(marks); this.world.add(marks.mesh); }
   }
 
   private buildTerrain(w: WorldShape) {
@@ -210,6 +293,11 @@ export class Forest {
       mix[i * 3 + 1] = THREE.MathUtils.smoothstep(0.93 - n0.getY(i), 0, 0.22) * (silt ? 0.35 : 1) * (stony ? 1 : 1 - 0.8 * hole); if (hole > 0) for (let e = 0; e < 3; e++) col[i * 4 + e] *= 1 - 0.5 * Math.min(1, hole * 3); mix[i * 3 + 2] = hole > 0 ? 0.75 : silt ? 0.4 : 0.55 * (1 - road);
       if (!P.ways.length) continue; here.set(x, y + 0.05, z); let under = -1; for (const o of P.ways) if (outside(o.room, x, z) < 0.9 && y < o.roof - 0.3) under = w.indoors.indexOf(o.room);
       if (under >= 0) col[i * 4 + 3] = 0; else if (hole > 0) col[i * 4 + 3] = 1 - 0.75 * hole; if (hole > 0 || under >= 0) lampLight(P.lamps, here, UP, under, sum).toArray(lit, i * 3); else if (porch.some(l => l.p.distanceToSquared(here) < 64)) lampLight(porch, here, UP, -1, sum).toArray(lit, i * 3);
+    }
+    // Practicals paint their pools on the ground: the terrain shader already multiplies the albedo by aLamp * kitTones * kitLamps.
+    for (const l of this.lights) {
+      if (!(l.groundR > 0) || !(l.groundPower > 0)) continue; const R = l.groundR, li = l.line, at = (v: number) => (v / size + 0.5) * (n - 1), ix0 = Math.max(0, Math.floor(at(l.p[0] - R))), ix1 = Math.min(n - 1, Math.ceil(at(l.p[0] + R))), iz0 = Math.max(0, Math.floor(at(l.p[2] - R))), iz1 = Math.min(n - 1, Math.ceil(at(l.p[2] + R)));
+      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) { const i = iz * n + ix, d = Math.hypot(p0.getX(i) - l.p[0], p0.getZ(i) - l.p[2]); if (d >= R) continue; const k = 1 - d / R; lit[i * 3 + li] += k * k * (3 - 2 * k) * l.groundPower; }
     }
     g0.setAttribute('color', new THREE.BufferAttribute(col, 4)); g0.setAttribute('aMix', new THREE.BufferAttribute(mix, 3)); g0.setAttribute('aLamp', new THREE.BufferAttribute(lit, 3));
     // Soil is smooth, cliffs keep hard facets.
@@ -269,21 +357,51 @@ export class Forest {
   private buildTrees(w: WorldShape) {
     const plan = this.plan = planWoods(w, (x, z) => this.wild(w, x, z)), make = (shapes: THREE.BufferGeometry[], n: number, mat: THREE.Material) => {
       // All shapes in one call, culled tree by tree.
-      const m = new THREE.BatchedMesh(Math.max(1, n), shapes.reduce((k, g) => k + g.attributes.position.count, 0), 0, mat); m.sortObjects = false; m.frustumCulled = false; const ids = shapes.map(g => { const id = m.addGeometry(g); g.dispose(); return id; });
-      return { m, add: (shape: number, at: THREE.Matrix4, tint: THREE.Color) => { const id = m.addInstance(ids[shape]); m.setMatrixAt(id, at); m.setColorAt(id, tint); } };
+      const m = new THREE.BatchedMesh(Math.max(1, n), shapes.reduce((k, g) => k + g.attributes.position.count, 0), 0, mat); m.sortObjects = false; m.frustumCulled = false;
+      const ids = shapes.map(g => { const id = m.addGeometry(g); g.dispose(); return id; });
+      return { m, ids, add: (shape: number, at: THREE.Matrix4, tint: THREE.Color) => { const id = m.addInstance(ids[shape]); m.setMatrixAt(id, at); m.setColorAt(id, tint); return id; } };
     };
-    const stems = make(trunks(), plan.trees.length, triMaterial('bark', { sway: TRUNK, vertexColors: true, paper: true })), tops = make(crowns(), plan.trees.length + plan.sprouts.length, needles);
-    for (const l of plan.trees) { stems.add(l.trunk, trunkMatrix(l, _m), l.bark); if (l.crown >= 0) tops.add(l.crown, crownMatrix(l, _m), l.leaf); }
-    for (const o of plan.sprouts) tops.add(o.crown, _m.compose(_p.set(o.x, o.y, o.z), _q.setFromAxisAngle(UP, o.yaw), _s.set(o.wide, o.tall, o.wide)), o.leaf);
+    const stems = make(trunks(), plan.trees.length + plan.fallen.length, triMaterial('bark', { sway: TRUNK, vertexColors: true, paper: true })), tops = make(crowns(), plan.trees.length + plan.sprouts.length + plan.ring.length, needles);
+    this.treeStems = stems.m; this.treeTops = tops.m; this.trees = []; this.sproutIds = [];
+    for (const l of plan.trees) {
+      trunkMatrix(l, _m); const stem = stems.add(l.trunk, _m, l.bark);
+      crownMatrix(l, _m); const crown = tops.add(l.crown >= 0 ? l.crown : l.farCrown, _m, l.leaf);
+      this.trees.push({ x: l.t.p[0], y: l.t.p[1], z: l.t.p[2], cls: l.family, stem, crown, ns: stems.ids[l.trunk], ms: stems.ids[l.midStem], nc: l.crown >= 0 ? tops.ids[l.crown] : -1, mc: tops.ids[l.midCrown], fc: tops.ids[l.farCrown], lod: -1, thin: l.family !== 'giant' && ((Math.imul(Math.round(l.t.p[0] * 37) | 0, 374761393) ^ Math.imul(Math.round(l.t.p[2] * 41) | 0, 668265263)) & 3) === 0 });
+    }
+    // Twin crowns of forked trunks ride along as undergrowth entries: same batch, no LOD of their own.
+    for (const o of plan.sprouts) { const id = tops.add(o.crown, _m.compose(_p.set(o.x, o.y, o.z), _q.setFromAxisAngle(UP, o.yaw), _s.set(o.wide, o.tall, o.wide)), o.leaf); this.sproutIds.push(id); }
+    // The horizon ring: far silhouette cards beyond the playable edge in the same fogged foliage batch, never a collider.
+    for (const o of plan.ring) tops.add(o.crown, _m.compose(_p.set(o.x, o.y, o.z), _q.setFromAxisAngle(UP, o.yaw), _s.set(o.wide, o.tall, o.wide)), o.tone);
+    // A fallen giant caught in its neighbours: its near trunk, laid down.
+    const e = new THREE.Euler();
+    for (const f of plan.fallen) stems.add(f.trunk, _m.compose(_p.set(f.x, f.y, f.z), _q.setFromEuler(e.set(f.pitch, f.yaw, f.roll, 'YXZ')), _s.set(f.r, f.h, f.r)), f.tone);
     // The woods start where the fire's shadow map ends, so only torches cast them.
     for (const [m, depth] of [[stems.m, trunkDepth], [tops.m, crownDepth]] as const) {
       const cull = m.onBeforeShadow; m.onBeforeShadow = (...a) => { if (this.isFire(a[3])) (m as unknown as { _multiDrawCount: number })._multiDrawCount = 0; else cull.apply(m, a); };
       m.customDepthMaterial = depth; m.castShadow = m.receiveShadow = true; this.world.add(m);
     }
-    // Behind this much haze a trunk is gone; its crown may still stand out against the sky for a while.
-    for (const [m, thick] of [[stems.m, 2.5], [tops.m, 4.0]] as const) { const cull = m.onBeforeRender; m.onBeforeRender = (r, s, c, g, mat, group) => cull.call(m, r, s, s ? shortened(c, thick / (this.scene.fog as THREE.FogExp2).density) as THREE.PerspectiveCamera : c, g, mat, group); }
-    stems.m.name = 'trunks'; tops.m.name = 'crowns';
+    // Behind this much haze a trunk is gone; its crown may still stand out against the sky for a while. LOD switches per tree in updateTrees.
+    for (const [m, thick] of [[stems.m, 1.6], [tops.m, 2.1]] as const) { const cull = m.onBeforeRender; m.onBeforeRender = (r, s, c, g, mat, group) => cull.call(m, r, s, s ? shortened(c, thick / (this.scene.fog as THREE.FogExp2).density) as THREE.PerspectiveCamera : c, g, mat, group); }
+    stems.m.name = 'trunks'; tops.m.name = 'crowns'; this.lodAt.x = 1e9;
   }
+  /** Per-tree level of detail: near mesh, mid cards, or one crossed silhouette card; low presets keep every trunk and thin crowns and undergrowth. */
+  private updateTrees(cam: THREE.Vector3) {
+    const stems = this.treeStems, tops = this.treeTops; if (!stems || !tops) return;
+    const thin = Batch.lowDetail();
+    if (thin !== this.thinCrowns) { this.thinCrowns = thin; for (const t of this.trees) t.lod = -1; this.sproutIds.forEach((id, i) => tops.setVisibleAt(id, !thin || i % 2 === 0)); }
+    // Re-evaluate when the eye has moved a little; trees do not move.
+    if (Math.abs(cam.x - this.lodAt.x) < 0.6 && Math.abs(cam.y - this.lodAt.y) < 0.6 && Math.abs(cam.z - this.lodAt.z) < 0.6) return;
+    this.lodAt.x = cam.x; this.lodAt.y = cam.y; this.lodAt.z = cam.z;
+    for (const t of this.trees) {
+      const dx = t.x - cam.x, dz = t.z - cam.z, d = Math.hypot(dx, dz), [n, m, f] = t.cls === 'giant' ? [20, 34, 44] : t.cls === 'grown' ? [17, 32, 44] : [12, 27, 42], lod = d < n ? 0 : d < m ? 1 : d < f ? 2 : 3;
+      if (lod === t.lod) continue; t.lod = lod;
+      if (lod === 0) { stems.setVisibleAt(t.stem, true); stems.setGeometryIdAt(t.stem, t.ns); if (t.nc >= 0) { tops.setVisibleAt(t.crown, true); tops.setGeometryIdAt(t.crown, t.nc); } else tops.setVisibleAt(t.crown, false); }
+      else if (lod === 1) { stems.setVisibleAt(t.stem, true); stems.setGeometryIdAt(t.stem, t.ms); const show = !(this.thinCrowns && t.thin); tops.setGeometryIdAt(t.crown, t.mc); tops.setVisibleAt(t.crown, show); }
+      else if (lod === 2) { stems.setVisibleAt(t.stem, false); tops.setGeometryIdAt(t.crown, t.fc); tops.setVisibleAt(t.crown, true); }
+      else { stems.setVisibleAt(t.stem, false); tops.setVisibleAt(t.crown, false); }
+    }
+  }
+
   private isFire(c: THREE.Camera) { return c === this.fireLight.shadow.camera; }
   private fireEvery = 3;
   /** The fire's shadows are drawn every nth frame; 0 = it throws none (QualitySpec.fireShadowInterval). */
@@ -334,19 +452,64 @@ export class Forest {
   }
 
   private buildGrass(w: WorldShape) {
-    const blade = new THREE.BufferGeometry();
-    blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.05, 0, 0, 0.05, 0, 0, 0.03, 0.34, 0.06, 0, 0, -0.05, 0, 0, 0.05, -0.07, 0.26, 0.02, -0.04, 0, 0.03, 0.04, 0, -0.03, 0.08, 0.22, -0.08], 3));
-    blade.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(27).fill(0).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
-    // As dense on every map. A camp in the middle starts its grass outside the trodden ring; anywhere else the ring is cut out.
-    const reach = w.map_size / 2 - 5.5, hole = this.burning && Math.hypot(this.hearth.x, this.hearth.z) < 1 ? 7.5 : 0, N = Math.round(3400 * (reach / 44.5) ** 2), r = rng(21), CELL = 22, cells = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>();
-    for (let i = 0; i < N; i++) {
-      const a = r() * 6.283, d = hole + Math.sqrt(r()) * (reach - hole), x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.6 + r() * 1.1;
-      if ((!hole && this.burning && Math.hypot(x - this.hearth.x, z - this.hearth.z) < 7.5) || w.indoors.some(o => outside(o, x, z) < 0.5) || barren(w, x, z) || pitAt(w, x, z, 0.1)) continue;
-      const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; let l = cells.get(key); if (!l) cells.set(key, l = []);
-      l.push({ m: new THREE.Matrix4().compose(_p.set(x, heightAt(w, x, z) - 0.02, z), _q.setFromAxisAngle(UP, r() * 6.28), _s.set(s, s, s)), c: new THREE.Color().setHSL(0.2 + r() * 0.12, 0.28, 0.17 + r() * 0.11) });
+    // A clump: six thin tapered blades bent outwards, one quad per half, dark at the root and paler at the tip.
+    const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [], r = rng(311), BLADES = 8;
+    for (let b = 0; b < BLADES; b++) {
+      const a = b / BLADES * 6.283 + r() * 0.9, rad = 0.04 + r() * 0.15, bx = Math.cos(a) * rad, bz = Math.sin(a) * rad, lean = 0.20 + r() * 0.42, az = a + (r() - 0.5) * 1.3, h = 0.17 + r() * 0.23, w = 0.0068 + r() * 0.0052;
+      const dx = Math.cos(az), dz = Math.sin(az), sx = -dz, sz = dx, base = pos.length / 3;
+      for (let k = 0; k < 3; k++) {
+        const t = [0, 0.56, 1][k], out = lean * (k === 0 ? 0 : k === 1 ? 0.34 : 1), ww = k === 0 ? w : k === 1 ? w * 0.6 : 0.0012, g = [0.38, 0.68, 0.98][k], py = h * t * (k === 2 ? 0.96 : 1), px = bx + dx * out, pz = bz + dz * out;
+        pos.push(px - sx * ww, py, pz - sz * ww, px + sx * ww, py, pz + sz * ww); nor.push(0, 1, 0, 0, 1, 0); col.push(g * 0.94, g, g * 0.82, g * 0.94, g, g * 0.82);
+      }
+      for (let k = 0; k < 2; k++) { const o = base + k * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
     }
-    // In squares: a blade is a pixel at thirty metres, so on a big map only the nearest few are drawn.
-    for (const [key, l] of cells) { const [i, k] = key.split(',').map(Number), m = new THREE.InstancedMesh(blade, grass, l.length); l.forEach((o, n) => { m.setMatrixAt(n, o.m); m.setColorAt(n, o.c); }); m.name = 'grass'; m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m); this.grass.push({ m, x: (i + 0.5) * CELL, z: (k + 0.5) * CELL }); }
+    const clump = new THREE.BufferGeometry(); clump.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); clump.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); clump.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); clump.setIndex(idx);
+    // By the moss mask of the terrain shader: on mossy wild ground, thickest on the verges of paths, never on the path or under a roof.
+    const reach = w.map_size / 2 - 5.5, CHUNK = 9, step = 2.1, n = Math.floor(reach / step), cells = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>(), r2 = rng(21);
+    for (let iz = -n; iz < n; iz++) for (let ix = -n; ix < n; ix++) for (let k = 0; k < 8; k++) {
+      const x = (ix + r2()) * step, z = (iz + r2()) * step, s = r2(), h = r2(), hu = r2(), tone = r2(), keep = r2();
+      if (Math.max(Math.abs(x), Math.abs(z)) > reach) continue;
+      if (this.burning && Math.hypot(x - this.hearth.x, z - this.hearth.z) < 7.5) continue;
+      // road: 0 on the path, 1 well off it.
+      const road = THREE.MathUtils.smoothstep(roadDist(w, x, z), 1.5, 3.0); if (road < 0.02) continue;
+      const wildness = this.wild(w, x, z), moss = THREE.MathUtils.smoothstep(wildness * (0.5 + 0.25 * h) - 0.75 * (1 - road), 0.40, 0.56);
+      if (moss <= 0.02) continue;
+      const edge = road < 0.92 ? 1 : 0; if (keep > moss * (0.55 + 0.5 * edge)) continue;
+      if ((w.indoors.length > 0 && w.indoors.some(o => outside(o, x, z) < 0.5)) || barren(w, x, z) || pitAt(w, x, z, 0.1)) continue;
+      if (w.solids.some(o => o.shape === 'box' && o.half[1] > 0.15 && Math.abs(x - o.p[0]) < o.half[0] + 0.1 && Math.abs(z - o.p[2]) < o.half[2] + 0.1)) continue;
+      const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`; let l = cells.get(key); if (!l) cells.set(key, l = []);
+      const sc = 0.66 + s * 0.62;
+      l.push({ m: new THREE.Matrix4().compose(_p.set(x, heightAt(w, x, z) - 0.02, z), _q.setFromAxisAngle(UP, tone * 6.28), _s.set(sc * (0.85 + 0.3 * s), sc, sc * (0.85 + 0.3 * s))), c: new THREE.Color().setHSL(0.205 + hu * 0.085, 0.26 + 0.14 * hu, 0.062 + 0.058 * tone) });
+    }
+    // One instanced call per 9 m chunk; only chunks whose far corner is inside 26 m are drawn, so a blade is a pixel and nothing beyond the fog edge costs a frame.
+    for (const [key, l] of cells) { const [i, k] = key.split(',').map(Number), m = new THREE.InstancedMesh(clump, grass, l.length); l.forEach((o, q) => { m.setMatrixAt(q, o.m); m.setColorAt(q, o.c); }); m.name = 'grass'; m.receiveShadow = true; m.computeBoundingSphere(); this.world.add(m); this.grass.push({ m, x: (i + 0.5) * CHUNK, z: (k + 0.5) * CHUNK }); }
+  }
+
+  /** One instanced draw call for every practical glow, plus two slots the fire flickers. */
+  private buildPracticals() {
+    const n = this.lights.length, total = n + 2, g = this.glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), glowMat, total);
+    g.name = 'practicals'; g.frustumCulled = false; g.renderOrder = 3; g.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.glowBase = this.lights.map(l => new THREE.Color(l.color[0], l.color[1], l.color[2]));
+    _q.identity();
+    for (let i = 0; i < n; i++) { const l = this.lights[i]; _m.compose(_p.set(l.p[0], l.p[1], l.p[2]), _q, _s.setScalar(Math.max(l.core, l.halo))); g.setMatrixAt(i, _m); g.setColorAt(i, _c.setRGB(0, 0, 0)); }
+    _m.makeScale(0.0001, 0.0001, 0.0001); g.setMatrixAt(n, _m); g.setMatrixAt(n + 1, _m); g.setColorAt(n, _c.setRGB(0, 0, 0)); g.setColorAt(n + 1, _c.setRGB(0, 0, 0));
+    this.world.add(g);
+  }
+  private updateGlow(t: number, big: number, on: number) {
+    const g = this.glow; if (!g) return; glowU.uDensity.value = (this.scene.fog as THREE.FogExp2).density;
+    const lamps = kitLight.lamps.value, n = this.lights.length;
+    for (let i = 0; i < n; i++) {
+      const l = this.lights[i]; if (!(l.halo > 0)) { g.setColorAt(i, _c.setRGB(0, 0, 0)); continue; }
+      let k = (l.line === 0 ? lamps.x : l.line === 1 ? lamps.y : lamps.z) * l.power; if (l.flicker) k *= 0.86 + 0.09 * Math.sin(t * 13 + l.flicker) + 0.05 * Math.sin(t * 29 + l.flicker * 2.1);
+      g.setColorAt(i, _c.copy(this.glowBase[i]).multiplyScalar(k));
+    }
+    const flick = 0.86 + Math.sin(t * 11) * 0.06 + Math.sin(t * 17.3 + 1) * 0.05 + Math.sin(t * 29.7) * 0.04, b = big > 1 ? 0.45 + 0.55 * big : 0.1 + 0.9 * big;
+    if (this.burning && on > 0.001) {
+      _q.identity();
+      _m.compose(_p.set(this.hearth.x, this.hearth.y + 0.55, this.hearth.z), _q, _s.setScalar((1.1 + 0.35 * big) * b)); g.setMatrixAt(n, _m); g.setColorAt(n, _c.setRGB(3.0, 1.35, 0.48).multiplyScalar(flick * (0.35 + 0.65 * on)));
+      _m.compose(_p.set(this.hearth.x, this.hearth.y + 0.9, this.hearth.z), _q, _s.setScalar((4.2 + 1.2 * big) * b)); g.setMatrixAt(n + 1, _m); g.setColorAt(n + 1, _c.setRGB(2.4, 0.95, 0.34).multiplyScalar(0.30 * flick * (0.4 + 0.6 * on)));
+    } else { _m.makeScale(0.0001, 0.0001, 0.0001); g.setMatrixAt(n, _m); g.setMatrixAt(n + 1, _m); g.setColorAt(n, _c.setRGB(0, 0, 0)); g.setColorAt(n + 1, _c.setRGB(0, 0, 0)); }
+    g.instanceColor!.needsUpdate = true; g.instanceMatrix.needsUpdate = true;
   }
 
   private buildTents(list: RockInit[]) {
@@ -363,14 +526,21 @@ export class Forest {
   }
 
   private buildSky() {
-    const r = rng(3), pos: number[] = [];
-    for (let i = 0; i < 700; i++) { const a = r() * 6.283, y = 0.12 + r() * 0.88, h = Math.sqrt(1 - y * y); pos.push(Math.cos(a) * h * 90, y * 90, Math.sin(a) * h * 90); }
+    const r = rng(3), pos: number[] = [], R = 156;
+    for (let i = 0; i < 900; i++) { const a = r() * 6.283, y = 0.05 + r() * 0.95, h = Math.sqrt(1 - y * y); pos.push(Math.cos(a) * h * R, y * R, Math.sin(a) * h * R); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const stars = new THREE.Points(g, this.stars = new THREE.PointsMaterial({ color: 0xc9d4ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.75, depthWrite: false }));
-    const moon = this.disc = new THREE.Mesh(new THREE.CircleGeometry(4.2, 32), new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false }));
-    moon.position.set(-34, 46, -62); moon.lookAt(0, 0, 0);
-    // Behind the clouds (Sky.ts), which hang up to 200 m out.
-    this.sky.scale.setScalar(2.35); stars.renderOrder = -3; this.sky.add(stars, moon); this.group.add(this.sky);
+    const stars = new THREE.Points(g, this.stars = new THREE.PointsMaterial({ color: 0xcdd8ff, size: 1.5, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.78, depthWrite: false }));
+    stars.renderOrder = -5;
+    // The moon itself: a plane facing the eye, bright enough to bloom in the bodycam pass, with its maria painted in.
+    this.moonMat = new THREE.MeshBasicMaterial({ map: moonFace(), color: new THREE.Color(2.0, 2.1, 2.4), transparent: true, depthWrite: false, fog: false });
+    this.disc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.moonMat); this.disc.scale.setScalar(12); this.disc.renderOrder = -4; this.disc.frustumCulled = false;
+    // A wide soft halo around it: ice-blue, additive, in front of the stars and behind the cloud sheet (Sky.ts).
+    const hm = new THREE.SpriteMaterial({ map: haloFace(), color: 0x9fb4ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    this.halo = new THREE.Sprite(hm); this.halo.scale.setScalar(92); this.halo.renderOrder = -3; this.halo.frustumCulled = false;
+    // The dome under everything: horizon haze to a colder zenith, with the moon's glow laid over it.
+    this.domeMat = new THREE.ShaderMaterial({ uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, vertexShader: DOME_VERT, fragmentShader: DOME_FRAG });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 12), this.domeMat); dome.renderOrder = -6; dome.frustumCulled = false;
+    this.sky.add(dome, stars, this.disc, this.halo); this.group.add(this.sky);
   }
   private sky = new THREE.Group();
 
@@ -436,9 +606,14 @@ export class Forest {
     this.t += dt; const t = this.t;
     // Six shadow faces are the priciest pass in the frame: refresh them every third one (fireEvery), near the fire only.
     this.fireLight.shadow.autoUpdate = false; this.fireLight.shadow.needsUpdate = this.fireEvery > 0 && this.frame++ % this.fireEvery === 0 && this.burning && cam.distanceToSquared(this.hearth) < 34 * 34;
-    this.sky.position.copy(cam); this.flashlights[0].intensity *= this.failing(dt); // App has just set it
+    this.sky.position.copy(cam); this.updateTrees(cam); this.flashlights[0].intensity *= this.failing(dt); // App has just set it
+    // The moon keeps its place in the sky and sets as dawn comes; the dome and stars ride with the eye.
+    { const k = weather.day.value, fade = Math.max(0, 1 - k * 1.4), mp = _skyP.copy(MOON_DIR).multiplyScalar(184); mp.y -= 150 * k;
+      this.disc.position.copy(mp); this.disc.quaternion.setFromUnitVectors(Z_AXIS, _skyN.copy(mp).negate().normalize());
+      this.halo.position.copy(mp).multiplyScalar(0.982);
+      this.moonMat.opacity = Math.min(1, fade * 2.2); this.disc.visible = this.halo.visible = fade > 0.004; (this.halo.material as THREE.SpriteMaterial).opacity = 0.8 * fade; }
     if (this.turf && unrest.open !== this.opened) { this.opened = unrest.open; for (const i of this.turf.open) this.turf.b.mesh.setVisibleAt(i, this.opened); for (const i of this.turf.shut) this.turf.b.mesh.setVisibleAt(i, !this.opened); }
-    this.moveProps(dt); if (this.grass.length > 40) for (const o of this.grass) o.m.visible = Math.max(Math.abs(o.x - cam.x), Math.abs(o.z - cam.z)) < 33;
+    this.moveProps(dt); for (const o of this.grass) o.m.visible = (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2 < 19.4 * 19.4;
     if (this.day !== this.dayWant) { const step = dt / DAWN.sec; this.day = this.day < this.dayWant ? Math.min(this.dayWant, this.day + step) : Math.max(this.dayWant, this.day - step); this.daylight(); } else if (!zoneAir.still) this.daylight();
     this.power = THREE.MathUtils.clamp(this.power + (this.powered ? dt / RELIGHT_SEC : -dt / DARK_SEC), 0, 1); const on = this.power * this.power * (3 - 2 * this.power);
     const f = 0.86 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3 + 1) * 0.045 + Math.sin(t * 29.7) * 0.035;
@@ -446,6 +621,7 @@ export class Forest {
     const big = this.blaze += (blaze.want - this.blaze) * Math.min(1, dt * 1.5); if (Math.abs(blaze.want - big) < 1e-3) this.blaze = blaze.want;
     this.fireLight.intensity = !this.burning ? 0 : FIRE * (big < 1 ? big ** 0.6 : big) * f * (EMBER + (1 - EMBER) * on); this.fireLight.color.lerpColors(FIRE_LOW, FIRE_HOT, on * Math.min(1, 0.5 + 0.5 * big)); this.fireLight.distance = 34 * (0.6 + 0.4 * big); this.fireLight.position.y = this.hearth.y + 1.15 * (0.6 + 0.4 * big);
     this.flames.scale.set(0.55 + 0.45 * on, 0.1 + 0.9 * on, 0.55 + 0.45 * on); if (big !== 1) this.flames.scale.multiplyScalar(big > 1 ? 0.45 + 0.55 * big : 0.1 + 0.9 * big); (this.flames.material as THREE.Material).opacity = 0.3 + 0.52 * on; (this.embers.material as THREE.Material).opacity = 0.35 + 0.55 * on;
+    this.updateGlow(t, big, on);
     if (!this.burning) return;
     this.fireLight.position.x = this.hearth.x + Math.sin(t * 9) * 0.03; this.fireLight.position.z = this.hearth.z + Math.cos(t * 7.3) * 0.03;
     const fp = this.flames.geometry.attributes.position as THREE.BufferAttribute, b = this.flameBase, per = fp.count / 3;

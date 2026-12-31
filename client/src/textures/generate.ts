@@ -263,7 +263,8 @@ function pixels(kind: PbrKind) {
     nrm[o] = nx * k + 127.5; nrm[o + 1] = ny * k + 127.5; nrm[o + 2] = k + 127.5; nrm[o + 3] = 255;
     rgh[o] = h[i] * 255; rgh[o + 1] = rough[i] * 255; rgh[o + 2] = 0; rgh[o + 3] = 255;
   }
-  return { alb, nrm, rgh };
+  const detail = () => { const o = new Uint8ClampedArray(N * 4); for (let i = 0; i < N * 4; i += 4) { o[i] = nrm[i]; o[i + 1] = nrm[i + 1]; o[i + 2] = rgh[i]; o[i + 3] = rgh[i + 1]; } return o; };
+  return { alb, nrm, rgh, detail };
 }
 export function generate(kind: PbrKind): TextureSet {
   const p = pixels(kind); return { albedo: toTexture(p.alb, true), normal: toTexture(p.nrm, false), rough: toTexture(p.rgh, false) };
@@ -274,6 +275,25 @@ export function layers(kinds: readonly PbrKind[]): { albedo: THREE.DataArrayText
   kinds.forEach((k, j) => { const p = pixels(k), o = j * N * 4; a.set(p.alb, o); for (let i = 0; i < N * 4; i += 4) { d[o + i] = p.nrm[i]; d[o + i + 1] = p.nrm[i + 1]; d[o + i + 2] = p.rgh[i]; d[o + i + 3] = p.rgh[i + 1]; } });
   const make = (data: Uint8Array<ArrayBuffer>, srgb: boolean) => { const t = new THREE.DataArrayTexture(data, S, S, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
   return { albedo: make(a, true), detail: make(d, false) };
+}
+/** Raw 256 px pixels of one generated layer for the worker to enlarge (only `caution` has no scan). */
+export function generatedLayer(kind: PbrKind): { w: number; h: number; albedo: Uint8Array; detail: Uint8Array } {
+  const p = pixels(kind), albedo = new Uint8Array(p.alb), detail = new Uint8Array(N * 4);
+  for (let i = 0; i < N * 4; i += 4) { detail[i] = p.nrm[i]; detail[i + 1] = p.nrm[i + 1]; detail[i + 2] = p.rgh[i]; detail[i + 3] = p.rgh[i + 1]; }
+  return { w: S, h: S, albedo, detail };
+}
+/** The two kit array textures at the scan resolution (512, a third of a 1024 atlas's memory): RGBA8 sRGB albedo and RGBA8 detail = normal xy, height,
+ *  roughness. Empty until the caller adds each layer with addLayerUpdate one frame at a time. */
+export function kitArrays(albedo: Uint8Array, detail: Uint8Array, layers: number): { albedo: THREE.DataArrayTexture; detail: THREE.DataArrayTexture } {
+  const T = 512;
+  const make = (data: Uint8Array<ArrayBuffer>, srgb: boolean) => {
+    const t = new THREE.DataArrayTexture(data, T, T, layers); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    // No automatic mipmaps: texStorage3D reserves the full 10-level chain (the placeholder list only sets the count); the
+    // caller generates the mip chain once at the end, after the last layer is uploaded.
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    t.mipmaps = new Array(Math.floor(Math.log2(T)) + 1).fill(null as unknown as ImageData); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
+  };
+  return { albedo: make(albedo as Uint8Array<ArrayBuffer>, true), detail: make(detail as Uint8Array<ArrayBuffer>, false) };
 }
 /** Short wind waves, seamless: tangent normal in xy, height in z. */
 export function waves(): THREE.Texture {

@@ -13,7 +13,7 @@ import { newMount, type Mount } from './Poses';
 const DELAY = 0.1, KEEP = 24, JUMP = 9, UP = new THREE.Vector3(0, 1, 0);
 /** What comes off, in this order, and which way it flies: left, up, forward of the body (m/s). */
 const TORN: readonly (readonly [string, number, number, number])[] = [['upperArm_l', 5, 3, 1], ['thigh_r', -4, 2, -2], ['neck', 0, 5, -3]];
-const ACTS = { wait: 'huddle', follow: 'nervous', odd: 'odd', flee: null, held: null, dead: 'lie', cower: 'huddle' } as const;
+const ACTS = { wait: 'huddle', follow: 'nervous', odd: 'odd', flee: null, held: null, dead: 'lie', cower: 'huddle', stay: 'odd' } as const;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), clamp = THREE.MathUtils.clamp, wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** The part of RagdollSystem that takes a body apart. */
 export type Flesh = Pick<RagdollSystem, 'sever' | 'spawn' | 'remove' | 'blood'>;

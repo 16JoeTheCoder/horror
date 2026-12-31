@@ -9,7 +9,8 @@ import { PartBatch } from '../entities/PartBatch';
 import { PUMP, dress as equip, pumpAt, rack } from '../entities/Weapons';
 import { FlashGate, flashGeo } from '../fx/Effects';
 import { dress, type Curl } from './ArmShapes';
-import type { HandTask, Palm } from './Hands';
+import { type HandTask, type Palm } from './Hands';
+import { FreeHands } from './hands/FreeHands';
 import { tint } from './Torch';
 
 const ARM = /^(upperArm|forearm|hand)_[lr]$/;
@@ -31,6 +32,7 @@ const IN_HAND = new THREE.Vector3(-0.030, -0.088, 0.006);
 const FREE = new THREE.Vector3(-0.30, -0.46, -0.24), FREE_ELBOW = new THREE.Vector3(-0.72, -0.68, 0.10).normalize(), _p = new THREE.Vector3(), _pq = new THREE.Quaternion(), _f = new THREE.Vector3(), _fe = new THREE.Vector3();
 const _t = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3(), _o = new THREE.Vector3(), _e = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _hq = new THREE.Quaternion(), _ru = new THREE.Quaternion(), _rf = new THREE.Quaternion(), _w = new THREE.Quaternion();
+const _torchPos = new THREE.Vector3();
 /** Rotation whose y runs along `y` and whose x is as near to `x` as that allows. */
 const frame = (x: THREE.Vector3, y: THREE.Vector3, out: THREE.Quaternion) => { _y.copy(y).normalize(); _x.copy(x).addScaledVector(_y, -x.dot(_y)).normalize(); return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y))); };
 
@@ -94,6 +96,8 @@ export class Viewmodel {
   /** Skins that were dressed once: their shapes are kept, or the batch would fill up with copies. */
   private dressed = new Map<number, ReturnType<typeof dress>>(); private hands: ReturnType<typeof dress> = { l: null, r: null };
   private slot = 0; private charId = -1; private bob = 0; private raise = 0;
+  /** CS19: the slung hands, GLB and atlas in hands/, one draw call and one program compiled at boot. */
+  private handsFree: FreeHands; private wasSlung = false;
   /** Damped springs: sideways, up, and roll about the barrel. They move the gun, never where it points. */
   /** Magazine check: x, y, z in metres, then pitch, yaw, roll. */
   private readonly magPose = [-0.04, 0.10, -0.05, 0.35, 0.8, 0];
@@ -119,6 +123,7 @@ export class Viewmodel {
   constructor(readonly assets: CharacterAssets) {
     this.scene.add(this.camera, this.hemi, this.key, this.torch, this.spark); this.camera.add(this.pivot); this.pivot.rotation.order = 'YXZ'; this.pivot.add(this.holder); this.holder.rotation.y = Math.PI; this.holder.add(this.align);
     this.align.matrixAutoUpdate = false; this.torch.position.set(0.1, 0.05, -0.9);
+    this.handsFree = new FreeHands(this.scene);
     this.flash = new THREE.Mesh(flashGeo(), new THREE.MeshBasicMaterial({ color: 0xffcf80, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })); this.flash.visible = false; this.scene.add(this.flash);
     const clear = (color: number, opacity: number, add: boolean) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     this.glass = new THREE.Mesh(new THREE.PlaneGeometry(0.0314, 0.0318), clear(0x3a6a72, 0.10, false)); this.dot = new THREE.Mesh(new THREE.CircleGeometry(1, 14), clear(0xff2a14, 1, false)); (this.dot.material as THREE.MeshBasicMaterial).color.setRGB(1.5, 0.02, 0.012); this.dot.renderOrder = 2; this.glass.renderOrder = 1; for (const o of [this.glass, this.dot]) { o.visible = false; o.frustumCulled = false; this.pivot.add(o); }
@@ -144,7 +149,7 @@ export class Viewmodel {
     }
     this.socket.copy(this.ctrl.bones['upperArm_l'].position); this.socketR.copy(this.ctrl.bones['upperArm_r'].position); this.moved = false;
     this.mags = this.weapons.slice(0, 2).map((w, i) => { const o = w.getObjectByName('magSocket'), p = o?.position.clone() ?? new THREE.Vector3(); return { o, p, q: o?.quaternion.clone() ?? new THREE.Quaternion(), hold: spot(ON_MAG[i].map((v, k) => v + p.getComponent(k)), MAG_WRIST, BACK_OUT) }; });
-    this.align.add(this.root); this.slot = 0; this.at = -1; this.stuck = this.free = 0; this.check = this.stow = 0; this.reloading = this.jammed = false; this.pumped = 9; this.atts = 0; this.lens3 = null; this.eyeY = NaN; this.weapons[3].add(this.round); this.round.visible = false;
+    this.align.add(this.root); this.slot = 0; this.at = -1; this.stuck = this.free = 0; this.check = this.stow = 0; this.wasSlung = false; this.reloading = this.jammed = false; this.pumped = 9; this.atts = 0; this.lens3 = null; this.eyeY = NaN; this.weapons[3].add(this.round); this.round.visible = false;
     // Only the arms and what they hold belong in this picture. The rest of the body is a clone nobody else uses: take it out.
     const spare: THREE.Object3D[] = [];
     this.root.traverse(o => {
@@ -315,7 +320,7 @@ export class Viewmodel {
   /** Points the barrel at a direction given in the main camera's space. */
   aim(cam: THREE.Camera, d: THREE.Vector3) { const k = this.lens(cam), z = Math.max(0.05, -d.z), x = d.x / z / k, y = d.y / z / k; this.pivot.rotation.set(Math.atan(y / Math.hypot(1, x)), -Math.atan(x), 0); }
 
-  update(dt: number, s: { slot: number; ads: number; speed: number; grounded: boolean; roll: number; rollDir: number; reloading: boolean; jammed: boolean; magCheck: boolean; stow: boolean; fear: number; limbs: number; fire: number; /** What the torch gives, 0..1. */ light: number; flash: number; /** Bits of what is on the gun. */ atts: number; /** Shells the reload will put in, from the snapshot. */ shells: number }) {
+  update(dt: number, s: { slot: number; slung?: boolean; ads: number; speed: number; grounded: boolean; roll: number; rollDir: number; reloading: boolean; jammed: boolean; magCheck: boolean; stow: boolean; crouch?: boolean; use?: number; fear: number; limbs: number; fire: number; /** What the torch gives, 0..1. */ light: number; flash: number; /** Bits of what is on the gun. */ atts: number; /** Shells the reload will put in, from the snapshot. */ shells: number }) {
     const c = this.ctrl;
     if (s.limbs === 0 && c.severed.size) { c.reset(); this.slot = 0; }
     CHOP_JOINTS.forEach((j, i) => { if (s.limbs & (1 << i) && !c.severed.has(j) && /_l$/.test(j) && /Arm|arm/.test(j)) c.chop(j); });
@@ -328,7 +333,7 @@ export class Viewmodel {
     c.update(dt);
     // Checking the pistol takes one hand: the other would hide the magazine.
     if (!c.severed.has('upperArm_l')) c.bones['upperArm_l'].visible = (this.load < 0.3 || !!(this.task?.l.on && this.task.k > 0.3)) && !(s.slot === 2 && this.check > 0.2);
-    const away = this.task && this.task.stow ? this.task.k : 0; this.weapons[s.slot - 1].visible = away < 0.6;
+    const away = this.task && this.task.stow ? this.task.k : 0;
     this.align.matrix.copy(this.rest[s.slot - 1].inv); this.align.matrixWorldNeedsUpdate = true; this.handle(dt, s.slot, s.reloading, s.jammed); if (s.slot === 3) this.wield(dt); else this.blow = SWUNG;
 
     this.raise *= Math.exp(-11 * dt); this.kick *= Math.exp(-17 * dt);
@@ -349,11 +354,23 @@ export class Viewmodel {
       z + this.kick * (s.slot === 1 ? 0.035 : 0.022 + 0.02 * L) + m * this.magPose[2] + h[2]);
     this.holder.rotation.set(-this.raise * 0.7 - this.stow * 0.25 + this.kick * -0.035 * calm + m * this.magPose[3] + tap * 0.03 + h[3], Math.PI + m * this.magPose[4] + h[4], s.roll * s.rollDir * 0.35 + L * (0.13 + Math.sin(this.bob) * 0.05 * run) * calm + cl(this.pos[2], -0.22, 0.22) * calm + m * this.magPose[5] + h[5]);
     this.camera.fov = HIP_FOV + (ADS_FOV - HIP_FOV) * ads;
-    this.support(s.slot); this.sight(ads, away < 0.6);
+    // Slung: one textured mesh of gloves, canvas and torch replaces the arm rig and the gun (one draw call, no overlap).
+    if (this.wasSlung && !s.slung) this.raise = Math.max(this.raise, 0.85); this.wasSlung = !!s.slung;
+    const taskOn = !!this.task && this.task.k > 0.05, slungPose = !!s.slung && !taskOn;
+    this.root.visible = !slungPose; this.batch.batch.visible = !slungPose;
+    this.weapons[s.slot - 1].visible = !slungPose && away < 0.6;
+    this.handsFree.update(dt, { visible: slungPose, run, crouch: !!s.crouch, use: s.use ?? 0, bob: this.bob, time: this.t, roll: s.roll * s.rollDir, fear: s.fear, swayX: qx, swayY: qy, light: s.light });
+    this.support(s.slot); this.sight(ads, !slungPose && away < 0.6);
     this.clock += dt; if (this.flashT > 0 && (this.flashT -= dt) <= 0) this.flash.visible = false;
     this.batch.update();
     // Borrow the world's light: warm near the fire, brighter with the torch or a muzzle flash.
     const pipe = this.pipe; this.spark.intensity = pipe ? this.charge * 1.5 : 0; if (pipe && this.charge > 0) this.spark.position.set(-0.02, 0.22, 0.05).applyMatrix4(pipe.matrixWorld);
-    this.key.intensity = (0.25 + s.fire * 2.4) * (1 - 0.7 * ads); this.key.position.set(0.4, 0.8, 0.6); this.torch.intensity = 0.7 * s.light * (1 - 0.6 * ads) + s.flash * 0.12; tint(this.torch.color, WARM, s.light); this.hemi.intensity = 1.1 + 1.5 * ads; this.torch.position.y = 0.05 - 0.42 * ads; // aimed, the eye lies on the gun: light from above would turn the stock into a white slab
+    this.key.intensity = (0.25 + s.fire * 2.4) * (1 - 0.7 * ads); this.key.position.set(0.4, 0.8, 0.6); this.hemi.intensity = 1.1 + 1.5 * ads;
+    if (slungPose) { // a soft warm fill from the lens: the glove reads, without blow-out glints on the leather
+      this.torch.intensity = 0.45 * s.light + s.flash * 0.12; this.torch.position.copy(this.handsFree.lens(_torchPos));
+    } else {
+      this.torch.intensity = 0.7 * s.light * (1 - 0.6 * ads) + s.flash * 0.12; this.torch.position.set(0.1, 0.05 - 0.42 * ads, -0.9);
+    }
+    tint(this.torch.color, WARM, s.light);
   }
 }

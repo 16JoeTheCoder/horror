@@ -103,6 +103,7 @@ export class Prompt {
       else if (a.act === 'put_core') { g = 'Put down'; stay = true; }
       else if (a.act === 'wheel') { g = 'Drive'; stay = true; }
       else if (a.act === 'lay') { g = a.left > 1 ? `Trap ${a.left}` : 'Trap'; stay = true; }
+      else if (a.act === 'person') f = a.stay ? 'Come along' : 'Ask';
       else if (a.act === 'door') f = a.open ? 'Shut' : 'Open';
       else if (a.act === 'heave') { pull = true; f = this.turns >= 0 ? 'Pull' : 'Hold'; }
       else if (a.act === 'carry') g = `Carry ${name(a.id)}`;

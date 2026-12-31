@@ -125,6 +125,8 @@ import { Oakhaven } from './world/Oakhaven';
 import { Perches } from './world/Perches';
 import { Sky } from './world/Sky';
 import { Batch } from './world/Batch';
+import { setScans } from './textures/scans';
+import { NightAir } from './lighting/NightAir';
 import { setTriplanarFast } from './textures/triplanar';
 import { Rockfall } from './world/Rockfall';
 import { CALM, Storm } from './world/Storm';
@@ -172,7 +174,7 @@ async function boot() {
   // Camera faults are bursts of static, so reduced flashes rule them out as well.
   cold.onSting = seed => scares.play(ARCHETYPE_IDS[seed % ARCHETYPE_IDS.length], seed);
   const ping = new LampPing(scene); let features: Feature[] = [];
-  const comfort = (v: typeof settings) => { haunters.gentle = scares.gentle = beacons.gentle = desk.gentle = v.softFlash; cut.enabled = v.feedCut && !v.softFlash; blackwater.gentle = storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = monsters.gentle = v.softFlash; jude.gentle = judeSfx.gentle = shift.gentle = gear.gentle = cctv.gentle = flares.gentle = blast.gentle = torchMood.gentle = director.gentle = lie.gentle = v.softFlash; input.keys = v.keys; pass.contact.set(v.ao); const q = QUALITY[v.quality]; maxRatio = Math.min(devicePixelRatio, q.ratio); sfx.volume = v.master; voice.follow(v); input.speed = v.sensitivity; input.invert = v.invertY; fps.hip = v.lens; ping.gentle = v.softFlash; ratio = maxRatio; renderer.setPixelRatio(ratio); forest.flashlights[0].castShadow = q.shadows; forest.setFireShadowInterval(q.fireShadowInterval); setTriplanarFast(q.fastTriplanar); pass.setQuality(q); farScale = q.farScale; };
+  const comfort = (v: typeof settings) => { nightAir.set(v.quality === 'medium' || v.quality === 'high'); haunters.gentle = scares.gentle = beacons.gentle = desk.gentle = v.softFlash; cut.enabled = v.feedCut && !v.softFlash; blackwater.gentle = storm.gentle = bolt.gentle = fx.gentle = pass.gentle = arcs.gentle = fps.gentle = glass.gentle = monsters.gentle = v.softFlash; jude.gentle = judeSfx.gentle = shift.gentle = gear.gentle = cctv.gentle = flares.gentle = blast.gentle = torchMood.gentle = director.gentle = lie.gentle = v.softFlash; input.keys = v.keys; pass.contact.set(v.ao); const q = QUALITY[v.quality]; maxRatio = Math.min(devicePixelRatio, q.ratio); sfx.volume = v.master; voice.follow(v); input.speed = v.sensitivity; input.invert = v.invertY; fps.hip = v.lens; ping.gentle = v.softFlash; ratio = maxRatio; renderer.setPixelRatio(ratio); forest.flashlights[0].castShadow = q.shadows; forest.setFireShadowInterval(q.fireShadowInterval); setTriplanarFast(q.fastTriplanar); setScans(v.quality === 'medium' || v.quality === 'high'); pass.setQuality(q); farScale = q.farScale; };
   let farScale = 1;
   const haunters = new Haunters(scene, models, sfx), scares = new ScareDriver(models, sfx), map = new SquadMap(), beacons = new Beacons(scene), desk = new SecurityDesk(scene, renderer, input, jude, (on, cam) => { haunters.lens(on); for (const f of features) f.lens?.(on, cam); }), bar = new SpectatorBar(); let marks: readonly BeaconSnap[] = [];
   let hud = new Hud(false), nextHost = 0;
@@ -190,7 +192,7 @@ async function boot() {
   const lobby = new LobbyView({
     squad: crew,
     create: n => net.join(n), join: (n, c) => net.join(n, c), mic: () => void voice.enableMic(), mute: () => voice.toggleMute(), gesture: () => sfx.unlock(),
-    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }),
+    pick: id => net.send({ type: 'LobbySelectChar', char_id: id }), start: () => net.send({ type: 'LobbyStartMatch' }), setMode: m => net.send({ type: 'LobbySetMode', mode: m }), bots: n => net.send({ type: 'LobbyBots', n }),
   });
   debrief.onRetry = () => { sfx.unlock(); net.send({ type: 'LobbyStartMatch' }); };
   voice.onScream = () => gear.deafen(0.6);
@@ -202,6 +204,7 @@ async function boot() {
     sound: (k, at) => sfx.play(k, at ?? null),
     shot: slot => { const atts = fps.me?.atts ?? 0; cut.stop(); sfx.play(shotSound(slot, atts)); if (slot !== 3) { fps.vm.muzzle(camera, _a); fx.flash(_a, _b.set(0, 0, 1), atts & 1 ? 0.2 : slot === 4 ? 1.3 : slot === 1 ? 1 : 0.35, false); } },
   });
+  const nightAir = new NightAir(renderer, [scene, fps.vm.scene]);
   const arcs = new PipeArcs(fps.vm), dread = new Dread(sfx, voice.bank), bossSfx = new BossSfx(sfx, zoneSfx, dread), hillSfx = new HillSfx(sfx, dread), survivors = new SurvivorVoice(sfx, dread), caption = new Caption(); bossSfx.onFoot = k => fps.jolt(k); survivors.onLine = (n, t, sec, how) => caption.say(n, t, sec, how); survivors.onCut = () => caption.cut(); ui.append(caption.root); comfort(settings); settings.onChange = comfort;
   // CS16: everything new hangs on one stage. What came last stays true until something newer comes.
   const last16: { scaling: Stage['scaling']; setup: Stage['setup']; shift: Stage['shift'] } = { scaling: null, setup: null, shift: null };
@@ -435,7 +438,7 @@ async function boot() {
       if (fps.me!.dead) spectate.update(dt, camera, phys, active.get(me)?.d.root ?? null, mates); else orbitSelf(dt);
       own.copy(camera.position); nape.position.set(0, 0, 0.6).applyQuaternion(camera.quaternion).add(own);
       const foreign = cut.apply(camera, cut.active && monsters.eye(cut.source, eye.pos, eye.dir, fps.feet) ? eye : null, dt) || cold.apart;
-      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found, trolleys: s.trolleys }); prompt.cure = bitten(s); prompt.set(tuned.sector.pinned ? [] : can, nameOf, s.match, fps.me); note.near(fps.feet);
+      let revive: PlayerSnap | null = null; const can = reach(world, used, broken, fps.me!, fps.hand(_a), fps.aimDir, phys, s.players, { vehicles: s.vehicles, traps, pickups: found, trolleys: s.trolleys, npcs: s.npcs }); prompt.cure = bitten(s); prompt.set(tuned.sector.pinned ? [] : can, nameOf, s.match, fps.me); note.near(fps.feet);
       for (const r of can) if (r.act === 'revive') revive = s.players.find(p => p.id === r.id) ?? null;
       for (const p of s.players) {
         const a = avatars.get(p.id); if (!a) continue;
@@ -487,7 +490,7 @@ async function boot() {
     if (mode === 'playing' && s && jude.here) jude.update(dt, { camera, feet: fps.feet, blackout: env.blackout || !!watch && (watch.flags & 1) > 0, players: s.players, bodies });
     parts.update(); if (mode === 'playing' && jude.here) jude.feeds(dt, shift.cams);
     if (mode === 'playing') desk.feeds(dt); scares.update(dt, camera.aspect); if (mode === 'playing' && fps.me?.dead) haunters.lens(true);
-    scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
+    nightAir.power(forest.skylight); scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
   }
   /** Monsters, The Extra and the voices that come out of them. After the ragdolls, before the camera is final. */
   function hosted(s: Snapshot, poses: readonly MonsterPose[], dt: number) {

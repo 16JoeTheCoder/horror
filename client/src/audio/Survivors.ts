@@ -7,7 +7,7 @@ import type { Sfx } from './Sfx';
 import { mouth, speak, type Speaker } from './Speech';
 import { Spot, type Synth } from './Synth';
 
-type Key = 'hello' | 'walk' | 'close' | 'odd' | 'thanks';
+type Key = 'hello' | 'walk' | 'close' | 'odd' | 'thanks' | 'stay' | 'fact0' | 'fact1' | 'fact2' | 'fact3';
 interface Person { voice: Speaker; lines: Record<Key, readonly string[]> }
 /** By char_id. Written for STORY_BIBLE.md: dry, ordinary, never explaining. */
 export const PEOPLE: Record<number, Person> = {
@@ -16,34 +16,49 @@ export const PEOPLE: Record<number, Person> = {
     walk: ['There was one more skull this morning. I count them every morning.', 'The chapel bell has no rope. You will want to know that later.', 'I used to talk to them. Lately I let them finish.', 'It is louder up here. I had forgotten wind.', 'Same path out as in. That is not true of every night.'],
     close: ['Quiet now. Let it think we are furniture.', 'I put my hand on the wall and the wall was warm.', 'That was not one of ours.', 'Walk as if you were carrying something heavy. It helps.'],
     odd: ['Ah. So that is where the other one belongs.', 'I have miscounted. Give me a moment.', 'You go on. I will just put this right.', 'I never asked how many you were when you came.'],
-    thanks: ['I had already chosen a shelf.', 'That is the second time today. Thank you for this one.', 'I will remember which of you that was.', 'My hands are steady. Look. They should not be.'] } },
+    thanks: ['I had already chosen a shelf.', 'That is the second time today. Thank you for this one.', 'I will remember which of you that was.', 'My hands are steady. Look. They should not be.'],
+    stay: ['All right. I am good at standing still.', 'I will keep the place for you.'],
+    // The one question, and four answers to it. A person keeps to one of them.
+    fact0: ['Forty-one of them. I count every morning.', 'Forty-one. Same as when you asked.'], fact1: ['Thirty-eight. It was thirty-eight this morning.', 'Thirty-eight skulls. I would know.'], fact2: ['Forty-four, with the small ones.', 'Forty-four. The small ones count.'], fact3: ['I never counted them.', 'Counted what? No. I never did that.'] } },
   4: { voice: { hz: 201, size: 1.12, breath: 0.26, rough: 0.16, rate: 1.08, flat: 0.15 }, lines: { // Prudence, at the landing. Waits for a boat
     hello: ['Are you the boat? No. You do not look like the boat.', 'Prudence. I have a ticket. I have shown it to everyone who came by.', 'Do not stand so near the water. It is not the depth.', 'Oh, a light. I had one. I lent it to someone who looked like me.'],
     walk: ['They said one hour. I have been very good about it.', 'The water went down on Tuesday and there were steps.', 'My sister is on the other side. She waves whenever I do.', 'I packed for a weekend. I have four left shoes.', 'Keep talking, please. It does not matter what about.'],
     close: ['Something stopped when we stopped.', 'Do not wave at it. It learned that from me.', 'Is that rain? Please say it is rain.', 'Nobody run. I ran last time.'],
     odd: ['That is my boat. You cannot see it from there.', 'She has stopped waving.', 'Hold my ticket. I shall not need it on the way.', 'I have been trying to tell you something for a while now.'],
-    thanks: ['I screamed, did I not? I am so sorry.', 'You came back. Nobody comes back.', 'I still have the ticket. Look. Not even wet.', 'I would like to stand in the middle from now on.'] } },
+    thanks: ['I screamed, did I not? I am so sorry.', 'You came back. Nobody comes back.', 'I still have the ticket. Look. Not even wet.', 'I would like to stand in the middle from now on.'],
+    stay: ['Here? If you say so. You will come back?', 'I have waited before. I can do it again.'],
+    // The one question, and four answers to it. A person keeps to one of them.
+    fact0: ['My sister Agnes. She has the other ticket.', 'Agnes. I told you. My sister.'], fact1: ['My husband. He went ahead to hold the seats.', 'My husband has the other ticket.'], fact2: ['Nobody. I bought one ticket.', 'I came alone. One ticket.'], fact3: ['My brother. He is meeting me there.', 'My brother has it. He is waiting.'] } },
   5: { voice: { hz: 128, size: 1.04, breath: 0.2, rough: 0.28, rate: 1.0, flat: 0.3 }, lines: { // Bram, at the clinic. The night porter
     hello: ['Clinic is closed. That was a joke. Please come in.', 'Bram, night porter. Nobody relieved me, so it is still night.', 'If you are bleeding, use the left door. If it is not yours, the right.', 'Three beds, no patients. I still hear one of them turn over.'],
     walk: ['I locked up. I have the keys. I heard it open behind us anyway.', 'They sent a doctor. Then the doctor sent for a doctor.', 'I have not slept. I have been told that I have.', 'There is coffee in the back. I would not.', 'My name is on the list twice. Different handwriting.'],
     close: ['That is not how a person breathes. I would know.', 'Lights low. It comes to the ward that is lit.', 'Give it a minute. Most things pass in a minute.', 'I have wheeled that one out before.'],
     odd: ['Somebody is ringing for me.', 'That is my signature. I never signed that.', 'You should all lie down. You look tired.', 'Visiting hours are over, I am afraid.'],
-    thanks: ['I shall need to write that down.', 'I have done that for others. It is worse from underneath.', 'No, no, I can walk. I always say that.', 'I owe you a coffee. Not that coffee.'] } },
+    thanks: ['I shall need to write that down.', 'I have done that for others. It is worse from underneath.', 'No, no, I can walk. I always say that.', 'I owe you a coffee. Not that coffee.'],
+    stay: ['I have stood outside worse doors.', 'Right here. I shall not move.'],
+    // The one question, and four answers to it. A person keeps to one of them.
+    fact0: ['Bed three. She talks in her sleep.', 'Bed three, as I said. Still talking.'], fact1: ['Bed one. By the window.', 'Bed one. She likes the window.'], fact2: ['All three were empty when I left.', 'Empty. All three. I made them myself.'], fact3: ['There are only two beds.', 'Two beds. There were always two.'] } },
   2: { voice: { hz: 104, size: 0.98, breath: 0.32, rough: 0.35, rate: 0.90, flat: 0.25 }, lines: { // Wade, Pinefall. He did the boats
     hello: ['Oh, good. People. I had stopped listening for people.', 'Don\'t shine that at me. Thank you. How many of you are there? No, don\'t count out loud.', 'You\'re late. That\'s all right. I didn\'t tell anybody when.', 'I\'m Wade. I do the boats. There\'s one boat. There was one boat.', 'Is it still Thursday? Don\'t worry about it.'],
     walk: ['I keep counting our footsteps. I get a different number.', 'My shoes are dry. I only noticed now.', 'There was a radio in there. It knew my name. I left it on, so it has company.', 'You walk like you know where you\'re going. I\'ll walk like that too.', 'I had a dog. Somebody out here still calls him.'],
     close: ['Do you hear that? No. Good. Neither do I.', 'Somebody should hold the door, when there\'s a door.', 'I remember this part. I don\'t know why I said that.', 'Stay near me a minute. It\'s nothing. Stay near me.'],
     odd: ['Oh. There it is.', 'Wait. Don\'t turn round yet.', 'I forgot something. Give me a second. I\'m just going to stand here.', 'You\'ve been very kind. I wanted to say it before.'],
-    thanks: ['That was coming for me.', 'You didn\'t have to do that. People usually don\'t.', 'I\'d like to sit down. I won\'t. But I\'d like to.', 'Don\'t tell anybody I made that noise.'] } },
+    thanks: ['That was coming for me.', 'You didn\'t have to do that. People usually don\'t.', 'I\'d like to sit down. I won\'t. But I\'d like to.', 'Don\'t tell anybody I made that noise.'],
+    stay: ['Okay. I\'ll stand here. Don\'t be long.', 'That\'s fine. Don\'t point it at me.'],
+    // The one question, and four answers to it. A person keeps to one of them.
+    fact0: ['Four boats went out. One came back.', 'One. Four went out, one came back.'], fact1: ['Two boats. Both came back, nobody in them.', 'Two went out. Both came back empty.'], fact2: ['No boats went out that night.', 'None. The lake was too high.'], fact3: ['Five went out. I helped push.', 'Five boats. My hands still hurt.'] } },
   1: { voice: { hz: 188, size: 1.16, breath: 0.22, rough: 0.12, rate: 1.0, flat: 0.45 }, lines: { // Odile, Site 09. The canteen
     hello: ['You\'re not the day shift.', 'Odile. Canteen. I was told to wait for the siren. It\'s been a while.', 'Close the door behind you. There isn\'t one. Close it anyway.', 'Good evening. Do you have a pass? I\'m joking. I don\'t have one either.', 'I heard you an hour ago. You only just got here. Never mind.'],
     walk: ['They crossed eight names off the board. I brought the chalk back.', 'The coffee\'s still warm. I\'ve stopped asking.', 'You get used to the hum. Then it stops, and you miss it.', 'I know the number of steps down here. It\'s one more today.', 'I ironed this collar on Sunday. I don\'t know which.', 'Nobody told me it was over. Is it over?'],
     close: ['We should be quicker. I can\'t say why.', 'Does my voice sound right to you? It\'s dry down here.', 'If somebody reads out a number, don\'t answer to it.', 'That light was on before. That one was off.'],
     odd: ['That\'s my number.', 'Stand still. Everybody stand still, please.', 'Oh, I see. It\'s now.', 'One moment. I\'ve got something in my ear.'],
-    thanks: ['Thank you. I\'d put it in the log, but I burned the log.', 'You stayed. That isn\'t in the procedure.', 'That\'s twice today. Nobody wrote down the first one.', 'I\'ll be all right. I\'ve always said that.'] } },
+    thanks: ['Thank you. I\'d put it in the log, but I burned the log.', 'You stayed. That isn\'t in the procedure.', 'That\'s twice today. Nobody wrote down the first one.', 'I\'ll be all right. I\'ve always said that.'],
+    stay: ['All right. I\'ll wait for the siren.', 'I\'m used to waiting. Go on.'],
+    // The one question, and four answers to it. A person keeps to one of them.
+    fact0: ['Thirty-one for lunch. Eight didn\'t finish.', 'Thirty-one plates. I washed them all.'], fact1: ['Twelve. It was a quiet day.', 'Twelve for lunch, like I said.'], fact2: ['Nobody came. I cooked anyway.', 'Nobody. The soup is still there.'], fact3: ['Sixty. Two sittings.', 'Sixty, in two sittings.'] } },
 };
 /** Seconds between the event and the first word: whoever has just been saved needs a moment. */
-const PAUSE: Record<Key, number> = { hello: 0.35, walk: 0.1, close: 0.1, odd: 0.25, thanks: 1.5 };
+const PAUSE: Record<Key, number> = { hello: 0.35, walk: 0.1, close: 0.1, odd: 0.25, thanks: 1.5, stay: 0.2, fact0: 0.5, fact1: 0.5, fact2: 0.5, fact3: 0.5 };
 /** How long small talk waits for the woods to come back before it is dropped, how far a caption carries, and when the mouth that stopped goes on. */
 const WAIT = 6, READ = 20, AFTER = 2.6, REST = 0.62;
 /** clean, after = nobody is left who could be saying it, wrong = several are. */

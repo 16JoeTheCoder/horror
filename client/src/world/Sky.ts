@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { EnvSnap } from '../../../shared/protocol';
 import { weather } from '../textures/weather';
-import { DAWN_HAZE, SUN } from './Forest';
+import { DAWN_HAZE, SUN, moonDir, moonHaze } from './Forest';
 
 /** Metres per lattice cell, cells per side, height overhead and distance at which the sheet meets the horizon. */
 const CELL = 11, SIDE = 36, HIGH = 50, REACH = 198;
@@ -22,21 +22,25 @@ void main() {
   float n = cells( c, 7 ) * 0.52 + cells( c + 31, 3 ) * 0.32 + hash( c + 77 ) * 0.16;
   vec2 jitter = vec2( hash( c + 5 ), hash( c + 9 ) ) - 0.5;
   vec2 at = ( position.xz + jitter * 0.7 ) * ${CELL.toFixed(1)} + uSlide; float r = length( at ) / ${REACH.toFixed(1)};
-  float rim = 1.0 - smoothstep( 0.80, 0.98, r ), edge = mix( 0.70, 0.0, smoothstep( 0.1, 0.85, uStorm ) );
-  vThick = n; vRim = rim; vCover = smoothstep( edge - 0.10, edge + 0.12, n ) * rim;
+  float rim = 1.0 - smoothstep( 0.80, 0.98, r ), edge = mix( 0.605, 0.0, smoothstep( 0.1, 0.85, uStorm ) );
+  vThick = n; vRim = rim; vCover = smoothstep( edge - 0.075, edge + 0.10, n + ( hash( c + 41 ) - 0.5 ) * 0.10 ) * rim;
   vP = vec3( at.x, ${HIGH.toFixed(1)} * ( 1.0 - r * r ) - ( n - 0.4 ) * mix( 10.0, 26.0, uStorm ) * ( 1.0 - r * 0.7 ), at.y );
   vec2 d = ( at + uEye - uStrike ) / 62.0; vGlow = exp( - dot( d, d ) );
   gl_Position = projectionMatrix * modelViewMatrix * vec4( vP, 1.0 );
 }`;
 const glsl = (v: number[]) => v.map(x => x.toFixed(4)).join(), sun = glsl(SUN.clone().normalize().toArray()), haze = glsl(DAWN_HAZE.toArray());
 const FRAG = /* glsl */`
-uniform vec3 uSky; uniform float uStorm, uFlash, uDay;
+uniform vec3 uSky, uMoonDir, uMoon; uniform float uStorm, uFlash, uDay;
 varying vec3 vP; varying float vThick, vCover, vGlow, vRim;
 void main() {
   vec3 n = normalize( cross( dFdx( vP ), dFdy( vP ) ) ); if ( n.y > 0.0 ) n = - n;
-  // Moonlight rakes the facets while the sheet is thin. A storm is darker than the sky it hides.
+  // Moonlight rakes the facets while the sheet is thin. A storm is darker than the sky it hides; torn edges catch the moon.
   float facet = dot( n, normalize( vec3( -0.75, -0.55, -0.5 ) ) ), rim = 1.0 - smoothstep( 0.0, 0.9, vCover );
-  vec3 c = uSky * mix( 1.75, 0.62, uStorm ) * ( 0.80 + 0.75 * facet ) * ( 1.0 + rim * 0.9 * ( 1.0 - uStorm ) );
+  vec3 dir = normalize( vP );
+  float moon = max( dot( dir, normalize( uMoonDir ) ), 0.0 ), moonLit = pow( moon, 3.0 ) * 0.42 + pow( moon, 22.0 ) * 1.25, thin = 1.0 - smoothstep( 0.25, 0.72, vThick );
+  vec3 c = uSky * mix( 1.75, 0.56, uStorm ) * ( 0.66 + 0.72 * facet ) * ( 1.0 + rim * 0.75 * ( 1.0 - uStorm ) );
+  c *= mix( 1.0, 0.42, smoothstep( 0.30, 0.84, vThick ) * 0.85 );
+  c += uMoon * moonLit * ( 0.30 + 0.95 * thin ) * ( 1.0 - 0.55 * uStorm ) * ( 1.0 + 0.55 * facet );
   // Lightning sits inside: thin parts let it out, thick ones stay dark, and it fades with distance from the strike.
   float inside = ( vGlow * 1.3 + 0.12 ) * mix( 1.35, 0.16, smoothstep( 0.25, 0.72, vThick ) ) * ( 0.72 + 0.55 * facet );
   c += vec3( 0.23, 0.285, 0.48 ) * uFlash * max( inside, 0.0 ); float cover = vCover;
@@ -55,7 +59,7 @@ export class Sky {
   readonly mesh: THREE.Mesh;
   private u = {
     uCell: { value: new THREE.Vector2() }, uSlide: { value: new THREE.Vector2() }, uStrike: weather.strike, uEye: { value: new THREE.Vector2() },
-    uStorm: { value: 0 }, uFlash: weather.flash, uDay: weather.day, uSky: { value: new THREE.Color(0.0046, 0.0063, 0.0160) },
+    uStorm: { value: 0 }, uFlash: weather.flash, uDay: weather.day, uSky: { value: new THREE.Color(0.009, 0.014, 0.030) }, uMoonDir: moonDir, uMoon: moonHaze,
   };
   /** How far the wind has carried the sheet, in metres. */
   private x = 0; private z = 0;

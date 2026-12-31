@@ -31,7 +31,7 @@ function deskModel(): THREE.Group {
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([v(-0.02, -0.10, -0.03), v(-0.024, 0.0, -0.045), v(-0.015, 0.075, -0.02), v(0, 0.098, 0.025)]), 14, 0.0062, 7), steel, 0, 0, 0);
   const head = add(new THREE.CapsuleGeometry(0.021, 0.034, 5, 12).rotateX(1.25), dark, 0.002, 0.10, 0.045); head.name = 'head'; for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(0.0216, 0.0018, 5, 16).rotateX(-0.32), steel, 0.002, 0.097 + i * 0.0035, 0.036 + i * 0.011); return g;
 }
-function lampModel(): THREE.Group {
+export function lampModel(): THREE.Group {
   const g = new THREE.Group(), body = mat('gunpaint_torch', 0x2b2f2c, 0.55), steel = mat('gunmetal_torch', 0x8a8f94, 0.35), glass = mat('lamp_torch', 0x1a1712, 0.3, 0xffb060), add = (to: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); to.add(o); return o; };
   add(g, new THREE.CylinderGeometry(0.0195, 0.0195, 0.15, 14).rotateX(Math.PI / 2), body, 0, 0, 0.01); add(g, new THREE.CylinderGeometry(0.0225, 0.033, 0.045, 16).rotateX(Math.PI / 2), body, 0, 0, -0.085); add(g, new THREE.CylinderGeometry(0.029, 0.029, 0.004, 16).rotateX(Math.PI / 2), glass, 0, 0, -0.108).name = 'glass'; add(g, new THREE.CylinderGeometry(0.021, 0.021, 0.018, 14).rotateX(Math.PI / 2), steel, 0, 0, 0.09);
   add(g, new THREE.CylinderGeometry(0.017, 0.017, 0.016, 12).rotateZ(Math.PI / 2), steel, -0.024, 0, 0.02); const c = new THREE.Group(); c.name = 'crank'; c.position.set(-0.036, 0, 0.02); g.add(c);

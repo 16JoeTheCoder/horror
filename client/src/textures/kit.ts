@@ -2,8 +2,10 @@
 // textures, so timber, stone, tin and bone share a draw call. Unlike triplanar.ts it reads each texture once, at the uv the
 // builder gave: boards follow a wall in whatever direction it runs, and a pixel costs two fetches instead of nine.
 import * as THREE from 'three';
-import { layers, type PbrKind } from './generate';
-import { KIND, roofedLights } from './triplanar';
+import { generatedLayer, kitArrays, layers, type PbrKind } from './generate';
+import { SCANNED, bindRenderer, enqueueUpload, finishMipmaps, initTexture, onScansChanged, requestKit, scansEnabled, setScans, upscaleGenerated } from './scans';
+export { setScans };
+import { KIND, roofedLights, roofedMaps } from './triplanar';
 import { TIDE_GLSL, weather } from './weather';
 
 export const LAYERS = ['timber', 'corrugate', 'rock', 'concrete', 'metal', 'bark', 'ground', 'canvas', 'masonry', 'brick', 'slate', 'ossuary', 'caution', 'tile', 'plaster'] as const satisfies readonly PbrKind[];
@@ -86,6 +88,9 @@ vec2 kitTide = tideAt( vKitP, kitD.b * 1.6 - 0.8 + sin( vKitP.x * 2.3 + vKitP.z 
 kitC = mix( kitC, vec3( 0.030, 0.042, 0.018 ) * ( 0.35 + 1.5 * kitD.b ), kitTide.y * 0.78 );
 kitC *= 1.0 - 0.45 * kitTide.x; kitRough = mix( kitRough, 0.24 + 0.3 * kitD.b, max( kitTide.x * 0.85, vInfo.z ) );
 kitRough = mix( kitRough * ( 1.0 - 0.18 * kitWetness ), 1.0, 0.7 * kitFlash * vOpen );
+// Damp that has crept in, as in triplanar.ts: dark, smooth patches that catch the light which grazes a wall.
+{ vec3 dp = vKitP; float dn = 0.5 + 0.16 * sin( dp.x * 0.83 + 1.9 * sin( dp.z * 0.61 + 1.3 ) ) + 0.16 * sin( dp.z * 0.97 + 1.7 * sin( dp.y * 0.74 + 0.4 ) ) + 0.14 * sin( dp.y * 1.31 + 1.6 * sin( dp.x * 0.52 + 2.1 ) ) + ( kitD.b - 0.45 ) * 0.55;
+  float damp = smoothstep( 0.62, 0.82, dn ) * 0.75; kitC *= 1.0 - 0.30 * damp; kitRough = mix( kitRough, 0.18 + 0.24 * kitRough, damp ); }
 diffuseColor.rgb *= kitC * ( 1.0 - 0.34 * kitWetness );
 `;
 const NORMAL = /* glsl */`
@@ -125,18 +130,105 @@ const LAMPS = /* glsl */`
 `;
 
 let material: THREE.MeshStandardMaterial | null = null, moving: THREE.MeshStandardMaterial | null = null, maps: ReturnType<typeof layers> | null = null;
+/** The kit uniforms of every material made so far, so the scanned arrays can replace the generated ones in place. */
+const kitUsers: Record<string, THREE.IUniform>[] = [];
+let kitWatching = false, kitUpgraded = false, kitBuilding = false, kitToken = 0, kitPending: { albedo: THREE.DataArrayTexture; detail: THREE.DataArrayTexture; token: number } | null = null;
+const SCANNED_LAYERS = LAYERS.filter(k => SCANNED.includes(k)), LAYER_BYTES = 512 * 512 * 4;
+
+function abortKitBuild() {
+  kitToken++;
+  if (kitPending) {
+    const p = kitPending; kitPending = null;
+    p.albedo.dispose(); p.detail.dispose();
+    p.albedo.image.data = null as unknown as Uint8Array; p.detail.image.data = null as unknown as Uint8Array;
+  }
+  kitBuilding = false;
+}
+/** Asks the worker for the fourteen scanned layers (and has it enlarge the generated `caution` layer), assembles the 512 px
+ *  buffers, then uploads one layer per animation frame through the one renderer; every kit material is aimed at the new arrays
+ *  only after the last layer is uploaded with its mipmaps. */
+function ensureKitScans() {
+  if (!scansEnabled() || kitUpgraded || kitBuilding || !maps) return;
+  kitBuilding = true; const token = kitToken;
+  // The one generated layer (caution) is enlarged in the worker while the scans are on their way; its 256 px pixels are small.
+  const g = generatedLayer('caution'), caution = upscaleGenerated(g.albedo, g.detail, g.w);
+  void (async () => {
+    try {
+      const res = await Promise.all(SCANNED_LAYERS.map(k => requestKit(k)));
+      const up = await caution;
+      const dropRes = () => { for (const r of res) if (r) { r.albedo = new Uint8Array(0); r.detail = new Uint8Array(0); } };
+      if (token !== kitToken || !scansEnabled() || kitUpgraded || !maps) { dropRes(); return; }
+      if (res.some(r => !r) || !up) { dropRes(); kitBuilding = false; return; } // worker failed: the generated surface stays
+      const n = LAYERS.length, aData = new Uint8Array(LAYER_BYTES * n), dData = new Uint8Array(LAYER_BYTES * n);
+      const srcA: (Uint8Array | null)[] = [], srcD: (Uint8Array | null)[] = [];
+      LAYERS.forEach(k => {
+        const i = SCANNED_LAYERS.indexOf(k), r = i >= 0 ? res[i]! : k === 'caution' ? up : null;
+        srcA.push(r ? r.albedo : null); srcD.push(r ? r.detail : null);
+        if (i >= 0) { res[i]!.albedo = new Uint8Array(0); res[i]!.detail = new Uint8Array(0); } // the arrays below own the pixels now
+      });
+      const pair = kitArrays(aData, dData, n), pend = { albedo: pair.albedo, detail: pair.detail, token };
+      kitPending = pend;
+      let uploaded = 0, dropped = false;
+      const dropBuild = () => {
+        if (dropped) return; dropped = true;
+        if (kitPending === pend) { pend.albedo.dispose(); pend.detail.dispose(); kitPending = null; }
+        pend.albedo.image.data = null as unknown as Uint8Array; pend.detail.image.data = null as unknown as Uint8Array;
+        for (let i = 0; i < n; i++) { srcA[i] = null; srcD[i] = null; }
+        if (token === kitToken) kitBuilding = false;
+      };
+      // 2 * n frames, one layer each: copy that layer's bytes, upload it, and drop the worker buffer. Mipmaps are made once
+      // per array by finishMipmaps after the last layer; the old generated set stays bound until then.
+      for (let s = 0; s < n * 2; s++) enqueueUpload(() => {
+        if (token !== kitToken || !scansEnabled() || kitPending !== pend) { dropBuild(); return; }
+        const isA = s % 2 === 0, arr = isA ? pend.albedo : pend.detail, layer = s >> 1, src = isA ? srcA[layer] : srcD[layer];
+        if (src) { (isA ? aData : dData).set(src, layer * LAYER_BYTES); if (isA) srcA[layer] = null; else srcD[layer] = null; }
+        arr.addLayerUpdate(layer); arr.needsUpdate = true; initTexture(arr);
+        if (++uploaded === n * 2) {
+          if (token !== kitToken || !scansEnabled() || kitUpgraded || !maps) { dropBuild(); return; }
+          finishMipmaps(pend.albedo); finishMipmaps(pend.detail);
+          kitUpgraded = true; kitBuilding = false; kitPending = null;
+          const old = maps; maps = pend;
+          for (const u of kitUsers) { u.kitAlbedo.value = pend.albedo; u.kitDetail.value = pend.detail; }
+          old.albedo.dispose(); old.detail.dispose();
+          old.albedo.image.data = null as unknown as Uint8Array; old.detail.image.data = null as unknown as Uint8Array;
+          // Uploaded: the CPU copies are not needed any more.
+          pend.albedo.image.data = null as unknown as Uint8Array; pend.detail.image.data = null as unknown as Uint8Array;
+        }
+      });
+    } catch { if (token === kitToken) kitBuilding = false; }
+  })();
+}
+/** Back to the generated 256 px arrays (Very low / Low): the scanned arrays are freed and nothing is downloaded. */
+function revertKit() {
+  abortKitBuild();
+  if (!kitUpgraded || !maps) return;
+  const prev = maps, gen = layers(LAYERS); kitUpgraded = false; maps = gen;
+  for (const u of kitUsers) { u.kitAlbedo.value = gen.albedo; u.kitDetail.value = gen.detail; }
+  prev.albedo.dispose(); prev.detail.dispose();
+}
+function watchKit() {
+  if (!kitWatching) {
+    kitWatching = true;
+    // Registered once for the life of the page (disposeKit never adds another).
+    onScansChanged(on => { if (on) ensureKitScans(); else revertKit(); });
+  }
+  ensureKitScans();
+}
+
 /** Geometry needs aUv (metres), aInfo (layer, glow, gloss), aLamp and color with four channels (tint, 1 = open sky). Meant for a BatchedMesh with instance colours, whose alpha is the roof over the whole instance. */
 export const kitMaterial = (): THREE.MeshStandardMaterial => material ??= make(false);
 /** The same surfaces on a plain mesh that sinks by `shaft`. */
 export const shaftMaterial = (): THREE.MeshStandardMaterial => moving ??= make(true);
 function make(sinks: boolean): THREE.MeshStandardMaterial {
   const t = maps ??= layers(LAYERS), uniforms = { kitAlbedo: { value: t.albedo }, kitDetail: { value: t.detail }, kitTile: { value: LAYERS.map(k => new THREE.Vector2(1 / KIND[k].tile, KIND[k].metal)) }, kitWet: weather.wet, kitFlash: weather.flash, kitLamps: kitLight.lamps, kitTones: kitLight.tones, kitBeacons: kitLight.beacons, kitSpin: kitLight.spin, kitShaft: shaft, uTide: weather.tide, uPools: weather.pools };
+  kitUsers.push(uniforms); watchKit();
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide }); m.name = sinks ? 'shaft' : 'kit'; if (sinks) m.defines = { ...m.defines, KIT_SHAFT: '' };
-  m.onBeforeCompile = s => {
+  m.onBeforeCompile = (s, renderer) => {
+    bindRenderer(renderer);
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`).replace('#include <map_fragment>', SAMPLE).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * kitRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = kitTile[ kl ].y;')
-      .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <emissivemap_fragment>', LAMPS).replace('#include <lights_fragment_begin>', roofedLights('vOpen'));
+      .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <emissivemap_fragment>', LAMPS).replace('#include <lights_fragment_begin>', roofedLights('vOpen')).replace('#include <lights_fragment_maps>', roofedMaps('vOpen'));
   };
   m.customProgramCacheKey = () => 'kit'; return m;
 }
@@ -148,4 +240,4 @@ export function judeMaterial(sway = false): THREE.MeshStandardMaterial {
   const m = make(false); m.name = `jude_${key}`; m.defines = { ...m.defines, KIT_JUDE: '', ...(sway ? { KIT_SWAY: '' } : {}) }; const inner = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, { judeCircuit: jude.circuit, judeTime: jude.time }); }; m.customProgramCacheKey = () => `kit_jude_${key}`; judes.set(key, m); return m;
 }
-export function disposeKit(): void { for (const m of judes.values()) m.dispose(); judes.clear(); material?.dispose(); moving?.dispose(); maps?.albedo.dispose(); maps?.detail.dispose(); material = moving = maps = null; }
+export function disposeKit(): void { abortKitBuild(); for (const m of judes.values()) m.dispose(); judes.clear(); material?.dispose(); moving?.dispose(); maps?.albedo.dispose(); maps?.detail.dispose(); if (maps) { maps.albedo.image.data = null as unknown as Uint8Array; maps.detail.image.data = null as unknown as Uint8Array; } material = moving = maps = null; kitUsers.length = 0; kitUpgraded = false; }

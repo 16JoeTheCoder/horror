@@ -1,7 +1,7 @@
 // What F and G would do right now, for the prompt. Same rules, order, ranges and wall checks as the server:
 // `nearest` in interact.rs, `step` in carry.rs, `free_seat` in vehicle.rs and the revive rule of `step_life` in combat.rs.
 import * as THREE from 'three';
-import type { BreakableSnap, InteractInit, PickupSnap, PlayerSnap, TrapSnap, TrolleySnap, VehicleSnap, WorldInit } from '../../../shared/protocol';
+import type { BreakableSnap, InteractInit, NpcSnap, PickupSnap, PlayerSnap, TrapSnap, TrolleySnap, VehicleSnap, WorldInit } from '../../../shared/protocol';
 import { CARRY_RANGE, CART_SEATS, INTERACT_RANGE, REVIVE_RANGE } from '../../../shared/protocol';
 import design from '../../../shared/game_design.json';
 import type { Physics } from '../physics/World';
@@ -13,21 +13,26 @@ export type Reach = { act: 'revive' | 'carry' | 'drop' | 'climb'; id: number } |
   /** The mine trolley: load = the core goes in, else it comes out. */
   | { act: 'trolley'; id: number; load: boolean }
   /** The gate of a crypt that has shut: hold F. alone = from inside, because nobody is left to do it from outside. */
-  | { act: 'heave'; id: number; alone: boolean };
+  | { act: 'heave'; id: number; alone: boolean }
+  /** A survivor: ask, or (stay) take along again. */
+  | { act: 'person'; id: number; stay: boolean };
 /** What moves or changes between snapshots. All of it straight from the wire, not smoothed: the server measures from the same places. */
-export interface Around { vehicles: readonly VehicleSnap[]; traps: readonly TrapSnap[]; pickups: readonly PickupSnap[]; trolleys?: readonly TrolleySnap[] }
+export interface Around { vehicles: readonly VehicleSnap[]; traps: readonly TrapSnap[]; pickups: readonly PickupSnap[]; trolleys?: readonly TrolleySnap[]; npcs?: readonly NpcSnap[] }
 
 /** Bits of PlayerSnap.limbs that take a leg away. */
 const LEGS = 0b1_1110_0000;
 /** Traps one person can carry (toys.rs). */
 export const POCKET = 2;
 const [HX, HY, HZ] = design.vehicle.half, SEATS = design.vehicle.seats, NONE: Around = { vehicles: [], traps: [], pickups: [] };
+/** How straight you look at somebody to speak to them, and how many metres they stand back behind everything else (interact.rs). */
+const FACE = 0.9, LAST = 2.6;
 /** A locker is used at its door, not in its middle: there it is a solid that no reach goes through. */
 const FRONT = 0.36;
 type Who = 'revive' | 'carry' | 'drop' | 'climb';
 const out: Reach[] = [], hold = { act: 'revive' as Who, id: 0 }, lift = { act: 'carry' as Who, id: 0 };
 const use: { act: 'use'; at: InteractInit; missing: boolean } = { act: 'use', at: null as unknown as InteractInit, missing: false };
 const hinge = { act: 'door' as const, id: 0, open: false }, seat = { act: 'seat' as const, id: 0, seat: 0, load: 0 }, trap = { act: 'trap' as const, id: 0, set: false }, lay = { act: 'lay' as const, left: 0 }, core = { act: 'core' as const, id: 0 }, cart = { act: 'trolley' as const, id: 0, load: false };
+const soul = { act: 'person' as const, id: 0, stay: false };
 const gate = { act: 'heave' as const, id: 0, alone: false };
 const LEAVE = { act: 'leave' as const }, WHEEL = { act: 'wheel' as const }, PUT = { act: 'put_core' as const };
 const _l = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Vector3();
@@ -101,9 +106,12 @@ export function reach(w: WorldInit, used: readonly number[], doors: readonly Bre
       if (!me.core) for (const t of near.traps) if ((!t.set || me.traps < POCKET) && (d = dist(t.p[0], t.p[1] + 0.1, t.p[2], best)) < best) { best = d; pick = trap; trap.id = t.id; trap.set = t.set; }
       if (!me.core) for (const p of near.pickups) if (p.kind === 'core' && (d = dist(p.p[0], p.p[1] + 0.25, p.p[2], best)) < best) { best = d; pick = core; core.id = p.id; }
       if (near.trolleys) for (const t of near.trolleys) if (t.core !== (me.core !== 0) && (d = dist(t.p[0], t.p[1] + 0.7, t.p[2], best)) < best) { best = d; pick = cart; cart.id = t.id; cart.load = me.core !== 0; }
+      if (!me.core && near.npcs) for (const n of near.npcs) { if (n.state !== 'follow' && n.state !== 'stay') continue;
+        const x = n.p[0] - eye.x, y = n.p[1] + 1.4 - eye.y, z = n.p[2] - eye.z, l = Math.hypot(x, y, z); if (l + LAST >= best || (look.x * x + look.y * y + look.z * z) / Math.max(l, 0.01) <= FACE) continue;
+        if ((d = dist(n.p[0], n.p[1] + 1.4, n.p[2], Infinity)) + LAST < best) { best = d + LAST; pick = soul; soul.id = n.id; soul.stay = n.state === 'stay'; } }
       if (pick === use) use.missing = use.at.kind === 'terminal' ? locked(w, used, use.at.key) : use.at.kind === 'locker' ? me.carrying !== 0 || all.some(p => p.locker === use.at.id) : isCoreSlot(use.at) ? me.core === 0 : use.at.kind === 'fuse_slot' && !carried(w, used, use.at.key);
       if (!pick && !me.core && barred(w, doors, me, all)) pick = gate;
-      if (pick && !(pick === core && me.carrying)) out.push(pick); // a friend on the back and a core before you: F does nothing
+      if (pick && !((pick === core || pick === soul) && me.carrying)) out.push(pick); // a friend on the back and a core before you: F does nothing
     }
   }
   if (me.locker) return out;

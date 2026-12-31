@@ -2,7 +2,7 @@
 import { tuned } from '../net/tuned';
 import * as THREE from 'three';
 import { CHARACTERS, SQUAD_ORDER } from '../../../shared/characters';
-import type { CharacterInit, GameEvent, InputFrame, InteractInit, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
+import type { CharacterInit, GameEvent, InputFrame, InteractInit, Mode, PlayerSnap, Vec3, WeaponInit } from '../../../shared/protocol';
 import { CARRY_SPEED_MULT, CUE, CORE_SPEED_MULT, DRUM_ID, DRUM_SPEED_ALONE, DRUM_SPEED_MULT, EYE_CROUCH, EYE_DOWNED, EYE_STAND, KCC_OFFSET, PANT_BELOW, ROLL_DURATION, STAND_HEIGHT } from '../../../shared/protocol';
 import type { CharacterAssets } from '../entities/Characters';
 import type { Physics } from '../physics/World';
@@ -61,13 +61,17 @@ export class FpsController {
   /** Muzzle direction in the world, and where it sits on screen in NDC before the lens curve. */
   readonly aimDir = new THREE.Vector3(0, 0, 1); readonly aim = new THREE.Vector2();
   private acc = 0; private eye = EYE_STAND; private stride = 0; private fireCd = 0; private prevFire = false; private predicted = 0;
+  /** CS19. A story starts with the gun on its sling. `drawCd` mirrors the quarter second the server takes to bring it up. */
+  private story = false; private slungAsk = false; private drawCd = 0;
+  /** CS19: places the body could use with F; the free hand lifts a little when standing at one. */
+  private spots: [number, number][] = []; private nearUse = 0;
   private lastYaw = 0; private lastPitch = 0; private leadYaw = 0; private leadPitch = 0; private still = 0; private fear = 0; private side = 0; private checking = 0; private prevCheck = false; private bank = 0; private load = 0; private steps = 0; private land = 0; private wasGrounded = true; private wasRolling = false; private t = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera, assets: CharacterAssets, readonly input: Input, private hooks: FpsHooks) { this.vm = new Viewmodel(assets); this.hands = new Hands(this.vm); this.grab = new GrabView(); this.locker = new LockerView(this.vm); this.vm.onShell = last => { if (last) this.hooks.sound?.('pump'); else this.hooks.sound?.('shell'); }; }
   /** Reduced flashes or motion: no head wrenched round, no lean on the Mule, no fall that spins. */
   set gentle(on: boolean) { this.calm = this.grab.gentle = this.seat.gentle = this.locker.gentle = on; } private calm = false;
   /** With every WorldInit. */
-  build(w: { interacts: readonly InteractInit[] }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = this.stamps.length = 0; }
+  build(w: { interacts: readonly InteractInit[]; mode?: Mode }) { this.locker.lockers = w.interacts.filter(t => t.kind === 'locker'); this.locker.stop(); this.shock = this.stamps.length = 0; this.story = w.mode === 'story1' || w.mode === 'story2'; this.spots = w.interacts.filter(t => t.kind !== 'locker').map(t => [t.p[0], t.p[2]]); this.nearUse = 0; }
   /** `torch`, `explosion`, what a boss does to the ground, and the blow that opens a locker; everything else is ignored. */
   /** Where a teammate stands, by the low byte of the id as cues carry it. App sets it; null = not drawn. */
   where: (pid: number) => THREE.Vector3 | null = () => null;
@@ -107,7 +111,7 @@ export class FpsController {
   get depth() { const c = this.pred?.cur; return c ? depthAt(this.pools, this.water, c.x, c.y, c.z) : 0; }
 
   begin(phys: Physics, me: PlayerSnap) {
-    this.pred = new Predictor(phys, me); this.me = me; this.flood(); this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.enabled = true; this.input.lower(false);
+    this.pred = new Predictor(phys, me); this.me = me; this.flood(); this.input.yaw = me.yaw; this.input.pitch = 0; this.input.weapon = me.weapon; this.input.lastGun = me.weapon; if (this.story || me.slung) this.input.sling(); this.slungAsk = this.story || me.slung; this.drawCd = 0; this.input.enabled = true; this.input.lower(false);
     this.vm.setCharacter(me.char_id); this.eye = EYE_STAND; this.acc = 0; this.ads = 0; this.lastYaw = me.yaw; this.lastPitch = 0; this.leadYaw = this.leadPitch = 0; this.fear = me.fear; this.checking = 0; this.riding = this.held; this.grab.stop(); this.seat.stop(); this.locker.stop(); this.hands.drop(); this.shock = this.throwCd = 0; this.fall = 0; this.slam = 0; tap.stop(); tap.after = 0; this.hoist.set(0, 0, 0); this.load = 0; this.knocks = 9; this.air = 1; this.run = this.pant = glass.spent = 0; this.reloads = false; this.input.slots = me.has_shotgun ? 4 : 3;
   }
   end() { glass.spent = 0; this.pred = null; this.input.enabled = false; this.input.release(); }
@@ -118,8 +122,10 @@ export class FpsController {
   private ctx(c: CharacterInit): MoveCtx { const m = this.me!; return { downed: m.downed, dead: m.dead, reviving: m.reviving || m.trip_t > 0 || m.snare_t > 0 || tuned.sector.pinned, held: this.held, loaded: m.carrying !== 0, speedMult: (m.carrying ? CARRY_SPEED_MULT : m.core === DRUM_ID ? (tuned.alone ? DRUM_SPEED_ALONE : DRUM_SPEED_MULT) : m.core ? CORE_SPEED_MULT : 1) * tuned.speed, rollDistance: c.roll_distance, rollCooldown: c.roll_cooldown , spend: tuned.stamina}; }
   snapshot(me: PlayerSnap, chars: CharacterInit[]) {
     if (this.me?.dead && !me.dead) { this.input.yaw = this.lastYaw = me.yaw; this.leadYaw = this.leadPitch = 0; }
-    if (me.carrying) this.input.weapon = 2; // one hand is full
+    if (me.carrying) { this.input.lastGun = 2; this.input.weapon = 2; } // one hand is full
     this.me = me; this.input.slots = me.has_shotgun ? 4 : 3; if (this.input.weapon === 4 && !me.has_shotgun) this.input.weapon = 1; this.flood(); this.pred?.reconcile(me, this.ctx(chars[me.char_id]));
+    // The server has the last word on whether the gun hangs on its sling (not in Sector-9, not mid-reload or jammed).
+    if (this.input.slung && !me.slung && (tuned.sector.on || me.jammed || me.reload_t > 0)) { this.input.weapon = me.weapon; this.input.lastGun = me.weapon; }
   }
   /** True when this shot's flash and sound already played locally. */
   consumePredicted() { if (this.predicted > 0) { this.predicted--; return true; } return false; }
@@ -135,10 +141,11 @@ export class FpsController {
     const c = chars[me.char_id], ctx = this.ctx(c), I = this.input; this.t += dt;
     I.winds = this.alive && !this.held && !me.reviving && !me.core && !me.carrying && p.cur.rollT <= 0 && me.trip_t <= 0; I.failing = me.light && me.fault !== 'none'; this.throwCd -= dt;
     if (tuned.sector.arc !== null) { const off = Math.atan2(Math.sin(I.yaw - tuned.sector.arc), Math.cos(I.yaw - tuned.sector.arc)); if (Math.abs(off) > MG_YAW) I.yaw += Math.sign(off) * MG_YAW - off; I.pitch = Math.min(MG_PITCH[1], Math.max(MG_PITCH[0], I.pitch)); }
-    this.acc = Math.min(this.acc + dt, DT * 5);
+    this.drawCd = Math.max(0, this.drawCd - dt); this.acc = Math.min(this.acc + dt, DT * 5);
     while (this.acc >= DT) {
       this.acc -= DT; I.reloading = tap.on; I.armed = tap.on && !tap.tried;
-      const f = I.sample(); if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c); this.reloadFrame(f, weapons); if (f.clear_jam && me.jammed) this.vm.strike();
+      const f = I.sample(); const slungNow = I.slung; if (!slungNow && this.slungAsk) this.drawCd = 0.25; this.slungAsk = slungNow;
+      if (me.trip_t > 0) f.crouch = true; this.hooks.send(f); p.push(f, ctx); this.tryFire(f, weapons, c); this.reloadFrame(f, weapons); if (f.clear_jam && me.jammed) this.vm.strike();
       if (f.throw_kind && I.winds && this.throwCd <= 0 && me.nades[f.throw_kind - 1] > 0) { this.throwCd = AGAIN; this.hands.throw(f.throw_kind === 1 ? 'flare' : 'frag'); }
       if (p.cur.rollT > 0 && !this.wasRolling) this.hooks.roll(); this.wasRolling = p.cur.rollT > 0;
     }
@@ -157,7 +164,7 @@ export class FpsController {
     const landed = m.grounded && !this.wasGrounded; if (landed) this.land = 1; this.wasGrounded = m.grounded; this.land *= Math.exp(-9 * dt);
     this.bank += ((rolling ? -m.rollDir * ROLL_BANK * env : this.alive ? 0 : 0.16) - this.bank) * (1 - Math.exp(-22 * dt));
 
-    const aim = this.alive && I.ads && !rolling && !gripped && me.trip_t <= 0 && !me.core && !hid && !me.cranking && !(me.vehicle && me.seat === 0) && !me.on_air && me.weapon !== 3 && me.reload_t <= 0 && !me.jammed && !me.mag_check ? 1 : 0;
+    const aim = this.alive && I.ads && !rolling && !gripped && me.trip_t <= 0 && !me.core && !hid && !me.cranking && !(me.vehicle && me.seat === 0) && !me.on_air && me.weapon !== 3 && me.reload_t <= 0 && !me.jammed && !me.mag_check && !me.slung ? 1 : 0;
     this.ads += (aim - this.ads) * (1 - Math.exp(-15 * dt)); if (Math.abs(aim - this.ads) < 0.002) this.ads = aim;
     I.punchX *= Math.exp(-7 * dt); I.punchY *= Math.exp(-7 * dt);
 
@@ -204,7 +211,10 @@ export class FpsController {
     this.aim.set(_d.x / h / this.camera.aspect, _d.y / h);
     const side = -m.vx * Math.cos(aimYaw) + m.vz * Math.sin(aimYaw); this.vm.push(dYaw, dPitch, side - this.side, landed ? 5 : 0); this.side = side;
     const reloads = me.reload_t > 0 && this.alive; if (reloads && !this.reloads && me.weapon !== 4) this.hooks.sound?.('reload'); this.reloads = reloads;
-    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || I.view !== null || me.trip_t > 0 || hid || this.atRest(me, dt), fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
+    // Standing at something that can be used: the free hand comes up a little, like a hand about to reach for it.
+    let use = 0; if (this.alive && !this.held) { for (const p of this.spots) { const d = Math.hypot(p[0] - this.feet.x, p[1] - this.feet.z); if (d < 2.4) use = Math.max(use, Math.min(1, (2.4 - d) / 1.0)); } }
+    this.nearUse += (use - this.nearUse) * (1 - Math.exp(-8 * dt));
+    this.vm.update(dt, { atts: me.atts, shells: Math.min(weapons[me.weapon - 1].mag - me.ammo[0], me.ammo[1]), slot: me.weapon, slung: me.slung, ads: this.ads, speed, grounded: m.grounded, roll: env, rollDir: m.rollDir, reloading: me.reload_t > 0, jammed: me.jammed, magCheck: me.mag_check, stow: I.building || I.view !== null || me.trip_t > 0 || hid || this.atRest(me, dt), crouch: me.crouch, use: this.nearUse, fear: this.fear, limbs: me.limbs, fire: fireLight, light: me.light ? beamOf(me, performance.now() / 1000) : 0, flash });
     this.vm.aim(this.camera, _d); this.vm.camera.visible = I.view === null; // the cameras fill the whole picture: no hands in front of them
   }
 
@@ -219,7 +229,7 @@ export class FpsController {
   private reloadFrame(f: InputFrame, weapons: WeaponInit[]) {
     const me = this.me!, w = weapons[me.weapon - 1], rose = f.reload && !this.prevR, pulled = f.fire && !this.prevPull; this.prevR = f.reload; this.prevPull = f.fire;
     if (tap.on) { if (f.tap) tap.tried = true; tap.frame(me.reload_t > 0); if (f.weapon_slot !== me.weapon || !this.alive) tap.stop(); return; }
-    const busy = !this.alive || this.held || tuned.sector.pinned || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || f.crank || me.mag_check || me.jammed || me.reload_t > 0;
+    const busy = !this.alive || this.held || tuned.sector.pinned || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || f.crank || me.mag_check || me.jammed || me.reload_t > 0 || this.drawCd > 0;
     if (!busy && w.mag > 0 && me.ammo[1] > 0 && f.weapon_slot === me.weapon && (rose || (pulled && me.ammo[0] === 0))) tap.start(me.fear, tuned.sector.on && w.slot === 1 ? tuned.sector.reload : undefined);
   }
 
@@ -231,7 +241,7 @@ export class FpsController {
     let pull = f.fire && (w.auto || rifle || !this.prevFire);
     if (rifle && S.burst) { if (f.fire && !this.prevFire && this.burst === 0 && this.fireCd <= 0) this.burst = 3; pull = this.burst > 0; } else this.burst = 0;
     this.prevFire = f.fire; if (S.pinned || (w.mag > 0 && me.ammo[0] === 0)) this.burst = 0;
-    if (!pull || S.pinned || this.fireCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
+    if (!pull || S.pinned || this.fireCd > 0 || this.drawCd > 0 || !this.alive || f.weapon_slot !== me.weapon || this.pred!.cur.rollT > 0 || me.reviving || me.trip_t > 0 || (me.core !== 0 && !(tuned.alone && me.core === DRUM_ID)) || me.locker !== 0 || f.crank || (me.vehicle !== 0 && me.seat === 0) || me.reload_t > 0 || me.jammed || me.mag_check || this.checking > 0 || (w.mag > 0 && me.ammo[0] === 0)) return;
     const every = tuned.intervals[w.slot - 1] ?? w.interval;
     this.fireCd = w.slot === 3 ? every / c.melee_speed : Math.min(0, this.fireCd) + every - 1e-3; if (this.burst > 0 && --this.burst === 0) this.fireCd = S.rest;
     this.predicted = Math.min(4, this.predicted + 1); this.vm.fire(w.slot); this.hooks.shot(w.slot);

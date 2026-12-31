@@ -14,6 +14,14 @@
 /* Players: volume and, for the host, the door. */
 .crew { display: grid; gap: 8px; text-align: left; } .crew p { margin: 0; color: var(--dim); }
 .crew > div { display: grid; grid-template-columns: 10px minmax(4em, 1fr) auto minmax(60px, 130px) 2.8em auto auto; align-items: center; gap: 8px; }
+.crew > div.bot { grid-template-columns: 10px auto auto; justify-content: start; gap: 10px; } .crew > div.bot span { padding: 1px 6px 2px; border: 1px solid var(--line); border-radius: 4px; font-size: .78em; letter-spacing: .08em; text-transform: uppercase; }
+/* CS19: Company 0 1 2 beside the modes, greyed in Sector-9 */
+.company { display: flex; align-items: center; gap: 10px; } .company .tag { color: var(--dim); font-size: 15px; letter-spacing: .06em; text-transform: uppercase; } .company .seg button { padding: 14px 18px; min-width: 48px; } .company.off { opacity: .4; } .company button:disabled { cursor: not-allowed; }
+/* CS19: the gun is slung. Almost nothing but the world: the fighting HUD and tools stay out until H (3 s) or the gun. */
+.hud.slung-quiet .cross, .hud.slung-quiet .marker, .hud.slung-quiet .arms { visibility: hidden; }
+/* CS19: the drone's picture, one canvas over everything, and the HUD steps out of its way */
+.drone { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; cursor: crosshair; }
+#ui.drone-open > :not(.drone, .said) { visibility: hidden; } #ui.drone-open .said { z-index: 2; }
 .crew .dot { width: 10px; height: 10px; border-radius: 50%; } .crew .dot.talks { outline: 2px solid var(--go); outline-offset: 2px; } .crew b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crew span, .crew output { color: var(--dim); font-variant-numeric: tabular-nums; }
 .crew input[type=range] { width: 100%; min-height: 32px; accent-color: var(--ember); cursor: pointer; } .crew button { padding: 4px 10px; min-height: 36px; min-width: 4.4em; } .crew button.sure, .crew button.sure:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: #2a0502; }
 .roomcode + .crew { position: absolute; left: clamp(16px, 2vw, 40px); top: 20px; width: min(500px, calc(50vw - 130px)); padding: 12px 14px; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }

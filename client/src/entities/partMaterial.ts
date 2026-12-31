@@ -3,7 +3,7 @@
 // `finish` = kind + roughness (0.01..0.99) picks the surface; the kind comes from the source material's name.
 import * as THREE from 'three';
 import { SQUAD_COLORS } from '../../../shared/characters';
-import { roofedLights } from '../textures/triplanar';
+import { roofedLights, roofedMaps } from '../textures/triplanar';
 import { weather } from '../textures/weather';
 
 export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void', 'gunwood'] as const;
@@ -79,6 +79,10 @@ Part partSurface( vec3 base, vec3 n ) {
   float kind = floor( vFinish ); Part s; s.color = base; s.bump = vec3( 0.0 ); s.rough = fract( vFinish ); s.metal = 0.0; s.glow = 0.0;
   int k = int( kind + 0.5 );
   if ( k == 7 ) { s.glow = 1.0; return s; }
+  #ifndef PART_FIXTURE
+    // Nobody is clean out here: white cloth is grey, and what is dark already stays as it is.
+    if ( k != 8 ) { base /= 1.0 + 0.95 * max( base.r, max( base.g, base.b ) ); s.color = base; }
+  #endif
   vec3 p = vPartP, sa = vec3( 5.0 ), sb = vec3( 22.0 );
   if ( k == 4 ) { sa = vec3( 9.0, 2.0, 9.0 ); sb = vec3( 46.0, 5.0, 46.0 ); }
   else if ( k == 5 || k == 6 ) { sa = vec3( 7.0 ); sb = vec3( 12.0, 60.0, 12.0 ); }
@@ -204,9 +208,13 @@ export function partMaterial(fixture = false): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_maps>', 'normal = normalize( normal - vPartR * ( part.bump - dot( part.bump, partN ) * partN ) );')
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += part.color * part.glow * 1.6;
         // Friends have a thin edge in their colour, just enough to tell one in the dark.
-        if ( vRim > 0.5 ) { float edge = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ); totalEmissiveRadiance += partRim[ int( vRim + 0.5 ) ] * edge * edge * edge * 0.22; }`);
+        if ( vRim > 0.5 ) { float edge = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ); totalEmissiveRadiance += partRim[ int( vRim + 0.5 ) ] * edge * edge * edge * 0.22; }
+        #if defined( USE_FOG ) && ! defined( PART_FIXTURE )
+        // Everybody else gives back a little of the haze at the edge: enough to see that something stands there, never what.
+        else { float edge = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ); edge *= edge; totalEmissiveRadiance += ( fogColor * 0.85 + vec3( 0.0016, 0.0024, 0.0030 ) ) * edge * edge; }
+        #endif`);
     // Lightning lights the haze, not the thing standing in it: from 14 m on a body turns into a black cut-out.
-    if (fixture) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', roofedLights('vOpen'));
+    if (fixture) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', roofedLights('vOpen')).replace('#include <lights_fragment_maps>', roofedMaps('vOpen'));
     else s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
         float cutout = partFlash * smoothstep( 14.0, 28.0, vFogDepth );
         float fogFactor = 1.0 - exp( - fogLow() * fogLow() * vFogDepth * vFogDepth );

@@ -75,6 +75,8 @@ export class Hud {
   private feed = h('div', { class: 'feed', role: 'log' });
   private help = h('dl', { class: 'help', 'data-qa': 'keys', hidden: true }, ...KEYS.map(([k, v]) => h('div', {}, h('dt', { 'data-key': k }, named(k)), h('dd', {}, v))));
   private readonly seen = new Set<number>(); private hurtV = 0; private markV = 0; private markT = 0.2; private bloodV = 0;
+  /** CS19: the gun is slung, so the fighting HUD stays out of the picture; H brings it back for three seconds. */
+  private slungShow = 0; private wasSlung = false;
 
   constructor(dev: boolean, devKeys: readonly [string, string][] = DEV_KEYS) {
     if (dev) this.help.append(...devKeys.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))); show(this.help, wanted() === true);
@@ -84,8 +86,8 @@ export class Hud {
       h('div', { class: 'vitals' }, this.cell, this.pips, this.micBox, this.rollBox, this.vitals.root),
       h('div', { class: 'arms' }, h('div', { class: 'kit nades', 'data-qa': 'tools' }, this.chalk, this.cans, this.tape), h('div', { class: 'kit nades', 'data-qa': 'nades' }, this.flares, this.frags), h('div', { class: 'kit' }, this.wname, h('span', { class: 'slots' }, ...this.slots)), this.ammo = h('div', { class: 'ammo', 'data-qa': 'ammo' }, this.mag, this.reserve)), this.resume, this.gear);
   }
-  /** H. The choice holds until it is made again, in later matches too. */
-  toggleHelp() { this.help.hidden = !this.help.hidden; for (const e of this.help.querySelectorAll<HTMLElement>('dt[data-key]')) text(e, named(e.dataset.key!)); try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
+  /** H. The choice holds until it is made again, in later matches too. While slung it also brings the fighting HUD back for three seconds. */
+  toggleHelp() { this.help.hidden = !this.help.hidden; this.slungShow = 3; for (const e of this.help.querySelectorAll<HTMLElement>('dt[data-key]')) text(e, named(e.dataset.key!)); try { localStorage.setItem(KEEP, this.help.hidden ? '0' : '1'); } catch { /* storage blocked: it holds for this match */ } }
   /** Seconds the names and tools beside the ammunition still stand, and what they said last. */
   private kitT = 0; private kitKey = -1;
   private cells = -1; private told = false; private had = [-1, -1];
@@ -119,7 +121,10 @@ export class Hud {
     /** Sfx.bpm and Sfx.beat. Without them the monitor makes up a pulse from fear. */ bpm?: number; beat?: number;
     /** For what the recorder gets wrong: the monsters as drawn, the match clock, and what the own torch gives, 0..1. Without monsters it never lies. */ monsters?: readonly { kind: string; phase: number; x: number; y: number; z: number }[]; elapsed?: number; light?: number }) {
     const alive = !me.downed && !me.dead; cls(this.root, 'gone', me.dead);
-    if (!this.told) { this.told = true; if (wanted() === null) { this.say(`${settings.keyName('KeyH')}: keys`); try { localStorage.setItem(KEEP, '0'); } catch { /* storage blocked: it is said again */ } } }
+    const slung = !!me.slung; if (slung && !this.wasSlung) this.slungShow = 0; this.wasSlung = slung; this.slungShow = Math.max(0, this.slungShow - dt);
+    cls(this.root, 'slung-quiet', slung && this.slungShow <= 0);
+    // The start of a story shows almost nothing but the world: no hint line in the corner; H still opens the key list.
+    if (!this.told) { this.told = true; if (wanted() === null) { try { localStorage.setItem(KEEP, '0'); } catch { /* storage blocked: hidden by default for this match */ } } }
     { const k = ((((me.weapon * 8 + me.nades[0]) * 8 + me.nades[1]) * 32 + me.chalk) * 8 + me.wires) * 4 + me.tape; if (k !== this.kitKey) { this.kitKey = k; this.kitT = KIT; } this.kitT = Math.max(0, this.kitT - dt); cls(this.root, 'quiet', this.kitT <= 0 && this.help.hidden && me.tape !== 2); }
     if (v.monsters) this.lies.update(dt, me, others, v.monsters, v.elapsed ?? 0, v.light ?? 0);
     this.vitals.update(dt, me, v.bpm, v.beat); cls(this.root, 'low', alive && me.hp <= 30);

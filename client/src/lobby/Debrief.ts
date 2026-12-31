@@ -12,6 +12,9 @@ const LINES: Record<string, readonly string[]> = {
   kills: ['The retreat does not have a hunting licence.', 'Wildlife numbers have been revised.', 'Found something to be good at, at last.'],
   limbs_lost: ['Please check the lost property box.', 'Leaves lighter than on arrival.', 'The waiver covers this, joint by joint.'],
 };
+/** Who came along on the boat: a person, and what was not one. It gets off in the next chapter. */
+const OUT = ['Got off on the other side. Left you something.', 'Slept the whole way. Says thank you.', 'Signed out. First one this year.'];
+const NOT = ['Got on. Nobody saw them get off.', 'Signed out in your handwriting.', 'Was found in the spring. Before you met.'];
 const SAYS: Record<string, (v: number) => string> = { jams: v => `${v} jam${v === 1 ? '' : 's'}`, ff_dmg: v => `${Math.round(v)} damage to friends`, loudest: v => `${Math.round(v * 100)}% of full scale`, revives: v => `${v} revive${v === 1 ? '' : 's'}`, kills: v => `${v} put down`, limbs_lost: v => `${v} limb${v === 1 ? '' : 's'} short` };
 const COLUMNS: readonly [head: string, title: string, of: (t: PlayerTotals) => number][] = [['Kills', 'Monsters put down', t => t.kills], ['Down', 'Times on the ground', t => t.downs], ['Dead', 'Times dead', t => t.deaths], ['Rev.', 'Friends revived', t => t.revives], ['Jams', 'Jammed triggers', t => t.jams], ['FF', 'Damage to friends', t => Math.round(t.ff_dmg)], ['Limbs', 'Limbs lost', t => t.limbs_lost], ['Built', 'Things built', t => t.built]];
 const clock = (s: number) => { const t = Math.max(0, Math.round(s)), two = (n: number) => String(n).padStart(2, '0'); return t >= 3600 ? `${Math.floor(t / 3600)}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}` : `${Math.floor(t / 60)}:${two(t % 60)}`; };
@@ -21,8 +24,8 @@ export class Debrief {
   private shut = h('button', { type: 'button', 'data-qa': 'debrief-close', onclick: () => this.close() }, 'Close');
   /** Sector-9 (CS17): the same again at once. For everybody. */
   onRetry: (() => void) | null = null; private retry = h('button', { type: 'button', class: 'main', 'data-qa': 'debrief-retry', hidden: true, onclick: () => this.onRetry?.() }, 'Retry');
-  private nine = h('dl', { class: 'nine', hidden: true });
-  readonly root = h('section', { class: 'debrief', 'aria-labelledby': 'debrief-title', 'data-qa': 'debrief', hidden: true }, this.title, this.sub, this.nine, h('div', { class: 'row' }, this.retry, this.shut), this.prizes, h('details', { class: 'wide' }, h('summary', {}, 'Totals'), this.table));
+  private boat = h('ul', { class: 'boat', 'data-qa': 'debrief-aboard', hidden: true }); private nine = h('dl', { class: 'nine', hidden: true });
+  readonly root = h('section', { class: 'debrief', 'aria-labelledby': 'debrief-title', 'data-qa': 'debrief', hidden: true }, this.title, this.sub, this.boat, this.nine, h('div', { class: 'row' }, this.retry, this.shut), this.prizes, h('details', { class: 'wide' }, h('summary', {}, 'Totals'), this.table));
   /** Brings it back. For the lobby's own row of buttons; hidden until there was a match. */
   readonly again = h('button', { type: 'button', 'data-qa': 'debrief-again', hidden: true, onclick: () => { show(this.root, true); show(this.again, false); this.shut.focus(); } }, 'Last match');
 
@@ -37,6 +40,7 @@ export class Debrief {
     text(this.title, m.won ? survival || watch ? 'The sun came up' : 'You got out' : survival ? 'The fire went out' : m.redline ? 'Sector-9 is theirs' : 'Nobody signed out'); this.title.className = m.won ? 'won' : 'lost';
     show(this.retry, true); show(this.nine, !!m.redline); text(this.shut, 'Lobby'); if (m.redline) this.sector(m.redline);
     text(this.sub, m.redline ? '' : `${m.won ? 'Won' : 'Lost'}. ${survival ? `Camp Endless, night ${m.night}` : m.mode === 'story2' ? 'Story, chapter 2' : watch ? 'St. Jude, Night Watch' : m.mode === 'lockdown' ? 'St. Jude, Lockdown' : 'Story'}, ${clock(m.elapsed)} on tape.`);
+    show(this.boat, m.aboard.length > 0); this.boat.replaceChildren(...m.aboard.map((a, i) => h('li', { class: a.real ? '' : 'wrong' }, h('b', {}, a.name), h('span', {}, (a.real ? OUT : NOT)[(Math.round(m.elapsed) + i) % 3]))));
     this.prizes.replaceChildren(...(m.awards.length ? m.awards.map((a, i) => this.prize(a, who(a.player_id), Math.round(m.elapsed) + i)) : []));
     this.table.replaceChildren(h('caption', {}, 'Totals'), h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Name'), ...COLUMNS.map(c => h('th', { scope: 'col', title: c[1], 'aria-label': c[1] }, c[0])))), h('tbody', {}, ...m.totals.map(t => h('tr', { class: t.player_id === me ? 'me' : null }, h('th', { scope: 'row' }, who(t.player_id)), ...COLUMNS.map(c => h('td', {}, String(c[2](t))))))));
     show(this.root, true); show(this.again, false); this.root.scrollTop = 0; this.onShow?.(m);

@@ -1,5 +1,5 @@
 // Keyboard and mouse to InputFrames. Uses physical key positions, so WASD works on any layout.
-import type { InputFrame, WeaponSlot } from '../../../shared/protocol';
+import type { HandSlot, InputFrame, WeaponSlot } from '../../../shared/protocol';
 
 const DOUBLE_TAP = 260;
 /** Held longer than this, T winds the torch instead of switching it. */
@@ -10,7 +10,9 @@ export interface Grab { key(code: string): boolean; button(button: number): bool
 export class Input {
   /** From the settings: how far the view turns for the same hand, and whether up is down. */
   speed = 1; invert = false;
-  yaw = 0; pitch = 0; ads = false; light = true; weapon: WeaponSlot = 1;
+  yaw = 0; pitch = 0; ads = false; light = true; weapon: HandSlot = 1;
+  /** The gun that comes back when the trigger is pulled or a number is pressed while it hangs on its sling. */
+  lastGun: WeaponSlot = 1;
   /** Extra aim offset from recoil; sent to the server so shots go where the crosshair is. */
   punchY = 0; punchX = 0;
   enabled = false;
@@ -25,8 +27,8 @@ export class Input {
   grab: Grab | null = null;
   /** The desk in St. Jude and the consoles (ui/Watch.ts, cctv/SecurityDesk.ts): asked before anybody else, true = the key was theirs and is nothing more. */
   desk: ((code: string) => boolean) | null = null;
-  /** The cameras on the whole screen (cctv/SecurityDesk.ts): while it is there every key and button goes to it, and nobody walks, turns or shoots. key returns false for the few that pass. */
-  view: { key(code: string): boolean; button(button: number): void } | null = null;
+  /** The cameras on the whole screen (cctv/SecurityDesk.ts, the drone): while it is there every key and button goes to it, and nobody walks, turns or shoots. key returns false for the few that pass. cursor: it uses the mouse pointer itself, so the pointer lock is not taken back. */
+  view: { key(code: string): boolean; button(button: number): void; cursor?: boolean } | null = null;
   /** Active reload, FpsController sets both: while the magazine goes in Space never jumps, and while armed its press is the one `tap`. */
   reloading = false; armed = false;
   /** The gun is down: `lower` sets it. No shot and no aiming leaves this class, whatever is pressed. */
@@ -63,16 +65,16 @@ export class Input {
       this.yaw -= e.movementX * k; this.pitch = Math.min(1.45, Math.max(-1.45, this.pitch - e.movementY * k * (this.invert ? -1 : 1)));
     });
     addEventListener('mousedown', e => {
-      if (this.enabled && this.view) { e.preventDefault(); if (this.locked) this.view.button(e.button); else this.lock(); return; }
+      if (this.enabled && this.view) { e.preventDefault(); if (this.locked || this.view.cursor) this.view.button(e.button); else this.lock(); return; }
       if (!this.enabled || !this.locked) return;
       if (this.grab?.button(e.button)) { e.preventDefault(); return; }
-      if (e.button === 0) this.fire = this.firePulse = true;
+      if (e.button === 0) { if (this.weapon === 5) this.weapon = this.lastGun; this.fire = this.firePulse = true; }
       if (e.button === 2) this.ads = true;
       this.onButton?.(e.button);
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false; });
     addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
-    addEventListener('wheel', e => { if (this.enabled && this.locked && !this.view && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) this.weapon = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : this.slots - 1)) % this.slots + 1) as WeaponSlot; }, { passive: true });
+    addEventListener('wheel', e => { if (this.enabled && this.locked && !this.view && this.weapon !== 5 && e.deltaY && !this.grab?.wheel(e.deltaY > 0 ? 1 : -1)) { this.lastGun = ((this.weapon - 1 + (e.deltaY > 0 ? 1 : this.slots - 1)) % this.slots + 1) as WeaponSlot; this.weapon = this.lastGun; } }, { passive: true });
   }
 
   get locked() { return this.qa || document.pointerLockElement === this.canvas; }
@@ -85,6 +87,11 @@ export class Input {
   get pulling() { return this.fire; }
   /** Hands off the trigger, or back on it. A button that is still held does not count until it is pressed again. */
   lower(on: boolean) { if (on === this.building) return; this.building = on; this.fire = this.firePulse = this.ads = false; }
+  /** Put the gun on its sling: hands free, nothing in the middle of the picture. */
+  sling() { if (this.weapon !== 5) { this.lastGun = this.weapon; this.weapon = 5; } }
+  /** Bring back the gun that was slung. */
+  draw() { if (this.weapon === 5) this.weapon = this.lastGun; }
+  get slung() { return this.weapon === 5; }
 
   private press(c: string) {
     if (this.view) { if (!this.view.key(c)) this.onKey?.(c); return; }
@@ -94,7 +101,7 @@ export class Input {
     if (c === 'KeyQ' || (c === 'KeyA' && twice)) this.roll = -1;
     if (c === 'KeyE' || (c === 'KeyD' && twice)) this.roll = 1;
     if (c === 'KeyR') this.clear = true; // one press, one blow on the slide: a held key repeats and never gets here
-    if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3' || (c === 'Digit4' && this.slots > 3)) this.weapon = Number(c[5]) as WeaponSlot;
+    if (c === 'Digit1' || c === 'Digit2' || c === 'Digit3' || (c === 'Digit4' && this.slots > 3)) { const n = Number(c[5]) as WeaponSlot; if (this.weapon === n) this.weapon = 5; else { this.lastGun = n; this.weapon = n; } } // the key of the gun in the hand puts it away
     if (c === 'KeyT') { this.wound = now; this.blow = this.winds && this.failing; }
     this.onKey?.(c);
   }
@@ -111,7 +118,13 @@ export class Input {
 
   /** One fixed-tick sample. Presses shorter than a tick still register once. */
   sample(): InputFrame {
+    // Somebody else has the screen (a security desk, the drone): the body stands still, whatever is held.
+    if (this.view) {
+      this.pulse.clear(); this.firePulse = false; this.roll = 0; this.clear = this.blow = false;
+      return { seq: ++this.seq, move_x: 0, move_z: 0, yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)), jump: false, sprint: false, crouch: false, ads: false, fire: false, reload: false, clear_jam: false, revive: false, flashlight: this.light, crank: false, mag_check: false, carry: false, horn: false, hold: false, tap: false, throw_kind: 0, roll_dir: 0, weapon_slot: this.weapon };
+    }
     const k = (c: string) => this.down.has(c) || this.pulse.has(c), axis = (p: string, n: string) => (k(p) ? 1 : 0) - (k(n) ? 1 : 0);
+    if (this.weapon === 5 && (this.fire || this.firePulse)) this.weapon = this.lastGun; // the trigger brings it back
     const f: InputFrame = {
       seq: ++this.seq, move_x: axis('KeyD', 'KeyA'), move_z: axis('KeyW', 'KeyS'),
       yaw: this.yaw + this.punchY, pitch: Math.min(1.5, Math.max(-1.5, this.pitch + this.punchX)),

@@ -18,6 +18,8 @@ export class Batch {
   private static farScale = 1;
   /** Factor on every finite `far`, of standing batches too (QualitySpec.farScale). Shadow passes are not shortened. */
   static setFarScale(scale: number) { Batch.farScale = scale; }
+  /** Low and Very low presets (farScale below 0.9): every solid trunk stays, crowns and undergrowth are thinned. */
+  static lowDetail() { return Batch.farScale < 0.9; }
   /** Shared shapes first, then the pieces: a piece names its shape by index or brings its own, which is freed here. */
   constructor(material: THREE.Material, shapes: readonly THREE.BufferGeometry[], pieces: readonly Piece[], o: BatchOptions) {
     const own = pieces.map(p => p.g).filter(g => typeof g !== 'number'), all = [...shapes, ...own], count = (g: THREE.BufferGeometry) => g.attributes.position.count;

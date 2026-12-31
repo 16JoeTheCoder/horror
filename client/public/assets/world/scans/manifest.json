@@ -1,0 +1,503 @@
+{
+ "size": 1024,
+ "kinds": {
+  "bark": {
+   "asset": "polyhaven:pine_bark",
+   "title": "Pine Bark",
+   "author": "Dimitrios Savva",
+   "url": "https://polyhaven.com/a/pine_bark",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "pine_bark_diff_1k.jpg",
+    "nor_gl": "pine_bark_nor_gl_1k.jpg",
+    "rough": "pine_bark_rough_1k.jpg",
+    "disp": "pine_bark_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.31,
+    "sat": 0.5,
+    "contrast": 0.92,
+    "tint": [
+     0.96,
+     0.97,
+     1.0
+    ],
+    "normal": 0.92
+   },
+   "files": {
+    "ka": 52868,
+    "kd": 140074,
+    "ta": 32258,
+    "tn": 48616,
+    "tr": 42722
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "brick": {
+   "asset": "polyhaven:red_bricks_02",
+   "title": "Red Bricks 02",
+   "author": "Rob Tuytel",
+   "url": "https://polyhaven.com/a/red_bricks_02",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "red_bricks_02_diff_1k.jpg",
+    "nor_gl": "red_bricks_02_nor_gl_1k.jpg",
+    "rough": "red_bricks_02_rough_1k.jpg",
+    "disp": "red_bricks_02_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.27,
+    "sat": 0.46,
+    "contrast": 0.84,
+    "tint": [
+     0.92,
+     0.95,
+     1.0
+    ],
+    "normal": 0.86
+   },
+   "files": {
+    "ka": 76502,
+    "kd": 127292,
+    "ta": 45786,
+    "tn": 58666,
+    "tr": 19242
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "canvas": {
+   "asset": "polyhaven:hessian_230",
+   "title": "Hessian 230",
+   "author": "colormass, Rico Cilliers",
+   "url": "https://polyhaven.com/a/hessian_230",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "hessian_230_diff_1k.jpg",
+    "nor_gl": "hessian_230_nor_gl_1k.jpg",
+    "rough": "hessian_230_rough_1k.jpg",
+    "disp": "hessian_230_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.34,
+    "sat": 0.34,
+    "contrast": 0.92,
+    "tint": [
+     0.93,
+     0.96,
+     0.95
+    ],
+    "normal": 0.92
+   },
+   "files": {
+    "ka": 93142,
+    "kd": 192752,
+    "ta": 56022,
+    "tn": 51222,
+    "tr": 78298
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "concrete": {
+   "asset": "polyhaven:concrete_wall_008",
+   "title": "Concrete Wall 008",
+   "author": "Dario Barresi, Charlotte Baglioni",
+   "url": "https://polyhaven.com/a/concrete_wall_008",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "concrete_wall_008_diff_1k.jpg",
+    "nor_gl": "concrete_wall_008_nor_gl_1k.jpg",
+    "rough": "concrete_wall_008_rough_1k.jpg",
+    "disp": "concrete_wall_008_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.38,
+    "sat": 0.52,
+    "contrast": 0.82,
+    "tint": [
+     0.92,
+     0.97,
+     0.99
+    ],
+    "normal": 0.86
+   },
+   "files": {
+    "ka": 14818,
+    "kd": 27948,
+    "ta": 7900,
+    "tn": 1850,
+    "tr": 34988
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "corrugate": {
+   "asset": "polyhaven:rusty_corrugated_iron",
+   "title": "Rusty Corrugated Iron",
+   "author": "Charlotte Baglioni",
+   "url": "https://polyhaven.com/a/rusty_corrugated_iron",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "rusty_corrugated_iron_diff_1k.jpg",
+    "nor_gl": "rusty_corrugated_iron_nor_gl_1k.jpg",
+    "rough": "rusty_corrugated_iron_rough_1k.jpg",
+    "disp": "rusty_corrugated_iron_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.22,
+    "sat": 0.42,
+    "contrast": 0.94,
+    "tint": [
+     0.97,
+     0.98,
+     1.0
+    ],
+    "normal": 0.95
+   },
+   "files": {
+    "ka": 22362,
+    "kd": 30312,
+    "ta": 13568,
+    "tn": 6102,
+    "tr": 8642
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "ground": {
+   "asset": "polyhaven:forest_floor",
+   "title": "Forest Floor",
+   "author": "eye-candy.xyz",
+   "url": "https://polyhaven.com/a/forest_floor",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "forest_floor_diff_1k.jpg",
+    "nor_gl": "forest_floor_nor_gl_1k.jpg",
+    "rough": "forest_floor_rough_1k.jpg",
+    "disp": "forest_floor_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.34,
+    "sat": 0.38,
+    "contrast": 0.78,
+    "tint": [
+     0.94,
+     0.97,
+     1.01
+    ],
+    "normal": 0.9
+   },
+   "files": {
+    "ka": 105180,
+    "kd": 189020,
+    "ta": 60020,
+    "tn": 64254,
+    "tr": 59624
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "masonry": {
+   "asset": "polyhaven:old_stone_wall",
+   "title": "Old Stone Wall",
+   "author": "Charlotte Baglioni",
+   "url": "https://polyhaven.com/a/old_stone_wall",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "old_stone_wall_diff_1k.jpg",
+    "nor_gl": "old_stone_wall_nor_gl_1k.jpg",
+    "rough": "old_stone_wall_rough_1k.jpg",
+    "disp": "old_stone_wall_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.38,
+    "sat": 0.52,
+    "contrast": 0.86,
+    "tint": [
+     0.93,
+     0.97,
+     1.0
+    ],
+    "normal": 0.9
+   },
+   "files": {
+    "ka": 61568,
+    "kd": 115742,
+    "ta": 36900,
+    "tn": 59880,
+    "tr": 30718
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "metal": {
+   "asset": "polyhaven:rusty_metal_04",
+   "title": "Rusty Metal 04",
+   "author": "Amal Kumar",
+   "url": "https://polyhaven.com/a/rusty_metal_04",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "rusty_metal_04_diff_1k.jpg",
+    "nor_gl": "rusty_metal_04_nor_gl_1k.jpg",
+    "rough": "rusty_metal_04_rough_1k.jpg",
+    "disp": "rusty_metal_04_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.28,
+    "sat": 0.48,
+    "contrast": 0.88,
+    "tint": [
+     0.93,
+     0.97,
+     1.01
+    ],
+    "normal": 0.9
+   },
+   "files": {
+    "ka": 73614,
+    "kd": 133122,
+    "ta": 45382,
+    "tn": 22546,
+    "tr": 50760
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "plaster": {
+   "asset": "polyhaven:grey_plaster",
+   "title": "Grey Plaster",
+   "author": "Rob Tuytel",
+   "url": "https://polyhaven.com/a/grey_plaster",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "grey_plaster_diff_1k.jpg",
+    "nor_gl": "grey_plaster_nor_gl_1k.jpg",
+    "rough": "grey_plaster_rough_1k.jpg",
+    "disp": "grey_plaster_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.44,
+    "sat": 0.45,
+    "contrast": 0.82,
+    "tint": [
+     0.93,
+     0.98,
+     0.97
+    ],
+    "normal": 0.9
+   },
+   "files": {
+    "ka": 75134,
+    "kd": 124394,
+    "ta": 43906,
+    "tn": 2466,
+    "tr": 59016
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "rock": {
+   "asset": "polyhaven:mossy_rock",
+   "title": "Mossy Rock",
+   "author": "Rob Tuytel",
+   "url": "https://polyhaven.com/a/mossy_rock",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "mossy_rock_diff_1k.jpg",
+    "nor_gl": "mossy_rock_nor_gl_1k.jpg",
+    "rough": "mossy_rock_rough_1k.jpg",
+    "disp": "mossy_rock_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.36,
+    "sat": 0.66,
+    "contrast": 0.86,
+    "tint": [
+     0.93,
+     0.98,
+     1.0
+    ],
+    "normal": 0.92
+   },
+   "files": {
+    "ka": 94276,
+    "kd": 152072,
+    "ta": 54360,
+    "tn": 38856,
+    "tr": 39844
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "slate": {
+   "asset": "polyhaven:roof_slates_03",
+   "title": "Roof Slates 03",
+   "author": "Rob Tuytel",
+   "url": "https://polyhaven.com/a/roof_slates_03",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "roof_slates_03_diff_1k.jpg",
+    "nor_gl": "roof_slates_03_nor_gl_1k.jpg",
+    "rough": "roof_slates_03_rough_1k.jpg",
+    "disp": "roof_slates_03_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.24,
+    "sat": 0.48,
+    "contrast": 0.86,
+    "tint": [
+     0.89,
+     0.94,
+     1.0
+    ],
+    "normal": 0.88
+   },
+   "files": {
+    "ka": 35784,
+    "kd": 50130,
+    "ta": 23788,
+    "tn": 24106,
+    "tr": 27698
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "tile": {
+   "asset": "ambientcg:Tiles010",
+   "title": "Tiles 010",
+   "author": "ambientCG",
+   "url": "https://ambientcg.com/a/Tiles010",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "Tiles010_1K-JPG_Color.jpg",
+    "nor_gl": "Tiles010_1K-JPG_NormalGL.jpg",
+    "rough": "Tiles010_1K-JPG_Roughness.jpg",
+    "disp": "Tiles010_1K-JPG_Displacement.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.46,
+    "sat": 0.24,
+    "contrast": 0.7,
+    "tint": [
+     0.9,
+     0.96,
+     0.95
+    ],
+    "normal": 0.8
+   },
+   "files": {
+    "ka": 6838,
+    "kd": 37508,
+    "ta": 4098,
+    "tn": 4600,
+    "tr": 13100
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "timber": {
+   "asset": "polyhaven:weathered_planks",
+   "title": "Weathered Planks",
+   "author": "Dario Barresi, Dimitrios Savva",
+   "url": "https://polyhaven.com/a/weathered_planks",
+   "licence": "CC0",
+   "source_files": {
+    "diff": "weathered_planks_diff_1k.jpg",
+    "nor_gl": "weathered_planks_nor_gl_1k.jpg",
+    "rough": "weathered_planks_rough_1k.jpg",
+    "disp": "weathered_planks_disp_1k.jpg"
+   },
+   "changed": "1k JPG graded for wet night (albedo hue/contrast, normal strength, height stretched, roughness -8%), then packed offline: 512 kit albedo/detail RGBA (normal green flipped for flipY=false, roughness in 32-level alpha) and 384 triplanar albedo/normal/roughness RGB, WebP",
+   "grade": {
+    "luma": 0.29,
+    "sat": 0.58,
+    "contrast": 0.96,
+    "tint": [
+     0.93,
+     0.97,
+     1.01
+    ],
+    "normal": 0.92
+   },
+   "files": {
+    "ka": 22136,
+    "kd": 20508,
+    "ta": 13624,
+    "tn": 9188,
+    "tr": 5766
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  },
+  "ossuary": {
+   "asset": "mint:anatomical-human-skull + mint:human-femur-bone + mint:human-humerus-bone",
+   "title": "Ossuary relief (stacked skulls and long bones)",
+   "author": "Mint.gg",
+   "url": "https://mint.gg/free-3d-models/anatomical-human-skull",
+   "licence": "CC0",
+   "source_files": [
+    "anatomical-human-skull.glb",
+    "human-femur-bone.glb",
+    "human-humerus-bone.glb"
+   ],
+   "changed": "Blender relief bake (tileable 1 m x 1 m, wrapped copies) -> colour/normal/height passes -> graded dark wet bone, black gaps, packed to WebP",
+   "grade": {
+    "luma": 0.37,
+    "sat": 0.42,
+    "contrast": 0.95
+   },
+   "tools": "tools/sculta/world/ossuary_bake.py, ossuary_post.py",
+   "files": {
+    "ka": 15148,
+    "kd": 53614,
+    "ta": 10812,
+    "tn": 24626,
+    "tr": 10428
+   },
+   "sizes": {
+    "kit": 512,
+    "triplanar": 384
+   }
+  }
+ }
+}

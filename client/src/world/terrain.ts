@@ -47,8 +47,8 @@ export const woods: { trees: readonly TreeInit[] } = { trees: [] };
 export function trunkNear(trees: readonly TreeInit[], x: number, z: number, reach = Infinity): TreeInit | null {
   let best: TreeInit | null = null, d = reach; for (const t of trees) { const k = Math.hypot(t.p[0] - x, t.p[2] - z) - t.r; if (k < d) { d = k; best = t; } } return best;
 }
-/** Radius of a trunk at world height y, as Forest.ts draws it. */
-export const trunkRadius = (t: TreeInit, y: number) => t.r * (1 - 0.55 * Math.min(1, Math.max(0, (y - t.p[1] + 0.3) / t.h)));
+/** A trunk's collider is a cylinder of radius r (Variation.ts keeps the visible trunk inside it above the root flare). */
+export const trunkRadius = (t: TreeInit, _y: number) => t.r;
 
 /** Exact surface height: same triangle split as Rapier's heightfield and server/src/world.rs. */
 export function heightAt(w: Pick<WorldShape, 'heights' | 'grid_res' | 'map_size'>, x: number, z: number): number {

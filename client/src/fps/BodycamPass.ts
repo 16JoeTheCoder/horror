@@ -5,6 +5,7 @@ import { FlashGate } from '../fx/Effects';
 import type { QualitySpec } from '../ui/Settings';
 import { ContactShadows } from './ContactShadows';
 import { glass } from './Glass';
+import { grade } from './Grade';
 
 /** Barrel strength. The corners stay put and the centre magnifies by 1 + CURVE, so no black edge ever shows. */
 const CURVE = 0.11;
@@ -79,20 +80,21 @@ void main() {
 
 const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
-uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
-uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut, frost, shape, wipe, wetness, spent, flood;
+uniform highp sampler3D tGrade; uniform sampler2D tHot; uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
+uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut, frost, shape, wipe, wetness, spent, flood, drone;
 uniform bool uFastBloom;
 varying vec2 vUv; varying float vDark;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 safe(vec3 c) { return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }
 /** B-spline from four bilinear taps: hides the blocks of the small mip levels. */
-vec3 soft(vec2 uv, float lod) {
-  vec2 s = floor(size / exp2(lod)), t = uv * s - 0.5, f = fract(t); t -= f;
+vec3 softly(sampler2D t0, vec2 dim, vec2 uv, float lod) {
+  vec2 s = floor(dim / exp2(lod)), t = uv * s - 0.5, f = fract(t); t -= f;
   vec2 f2 = f * f, f3 = f2 * f, w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3;
   vec2 g0 = w0 + w1, g1 = w2 + w3, a = (t - 0.5 + w1 / g0) / s, b = (t + 1.5 + w3 / g1) / s;
-  return (safe(textureLod(tScene, a, lod).rgb) * g0.x + safe(textureLod(tScene, vec2(b.x, a.y), lod).rgb) * g1.x) * g0.y
-       + (safe(textureLod(tScene, vec2(a.x, b.y), lod).rgb) * g0.x + safe(textureLod(tScene, b, lod).rgb) * g1.x) * g1.y;
+  return (safe(textureLod(t0, a, lod).rgb) * g0.x + safe(textureLod(t0, vec2(b.x, a.y), lod).rgb) * g1.x) * g0.y
+       + (safe(textureLod(t0, vec2(a.x, b.y), lod).rgb) * g0.x + safe(textureLod(t0, b, lod).rgb) * g1.x) * g1.y;
 }
+vec3 soft(vec2 uv, float lod) { return softly(tScene, size, uv, lod); }
 /** One layer of drops, never crossing a cell edge. xy = refraction, z = coverage. */
 vec3 drops(vec2 p, float n, float edge, float seed) {
   vec2 c = floor(p * n), f = fract(p * n) - 0.5; float a = hash(c + seed), b = hash(c + seed + 19.0), e = hash(c + seed + 41.0);
@@ -158,14 +160,17 @@ void main() {
     vec3 k = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, vec3(1e-5)), 0.0, 1.0)) * -1.0 / mix(8.0, 5.0, ${SHARP.toFixed(2)});
     col = max(vec3(0.0), col + clamp((mid + (n + s + e + w) * k) / (1.0 + 4.0 * k), lo * 0.5, hi * 1.5) - mid);
   }
-  vec3 near, glow;
+  vec3 near, glow, hot;
   if (uFastBloom) { // No mips: four plain taps on a wide cross, turned and stretched per pixel, so a flare leaves a grainy halo and not four copies of itself.
     float turn = hash(gl_FragCoord.xy) * 1.5708; vec2 r = vec2(cos(turn), sin(turn)) * size.y * 0.016 * (0.45 + 1.1 * hash(gl_FragCoord.xy + 17.0)), a = r / size, b = vec2(-r.y, r.x) / size;
-    glow = (safe(texture2D(tScene, uv + a).rgb) + safe(texture2D(tScene, uv - a).rgb) + safe(texture2D(tScene, uv + b).rgb) + safe(texture2D(tScene, uv - b).rgb)) * 0.25; near = mix(mid, glow, 0.5);
-  } else { near = soft(uv, 2.0); glow = soft(uv, 3.0) * 0.45 + soft(uv, 4.0) * 0.33 + soft(uv, 5.0) * 0.22; }
-  // Bloom: a faint veil from everything lit, and a real glow only from what is brighter than the sensor can hold.
-  vec3 hot = max(vec3(0.0), near - 1.1) * 0.16 + max(vec3(0.0), glow - 0.55) * 0.34; float most = max(hot.r, max(hot.g, hot.b));
-  col += max(vec3(0.0), glow - 0.12) * 0.10 + hot / (1.0 + 0.45 * most);
+    vec3 g0 = safe(texture2D(tScene, uv + a).rgb), g1 = safe(texture2D(tScene, uv - a).rgb), g2 = safe(texture2D(tScene, uv + b).rgb), g3 = safe(texture2D(tScene, uv - b).rgb);
+    glow = (g0 + g1 + g2 + g3) * 0.25; near = mix(mid, glow, 0.5); hot = (max(g0 - 1.0, 0.0) + max(g1 - 1.0, 0.0) + max(g2 - 1.0, 0.0) + max(g3 - 1.0, 0.0)) * 0.10;
+  } else {
+    near = soft(uv, 2.0); glow = soft(uv, 4.0); vec2 half_ = floor(size * 0.5);
+    hot = softly(tHot, half_, uv, 1.0) * 0.16 + softly(tHot, half_, uv, 2.5) * 0.15 + softly(tHot, half_, uv, 4.0) * 0.14 + softly(tHot, half_, uv, 5.5) * 0.10;
+  }
+  // Bloom: only from what is brighter than the sensor can hold.
+  col += hot / (1.0 + 0.45 * max(hot.r, max(hot.g, hot.b)));
   float around = dot(glow, vec3(0.3, 0.6, 0.1));
   col = mix(col, vec3(0.20, 0.006, 0.010) * (around * 1.6 + 0.05) + col * vec3(0.30, 0.02, 0.02), blood.z * 0.90);
   col = col * (1.0 - 0.10 * bead) + glow * bead * 0.55;
@@ -180,6 +185,8 @@ void main() {
   }
   col += flood * (vec3(1.5, 1.6, 1.7) + glow * 2.0);
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
+  // The drone's eye reads shapes from 62 m: a little local contrast on the scene (unsharp against its own blur).
+  if (drone > 0.0005) col += (mid - near) * 0.55 * drone;
   float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
   if (spent > 0.001) col *= 1.0 - spent * 0.55 * smoothstep(0.38, 1.05, r2);
   if (shut > 0.001) { float in_ = mix(1.25, 0.10, shut); vec2 e = c * vec2(1.0, 1.0 + 0.25 * shut); col *= 1.0 - shut * 0.97 * smoothstep(in_ - 0.25 - 0.3 * shut, in_ + 0.35, length(e)); } // no air: it closes to a tunnel
@@ -189,17 +196,28 @@ void main() {
   col = mix(col, vec3(l), 0.22 * cold) * mix(vec3(1.0), vec3(0.86, 1.0, 1.10), low * cold);
   col = mix(col, vec3(l) * vec3(0.94, 1.0, 1.04), 0.26 * fear);
   col = sRGBTransferOETF(vec4(col, 1.0)).rgb;
-  // The toe: the last few steps above black are gone, and what is lit stands off a little harder.
-  col = max(vec3(0.0), col - 0.019 * (1.0 - smoothstep(vec3(0.0), vec3(0.20), col)) + 0.55 * col * (col - 0.26) * (1.0 - col));
+  col = texture(tGrade, clamp(col, 0.0, 1.0) * (31.0 / 32.0) + 0.5 / 32.0).rgb;
   if (back > 0.001) {
     // Lightning behind everything: distance decides, not light. Near is a flat black shape, far fades into the glare, the sky is gone.
     float d = ${(NEAR * FAR).toFixed(3)} / (${FAR.toFixed(1)} - texture2D(tDepth, uv).r * ${(FAR - NEAR).toFixed(3)}), open = smoothstep(${(FAR * 0.8).toFixed(1)}, ${(FAR * 0.97).toFixed(1)}, d), haze = 1.0 - exp(-max(0.0, d - 7.0) * 0.050);
     vec3 glare = mix(vec3(0.62, 0.78, 1.0), vec3(0.90, 0.955, 1.0), haze) * mix(haze * sqrt(haze) * 0.86, 1.0, open) * (1.0 - 0.10 * vig);
     col = mix(col, max(glare, col * smoothstep(0.93, 0.99, l) * (1.0 - open)), back); // eyes, flames and arcs shine through
   }
+  // The drone's eye: cold, thin, a little gain, local contrast for shapes on the ground at 6x, scan noise. One uniform; switching lens compiles nothing.
+  if (drone > 0.0005) {
+    vec3 d = col; float dl = dot(d, vec3(0.2126, 0.7152, 0.0722));
+    d = mix(d, vec3(dl) * vec3(0.80, 0.96, 1.10), 0.42);
+    d = mix(vec3(dl), d, 0.88) * 1.10 + vec3(0.018, 0.026, 0.034);
+    d = clamp((d - 0.20) * 1.18 + 0.20, 0.0, 1.0);
+    float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 2.094 + time * 9.0);
+    d *= 1.0 - 0.055 * scan;
+    float roll = fract(vUv.y * 0.35 - time * 0.21); d += smoothstep(0.0, 0.05, roll) * (1.0 - smoothstep(0.05, 0.10, roll)) * 0.022;
+    d += (hash(vec2(floor(gl_FragCoord.x * 0.5), floor(gl_FragCoord.y * 0.5 + time * 240.0))) - 0.5) * 0.045;
+    col = mix(col, d, drone);
+  }
   // Grain: the darker the scene and the spot, the more of it. Same size on every screen.
   vec2 at = floor(gl_FragCoord.xy / max(1.0, size.y / 900.0)) + fract(time * 7.13) * 911.0; float n0 = hash(at) - 0.5, n1 = hash(at + 37.7) - 0.5, shade = 1.0 - smoothstep(0.02, 0.45, dot(col, vec3(0.3, 0.6, 0.1)));
-  col += (vec3(n0) + vec3(0.45, -0.25, 0.60) * n1) * (0.026 + 0.040 * fear + shade * (0.012 + 0.052 * vDark)) * (1.0 - 0.6 * l) * (1.0 - 0.45 * calm);
+  col += (vec3(n0) + vec3(0.45, -0.25, 0.60) * n1) * (0.026 + 0.040 * fear + shade * (0.010 + 0.034 * vDark)) * (1.0 - 0.6 * l) * (1.0 - 0.45 * calm);
   if (cut > 0.001) {
     vec2 g = floor(gl_FragCoord.xy / max(1.0, size.y / 420.0)); float n = hash(g * vec2(0.37, 1.0) + fract(beat * 0.173) * 517.0);
     col = mix(col, vec3(l) * vec3(0.90, 1.02, 1.0), min(1.0, cut * 1.6)) * (1.0 - 0.16 * min(1.0, cut * 2.0) * step(0.5, fract(vUv.y * 210.0)));
@@ -207,9 +225,18 @@ void main() {
   }
   vec2 t = (gl_FragCoord.xy - textRect.xy) / textRect.zw;
   if (textRect.z > 0.0 && t.x > 0.0 && t.x < 1.0 && t.y > 0.0 && t.y < 1.0) { vec4 s = texture2D(tText, t); col = mix(col, s.rgb, s.a); }
-  // Half a step of interleaved gradient noise, last of all: dark fog has fewer steps than the eye has.
-  col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  // Interleaved gradient noise with the weight of a triangle, last of all: dark fog has fewer steps than the eye has.
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(time * 3.1) * 64.0, vec2(0.06711056, 0.00583715)))) * 2.0 - 1.0;
+  col += sign(ign) * (1.0 - sqrt(1.0 - abs(ign))) / 255.0;
   gl_FragColor = vec4(col, 1.0);
+}`;
+
+/** What is brighter than the sensor can hold, at half size. Its mips are the bloom: a lit wall gives nothing to it. */
+const HOT = /* glsl */`
+uniform sampler2D tScene; varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tScene, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); float b = max(c.r, max(c.g, c.b)), knee = clamp(b - 0.8, 0.0, 0.4);
+  gl_FragColor = vec4(min(c, vec3(24.0)) * max(b - 1.0, knee * knee * 1.25) / max(b, 1e-4), 1.0);
 }`;
 
 const keep = () => { /* see render */ };
@@ -220,12 +247,16 @@ export class BodycamPass {
   enabled = true;
   /** Reduced flashes: no silhouette, no static, half the grain. App copies the setting. */
   gentle = false; private flash = 0; private span = 0; private wall = 0; private readonly gate = new FlashGate();
+  /** CS19. 0 = the bodycam's lens, 1 = the drone's (uniform `drone`). */
+  drone = 0;
+  /** CS19. Signal loss of the drone feed 0..1, added to `cut` while the drone is open. */
+  droneTear = 0;
   /** Scene whose plain background colour needs care: on the canvas three.js leaves it out of tone mapping, here it cannot. */
   backdrop: THREE.Scene | null = null;
   private sky = new THREE.Color(); private skyFrom = new THREE.Color(-1, -1, -1);
   private target: THREE.WebGLRenderTarget; private cracks: THREE.WebGLRenderTarget; private baked = false;
   private geo = new THREE.BufferGeometry(); private scene = new THREE.Scene(); private cam = new THREE.Camera(); private quad: THREE.Mesh;
-  private bake: THREE.ShaderMaterial; private mat: THREE.ShaderMaterial;
+  private bake: THREE.ShaderMaterial; private mat: THREE.ShaderMaterial; private hotMat: THREE.ShaderMaterial; private hot: THREE.WebGLRenderTarget; private lut = grade();
   private canvas = document.createElement('canvas'); private ink = this.canvas.getContext('2d'); private text = new THREE.CanvasTexture(this.canvas);
   private shown = -1; private shownCam = -1; private time = 0; private after = 0;
   private buf = new THREE.Vector2();
@@ -240,9 +271,11 @@ export class BodycamPass {
     const flat = { vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending };
     this.bake = new THREE.ShaderMaterial({ ...flat, fragmentShader: BAKE });
     this.text.minFilter = this.text.magFilter = THREE.LinearFilter; this.text.generateMipmaps = false;
+    this.hot = new THREE.WebGLRenderTarget(1, 1, { type: this.target.texture.type, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    this.hotMat = new THREE.ShaderMaterial({ ...flat, fragmentShader: HOT, uniforms: { tScene: { value: this.target.texture } } });
     this.mat = new THREE.ShaderMaterial({ ...flat, vertexShader: METER, fragmentShader: FRAG, uniforms: {
-      tScene: { value: this.target.texture }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      uFastBloom: { value: false }, aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      tScene: { value: this.target.texture }, tHot: { value: this.hot.texture }, tGrade: { value: this.lut }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
+      uFastBloom: { value: false }, aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, drone: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -253,7 +286,7 @@ export class BodycamPass {
   }
   private resize(pw: number, ph: number, r: number) {
     if (pw === this.target.width && ph === this.target.height) return;
-    this.target.setSize(pw, ph); this.contact.resize();
+    this.target.setSize(pw, ph); this.hot.setSize(Math.max(1, pw >> 1), Math.max(1, ph >> 1)); this.contact.resize();
     const u = this.mat.uniforms, aspect = pw / ph, wide = aspect / (16 / 9); u.size.value.set(pw, ph); u.aspect.value = aspect; u.crackFit.value.set(Math.min(1, wide), Math.min(1, 1 / wide));
     const k = r * THREE.MathUtils.clamp(ph / r / 720, 1, 1.5), tw = Math.ceil(TEXT_W * k), th = Math.ceil(TEXT_H * k); // grows with the picture, like the lines in styles.css
     if (tw !== this.canvas.width || th !== this.canvas.height) { this.canvas.width = tw; this.canvas.height = th; this.text.dispose(); }
@@ -298,14 +331,19 @@ export class BodycamPass {
     const flash = THREE.MathUtils.clamp(s.flash || 0, 0, 1); this.time = (this.time + dt) % 3600;
     glass.flood = glass.flood < 0.01 ? 0 : glass.flood * Math.exp(-2.1 * dt); this.after = Math.max(flash, this.after * Math.exp(-4.5 * dt));
     const u = this.mat.uniforms, c01 = (v: number) => THREE.MathUtils.clamp(v || 0, 0, 1);
-    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(s.cut ?? 0); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.shut.value = c01(1 - (s.air ?? 1)) ** 1.3; u.back.value = back; u.frost.value = c01(glass.frost); u.shape.value = c01(glass.shape); u.wipe.value = glass.wipe; u.wetness.value = c01(glass.wet); u.spent.value = c01(glass.spent); u.flood.value = c01(glass.flood) * (this.gentle ? 0.15 : 1); u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
+    const droneOn = this.drone > 0.0005; this.mat.uniforms.drone.value = c01(this.drone);
+    u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(Math.max(s.cut ?? 0, droneOn ? this.droneTear : 0)); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.shut.value = c01(1 - (s.air ?? 1)) ** 1.3; u.back.value = back; u.frost.value = c01(glass.frost); u.shape.value = c01(glass.shape); u.wipe.value = glass.wipe; u.wetness.value = c01(glass.wet); u.spent.value = c01(glass.spent); u.flood.value = c01(glass.flood) * (this.gentle ? 0.15 : 1); u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
     u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
-    this.stamp(s.seconds, s.cam);
+    this.stamp(s.seconds, droneOn ? 0 : s.cam);
     const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);
     // Depth is only copied out of the multisampled buffer while somebody reads it. For those frames the arms share it with the
     // world, so they are shapes as well; that a barrel may poke into a wall does not show in flat black.
     this.target.resolveDepthBuffer = back > 0; const clear = R.clearDepth; if (back > 0) R.clearDepth = keep;
+    // The drone flies over a shadow map that is already drawn: one scene per frame, and no shadow pass on top.
+    const shadows = R.shadowMap.autoUpdate, due = R.shadowMap.needsUpdate; if (droneOn) { R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = false; }
     R.setRenderTarget(this.target); this.contact.begin(); draw(); this.contact.end(); R.clearDepth = clear; if (bg) this.backdrop!.background = bg;
+    if (droneOn) { R.shadowMap.autoUpdate = shadows; R.shadowMap.needsUpdate = due; }
+    if (!u.uFastBloom.value) { this.quad.material = this.hotMat; R.setRenderTarget(this.hot); R.render(this.scene, this.cam); this.quad.material = this.mat; }
     R.setRenderTarget(was); R.render(this.scene, this.cam);
   }
 
@@ -328,5 +366,5 @@ export class BodycamPass {
     const x = TEXT_W - 4 - g.measureText(line).width - 14; g.strokeText('REC', x, 10); g.fillText('REC', x, 10); if (t % 2 === 0) { g.fillStyle = 'rgb(232 48 40 / .95)'; g.beginPath(); g.arc(x - g.measureText('REC').width - 9, 9.5, 4.2, 0, 7); g.fill(); }
     this.text.needsUpdate = true;
   }
-  dispose() { this.contact.dispose(); this.target.depthTexture?.dispose(); this.target.dispose(); this.cracks.dispose(); this.bake.dispose(); this.mat.dispose(); this.geo.dispose(); this.text.dispose(); }
+  dispose() { this.contact.dispose(); this.target.depthTexture?.dispose(); this.target.dispose(); this.hot.dispose(); this.hotMat.dispose(); this.lut.dispose(); this.cracks.dispose(); this.bake.dispose(); this.mat.dispose(); this.geo.dispose(); this.text.dispose(); }
 }

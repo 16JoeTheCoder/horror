@@ -16,7 +16,7 @@ export class Squad {
     let n = 0; for (const p of players) {
       if (p.id === me || !p.connected) continue; n++; let r = this.rows.get(p.id); if (!r) { r = this.row(p.id); this.rows.set(p.id, r); this.root.append(r.el); }
       if (r.name.textContent !== p.name) { text(r.name, p.name); r.vol.setAttribute('aria-label', `Volume of ${p.name}`); r.kick.setAttribute('aria-label', `Kick ${p.name}`); r.block.setAttribute('aria-label', `Block ${p.name}`); }
-      r.dot.style.background = `#${SQUAD_COLORS[p.slot % SQUAD_COLORS.length].toString(16).padStart(6, '0')}`; cls(r.dot, 'talks', p.voice > 12); text(r.st, p.no_mic ? 'no mic' : p.dead ? 'dead' : ''); show(r.kick, host); show(r.block, host);
+      r.dot.style.background = `#${SQUAD_COLORS[p.slot % SQUAD_COLORS.length].toString(16).padStart(6, '0')}`; cls(r.dot, 'talks', p.voice > 12); cls(r.el, 'bot', p.bot); text(r.st, p.bot ? 'bot' : p.no_mic ? 'no mic' : p.dead ? 'dead' : ''); show(r.kick, host && !p.bot); show(r.block, host && !p.bot); show(r.vol, !p.bot); show(r.num, !p.bot);
       const v = Math.round((this.act?.volume(p.id) ?? 1) * 100); if (document.activeElement !== r.vol && r.vol.value !== String(v)) r.vol.value = String(v); text(r.num, `${v}%`);
       const l = this.act?.level?.(p.id); r.el.title = l && l.in > -99 ? `Microphone ${Math.round(l.in)} dB, levelled by ${l.trim < 0 ? '' : '+'}${Math.round(l.trim)} dB` : '';
     }

@@ -12,6 +12,9 @@ export const make: Make = stage => {
     update() {
       const me = stage.me, p = stage.shift?.pager ?? null, alone = stage.scaling?.players === 1; show(el, !!p && !!me && !me.dead); if (p) text(code, p.map(n => LEVERS[n] ?? '?').join(', ').toUpperCase());
       show(pip, alone && !!me && !me.dead && me.injector > 0); if (me) text(left, String(me.injector)); // what to press while down is said by Hud.ts, in the middle
+      if (!pip.hidden) { // every squad name has its own line above the auto-injector, never through it
+        const sq = stage.ui.querySelector<HTMLElement>('.hud .squad'); if (sq) { const top = `${Math.max(48, Math.round(sq.getBoundingClientRect().bottom + 8))}px`; if (pip.style.top !== top) pip.style.top = top; }
+      }
     },
   };
 };

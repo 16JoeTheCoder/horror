@@ -40,6 +40,8 @@ export class Avatar {
   hidden = false;
   private weapons: THREE.Object3D[] = [];
   private weaponSlot = 0;
+  /** The gun that hangs across the back, and its wire slot (CS19). */
+  private back: { gun: THREE.Object3D; slot: number } | null = null;
   private lobby = false;
   private rollKey = 0; private wasRolling = false;
   private air = false; private reloading = false; private jammed = false; private full: string | null = null;
@@ -62,7 +64,7 @@ export class Avatar {
 
   setCharacter(charId: number) {
     if (charId === this.charId) return;
-    this.hold(false); this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
+    this.hold(false); this.unsling(); this.charId = charId; this.root?.removeFromParent(); this.saved = []; this.kept = 0; this.carryK = 0;
     const c = this.assets.spawn(charId); this.root = c.root; this.ctrl = c.ctrl; this.holder.add(this.root);
     this.weapons = [1, 2, 3, 4].map(s => this.assets.weapon(s));
     this.weaponSlot = 0; this.full = null; this.air = this.reloading = this.jammed = this.wasRolling = false; this.lobby = false;
@@ -83,6 +85,7 @@ export class Avatar {
   /** The plate of the trap they stand in (`Traps.under`), world space, for as long as `snare_t` runs. */
   snare(at: THREE.Vector3 | null) { if (at) this.plate.copy(at); else if (this.snareK === 0) this.plate.setScalar(NaN); }
   /** Before this body becomes a ragdoll: the core falls on its own, as a pickup. */
+  private unsling() { if (!this.back) return; const g = this.back.gun; g.removeFromParent(); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); this.back = null; }
   letGo() { this.hold(false); this.coreK = 0; }
   private hold(on: boolean) {
     if (on === !!this.core) return; if (!on) { this.assets.toys.drop(this.core!); this.core = null; return; }
@@ -92,7 +95,7 @@ export class Avatar {
   /** Campfire pose: unarmed idle plus a per-character personality layer (chef keeps his pipe). */
   updateLobby(dt: number, x: number, y: number, z: number, yaw: number) {
     if (!this.lobby) {
-      this.lobby = true; this.root.userData.rim = 0; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = this.actK = 0; this.mounted = false; this.hold(false); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
+      this.lobby = true; this.root.userData.rim = 0; this.carried = false; this.carryK = this.mountK = this.tripK = this.snareK = this.airK = this.coreK = this.actK = 0; this.mounted = false; this.hold(false); this.unsling(); for (const w of this.weapons) w.visible = true; this.weaponSlot = 0; this.ctrl.reset(); this.ctrl.setAimPitchDeg(0);
       this.ctrl.setStance('none'); this.ctrl.resumeLoco = 'idle'; this.ctrl.setLocomotion('idle', true);
       if (this.charId === 3) this.ctrl.attachWeapon(this.weapons[2]);
     }
@@ -117,7 +120,13 @@ export class Avatar {
     this.hold(s.core !== 0 && !s.downed && !s.dead && !gone); this.coreK = near(this.coreK, !!this.core && !down, dt, 0.2);
     const slack = s.downed || s.dead; this.limp = this.carryK === 0 ? +slack : THREE.MathUtils.clamp(this.limp + (slack ? dt : -dt) / 0.3, 0, 1);
     this.syncLimbs(s.limbs);
-    if (s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; this.pumped = 9; rack(this.weapons[3], 0); }
+    // On its sling the gun lies across the back and both arms are free.
+    const slung = s.slung && !s.dead && !s.downed && !gone && !s.core && !c.severed.has('upperArm_r');
+    if (slung && this.back?.slot !== s.weapon) {
+      this.unsling(); const gun = this.weapons[Math.max(0, s.weapon - 1)]; this.back = { gun, slot: s.weapon }; c.setStance('none'); this.weaponSlot = 0; this.reloading = this.jammed = false;
+      gun.position.set(0.0, 0.0, -0.155); gun.rotation.set(-Math.PI / 2, 0.6, Math.PI / 2); c.bones['spine_02'].add(gun); gun.visible = true;
+    } else if (!slung && this.back) { this.unsling(); this.weaponSlot = 0; }
+    if (!slung && s.weapon !== this.weaponSlot && !c.severed.has('upperArm_r')) { this.weaponSlot = s.weapon; c.setStance(STANCES[s.weapon - 1], this.weapons[s.weapon - 1]); this.reloading = this.jammed = false; this.pumped = 9; rack(this.weapons[3], 0); }
     if (s.weapon) dress(this.weapons[s.weapon - 1], s.atts); if (this.pumped < 1) { this.pumped += dt; rack(this.weapons[3], pumpAt(this.pumped)); }
 
     // One behaviour fades out before the next fades in, and a dead one is where it was put, at once.

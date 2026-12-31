@@ -79,21 +79,30 @@ function finger(s: Skin, pts: THREE.Vector3[], r0: number, r1: number, side: THR
 }
 /** A hand of the rig: wrist at 0, fingers towards -Y, thumb on +z, the palm of the left one on -x. */
 export function hand(from: THREE.Mesh | THREE.Material, side: 'l' | 'r', curl: Curl): THREE.BufferGeometry {
-  const s = new Skin(), m = (from as THREE.Mesh).isMesh ? (from as THREE.Mesh).material as THREE.Material : from as THREE.Material, bend = BEND[curl], palm = new THREE.Vector3(-1, 0, 0), Z = new THREE.Vector3(0, 0, 1); s.use(m, 'hand', 0.94);
-  const P = [[0.022, 0.0165, 0.0235], [0.0, 0.0170, 0.0245], [-0.025, 0.0175, 0.0320], [-0.065, 0.0155, 0.0385], [-0.094, 0.0130, 0.0375], [-0.106, 0.0085, 0.0335]] as const;
+  const s = new Skin(), bend = BEND[curl], palm = new THREE.Vector3(-1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+  // CS19: the same worn dark work gloves as the slung hands (hands_free): leather finish from the shared part material.
+  s.flat(0.050, 0.030, 0.019, 3.62);
+  const P = [[0.022, 0.0180, 0.0250], [0.0, 0.0188, 0.0260], [-0.025, 0.0190, 0.0340], [-0.065, 0.0168, 0.0410], [-0.094, 0.0140, 0.0400], [-0.106, 0.0090, 0.0355]] as const;
   s.rings(12, 18, (i, a, o) => {
     const y = 0.022 - i / 11 * 0.128, c = Math.cos(a), z = Math.sin(a), q = 0.72, sx = Math.sign(c) * Math.abs(c) ** q, sz = Math.sign(z) * Math.abs(z) ** q; // rounder than a box, flatter than a tube
-    const knuckle = y < -0.075 && c > 0 ? 0.0022 * (0.5 + 0.5 * Math.cos(z * 0.0385 / 0.0185 * Math.PI * 2 + 3.1)) : 0; o.set(sx * along(P, y, 1) + knuckle, y, sz * along(P, y, 2)); return 0.9 + 0.1 * c + (knuckle ? knuckle * 40 : 0) - (c < -0.3 ? 0.12 : 0);
+    const knuckle = y < -0.075 && c > 0 ? 0.0024 * (0.5 + 0.5 * Math.cos(z * 0.0410 / 0.0195 * Math.PI * 2 + 3.1)) : 0; o.set(sx * along(P, y, 1) + knuckle, y, sz * along(P, y, 2)); return 0.9 + 0.1 * c + (knuckle ? knuckle * 40 : 0) - (c < -0.3 ? 0.12 : 0);
   });
+  // gauntlet cuff of the glove, rolled over the sleeve
+  s.flat(0.038, 0.024, 0.016, 3.56);
+  s.rings(6, 18, (i, a, o) => {
+    const t = i / 5, y = 0.040 - t * 0.044, c = Math.cos(a), z = Math.sin(a), q = 0.72, sx = Math.sign(c) * Math.abs(c) ** q, sz = Math.sign(z) * Math.abs(z) ** q;
+    const roll = 1 + 0.14 * Math.sin(Math.PI * Math.min(1, t * 1.35)); o.set(sx * 0.0225 * roll, y, sz * 0.0315 * roll); return 0.9 + 0.1 * c;
+  });
+  s.flat(0.050, 0.030, 0.019, 3.62);
   FINGERS.forEach(([z, len], f) => {
-    const p = new THREE.Vector3(0.001, -0.092, z), pts = [p.clone()], first = curl === 'trigger' && f === 0; let a = 0;
+    const p = new THREE.Vector3(0.001, -0.090, z), pts = [p.clone()], first = curl === 'trigger' && f === 0; let a = 0;
     for (let k = 0; k < 3; k++) { const turn = first ? [0.55, 0.85, 0.45][k] : bend[k] * (1 + 0.05 * f); for (let j = 0; j < 3; j++) { a += turn / 3; p.x -= Math.sin(a) * BONES[k] * len / 3; p.y -= Math.cos(a) * BONES[k] * len / 3; p.z += curl === 'flat' ? z * 0.045 : -z * 0.012; pts.push(p.clone()); } }
-    finger(s, pts, 0.0098 - f * 0.0004, 0.0074 - f * 0.0004, Z, palm);
+    finger(s, pts, 0.0105 - f * 0.0004, 0.0081 - f * 0.0004, Z, palm);
   });
   // The thumb leaves from the heel of the hand and lies across, or beside, what the fingers hold.
   const open = curl === 'flat' ? 0 : curl === 'hold' ? 0.5 : 1, d = new THREE.Vector3(-0.15 - 0.40 * open, -0.72, 0.62 - 0.12 * open).normalize(), p = new THREE.Vector3(-0.003, -0.026, 0.024), pts = [p.clone()], turn = new THREE.Vector3(-0.35, -0.55, -0.75).normalize();
   for (const L of [0.034, 0.030, 0.023]) for (let j = 0; j < 3; j++) { d.addScaledVector(turn, 0.11 * open + 0.03).normalize(); p.addScaledVector(d, L / 3); pts.push(p.clone()); }
-  finger(s, pts, 0.0132, 0.0086, new THREE.Vector3(0.75, 0, 0.66).normalize(), palm);
+  finger(s, pts, 0.0140, 0.0092, new THREE.Vector3(0.75, 0, 0.66).normalize(), palm);
   return s.build(side === 'r');
 }
 

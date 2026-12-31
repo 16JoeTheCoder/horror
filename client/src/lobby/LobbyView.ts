@@ -7,7 +7,7 @@ import { cls, h, show, text } from '../ui/dom';
 import { settings } from '../ui/Settings';
 import { Squad, type SquadActions } from './Squad';
 
-export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; start(): void; gesture(): void; /** What the next match will be. Anybody may say so. */ setMode?(m: Mode): void; /** Volumes of the others, and the host's Kick and Block. */ squad?: SquadActions }
+export interface LobbyActions { create(name: string): void; join(name: string, code: string): void; mic(): void; mute(): void; pick(id: number): void; start(): void; gesture(): void; /** What the next match will be. Anybody may say so. */ setMode?(m: Mode): void; /** CS19: companions for the next match, 0 to 2, for anybody to set. */ bots(n: number): void; /** Volumes of the others, and the host's Kick and Block. */ squad?: SquadActions }
 
 /** What a mode is, for whoever rests the mouse on it. */
 const ABOUT: Record<Mode, string> = { story1: 'Escape Oakhaven. Follow the amber light', story2: 'Cross the dam and escape through the blast door', survival: 'Build by day, survive the night', watch: 'One watches the cameras, the others walk', lockdown: 'Three repairs, then run', zombies_redline: 'Zombies, no end' };
@@ -28,13 +28,17 @@ export class LobbyView {
   private startBtn = h('button', { class: 'main', type: 'button', 'data-qa': 'start' }, 'Start');
   private modes: { mode: Mode; el: HTMLButtonElement }[] = [{ mode: 'story1', el: h('button', { type: 'button', 'data-qa': 'mode-story' }, 'Pinefall') }, { mode: 'story2', el: h('button', { type: 'button', 'data-qa': 'mode-story2' }, 'Blackwater') }, { mode: 'survival', el: h('button', { type: 'button', 'data-qa': 'mode-endless' }, 'Camp Endless') }, { mode: 'watch', el: h('button', { type: 'button', 'data-qa': 'mode-watch' }, 'Night Watch') }, { mode: 'lockdown', el: h('button', { type: 'button', 'data-qa': 'mode-lockdown' }, 'Lockdown') }, { mode: 'zombies_redline', el: h('button', { type: 'button', 'data-qa': 'mode-redline' }, 'Zombies') }];
   private modeRow = h('div', { class: 'seg', role: 'group', 'aria-label': 'What to play' }, ...this.modes.map(m => m.el));
+  /** Company 0 1 2: how many companions come along. Greyed in Sector-9. */
+  private company = [0, 1, 2].map(n => ({ n, el: h('button', { type: 'button', 'data-qa': `company-${n}`, 'aria-pressed': 'false', onclick: () => this.setBots(n) }, String(n)) }));
+  private companyBox = h('div', { class: 'company', role: 'group', 'aria-label': 'Company' }, h('span', { class: 'tag' }, 'Company'), h('div', { class: 'seg' }, ...this.company.map(c => c.el)));
+  private bots: (n: number) => void; private botN = 0; private sector = false;
   private busy = false; private room = '';
   private t = 0; private look = new THREE.Vector3(0, 1, 0);
 
   private gear = () => h('button', { type: 'button', 'data-qa': 'settings-open', onclick: () => settings.open() }, 'Settings');
 
   constructor(act: LobbyActions) {
-    this.squad.act = act.squad ?? null;
+    this.bots = act.bots; this.squad.act = act.squad ?? null;
     this.name.value = localStorage.getItem('horror.name') ?? ''; this.code.value = /^#[A-Za-z]{5}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '';
     const go = (code?: string) => {
       act.gesture(); const n = this.name.value.trim() || 'Somebody';
@@ -49,12 +53,13 @@ export class LobbyView {
     this.muteBtn.onclick = () => act.mute(); this.startBtn.onclick = () => { act.gesture(); act.start(); };
     this.codeBox.onclick = async () => { try { await navigator.clipboard.writeText(this.room); text(this.copied, 'Copied'); } catch { return; } setTimeout(() => text(this.copied, ''), 1200); };
     for (const m of this.modes) { m.el.onclick = () => act.setMode?.(m.mode); m.el.title = ABOUT[m.mode]; }
-    this.bar = h('div', { class: 'bar' }, h('div', { class: 'tonight' }, this.modeRow), pick, h('div', { class: 'actions' }, this.muteBtn, this.gear(), this.startBtn));
+    this.bar = h('div', { class: 'bar' }, h('div', { class: 'tonight' }, this.modeRow, this.companyBox), pick, h('div', { class: 'actions' }, this.muteBtn, this.gear(), this.startBtn));
     this.root.append(this.card, this.codeBox, this.squad.root, this.extra, this.bar); this.mode('menu');
   }
 
   mode(m: 'menu' | 'lobby' | 'none') { show(this.card, m === 'menu'); show(this.bar, m === 'lobby'); show(this.codeBox, m === 'lobby'); this.inLobby = m === 'lobby'; show(this.squad.root, false); show(this.extra, m === 'lobby'); show(this.root, m !== 'none'); if (m !== 'menu') this.setBusy(false); }
   error(msg: string) { text(this.err, msg); this.setBusy(false); }
+  private setBots(n: number) { if (this.sector) return; this.bots(n); }
   private setBusy(b: boolean) { this.busy = b; this.createBtn.disabled = this.joinBtn.disabled = b; }
   setRoom(code: string) { this.room = code; text(this.codeText, code); history.replaceState(null, '', `${location.pathname}${location.search}#${code}`); }
   setMic(s: MicState) { text(this.muteBtn, s === 'on' ? 'Mic on' : s === 'denied' ? 'Mic blocked' : s === 'missing' ? 'No mic' : 'Mic off'); cls(this.muteBtn, 'on', s === 'on'); this.muteBtn.setAttribute('aria-pressed', String(s === 'on')); }
@@ -67,6 +72,9 @@ export class LobbyView {
     });
     show(this.squad.root, this.inLobby && s.players.some(p => p.connected && p.id !== me)); this.squad.update(s.players, me, s.host_id === me);
     for (const m of this.modes) { const on = m.mode === s.mode; cls(m.el, 'mine', on); m.el.setAttribute('aria-pressed', String(on)); }
+    this.sector = s.mode === 'zombies_redline'; this.botN = s.players.filter(p => p.bot).length;
+    for (const c of this.company) { const on = !this.sector && c.n === this.botN; cls(c.el, 'mine', on); c.el.setAttribute('aria-pressed', String(on)); c.el.disabled = this.sector; c.el.setAttribute('aria-disabled', String(this.sector)); }
+    cls(this.companyBox, 'off', this.sector);
   }
 
   /** Slow drift on the title screen, a steady frame of all five slots in the lobby. */
