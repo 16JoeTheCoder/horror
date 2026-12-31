@@ -26,9 +26,12 @@ try {
 
   // --- darkness ---
   const now = await survey(a, shot), compiled = await programs(); // after the survey: it draws without the bodycam pass, which is a set of programs of its own
-  const drop = 1 - now.woods.raw / BEFORE.woods.raw, through = 1 - now.woods.seen / BEFORE.woods.seen;
-  check('the outer woods are at least 60% darker', drop >= 0.6 && through >= 0.6, `${r2(drop * 100)}% in the scene, ${r2(through * 100)}% on screen`);
-  check('  and the torch still opens them', now.beam.seen > now.woods.seen * 2, `${now.woods.seen} dark, ${now.beam.seen} lit`);
+  // Since CS19 the haze takes the light of the moon (CS19_ARCH.md, section 5): trunks and monsters are black shapes before it, so the picture as a
+  // whole is no longer nearly black. What has to hold: nothing in the woods is lit, the screen stays under the old night, and the torch opens what it points at.
+  const drop = 1 - now.woods.raw / BEFORE.woods.raw;
+  check('the outer woods are at least 60% darker', drop >= 0.6, `${r2(drop * 100)}% in the scene`);
+  check('  and on screen darker than the old night, haze and all', now.woods.seen < BEFORE.woods.seen, `${now.woods.seen} of ${BEFORE.woods.seen}`);
+  check('  and the torch opens what it points at', now.spot.raw > now.shade.raw * 2 && now.spot.seen > now.shade.seen * 1.5, `scene ${now.shade.raw} to ${now.spot.raw}, screen ${now.shade.seen} to ${now.spot.seen}`);
 
   // --- cues ---
   const hush = () => game(() => window.__game.dread.hush); b.events.length = 0; await dev('hush');

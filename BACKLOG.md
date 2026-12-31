@@ -115,3 +115,9 @@ CS19 commits to **one showcase map — Chapter 1, Oakhaven** — and one super p
 - **Decoy recorder:** throw the cassette recorder; it plays a shot or a voice out of the tape a few seconds later. Hosts answer it, the Widowmaker walks to it, a Mimic learns it. (Cans and the PA desk already do half of this.)
 - **It is counting (D3)** and **the empty night (D2):** both still among the best cheap ones, neither built.
 - **Built in CS19 out of this list:** two flashes of the torch (B2), your own bodycam a little late (D5), and a seat on the boat for survivors: ask them the one question, stop them at gunpoint, take them along and see who got off.
+
+### Left over from CS19
+- **People look like wood toys** beside everything else now: the character bodies are the next thing to rebuild. They were off limits in CS19 (`client/public/assets/characters/**`).
+- **Surfaces that still look cheap:** stained glass is flat, plaster and timber fronts are large and clean, the tiles of St. Jude are too clean, hazard stripes are flat, the Mule is too red, the dawn of Camp Endless is flat, far cliffs are stretched, a few rocks show their facets.
+- **A false light does not draw every host:** a Lurker runs from voices and the Seamstress ignores them, so with only those about, the light comes and nobody does.
+- **The Widowmaker** is 4.2 m to its fingertips and can be hit up to 3.4 m, which is trunk and face.

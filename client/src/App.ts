@@ -251,7 +251,7 @@ async function boot() {
     interp.reset(); fps.end(); spectate.reset(); me = w.player_id; lobby.setRoom(w.room_code);
     for (const id of [...avatars.keys()]) dropAvatar(id);
     if (!world || world.seed !== w.seed || world.map_id !== w.map_id || !phys) {
-      dolls?.dispose(); dolls = null; debris?.dispose(); debris = null; phys?.dispose(); forest.build(w); perches.build(w); landmarks.build(w); breakables.build(w); endless.build(w); jude.build(w); zones.build(w); kit.build(w); water.build(w); oakhaven.build(w, kit.panes); blackwater.build(w); lockers.build(w); storm.roofs(w.indoors); phys = new Physics(w);
+      settling = 6; dolls?.dispose(); dolls = null; debris?.dispose(); debris = null; phys?.dispose(); forest.build(w); perches.build(w); landmarks.build(w); breakables.build(w); endless.build(w); jude.build(w); zones.build(w); kit.build(w); water.build(w); oakhaven.build(w, kit.panes); blackwater.build(w); lockers.build(w); storm.roofs(w.indoors); phys = new Physics(w);
     }
     npcs.clear(); hoard.clear(); monsters.build(w); mules.build(w); trolleys.build(); rockfall.build(w); snares.build(w); finds.clear(); grabs.clear(); fps.pools = w.pools; fps.build(w); dam.build(w); gear.build(w); cctv.build(w); traps = []; debris?.dispose(); debris = new Debris(phys, scene); worldSfx.build(w); zoneSfx.build(w.zones); oak.build(w); bossSfx.build(w); hillSfx.build(w); speakers.build(w.landmarks); note.close(); used = []; broken = []; structures.sync(built = []);
     dolls?.dispose(); npcs.flesh = dolls = new RagdollSystem(phys, scene); // no blood or limbs carried over from the last match
@@ -568,9 +568,11 @@ async function boot() {
   }
 
   /** Trades resolution for frame rate: drops in steps while frames miss 60 Hz, recovers slowly.
-   *  One slow second is a hitch (a shader compiling, a page resizing), not load, so it takes two in a row. */
-  let frames = 0, spent = 0, calm = 0, slow = 0;
+   *  One slow second is a hitch (a shader compiling, a page resizing), not load, so it takes two in a row. And while a page opens
+   *  or a map is built, textures go to the card for seconds: that says nothing about how fast the card is. */
+  let frames = 0, spent = 0, calm = 0, slow = 0, settling = 6;
   function adapt(dt: number) {
+    if (settling > 0) { settling -= dt; frames = spent = slow = 0; return; }
     if (document.hidden || dt >= 0.1) return; frames++; spent += dt; if (spent < 1) return;
     const ms = spent / frames * 1000; frames = spent = 0; let r = ratio;
     slow = ms > 18.5 ? slow + 1 : 0;
