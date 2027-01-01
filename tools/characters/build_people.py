@@ -920,6 +920,9 @@ def build_role(role):
         if not geo.v or not geo.f: continue
         if bone not in anchors:
             a = empty(bone); plain_child(a, root); anchors[bone] = a
+            # Anchor at the bone's rest point so the GLB is a proper standing figure on its own
+            # (game applySkin only clones the mesh children, so runtime behaviour is unchanged).
+            r = REST[bone]; a.location = (r.x, -r.z, r.y)
         # weld equal vertices so smooth normals survive; then local coords relative to bone rest
         mp = {}; nv = []; nf = []
         for f in geo.f:
