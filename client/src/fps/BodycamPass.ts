@@ -8,7 +8,9 @@ import { glass } from './Glass';
 import { grade } from './Grade';
 
 /** Barrel strength. The corners stay put and the centre magnifies by 1 + CURVE, so no black edge ever shows. */
-const CURVE = 0.11;
+const CURVE = 0.12;
+/** Extra barrel that only builds toward the left and right edges: a wider horizontal lens, like an action-cam bodycam. */
+const SIDE = 0.085;
 /** Strength of the sharpening, 0..1. */
 const SHARP = 0.40;
 /** The recorder's stamp, top right, where body cameras burn it in. CSS pixels; styles.css keeps .feed below it. */
@@ -20,6 +22,7 @@ export interface BodycamState {
   /** Clock on the overlay. */ seconds: number; /** Camera number on the overlay, 0 hides it. */ cam: number; /** Blood on the glass, 0..1. */ hurt: number;
   /** Signal loss, 0..1 (FeedCut.amount). */ cut?: number; /** Drops and breath on the glass, 0..1 (LensWeather). */ rain?: number; fog?: number;
   /** Air left, 1 = plenty (`1 - PlayerSnap.breath`). The picture closes from the edges as it runs out. */ air?: number;
+  /** Camera yaw rate, rad/s: the sensor reads its rows a little apart, so a fast turn shears the picture. */ turn?: number;
 }
 
 /** AgX for what is bright, and the picture everybody knows for what is not. AgX alone lifts the last steps above black to three times
@@ -81,7 +84,7 @@ void main() {
 const FRAG = /* glsl */`
 #include <tonemapping_pars_fragment>
 uniform highp sampler3D tGrade; uniform sampler2D tHot; uniform sampler2D tScene, tCrack, tText, tDepth; uniform vec2 size, crackFit; uniform vec4 textRect;
-uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut, frost, shape, wipe, wetness, spent, flood, drone;
+uniform float aspect, fear, lens, hurt, expo, time, cut, back, calm, rain, fog, shut, frost, shape, wipe, wetness, spent, flood, drone, turn;
 uniform bool uFastBloom;
 varying vec2 vUv; varying float vDark;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -128,8 +131,9 @@ vec3 rime(vec2 c, float r2) {
   return vec3(ice * (1.0 - bare), bare, palm);
 }
 void main() {
-  vec2 c = vUv * 2.0 - 1.0; float r2 = dot(c * vec2(aspect, 1.0), c * vec2(aspect, 1.0)) / (aspect * aspect + 1.0);
-  vec2 q = c * (1.0 + ${CURVE} * r2) / (1.0 + ${CURVE}); float line = 0.0, tint = 1.0, glint = 0.0;
+  vec2 rs = vec2(turn * (vUv.y - 0.5) * 0.007, 0.0); // rolling shutter: lower rows arrive late, so a turn leans the frame
+  vec2 c = (vUv + rs) * 2.0 - 1.0; float r2 = dot(c * vec2(aspect, 1.0), c * vec2(aspect, 1.0)) / (aspect * aspect + 1.0);
+  vec2 q = vec2(c.x * (1.0 + ${CURVE} * r2 + ${SIDE} * c.x * c.x) / (1.0 + ${CURVE} + ${SIDE}), c.y * (1.0 + ${CURVE} * r2) / (1.0 + ${CURVE})); float line = 0.0, tint = 1.0, glint = 0.0;
   if (lens > 0.001) {
     vec4 g = texture2D(tCrack, 0.5 + 0.5 * c * crackFit); float on = smoothstep(0.0, 0.05, lens - g.a), px = 1.0 / size.y, d = g.r * 0.02;
     vec2 tilt = g.gb - 0.5; q += tilt * on * 0.030; tint = 1.0 + (g.g - 0.5) * 0.30 * on;
@@ -152,7 +156,7 @@ void main() {
   if (rain > 0.003) { vec2 p = c * vec2(aspect, 1.0) * 0.5; vec3 w = wet(p, 6.0, 1.0), s = wet(p + 0.37, 13.0, 61.0); if (s.z > w.z) w = s; q -= w.xy * w.z * 0.055; bead = w.z * (0.35 + 0.65 * smoothstep(0.1, 1.0, length(w.xy))) * (0.5 - 0.5 * w.y); }
   vec3 ice = vec3(0.0); if (frost > 0.003) { ice = rime(c, r2); q += (vec2(hash(floor(c * 190.0)), hash(floor(c * 190.0) + 9.0)) - 0.5) * 0.012 * ice.x; }
   if (wetness > 0.003) q.x += (lump(vec2(c.x * 2.0, c.y * 46.0)) - 0.5) * 0.016 * wetness; // what the hand has smeared runs along its way
-  float rim = smoothstep(0.34, 1.0, r2); vec2 uv = 0.5 + 0.5 * q, ca = c * rim * (0.0016 + 0.0024 * fear); // colours part at the edge of the glass, never where you aim
+  float rim = smoothstep(0.34, 1.0, r2) * (1.0 + 0.55 * c.x * c.x); vec2 uv = 0.5 + 0.5 * q, ca = c * rim * (0.0017 + 0.0025 * fear); // colours part at the edge of the glass, never where you aim
   vec3 mid = safe(texture2D(tScene, uv).rgb), col = vec3(safe(texture2D(tScene, uv + ca).rgb).r, mid.g, safe(texture2D(tScene, uv - ca).rgb).b);
   { // Contrast adaptive sharpening (FidelityFX CAS, five taps, linear light). Where something is brighter than 1 the weight is 0: no rings round a flare.
     vec2 px = 1.0 / size; vec3 n = safe(texture2D(tScene, uv + vec2(0.0, px.y)).rgb), s = safe(texture2D(tScene, uv - vec2(0.0, px.y)).rgb), e = safe(texture2D(tScene, uv + vec2(px.x, 0.0)).rgb), w = safe(texture2D(tScene, uv - vec2(px.x, 0.0)).rgb);
@@ -171,6 +175,7 @@ void main() {
   }
   // Bloom: only from what is brighter than the sensor can hold.
   col += hot / (1.0 + 0.45 * max(hot.r, max(hot.g, hot.b)));
+  col = mix(col, near, 0.20 * smoothstep(0.55, 1.0, r2)); // the edges of a cheap wide lens go soft
   float around = dot(glow, vec3(0.3, 0.6, 0.1));
   col = mix(col, vec3(0.20, 0.006, 0.010) * (around * 1.6 + 0.05) + col * vec3(0.30, 0.02, 0.02), blood.z * 0.90);
   col = col * (1.0 - 0.10 * bead) + glow * bead * 0.55;
@@ -187,7 +192,11 @@ void main() {
   col *= tint; col = mix(col, vec3(around * 2.4 + 0.13), line * 0.80) + glint * (around * 0.16 + 0.004);
   // The drone's eye reads shapes from 62 m: a little local contrast on the scene (unsharp against its own blur).
   if (drone > 0.0005) col += (mid - near) * 0.55 * drone;
-  float vig = smoothstep(0.30, 1.05, r2); col *= expo * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
+  float vig = smoothstep(0.30, 1.05, r2);
+  float ae = expo * (1.0 + vDark * (0.08 + 0.03 * sin(time * 0.63 + 1.7))) * (1.0 + 0.02 * sin(time * 0.9) * (0.4 + 0.6 * vDark));
+  float wb = 0.028 * sin(time * 0.11) + 0.014 * sin(time * 0.27 + 2.1); // white balance never quite settles
+  col *= vec3(1.0 + wb, 1.0, 1.0 - wb);
+  col *= ae * (1.0 + 1.3 * smoothstep(0.0, 0.2, cut)) * (1.0 - vig * (0.30 + 0.34 * fear)) * (1.0 + 0.05 * (1.0 - vig));
   if (spent > 0.001) col *= 1.0 - spent * 0.55 * smoothstep(0.38, 1.05, r2);
   if (shut > 0.001) { float in_ = mix(1.25, 0.10, shut); vec2 e = c * vec2(1.0, 1.0 + 0.25 * shut); col *= 1.0 - shut * 0.97 * smoothstep(in_ - 0.25 - 0.3 * shut, in_ + 0.35, length(e)); } // no air: it closes to a tunnel
   col = AgXToneMapping(col);
@@ -275,7 +284,7 @@ export class BodycamPass {
     this.hotMat = new THREE.ShaderMaterial({ ...flat, fragmentShader: HOT, uniforms: { tScene: { value: this.target.texture } } });
     this.mat = new THREE.ShaderMaterial({ ...flat, vertexShader: METER, fragmentShader: FRAG, uniforms: {
       tScene: { value: this.target.texture }, tHot: { value: this.hot.texture }, tGrade: { value: this.lut }, tCrack: { value: this.cracks.texture }, tText: { value: this.text }, tDepth: { value: this.target.depthTexture }, back: { value: 0 }, calm: { value: 0 }, size: { value: new THREE.Vector2() }, crackFit: { value: new THREE.Vector2(1, 1) }, textRect: { value: new THREE.Vector4() },
-      uFastBloom: { value: false }, aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, drone: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
+      uFastBloom: { value: false }, aspect: { value: 1 }, fear: { value: 0 }, lens: { value: 0 }, hurt: { value: 0 }, expo: { value: 1 }, time: { value: 0 }, cut: { value: 0 }, rain: { value: 0 }, fog: { value: 0 }, shut: { value: 0 }, frost: { value: 0 }, shape: { value: 0 }, wipe: { value: -1 }, wetness: { value: 0 }, spent: { value: 0 }, flood: { value: 0 }, drone: { value: 0 }, turn: { value: 0 }, toneMappingExposure: { value: renderer.toneMappingExposure },
     } });
     this.quad = new THREE.Mesh(this.geo, this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false;
   }
@@ -315,9 +324,21 @@ export class BodycamPass {
   /** Where a point of the undistorted picture lands on screen, in NDC. DOM overlays use it to stay on target. */
   warp(v: THREE.Vector2): THREE.Vector2 {
     if (!this.enabled) return v;
-    const a = this.target.width / this.target.height, s = Math.hypot(v.x * a, v.y) / Math.hypot(a, 1); if (s < 1e-6) return v;
-    let p = s; for (let i = 0; i < 5; i++) p -= (p + CURVE * p * p * p - s * (1 + CURVE)) / (1 + 3 * CURVE * p * p);
-    return v.multiplyScalar(p / s);
+    const a = this.target.width / this.target.height, D = a * a + 1, kx = 1 + CURVE + SIDE, ky = 1 + CURVE, qx = v.x, qy = v.y;
+    if (Math.abs(qx) + Math.abs(qy) < 1e-6) return v;
+    // Newton on the two-axis lens map in the shader (q = screen): undo it so labels and the aim point stay on target.
+    let x = qx, y = qy;
+    const f = (x: number, y: number) => { const r2 = (a * a * x * x + y * y) / D;
+      return [x * (1 + CURVE * r2 + SIDE * x * x) / kx - qx, y * (1 + CURVE * r2) / ky - qy, r2]; };
+    for (let i = 0; i < 6; i++) {
+      const [fx, fy, r2] = f(x, y), drx = 2 * a * a * x / D, dry = 2 * y / D;
+      const jxx = (1 + CURVE * r2 + SIDE * x * x + x * (CURVE * drx + 2 * SIDE * x)) / kx, jxy = x * CURVE * dry / kx;
+      const jyx = y * CURVE * drx / ky, jyy = (1 + CURVE * r2 + y * CURVE * dry) / ky, det = jxx * jyy - jxy * jyx;
+      if (Math.abs(det) < 1e-9) break;
+      const dx = (jyy * fx - jxy * fy) / det, dy = (jxx * fy - jyx * fx) / det; x -= dx; y -= dy;
+      if (Math.abs(dx) + Math.abs(dy) < 1e-7) break;
+    }
+    return v.set(x, y);
   }
 
   render(draw: () => void, s: BodycamState, dt: number) {
@@ -334,6 +355,7 @@ export class BodycamPass {
     const droneOn = this.drone > 0.0005; this.mat.uniforms.drone.value = c01(this.drone);
     u.fear.value = c01(s.fear); u.lens.value = c01(s.lens); u.hurt.value = c01(s.hurt); u.cut.value = this.gentle ? 0 : c01(Math.max(s.cut ?? 0, droneOn ? this.droneTear : 0)); u.rain.value = c01(s.rain ?? 0); u.fog.value = c01(s.fog ?? 0); u.shut.value = c01(1 - (s.air ?? 1)) ** 1.3; u.back.value = back; u.frost.value = c01(glass.frost); u.shape.value = c01(glass.shape); u.wipe.value = glass.wipe; u.wetness.value = c01(glass.wet); u.spent.value = c01(glass.spent); u.flood.value = c01(glass.flood) * (this.gentle ? 0.15 : 1); u.calm.value = this.gentle ? 1 : 0; u.time.value = this.time; u.toneMappingExposure.value = R.toneMappingExposure;
     u.expo.value = 1 + flash * 0.45 - (this.after - flash) * 0.28;
+    u.turn.value = THREE.MathUtils.clamp(s.turn ?? 0, -3, 3);
     this.stamp(s.seconds, droneOn ? 0 : s.cam);
     const bg = this.backdrop?.background; if ((bg as THREE.Color | null)?.isColor) this.backdrop!.background = this.unmap(bg as THREE.Color, R.toneMappingExposure);
     // Depth is only copied out of the multisampled buffer while somebody reads it. For those frames the arms share it with the

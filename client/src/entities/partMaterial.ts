@@ -1,10 +1,12 @@
-// The one material behind every character, weapon, monster and gib. Nothing here has UVs, so all detail is
+// The one material behind every character, weapon, monster and gib. Hardly anything here has UVs, so detail is
 // procedural in the part's own space, in metres: it sticks to the limb and is the same size on every scale.
+// The squad's models also bring pictures (SkinTiles.ts); there the noise steps back.
 // `finish` = kind + roughness (0.01..0.99) picks the surface; the kind comes from the source material's name.
 import * as THREE from 'three';
 import { SQUAD_COLORS } from '../../../shared/characters';
 import { roofedLights, roofedMaps } from '../textures/triplanar';
 import { weather } from '../textures/weather';
+import { TILE_FRAG_PARS, TILE_VERT, TILE_VERT_PARS, tiles } from './SkinTiles';
 
 export const KINDS = ['plain', 'cloth', 'skin', 'leather', 'hair', 'metal', 'rust', 'glow', 'eye', 'flesh', 'wood', 'bone', 'gore', 'moss', 'stone', 'gunmetal', 'gunpaint', 'bodywork', 'void', 'gunwood'] as const;
 /** A finish may carry a squad colour on top, 1 to 6 times this. */
@@ -55,12 +57,18 @@ function noise3(): THREE.Data3DTexture {
 const VERT_PARS = /* glsl */`
 attribute vec4 aPaint;
 varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen; flat varying float vRim;
+#ifndef PART_FIXTURE
+${TILE_VERT_PARS}
+#endif
 `;
 const VERT = /* glsl */`
 {
   mat3 pm = mat3( batchingMatrix );
   vec3 ps = max( vec3( length( pm[0] ), length( pm[1] ), length( pm[2] ) ), vec3( 1e-6 ) );
   vPartP = position * ps; vPartN = normal / ps;
+  #ifndef PART_FIXTURE
+  ${TILE_VERT}
+  #endif
   vPartR = mat3( viewMatrix ) * mat3( pm[0] / ps.x, pm[1] / ps.y, pm[2] / ps.z );
   int pi = int( getIndirectIndex( gl_DrawID ) ), pw = textureSize( batchingColorTexture, 0 ).x;
   float pf = texelFetch( batchingColorTexture, ivec2( pi % pw, pi / pw ), 0 ).a;
@@ -73,6 +81,9 @@ const VERT = /* glsl */`
 const FRAG_PARS = /* glsl */`
 varying vec3 vPartP; varying vec3 vPartN; flat varying float vFinish; flat varying mat3 vPartR; flat varying float vOpen; flat varying float vRim; uniform vec3 partRim[ 7 ];
 uniform highp sampler3D partNoise; uniform float partFlash;
+#ifndef PART_FIXTURE
+${TILE_FRAG_PARS}
+#endif
 struct Part { vec3 color; vec3 bump; float rough; float metal; float glow; };
 /** Two noise octaves plus one pattern per surface. Fine patterns fade out before they can shimmer. */
 Part partSurface( vec3 base, vec3 n ) {
@@ -102,11 +113,18 @@ Part partSurface( vec3 base, vec3 n ) {
   #endif
   vec4 a = texture( partNoise, p * sa ), b = texture( partNoise, p * sb );
   vec3 ga = ( a.rgb * 2.0 - 1.0 ), gb = ( b.rgb * 2.0 - 1.0 );
+  #ifndef PART_FIXTURE
+    // Folds, dirt and pores are in the picture already: keep the tone of each surface, and little of its noise.
+    if ( vTile > 0.5 ) { a.a = mix( 0.55, a.a, 0.3 ); b.a = mix( 0.5, b.a, 0.35 ); ga *= 0.3; gb *= 0.5; }
+  #endif
   float px = max( length( dFdx( p ) ), length( dFdy( p ) ) );
   vec3 an = abs( n ); vec2 uv = an.y > max( an.x, an.z ) ? p.xz : an.x > an.z ? p.zy : p.xy;
   if ( k == 1 ) {
     // Coarse weave, creases and damp patches.
     vec2 t = uv * 1050.0; float fade = 1.0 - smoothstep( 0.0012, 0.0040, px ), weave = sin( t.x ) * sin( t.y ) * fade;
+    #ifndef PART_FIXTURE
+      if ( vTile > 0.5 ) weave = 0.0; // the picture has its own threads
+    #endif
     float damp = smoothstep( 0.52, 0.80, a.a );
     s.color *= ( 0.62 + 0.42 * a.a ) * ( 0.86 + 0.24 * b.a ) * ( 1.0 + 0.16 * weave ) * ( 1.0 - 0.22 * damp );
     s.bump = ga * 0.26 + gb * 0.20; s.rough = 0.93 - 0.25 * damp;
@@ -193,14 +211,14 @@ const shared: (THREE.MeshStandardMaterial | undefined)[] = []; let noise: THREE.
 /** One instance and one program for every batch of bodies, so a second batch never compiles anything new. `fixture` = doors and lamps, which stay lit in a flash like the house around them. */
 export function partMaterial(fixture = false): THREE.MeshStandardMaterial {
   const old = shared[+fixture]; if (old) return old;
-  noise ??= noise3(); const uniforms = { partNoise: { value: noise }, partFlash: weather.flash, partRim: { value: [new THREE.Color(0), ...SQUAD_COLORS.map(c => new THREE.Color(c))] } };
+  noise ??= noise3(); const uniforms = { partNoise: { value: noise }, partTiles: { value: tiles }, partFlash: weather.flash, partRim: { value: [new THREE.Color(0), ...SQUAD_COLORS.map(c => new THREE.Color(c))] } };
   // Double sided with the true normal on both faces: mirrored parts flip their winding and must not turn black.
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.name = fixture ? 'fixtures' : 'parts'; if (fixture) m.defines = { ...m.defines, PART_FIXTURE: '' };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
-      .replace('#include <map_fragment>', 'vec3 partN = normalize( vPartN ); Part part = partSurface( vColor.rgb, partN );')
+      .replace('#include <map_fragment>', `vec3 partN = normalize( vPartN ); Part part = partSurface( vColor.rgb${fixture ? '' : ' * partTile()'}, partN );`)
       .replace('#include <color_fragment>', 'diffuseColor.rgb = part.color;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( part.rough, 0.05, 1.0 );')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = part.metal;')

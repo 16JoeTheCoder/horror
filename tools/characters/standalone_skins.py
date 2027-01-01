@@ -332,12 +332,18 @@ def build_preview(key, rest):
         "nodes": nodes,
         "meshes": out_meshes,
         "materials": copy.deepcopy(s.get("materials", [])),
+        "textures": copy.deepcopy(s.get("textures", [])),
+        "samplers": copy.deepcopy(s.get("samplers", [])),
+        "images": [{**im, "bufferView": im["bufferView"] + base_s_views} for im in s.get("images", [])],
         "skins": [skin],
         "animations": animations,
         "accessors": accs,
         "bufferViews": views,
         "buffers": [{"byteLength": len(combined)}],
     }
+    for k in ("textures", "samplers", "images"):
+        if not doc[k]:
+            del doc[k]
     return doc, combined, {
         "key": key,
         "tris": sum(s["accessors"][p["indices"]]["count"] // 3 for me in s.get("meshes", []) for p in me["primitives"] if "indices" in p),

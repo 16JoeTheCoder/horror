@@ -3,6 +3,7 @@
 // It leans on private fields of three 0.170's BatchedMesh, which package-lock pins.
 import * as THREE from 'three';
 import { partMaterial } from './partMaterial';
+import { cutShadow } from './SkinTiles';
 
 interface GeoInfo { start: number; count: number }
 interface Internals {
@@ -14,7 +15,7 @@ interface Internals {
 const HAZE = 2.7;
 /** The same thing with all corners within a cell of `grain` metres pulled into one point. Colour, finish and the way a face looks stay. null = not worth it. */
 function coarse(g: THREE.BufferGeometry, grain: number): THREE.BufferGeometry | null {
-  const p = g.attributes.position, nor = g.attributes.normal, pnt = g.attributes.aPaint, idx = g.index!, cells = new Map<string, { x: number; y: number; z: number; n: number }>(), of: { x: number; y: number; z: number; n: number }[] = [], q = (v: number) => Math.round(v / grain);
+  const p = g.attributes.position, nor = g.attributes.normal, pnt = g.attributes.aPaint, tile = g.attributes.aTile, idx = g.index!, cells = new Map<string, { x: number; y: number; z: number; n: number }>(), of: { x: number; y: number; z: number; n: number }[] = [], q = (v: number) => Math.round(v / grain);
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = `${q(x)},${q(y)},${q(z)}`; let c = cells.get(k); if (!c) cells.set(k, c = { x: 0, y: 0, z: 0, n: 0 }); c.x += x; c.y += y; c.z += z; c.n++; of[i] = c; }
   const keep: number[] = [], name = new Map<number, number>(), out: number[] = [], seen = new Set<string>(), num = new Map<object, number>(), id = (c: object) => { let n = num.get(c); if (n === undefined) num.set(c, n = num.size); return n; };
   for (let i = 0; i < idx.count; i += 3) {
@@ -22,7 +23,7 @@ function coarse(g: THREE.BufferGeometry, grain: number): THREE.BufferGeometry | 
     for (const v of t) { let n = name.get(v); if (n === undefined) { name.set(v, n = keep.length); keep.push(v); } out.push(n); }
   }
   if (out.length > idx.count * 0.8 || !out.length) return null; const o = new THREE.BufferGeometry(), take = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number) => { const f = new Float32Array(keep.length * size); keep.forEach((v, i) => { for (let k = 0; k < size; k++) f[i * size + k] = a.getComponent(v, k); }); return new THREE.BufferAttribute(f, size); };
-  const at = new Float32Array(keep.length * 3); keep.forEach((v, i) => { const c = of[v]; at[i * 3] = c.x / c.n; at[i * 3 + 1] = c.y / c.n; at[i * 3 + 2] = c.z / c.n; }); o.setAttribute('position', new THREE.BufferAttribute(at, 3)); o.setAttribute('normal', take(nor, 3)); o.setAttribute('aPaint', take(pnt, 4)); o.setIndex(out); return o;
+  const at = new Float32Array(keep.length * 3); keep.forEach((v, i) => { const c = of[v]; at[i * 3] = c.x / c.n; at[i * 3 + 1] = c.y / c.n; at[i * 3 + 2] = c.z / c.n; }); o.setAttribute('position', new THREE.BufferAttribute(at, 3)); o.setAttribute('normal', take(nor, 3)); o.setAttribute('aPaint', take(pnt, 4)); o.setAttribute('aTile', take(tile, 3)); o.setIndex(out); return o;
 }
 const _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _white = new THREE.Color(1, 1, 1);
 
@@ -53,27 +54,29 @@ export class RigidBatch extends THREE.BatchedMesh {
     this.matrixAutoUpdate = false; this.matrixWorldAutoUpdate = false;
     this.shown = new Uint8Array(instances); this.world = new Float32Array(instances * 4);
     // Own depth materials: three's shared ones would swap programs on every step between batched and plain casters.
-    this.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); this.customDistanceMaterial = new THREE.MeshDistanceMaterial();
+    this.customDepthMaterial = cutShadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })); this.customDistanceMaterial = cutShadow(new THREE.MeshDistanceMaterial());
     // A degenerate triangle fixes the buffer layout, so programs compile while the batch is still empty.
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9).fill(1), 3));
     this.geometryId(g); const id = this.addInstance(0); this.setColorAt(id, _white); this.nodes[id] = null;
   }
 
-  /** Registers a geometry once per uuid. Without `aPaint` it is white and takes its look from the instance. */
-  geometryId(src: THREE.BufferGeometry): number {
-    let id = this.ids.get(src.uuid); if (id !== undefined) return id;
+  /** Registers a geometry once per uuid and picture. Without `aPaint` it is white and takes its look from the instance. tile: see SkinTiles.ts, 0 = none. */
+  geometryId(src: THREE.BufferGeometry, tile = 0): number {
+    if (!src.attributes.uv) tile = 0; const key = tile ? `${src.uuid}/${tile}` : src.uuid; let id = this.ids.get(key); if (id !== undefined) return id;
     const n = src.attributes.position.count, g = new THREE.BufferGeometry(), copy = (name: string, size: number, fill: number) => {
       const a = src.attributes[name], out = new Float32Array(n * size).fill(fill); if (a) for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(i, k);
       g.setAttribute(name, new THREE.BufferAttribute(out, size));
     };
     if (!src.attributes.normal) src.computeVertexNormals();
     copy('position', 3, 0); copy('normal', 3, 0); copy('aPaint', 4, 1);
+    if (src.attributes.aTile) copy('aTile', 3, 0); // a coarse copy
+    else { const t = new Float32Array(n * 3), uv = src.attributes.uv; if (tile) for (let i = 0; i < n; i++) { t[i * 3] = uv.getX(i); t[i * 3 + 1] = uv.getY(i); t[i * 3 + 2] = tile; } g.setAttribute('aTile', new THREE.BufferAttribute(t, 3)); }
     const index = src.index ? Array.from(src.index.array) : Array.from({ length: n }, (_, i) => i); g.setIndex(index);
     if (this.unusedVertexCount < n || this.unusedIndexCount < index.length) {
       const b = this as unknown as { _maxVertexCount: number; _maxIndexCount: number };
       this.setGeometrySize(b._maxVertexCount * 2 + n, b._maxIndexCount * 2 + index.length);
     }
-    id = this.addGeometry(g); g.computeBoundingSphere(); this.spheres[id] = g.boundingSphere!.clone(); this.ids.set(src.uuid, id);
+    id = this.addGeometry(g); g.computeBoundingSphere(); this.spheres[id] = g.boundingSphere!.clone(); this.ids.set(key, id);
     if (this.grain > 0 && index.length > 90) { const c = coarse(g, this.grain); if (c) { const k = this.grain; this.grain = 0; this.rough[id] = this.geometryId(c); this.grain = k; c.dispose(); } } return id;
   }
 

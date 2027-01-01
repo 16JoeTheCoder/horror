@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RIM, paintOf } from './partMaterial';
 import { RigidBatch } from './RigidBatch';
+import { tileOf } from './SkinTiles';
 
 const SOURCE_LAYER = 31, KEEP_FRAMES = 120;
 interface Slot { mesh: THREE.Mesh; id: number; geometry: THREE.BufferGeometry; material: THREE.Material; seen: number; rim: number }
@@ -49,13 +50,14 @@ export class PartBatch {
       // Rings, flashes and other see-through or unlit helpers are not body parts.
       if (Array.isArray(mat) || mat.transparent || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.InstancedMesh).isInstancedMesh) return;
       m.layers.set(SOURCE_LAYER); const finish = this.look(m, mat, rim);
-      s = { mesh: m, id: this.batch.attachNode(m, this.batch.geometryId(m.geometry), _c, finish), geometry: m.geometry, material: mat, seen: 0, rim }; this.slots.set(m, s); this.list.push(s);
+      s = { mesh: m, id: this.batch.attachNode(m, this.shape(m, mat), _c, finish), geometry: m.geometry, material: mat, seen: 0, rim }; this.slots.set(m, s); this.list.push(s);
     } else if (s.geometry !== m.geometry || s.material !== mat || s.rim !== rim) {
       const finish = this.look(m, mat, rim); s.rim = rim;
-      this.batch.setGeometryIdAt(s.id, this.batch.geometryId(m.geometry)); this.batch.paint(s.id, _c, finish); s.geometry = m.geometry; s.material = mat;
+      this.batch.setGeometryIdAt(s.id, this.shape(m, mat)); this.batch.paint(s.id, _c, finish); s.geometry = m.geometry; s.material = mat;
     }
     s.seen = this.frame;
   }
+  private shape(m: THREE.Mesh, mat: THREE.Material) { return this.batch.geometryId(m.geometry, m.geometry.attributes.aPaint ? 0 : tileOf(mat)); }
   /** Fills _c. A geometry that brings its own paint (Weapons.ts) is drawn as it is. */
   private look(m: THREE.Mesh, mat: THREE.Material, rim: number) { if (m.geometry.attributes.aPaint) { if (m.userData.tint?.isColor) _c.copy(m.userData.tint); else _c.setScalar(1); return 0; } return paintOf(mat, m.name + '/' + (m.parent?.name ?? ''), _c) + rim * RIM; }
   private free(s: Slot) { this.slots.delete(s.mesh); const i = this.list.indexOf(s); this.list[i] = this.list[this.list.length - 1]; this.list.pop(); this.batch.drop(s.id); }

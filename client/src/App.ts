@@ -490,7 +490,9 @@ async function boot() {
     if (mode === 'playing' && s && jude.here) jude.update(dt, { camera, feet: fps.feet, blackout: env.blackout || !!watch && (watch.flags & 1) > 0, players: s.players, bodies });
     parts.update(); if (mode === 'playing' && jude.here) jude.feeds(dt, shift.cams);
     if (mode === 'playing') desk.feeds(dt); scares.update(dt, camera.aspect); if (mode === 'playing' && fps.me?.dead) haunters.lens(true);
-    haunters.settle(renderer, camera); nightAir.power(forest.skylight); scares.bend(camera); for (const f of features) f.bend?.(camera); pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
+    haunters.settle(renderer, camera); nightAir.power(forest.skylight); scares.bend(camera); for (const f of features) f.bend?.(camera);
+    { _yawF.set(0, 0, -1).applyQuaternion(camera.quaternion); const y = Math.atan2(_yawF.x, -_yawF.z); if (dt > 0 && Number.isFinite(lastYaw)) { const raw = THREE.MathUtils.clamp(Math.atan2(Math.sin(y - lastYaw), Math.cos(y - lastYaw)) / dt, -3, 3); cine.turn += (raw - cine.turn) * (1 - Math.exp(-dt / 0.05)); } else cine.turn = 0; lastYaw = y; }
+    pass.render(draw, cine, dt); for (const f of features) f.unbend?.(camera); scares.unbend(camera); if (mode === 'playing' && fps.me?.dead) haunters.lens(false);
   }
   /** Monsters, The Extra and the voices that come out of them. After the ragdolls, before the camera is final. */
   function hosted(s: Snapshot, poses: readonly MonsterPose[], dt: number) {
@@ -517,7 +519,8 @@ async function boot() {
     let d = 10; if (fps.alive && fps.me!.light && fps.me!.fault === 'none') for (const m of poses) if (!(m.phase >= 1 && m.phase <= 4)) d = Math.min(d, Math.hypot(m.x - fps.feet.x, m.z - fps.feet.z));
     forest.torchStrobe(THREE.MathUtils.smoothstep(10 - d, 0, 5) * THREE.MathUtils.smoothstep(fps.me!.fear, 0.55, 0.85));
   }
-  const cine = { fear: 0, lens: 0, flash: 0, seconds: 0, cam: 0, hurt: 0, cut: 0, rain: 0, fog: 0, air: 1 };
+  const cine = { fear: 0, lens: 0, flash: 0, seconds: 0, cam: 0, hurt: 0, cut: 0, rain: 0, fog: 0, air: 1, turn: 0 };
+  const _yawF = new THREE.Vector3(); let lastYaw = NaN;
   const draw = () => {
     renderer.clear(); renderer.render(scene, camera);
     if (mode === 'playing' && fps.alive && !active.has(me) && !qaCam && !cut.active && !cold.active) { renderer.clearDepth(); fps.vm.camera.updateProjectionMatrix(); renderer.render(fps.vm.scene, fps.vm.camera); }

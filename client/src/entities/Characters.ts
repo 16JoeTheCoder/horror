@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTERS, SQUAD_ORDER, type SkinId } from '../../../shared/characters';
 import { CharacterAnimController, type Stance } from './CharacterAnimController';
 import { applySkin, dyed } from './CharacterSkins';
+import { addTiles } from './SkinTiles';
 import { Toys } from './Toys';
 import { loadWeapons } from './Weapons';
 
@@ -24,7 +25,7 @@ export class CharacterAssets {
       Promise.all(files.map(scene)), // two of them share one model
       loadWeapons(),
     ]);
-    const skins = SQUAD_ORDER.map(s => { const o = models[files.indexOf(CHARACTERS[s].skin)]; return CHARACTERS[s].skin === `skins/${s}.glb` ? o : dyed(o, s); });
+    addTiles(models); const skins = SQUAD_ORDER.map(s => { const o = models[files.indexOf(CHARACTERS[s].skin)]; return CHARACTERS[s].skin === `skins/${s}.glb` ? o : dyed(o, s); });
     return new CharacterAssets(rig.scene, rig.animations, Object.fromEntries(SQUAD_ORDER.map((s, i) => [s, skins[i]])), weapons, await Toys.load(weapons[0]));
   }
 
